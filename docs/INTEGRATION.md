@@ -1,0 +1,75 @@
+# Signalbox Control — Integration ownership
+
+The [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) in Core is the full system contract. Control's local
+S-01..S-18 are a new ID space, not replacements or completion records for the unpublished
+`claude-config` umbrella draft S-68..S-83. All implementation and acceptance remain pending.
+
+## Acyclic implementation order
+
+1. Control S-01 can establish fixture/native seams without peers. Core S-01/S-02 land before
+   live snapshots and identity consumers; core S-03 supplies trust/protocol before endpoints.
+2. `claude-config` supplies pure structured observation, identity sidecars and explicit queue
+   adapters. Control S-02..S-05 consume them; the native app never duplicates lease policy.
+3. Core S-03 plus Control S-06/S-07 and Worker S-02/S-03 construct local service/trust endpoints
+   against permanent fakes first. Neither consumer's local skeleton needs real paired approval.
+4. Core S-04/S-05/S-06 and landed `claude-config` packaging/partition/aggregate contracts feed
+   Control S-09..S-11, then Worker S-06..S-08 runtime consumers. Endpoint source completion is
+   distinct from shared real execution acceptance. Core S-07 supplies projection values;
+   core S-08 pins compatibility corpus without depending on consumer acceptance.
+5. Control S-12 records the actual unit/full-gate pilot with Worker S-07/S-08 source ready.
+   Its evidence is the explicit prerequisite for Control S-14 and Worker S-11 UI enablement.
+   Control S-13/Worker S-09 fence generations; their local fixture construction is independent.
+6. Control S-17/Worker S-12 produce native review material. Control S-18/Worker S-13 jointly
+   record real signed lifecycle/rollout; neither requires the other's acceptance slice already
+   complete. Human visual approval and actual gate/landing proof remain separate records.
+
+Every external `Depends on` in SLICES.md is a qualified core/Worker slice or a named contract
+below. Resolve registered final sibling paths and pin exact landed dependency commits at
+implementation. The umbrella mapping is ownership/provenance, never a circular runtime prerequisite.
+
+## Claimed external contracts, not existing implementation
+
+| Dependency name in SLICES.md | Required owner and deliverable |
+|---|---|
+| claude-config pure snapshot adapter contract | Proposed `scripts/verification-fleet.py` / `scripts/verification_fleet/` read-only JSON surface; injected roots/identity/clock; fingerprint tests prove no acquire/prune/create writes |
+| claude-config run-envelope adapter contract | Versioned identity sidecars from verifier/queue boundary preserving existing queue-log columns and unknown/inferred values |
+| claude-config queue and lease snapshot contracts | All numbered/reserved pools, authoritative tickets/holders and explicit LVLA/Exodrive/Moon Cola/Matter/YIELD read-only adapters |
+| claude-config physical-device pure snapshot contract | Cached attached inventory and device claims without mutating status/prune methods |
+| claude-config artifact packaging contract | Exact manifest-bound relocatable products from the one Studio build, safe declared paths and immutable complete package |
+| claude-config partition adapter contract | Existing whole-plan/residual selection and test-without-building request/result interface with unchanged local admission |
+| claude-config authoritative aggregate adapter contract | Raw results/exact candidate completeness validation; Studio-only full-run proof; no scoped proof promotion |
+| landed claude-config pilot adapters | All affected shared/queue changes remotely landed, custom-verifier opt-in proven only for the selected pilot |
+| claude-config UI adapter contract | Existing Worker-local UI gate ordering/signing/results; source ready before phase-two opt-in |
+| all affected adapters landed | Fresh remote ancestry/zero-ahead proof for config and every owning queue repo before rollout/another queue |
+
+These proposed adapter paths and contracts must be rechecked when implemented. Current
+lease scripts, verifier, queue runners and their tests remain authoritative in their repos.
+No placeholder adapter or command is created by onboarding.
+
+## Original umbrella coverage
+
+| Umbrella | Control local slices | Other required owners |
+|---|---|---|
+| S-68 — Native Studio card | S-01, S-02 | core S-01/S-02; claude-config pure collectors |
+| S-69 — Exact work identity | S-03, S-10 | core S-02; queue/verifier identity sidecars; Worker S-07/S-08 |
+| S-70 — Every slot and queue | S-04 | core S-07; all five queue/lease adapters; Worker S-04/S-05 |
+| S-71 — Physical devices | S-05 | claude-config pure inventory/device claims; Worker S-11 refuses remote devices |
+| S-72 — Persistent observation | S-06 | core S-03; Worker S-02 service |
+| S-73 — Secure enrolled client | S-07 | core S-03; Worker S-03 |
+| S-74 — One worker place | S-08, S-10, S-12 | Worker S-04/S-05/S-10; authoritative machine-local lease adapters |
+| S-75 — Exact product | S-09 | core S-04; Worker S-06; claude-config Studio packaging |
+| S-76 — Remote unit | S-10, S-12 | core S-04/S-05/S-06; Worker S-07/S-08; verifier executor/extractor |
+| S-77 — Studio verdict | S-11, S-12 | core S-06; Worker S-08; Studio verifier/queue final proof |
+| S-78 — Fence lost attempts | S-13 | core S-05; Worker S-09; owned process/claim integration |
+| S-79 — Simulator UI phase two | S-14, S-18 | accepted S-12 evidence; Worker S-11; local UI adapter |
+| S-80 — Live machine cards | S-15, S-18 | core S-07; Worker S-04; pure sources/heartbeat |
+| S-81 — Queue to proof | S-16 | core S-02/S-06/S-07; Worker S-08; queue provenance |
+| S-82 — Native first look | S-17 | Worker S-12; Greg's separate explicit approval |
+| S-83 — Signed installation/retirement | S-18 | Worker S-10/S-13; all adapters landed and every acceptance recorded |
+
+## Evidence contract
+
+Future `docs/ACCEPTANCE.md` names actual hosts, core/consumer/config/queue revisions,
+candidate tree/manifest/environment, attempts and raw results. Mark fixture, unit, whole
+gate, queue landing, lifecycle, UI and Greg review separately. Unknowns stay unknown. The
+initial planning state passes no runtime acceptance and creates no publication/install action.
