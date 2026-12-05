@@ -73,3 +73,41 @@ Future `docs/ACCEPTANCE.md` names actual hosts, core/consumer/config/queue revis
 candidate tree/manifest/environment, attempts and raw results. Mark fixture, unit, whole
 gate, queue landing, lifecycle, UI and Greg review separately. Unknowns stay unknown. The
 initial planning state passes no runtime acceptance and creates no publication/install action.
+
+
+## Lane handoffs
+
+[Control lanes](../LANES.md) assign every local slice exactly once. Core's
+[system lane index](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/INTEGRATION.md#system-lanes)
+coordinates the three repositories, and the
+[Worker lanes](https://gitlab.com/tools5921030/signalbox/signalbox-worker/-/blob/master/LANES.md)
+retain their own path and readiness limits. All eleven Control features remain completely
+mapped with no unsliced construction; all implementation and acceptance remains pending.
+
+- CONTROL-INTEGRATION establishes the native target/test seams at S-01, completes S-06's
+  service handoff after S-02, and serially owns common files, unit pilot and final rollout.
+  Record exact landed core contracts and entry/test-seam signatures before parallel leaves.
+- CONTROL-OBSERVATION consumes core S-02/S-07 and landed pure snapshot/identity/queue/device
+  adapters; CONTROL-COORDINATION consumes core S-03..S-06 protocol/manifest/authority and
+  landed packaging/partition/aggregate adapters. After the S-06 freeze their ready disjoint
+  leaves may overlap. Changes to shared model, entry, target or catalog files go through the
+  integration owner before the requesting slice can be complete.
+- Control S-07 pairs with Worker W1 S-03 only after endpoints are source-ready; fake peer
+  construction is not real mutual TLS acceptance. Control S-09..S-11 hand exact artifact,
+  dispatch and receipt endpoints to Worker W1 S-06..S-08 at recorded dependency commits.
+- CONTROL-INTEGRATION S-12 and Worker W1 S-07/S-08 share one actual unit/full-gate pilot.
+  Their source-readiness edges do not require the same acceptance record already complete.
+  Accepted pilot evidence gates CONTROL-COORDINATION S-14 and Worker W2 S-11 simulator UI;
+  an idle lane cannot waive that requirement. Physical-device/pointer work stays local.
+- CONTROL-PRESENTATION takes S-16/S-17 only after their existing dependencies; after S-16,
+  transfer exact native view leaves while shared catalogs/project/capture seams stay serial.
+  Coordinate host captures with Worker W3; fixture review does not create execution proof
+  or Greg approval. CONTROL-INTEGRATION S-18 and Worker W0 S-13 share final signed lifecycle
+  observations without cyclic acceptance dependencies or duplicate pilot jobs.
+
+One integration owner at a time may change shared `claude-config` observer/verifier/lease
+files, in that repo's own worktree. Control/Worker lanes request those prerequisite changes;
+they do not both edit them. Queue-specific adapters stay with their owning repositories.
+Verify each affected remote landing before enablement; preserve ticket and host gate order.
+The same-item tracker reconciliation exception in LANES.md applies to each slice's required
+completion bookkeeping, not shared source, acceptance edits or another slice's evidence.

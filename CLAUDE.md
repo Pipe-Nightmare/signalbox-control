@@ -1,7 +1,7 @@
 # Signalbox Control — agent instructions
 
 Planning only. Read [SPEC.md](SPEC.md), the [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md),
-[integration map](docs/INTEGRATION.md) and the selected [slice brief](SLICES.md).
+[integration map](docs/INTEGRATION.md), [lane ownership](LANES.md) and the selected [slice brief](SLICES.md).
 Do not create source, manifests, dummy tests, CI, installations or runtime permissions as
 part of onboarding. No app, native gate configuration, launcher or test entrypoint exists.
 

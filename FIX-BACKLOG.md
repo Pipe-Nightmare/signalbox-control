@@ -1,8 +1,9 @@
 # Signalbox Control — Fix Backlog
 
-Planning-only internal tool, registered under `tool_repos`. Evidence checked 2026-12-05
-against the seed README and owned planning worktree. Parent onboarding records the first
-portfolio audit after publication; this is a direct filesystem finding, not an audit pass.
+Planning-only internal tool, registered under `tool_repos`. First portfolio audit completed
+2026-12-05 against `c0ddbe7434447f4a2b6e629d138b2c95333cca5e`. REPO-01, REPO-02, REPO-03,
+REPO-04 and REPO-07 passed; REPO-05 failed: `no test/run.sh at the repo root`.
+This is repository evidence; no native application build or runtime test has run.
 Only applicable failures are listed. App Store, Firebase, IAP and marketing are inapplicable.
 Read the named canonical rule, implement its scope, run its exact Check, then close its
 row and refresh portfolio status through `/fix-standard`. Unrun checks remain unknown.

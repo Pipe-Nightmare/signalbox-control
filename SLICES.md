@@ -67,26 +67,29 @@ briefs; `git grep -n 'S-NN' -- SLICES.md docs/slices/` finds a brief in either.
 
 ## v1.0.0 — Studio verification control
 
-| ID | Slice | Done when | Depends on | Landed |
-|---|---|---|---|---|
-| S-01 | A fixture becomes one native Studio card | A labelled native fixture capture shows one Studio job or an explicit idle/unknown state | — | |
-| S-02 | A live Studio observation stays read only | The native Studio row shows a supplied live job or a dated unknown source without changing lease files | S-01; signalbox-core:S-02; claude-config pure snapshot adapter contract | |
-| S-03 | Every job retains its batch identity | A job inspector lists every supplied work item and preserves unknown or inferred provenance | S-02; signalbox-core:S-02; claude-config run-envelope adapter contract | |
-| S-04 | Every configured pool and wait has an owner | Overview exposes numbered and reserved claims while Queues separates merge work from admission waits | S-03; signalbox-core:S-07; claude-config queue and lease snapshot contracts | |
-| S-05 | Physical devices stay beneath their host | The Studio iPad row shows its actual claim and waiters separately from simulator capacity | S-04; claude-config physical-device pure snapshot contract | |
-| S-06 | Closing Control leaves its service running | Reopening the UI reconnects to the same service-owned observations and jobs | S-02; signalbox-core:S-03 | |
-| S-07 | Only paired workers reach the controller | The controller accepts a pinned supported Worker message and explains a revoked or unpaired rejection | S-06; signalbox-core:S-03 | |
-| S-08 | Worker readiness names its blocker | A worker card distinguishes ready, busy, paused, draining, stale and setup-blocked eligibility | S-07; signalbox-core:S-03; signalbox-core:S-07 | |
-| S-09 | A sender names the exact immutable product | An artifact request yields the matching package manifest or a concrete eligibility rejection | S-08; signalbox-core:S-04; claude-config artifact packaging contract | |
-| S-10 | One unit partition has a current attempt | A service job emits one assigned unit partition with its current candidate, generation and collected outcome | S-09; signalbox-core:S-05; signalbox-core:S-06; claude-config partition adapter contract | |
-| S-11 | Only the Studio verifier can finish the gate | A candidate receipt is returned to the verifier only when raw current evidence covers every required partition | S-10; signalbox-core:S-06; claude-config authoritative aggregate adapter contract | |
-| S-12 | A real unit gate uses one built product | Recorded real unit and complete local-plus-remote gate evidence bind the same product and unchanged candidate | S-11; signalbox-worker:S-08; landed claude-config pilot adapters | |
-| S-13 | Lost authority stays fenced across restart | A late success from an expired generation is rejected while recovery names its new attempt and uncertain claims | S-11; signalbox-core:S-05 | |
-| S-14 | Simulator UI waits behind the Worker gate | A phase-two simulator UI partition stays disabled without accepted unit proof and then keeps its Worker UI ticket | S-12 accepted real unit and full-gate evidence; S-13; signalbox-core:S-04; claude-config UI adapter contract | |
-| S-15 | Each source retains its own live age | Changed healthy sources reach the native model within the freshness contract while failed sources keep last known data | S-04; S-05; S-08; S-13; signalbox-core:S-07 | |
-| S-16 | One inspector follows queue to proof | Filtering a real-shaped job retains selection across its queue, candidate, attempts and safe evidence links | S-11; S-14; S-15; signalbox-core:S-07 | |
-| S-17 | The native hierarchy earns a first look | A consolidated labelled capture set exposes every specified state at desktop and compact widths | S-16 | |
-| S-18 | Two hosts install, drain and fall back safely | A signed two-host acceptance record proves lifecycle, failure recovery and disabled-remote local verification | S-12; S-13; S-14; S-17; signalbox-worker:S-11; all affected adapters landed | |
+The final Lane column assigns ownership under [LANES.md](LANES.md); existing prerequisites
+and acceptance still govern readiness. A free lane does not make its slices eligible.
+
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+| S-01 | A fixture becomes one native Studio card | A labelled native fixture capture shows one Studio job or an explicit idle/unknown state | — | | CONTROL-INTEGRATION |
+| S-02 | A live Studio observation stays read only | The native Studio row shows a supplied live job or a dated unknown source without changing lease files | S-01; signalbox-core:S-02; claude-config pure snapshot adapter contract | | CONTROL-OBSERVATION |
+| S-03 | Every job retains its batch identity | A job inspector lists every supplied work item and preserves unknown or inferred provenance | S-02; signalbox-core:S-02; claude-config run-envelope adapter contract | | CONTROL-OBSERVATION |
+| S-04 | Every configured pool and wait has an owner | Overview exposes numbered and reserved claims while Queues separates merge work from admission waits | S-03; signalbox-core:S-07; claude-config queue and lease snapshot contracts | | CONTROL-OBSERVATION |
+| S-05 | Physical devices stay beneath their host | The Studio iPad row shows its actual claim and waiters separately from simulator capacity | S-04; claude-config physical-device pure snapshot contract | | CONTROL-OBSERVATION |
+| S-06 | Closing Control leaves its service running | Reopening the UI reconnects to the same service-owned observations and jobs | S-02; signalbox-core:S-03 | | CONTROL-INTEGRATION |
+| S-07 | Only paired workers reach the controller | The controller accepts a pinned supported Worker message and explains a revoked or unpaired rejection | S-06; signalbox-core:S-03 | | CONTROL-COORDINATION |
+| S-08 | Worker readiness names its blocker | A worker card distinguishes ready, busy, paused, draining, stale and setup-blocked eligibility | S-07; signalbox-core:S-03; signalbox-core:S-07 | | CONTROL-COORDINATION |
+| S-09 | A sender names the exact immutable product | An artifact request yields the matching package manifest or a concrete eligibility rejection | S-08; signalbox-core:S-04; claude-config artifact packaging contract | | CONTROL-COORDINATION |
+| S-10 | One unit partition has a current attempt | A service job emits one assigned unit partition with its current candidate, generation and collected outcome | S-09; signalbox-core:S-05; signalbox-core:S-06; claude-config partition adapter contract | | CONTROL-COORDINATION |
+| S-11 | Only the Studio verifier can finish the gate | A candidate receipt is returned to the verifier only when raw current evidence covers every required partition | S-10; signalbox-core:S-06; claude-config authoritative aggregate adapter contract | | CONTROL-COORDINATION |
+| S-12 | A real unit gate uses one built product | Recorded real unit and complete local-plus-remote gate evidence bind the same product and unchanged candidate | S-11; signalbox-worker:S-08; landed claude-config pilot adapters | | CONTROL-INTEGRATION |
+| S-13 | Lost authority stays fenced across restart | A late success from an expired generation is rejected while recovery names its new attempt and uncertain claims | S-11; signalbox-core:S-05 | | CONTROL-COORDINATION |
+| S-14 | Simulator UI waits behind the Worker gate | A phase-two simulator UI partition stays disabled without accepted unit proof and then keeps its Worker UI ticket | S-12 accepted real unit and full-gate evidence; S-13; signalbox-core:S-04; claude-config UI adapter contract | | CONTROL-COORDINATION |
+| S-15 | Each source retains its own live age | Changed healthy sources reach the native model within the freshness contract while failed sources keep last known data | S-04; S-05; S-08; S-13; signalbox-core:S-07 | | CONTROL-OBSERVATION |
+| S-16 | One inspector follows queue to proof | Filtering a real-shaped job retains selection across its queue, candidate, attempts and safe evidence links | S-11; S-14; S-15; signalbox-core:S-07 | | CONTROL-PRESENTATION |
+| S-17 | The native hierarchy earns a first look | A consolidated labelled capture set exposes every specified state at desktop and compact widths | S-16 | | CONTROL-PRESENTATION |
+| S-18 | Two hosts install, drain and fall back safely | A signed two-host acceptance record proves lifecycle, failure recovery and disabled-remote local verification | S-12; S-13; S-14; S-17; signalbox-worker:S-11; all affected adapters landed | | CONTROL-INTEGRATION |
 
 ### S-01 — A fixture becomes one native Studio card
 
