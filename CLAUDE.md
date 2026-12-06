@@ -1,6 +1,6 @@
 # Signalbox Control — agent instructions
 
-Read [SPEC.md](SPEC.md), the [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md),
+Read [SPEC.md](SPEC.md), the [canonical architecture](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md),
 [integration map](docs/INTEGRATION.md), [lane ownership](LANES.md) and the selected [slice brief](SLICES.md).
 S-01 establishes the native fixture app and genuine app-hosted Swift Testing harness.
 [Native foundation](docs/NATIVE-FOUNDATION.md) records the stable seams and launcher.

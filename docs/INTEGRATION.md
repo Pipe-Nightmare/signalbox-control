@@ -1,6 +1,6 @@
 # Signalbox Control — Integration ownership
 
-The [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) in Core is the full system contract. Control's local
+The [canonical architecture](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md) in Core is the full system contract. Control's local
 S-01..S-18 are a new ID space, not replacements or completion records for the unpublished
 `claude-config` umbrella draft S-68..S-83. S-01 supplies the native fixture foundation; later implementation and all product acceptance remain pending.
 
@@ -78,9 +78,9 @@ initial planning state passes no runtime acceptance and creates no publication/i
 ## Lane handoffs
 
 [Control lanes](../LANES.md) assign every local slice exactly once. Core's
-[system lane index](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/INTEGRATION.md#system-lanes)
+[system lane index](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/INTEGRATION.md#system-lanes)
 coordinates the three repositories, and the
-[Worker lanes](https://gitlab.com/tools5921030/signalbox/signalbox-worker/-/blob/master/LANES.md)
+[Worker lanes](https://github.com/Pipe-Nightmare/signalbox-worker/blob/master/LANES.md)
 retain their own path and readiness limits. All eleven Control features remain completely
 mapped with no unsliced construction; S-01 supplies the native foundation; later implementation and all product acceptance remain pending.
 

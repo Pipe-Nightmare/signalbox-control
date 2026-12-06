@@ -25,3 +25,12 @@ proved second phase; macOS pointer UI and physical-device work remain with their
 owned jobs running. Explicit drain/stop has its own lifecycle. A window-owned scheduler is
 excluded because closing the app must not interrupt verification. This promises no pre-login
 execution, OS permission bypass or weakened security settings.
+
+## D-04 · Where is the public project hosted? — RESOLVED
+
+**RESOLVED 2026-12-06 by Greg:** move Signalbox from GitLab to public GitHub
+repositories owned by Pipe Nightmare (`Pipe-Nightmare`). Preserve the three repository
+owners and their existing histories. GitHub becomes authoritative; the private GitLab
+repositories remain recovery copies. Local Git operations use the authorised SSH account.
+This supersedes the earlier private-hosting direction without changing construction,
+verification, installation or product-acceptance requirements.

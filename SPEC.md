@@ -1,7 +1,7 @@
 # Signalbox Control — Specification
 
 Status: native fixture foundation implemented; live observation and service implementation pending.
-v1.0.0 builds the Studio control application and its persistent service. The [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) preserves the complete system
+v1.0.0 builds the Studio control application and its persistent service. The [canonical architecture](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md) preserves the complete system
 contract; this file defines Control's ownership within the three-repository layout.
 The original Buildroom umbrella draft is unpublished planning provenance, not landed code.
 
