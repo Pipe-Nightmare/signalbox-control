@@ -3,8 +3,10 @@
 A native Mac Studio dashboard shows where verification work is running or waiting while
 existing queue runners retain control of what lands.
 
-**Planning only.** No app, service, executable, build, installation or remote execution
-exists in this repository yet. All v1.0.0 construction and acceptance is pending.
+The native fixture preview distinguishes an active job, idle and unavailable observation.
+Run `test/run.sh` for the canonical native gate. See [native foundation](docs/NATIVE-FOUNDATION.md)
+for isolated headless captures. Live observation, services, remote execution and real-host
+acceptance remain pending; fixture captures do not establish visual approval.
 
 - [Specification](SPEC.md), [roadmap](ROADMAP.md), [slices](SLICES.md) and [feature coverage](ROADMAP-LINKS.md).
 - [Canonical system architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) in Signalbox Core.

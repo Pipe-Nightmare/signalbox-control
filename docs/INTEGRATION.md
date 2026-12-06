@@ -2,7 +2,7 @@
 
 The [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) in Core is the full system contract. Control's local
 S-01..S-18 are a new ID space, not replacements or completion records for the unpublished
-`claude-config` umbrella draft S-68..S-83. All implementation and acceptance remain pending.
+`claude-config` umbrella draft S-68..S-83. S-01 supplies the native fixture foundation; later implementation and all product acceptance remain pending.
 
 ## Acyclic implementation order
 
@@ -82,7 +82,7 @@ initial planning state passes no runtime acceptance and creates no publication/i
 coordinates the three repositories, and the
 [Worker lanes](https://gitlab.com/tools5921030/signalbox/signalbox-worker/-/blob/master/LANES.md)
 retain their own path and readiness limits. All eleven Control features remain completely
-mapped with no unsliced construction; all implementation and acceptance remains pending.
+mapped with no unsliced construction; S-01 supplies the native foundation; later implementation and all product acceptance remain pending.
 
 - CONTROL-INTEGRATION establishes the native target/test seams at S-01, completes S-06's
   service handoff after S-02, and serially owns common files, unit pilot and final rollout.

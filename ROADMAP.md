@@ -1,22 +1,22 @@
 ---
 roadmap:
-  updated: 2026-12-05
+  updated: 2026-12-06
   milestone: "v1.0.0 — Studio verification control"
-  state: planned
+  state: in-progress
   target: null
   blocked_by: []
 ---
 
 # Signalbox Control — Roadmap
 
-Planning only. [SPEC.md](SPEC.md) wins. No feature, implementation, visual or real-host
-acceptance is complete. There is no committed delivery date.
+[SPEC.md](SPEC.md) wins. The native fixture foundation is implemented; no complete feature,
+visual approval or real-host acceptance is complete. There is no committed delivery date.
 
 ## v1.0.0 — Studio verification control
 
 | Feature | Notes | Progress |
 | --- | --- | --- |
-| Truthful native local overview | F-01; Real Studio source records correlate to native rows without writes or fabricated identity. | F-01: 0/3 slices; open: S-01, S-02, S-03; acceptance: pending; Real Studio source records correlate to native rows without writes or fabricated identity. |
+| Truthful native local overview | F-01; Real Studio source records correlate to native rows without writes or fabricated identity. | F-01: 1/3 slices; open: S-02, S-03; acceptance: pending; Real Studio source records correlate to native rows without writes or fabricated identity. |
 | Every pool, queue and attached device | F-02; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. | F-02: 0/2 slices; open: S-04, S-05; acceptance: pending; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. |
 | Persistent service and trusted workers | F-03; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. | F-03: 0/3 slices; open: S-06, S-07, S-08; acceptance: pending; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. |
 | Exact products and unit partition dispatch | F-04; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. | F-04: 0/3 slices; open: S-09, S-10, S-12; acceptance: pending; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. |

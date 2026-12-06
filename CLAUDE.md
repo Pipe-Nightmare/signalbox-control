@@ -1,9 +1,11 @@
 # Signalbox Control — agent instructions
 
-Planning only. Read [SPEC.md](SPEC.md), the [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md),
+Read [SPEC.md](SPEC.md), the [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md),
 [integration map](docs/INTEGRATION.md), [lane ownership](LANES.md) and the selected [slice brief](SLICES.md).
-Do not create source, manifests, dummy tests, CI, installations or runtime permissions as
-part of onboarding. No app, native gate configuration, launcher or test entrypoint exists.
+S-01 establishes the native fixture app and genuine app-hosted Swift Testing harness.
+[Native foundation](docs/NATIVE-FOUNDATION.md) records the stable seams and launcher.
+Live observation, persistent service and dispatch remain subsequent slices. No service
+installation, permission changes, release or upload is authorized by ordinary construction.
 
 ## Ownership and safety
 
@@ -22,7 +24,7 @@ landed dependency commits. [DECISIONS.md](DECISIONS.md) records actual direction
 ## Verification and demonstration
 
 Docs-only planning runs canonical roadmap reconciliation and mechanical checks, no build.
-S-01 establishes real Swift Testing suites, executable `test/run.sh`, native gate settings,
+S-01 provides real Swift Testing suites, executable `test/run.sh`, native gate settings,
 isolated app defaults and `scripts/run-control.sh` fixture/headless capture launcher. Never
 satisfy a standard with a no-op test. Later use the narrowest meaningful suite, then one full
 `~/.claude/scripts/verify-app.sh --repo <owned-worktree>` gate after the final source edit

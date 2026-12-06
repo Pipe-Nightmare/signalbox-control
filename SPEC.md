@@ -1,7 +1,7 @@
 # Signalbox Control — Specification
 
-Status: specified, not implemented. v1.0.0 builds the Studio control application and its
-persistent service. The [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) preserves the complete system
+Status: native fixture foundation implemented; live observation and service implementation pending.
+v1.0.0 builds the Studio control application and its persistent service. The [canonical architecture](https://gitlab.com/tools5921030/signalbox/signalbox-core/-/blob/master/docs/ARCHITECTURE.md) preserves the complete system
 contract; this file defines Control's ownership within the three-repository layout.
 The original Buildroom umbrella draft is unpublished planning provenance, not landed code.
 
@@ -164,7 +164,8 @@ beside every timing. It schedules no benchmark and makes no prior speedup or 16 
 `SignalboxControl.xcodeproj`, `Apps/Control/`, `Services/ControlService/`,
 `Tests/SignalboxControlTests/`, `Tests/ControlServiceTests/`, `Tests/ControlCaptureTests/`,
 `Resources/Localizable.xcstrings`, `scripts/run-control.sh`, `test/run.sh` and
-`docs/ACCEPTANCE.md` are proposed, absent paths. No source convention exists to reuse today.
+`docs/ACCEPTANCE.md` define the layout. S-01 implements the native app, fixture tests,
+catalog and launch paths; service and later tests remain planned.
 S-01 establishes Swift Testing, isolated fixture rendering, injected clock/roots/transport/
 process/executor seams and the genuine test/launch entrypoints. Core is consumed at a
 recorded landed revision; shared contracts are never copied into this repo.

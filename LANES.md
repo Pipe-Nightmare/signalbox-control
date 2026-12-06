@@ -2,8 +2,8 @@
 
 Every one of the eleven v1.0.0 roadmap features has its complete slice set in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md), with `remaining: []` and separate pending acceptance.
-Lanes assign ownership, not new scope or permission to skip dependencies. All eighteen
-slices remain planned. The existing briefs and completion criteria are unchanged.
+Lanes assign ownership, not new scope or permission to skip dependencies. S-01 supplies the
+native foundation; the other seventeen slices remain planned. The existing briefs and completion criteria are unchanged.
 
 ## Assignment and readiness
 

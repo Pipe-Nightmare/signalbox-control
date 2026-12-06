@@ -1,9 +1,9 @@
 # Signalbox Control — Slices
 
 These eighteen planned slices build v1.0.0 — Studio verification control. [SPEC.md](SPEC.md) wins.
-All paths below are proposed: only planning docs exist. S-01 creates permanent native
+S-01 implements the native app and permanent fixture/test seams; later paths remain proposed. S-01 provides native
 fixture/test seams; S-02 makes observation live. Local endpoint construction precedes paired
-acceptance, avoiding circular consumer dependencies. Every acceptance remains pending in
+acceptance, avoiding circular consumer dependencies. Product acceptance remains pending in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md). No cost report/whole-scene benchmark exists and no
 ordinary slice asks for timings. No install, release or upload is part of this planning cut.
 
@@ -72,7 +72,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 
 | ID | Slice | Done when | Depends on | Landed | Lane |
 |---|---|---|---|---|---|
-| S-01 | A fixture becomes one native Studio card | A labelled native fixture capture shows one Studio job or an explicit idle/unknown state | — | | CONTROL-INTEGRATION |
+| ~~S-01~~ | ~~A fixture becomes one native Studio card~~ | A labelled native fixture capture shows one Studio job or an explicit idle/unknown state | — | 2026-12-06 | CONTROL-INTEGRATION |
 | S-02 | A live Studio observation stays read only | The native Studio row shows a supplied live job or a dated unknown source without changing lease files | S-01; signalbox-core:S-02; claude-config pure snapshot adapter contract | | CONTROL-OBSERVATION |
 | S-03 | Every job retains its batch identity | A job inspector lists every supplied work item and preserves unknown or inferred provenance | S-02; signalbox-core:S-02; claude-config run-envelope adapter contract | | CONTROL-OBSERVATION |
 | S-04 | Every configured pool and wait has an owner | Overview exposes numbered and reserved claims while Queues separates merge work from admission waits | S-03; signalbox-core:S-07; claude-config queue and lease snapshot contracts | | CONTROL-OBSERVATION |
@@ -90,29 +90,6 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | S-16 | One inspector follows queue to proof | Filtering a real-shaped job retains selection across its queue, candidate, attempts and safe evidence links | S-11; S-14; S-15; signalbox-core:S-07 | | CONTROL-PRESENTATION |
 | S-17 | The native hierarchy earns a first look | A consolidated labelled capture set exposes every specified state at desktop and compact widths | S-16 | | CONTROL-PRESENTATION |
 | S-18 | Two hosts install, drain and fall back safely | A signed two-host acceptance record proves lifecycle, failure recovery and disabled-remote local verification | S-12; S-13; S-14; S-17; signalbox-worker:S-11; all affected adapters landed | | CONTROL-INTEGRATION |
-
-### S-01 — A fixture becomes one native Studio card
-
-**Feature** F-01 — Truthful native local overview, mapped in `ROADMAP-LINKS.md`.
-
-**Owns** `SignalboxControl.xcodeproj`, `Apps/Control/`, `Tests/SignalboxControlTests/FixtureTests.swift`,
-`Resources/Localizable.xcstrings`, `scripts/run-control.sh`, executable `test/run.sh`.
-
-**Context** [planned layout](SPEC.md#planned-layout). There is no source or existing test convention.
-Establish Swift Testing and injected clock, roots, process, transport and executor seams.
-Use presentation-only fixtures; shared wire values are consumed at S-02, never duplicated.
-
-**Tests** planned Swift Testing through S-01’s genuine harness; use its injected seams:
-- active, idle and unreadable fixtures render distinct labelled states in `FixtureTests.swift`;
-- a forbidden-effects double observes no lease writes, subprocesses, Git fetch or simulator action;
-- isolated defaults and fixture capture output are deterministic; the real harness runs these checks;
-- catalog tests require en/es/de/fr/ja keys, accessibility text and locale-correct count plurals.
-
-**Demonstrate** Use the launcher established here with active/idle/unreadable fixture input; inspect
-rendered native output files without needing a physical monitor. Record the native app gate.
-
-**Out of scope** No production observer or remote dispatch. S-02 binds core and live snapshots.
-Permanent fixture injection is a test seam, not a temporary production fallback.
 
 ### S-02 — A live Studio observation stays read only
 
