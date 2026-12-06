@@ -1,27 +1,37 @@
+<div align="center">
+
 # Signalbox Control
 
-A native Mac Studio dashboard shows where verification work is running or waiting while
-existing queue runners retain control of what lands.
+**Know what is running. See what is waiting.**
 
-The native fixture preview distinguishes an active job, idle and unavailable observation.
-Run `test/run.sh` for the canonical native gate. See [native foundation](docs/NATIVE-FOUNDATION.md)
-for isolated headless captures. Live observation, services, remote execution and real-host
-acceptance remain pending; fixture captures do not establish visual approval.
+A native macOS dashboard for your verification fleet.
 
-- [Specification](SPEC.md), [roadmap](ROADMAP.md), [slices](SLICES.md) and [feature coverage](ROADMAP-LINKS.md).
-- [Canonical system architecture](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md) in Signalbox Core.
-- [Cross-repository integration](docs/INTEGRATION.md), [agent instructions](CLAUDE.md),
-  [issues](ISSUES.md), [standards backlog](FIX-BACKLOG.md) and [direction](DECISIONS.md).
+<p>
+    <img src="https://img.shields.io/badge/SwiftUI-native-0A84FF?style=flat-square&amp;labelColor=24292f" alt="SwiftUI native">
+    <img src="https://img.shields.io/badge/macOS-14%2B-59636e?style=flat-square&amp;labelColor=24292f" alt="macOS 14 and later">
+    <img src="https://img.shields.io/badge/status-in%20development-8064b8?style=flat-square&amp;labelColor=24292f" alt="Status: in development">
+</p>
 
-This public development project is registered under `tool_repos`. Signalbox Core owns shared
-contracts; Signalbox Worker owns each remote Mac's menu app and supervisor. Control owns
-the Studio window, persistent per-user service, pairing and partition coordination.
-`claude-config` retains lease, queue observation and authoritative verifier integration.
-There is no App Store, Firebase, IAP, marketing or release enrollment.
+[Documentation](docs/README.md) · [Design](SPEC.md) · [Roadmap](ROADMAP.md)
 
-## Repository hosting
+</div>
 
-GitHub under [Pipe Nightmare](https://github.com/Pipe-Nightmare) is the authoritative
-source for Signalbox Core, Control and Worker. The earlier private GitLab repositories
-are retained as migration recovery copies. This is a development preview; publication
-does not establish live integration, real-host acceptance or release readiness.
+---
+
+Control is the centre of Signalbox: a quiet view of test work across your Macs, designed to keep the controller in charge of the final result.
+
+- **See the fleet** — machines, active jobs and recent outcomes.
+- **Understand the wait** — resource queues, blockers and observation age.
+- **Keep one authority** — coordinate testing within the existing verification process.
+
+### Development preview
+
+The native fixture preview is implemented. Live observation, persistent coordination and remote dispatch remain in development.
+Setup, implementation notes and current limitations live in the [documentation](docs/README.md).
+
+---
+
+<p align="center">
+  <sub>PART OF SIGNALBOX</sub><br>
+  <a href="https://github.com/Pipe-Nightmare/signalbox-core">Core</a> · <a href="https://github.com/Pipe-Nightmare/signalbox-control"><strong>Control</strong></a> · <a href="https://github.com/Pipe-Nightmare/signalbox-worker">Worker</a>
+</p>
