@@ -16,7 +16,7 @@ visual approval or real-host acceptance is complete. There is no committed deliv
 
 | Feature | Notes | Progress |
 | --- | --- | --- |
-| Truthful native local overview | F-01; Real Studio source records correlate to native rows without writes or fabricated identity. | F-01: 2/3 slices; open: S-03; acceptance: pending; Real Studio source records correlate to native rows without writes or fabricated identity. |
+| Truthful native local overview | F-01; Real Studio source records correlate to native rows without writes or fabricated identity. | F-01: 3/3 slices; acceptance: pending; Real Studio source records correlate to native rows without writes or fabricated identity. |
 | Every pool, queue and attached device | F-02; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. | F-02: 0/2 slices; open: S-04, S-05; acceptance: pending; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. |
 | Persistent service and trusted workers | F-03; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. | F-03: 0/3 slices; open: S-06, S-07, S-08; acceptance: pending; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. |
 | Exact products and unit partition dispatch | F-04; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. | F-04: 0/3 slices; open: S-09, S-10, S-12; acceptance: pending; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. |

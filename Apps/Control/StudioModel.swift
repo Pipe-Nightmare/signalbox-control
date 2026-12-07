@@ -13,21 +13,30 @@ struct StudioState: Equatable {
     var lastKnownJobCount: Int?
     var availableCapacity: Int?
     var degraded: DegradedReason?
+    /// Job identities for the inspector (S-03). They never change the status above.
+    var identities: [JobIdentity] = []
+    var identitiesAreLastKnown = false
 
     static let notObserved = StudioState(status: .unknown, jobLabels: [], ageSeconds: nil,
                                          lastKnownJobCount: nil, availableCapacity: nil, degraded: nil)
 
     init(status: Status, jobLabels: [String], ageSeconds: Int?, lastKnownJobCount: Int?,
-         availableCapacity: Int?, degraded: DegradedReason?) {
+         availableCapacity: Int?, degraded: DegradedReason?, identities: [JobIdentity] = [],
+         identitiesAreLastKnown: Bool = false) {
         self.status = status; self.jobLabels = jobLabels; self.ageSeconds = ageSeconds
         self.lastKnownJobCount = lastKnownJobCount; self.availableCapacity = availableCapacity
-        self.degraded = degraded
+        self.degraded = degraded; self.identities = identities
+        self.identitiesAreLastKnown = identitiesAreLastKnown
     }
 
     init(_ result: ObservationResult) {
         degraded = result.degraded
+        identities = result.identities; identitiesAreLastKnown = result.identitiesAreLastKnown
         guard let snapshot = result.snapshot else {
-            self = .notObserved; degraded = result.degraded; return
+            self = StudioState(status: .unknown, jobLabels: [], ageSeconds: nil, lastKnownJobCount: nil,
+                               availableCapacity: nil, degraded: result.degraded, identities: result.identities,
+                               identitiesAreLastKnown: result.identitiesAreLastKnown)
+            return
         }
         ageSeconds = snapshot.ageNanoseconds.map { Int($0 / 1_000_000_000) }
         let labels = snapshot.values.jobs.sorted { $0.key < $1.key }.map { _, link -> String in
@@ -63,6 +72,7 @@ struct CardContent: Equatable {
     var jobCount: Int?
     var jobLabels: [String] = []
     var ageSeconds: Int?
+    var inspector: JobInspectorContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String
@@ -79,7 +89,8 @@ struct CardContent: Equatable {
                            footerKey: "Live observation is not gate or landing evidence.",
                            accessibilityKey: "Studio live overview", symbol: symbol,
                            jobCount: state.status == .unknown ? nil : state.jobLabels.count,
-                           jobLabels: state.jobLabels, ageSeconds: state.ageSeconds)
+                           jobLabels: state.jobLabels, ageSeconds: state.ageSeconds,
+                           inspector: JobInspectorContent(state.identities, lastKnown: state.identitiesAreLastKnown))
     }
 }
 

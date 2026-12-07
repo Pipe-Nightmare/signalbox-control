@@ -23,6 +23,10 @@ struct AdapterResource: Decodable, Equatable {
     let source: AdapterSource
     let identity: AdapterProcessIdentity?
     let label: String?
+    // S-03: legacy lookups the adapter associated with exactly one registered run (`inferred`).
+    let correlation: String?
+    let envelope: Lenient<RunEnvelope>?
+    let correlationSource: AdapterCorrelationSource?
 }
 struct AdapterLane: Decodable, Equatable {
     let id: String
@@ -55,6 +59,8 @@ struct AdapterObservation: Decodable, Equatable {
     let processSource: AdapterSource
     let buildLease: AdapterBuildLease
     let queues: [AdapterQueue]
+    /// Registered run metadata the adapter was told about; absent from older adapters.
+    let jobs: [AdapterJob]?
 
     static func decode(_ data: Data) throws -> Self {
         let decoder = JSONDecoder()
@@ -74,6 +80,8 @@ struct ObservationConfig: Equatable {
     var roots: ObservationRoots
     var config: URL? = nil
     var queues: URL? = nil
+    /// Explicit run-metadata descriptors (`--run-metadata`); nil leaves batch identity unsupported.
+    var runMetadata: URL? = nil
     /// Supplied installation identity. This client never generates or discovers one.
     var machine: UUID? = nil
     var boot: UUID? = nil
@@ -92,6 +100,7 @@ struct ObservationConfig: Equatable {
                     "--lease-root", roots.leases.path]
         if let config { args += ["--config", config.path] }
         if let queues { args += ["--queues", queues.path] }
+        if let runMetadata { args += ["--run-metadata", runMetadata.path] }
         if let machine { args += ["--machine-id", machine.uuidString.lowercased()] }
         if let boot { args += ["--boot-id", boot.uuidString.lowercased()] }
         return args
@@ -117,6 +126,10 @@ struct ObservationResult: Equatable {
     let availableCapacity: Int?
     let queues: [QueueObservation]
     let degraded: DegradedReason?
+    /// Every job identity of the latest usable read, or of the last good read when
+    /// `identitiesAreLastKnown`. Never presented as current after a failed read.
+    var identities: [JobIdentity] = []
+    var identitiesAreLastKnown = false
 }
 
 // MARK: - Pure mapping
@@ -156,7 +169,7 @@ enum ObservationMapper {
             switch resource.state {
             case "held":
                 let key = resource.pool + ":" + resource.id
-                values.jobs[key] = .unknown(knownLabel: resource.label ?? "")
+                values.jobs[key] = IdentityJoin.correlation(for: resource)
                 var process: QualifiedProcessIdentity?
                 if let boot, let pid = resource.identity?.pid,
                    let start = resource.identity?.processStart.flatMap(processStartNanoseconds) {
@@ -195,7 +208,7 @@ struct ProcessExecutor: PresentationExecutor {
     var outputLimit = 4 * 1024 * 1024
     private static let python = URL(fileURLWithPath: "/usr/bin/python3")
     private static let flags: Set<String> = ["--mode", "--now", "--lease-root", "--config",
-                                             "--queues", "--machine-id", "--boot-id"]
+                                             "--queues", "--machine-id", "--boot-id", "--run-metadata"]
 
     static func permits(_ arguments: [String], script: URL) -> Bool {
         guard arguments.count >= 4, arguments[0] == "-B", arguments[1] == script.path,
@@ -269,6 +282,8 @@ final class ObservationClient {
     private var lastCapacity: Int?
     private var lastHeld = 0
     private var lastQueues: [QueueObservation] = []
+    private var lastIdentities: [JobIdentity] = []
+    private let joiner = IdentityJoiner()
 
     init(config: ObservationConfig, executor: any PresentationExecutor,
          clock: any PresentationClock = SystemPresentationClock(),
@@ -282,6 +297,7 @@ final class ObservationClient {
         var identity = config.machine.map(MachineIdentity.init(installationID:)) ?? knownIdentity
         var boot: UUID?
         var failure: DegradedReason?
+        var joined: [JobIdentity]?
         do {
             let data = try await executor.execute(config.arguments(now: clock.now()))
             let observation: AdapterObservation
@@ -297,6 +313,7 @@ final class ObservationClient {
             knownIdentity = identity
             boot = config.boot ?? observation.machine.bootSessionId.flatMap(UUID.init(uuidString:))
             mapped = ObservationMapper.map(observation, machine: identity!, boot: boot)
+            joined = joiner.join(observation, host: identity!)
         } catch ObservationError.unsupported {
             failure = .schemaUnsupported
         } catch ObservationError.identityNotSupplied {
@@ -317,16 +334,20 @@ final class ObservationClient {
             lastCapacity = mapped.capacity; lastHeld = mapped.held
         }
         if let mapped { lastQueues = mapped.queues }
+        if let joined { lastIdentities = joined }
         let snapshot = reducer!.snapshot(clock: monotonic)
         let usable = snapshot.status == .current || snapshot.status == .empty
         let available = usable ? lastCapacity.map { max(0, $0 - lastHeld) } : nil
         return ObservationResult(snapshot: snapshot, availableCapacity: available,
-                                 queues: lastQueues, degraded: mapped?.degraded ?? failure)
+                                 queues: lastQueues, degraded: mapped?.degraded ?? failure,
+                                 identities: lastIdentities,
+                                 identitiesAreLastKnown: joined == nil && !lastIdentities.isEmpty)
     }
 
     /// Without a supplied identity Core cannot name a source, so nothing is claimed.
     private func unidentified(_ reason: DegradedReason) -> ObservationResult {
-        ObservationResult(snapshot: nil, availableCapacity: nil, queues: lastQueues, degraded: reason)
+        ObservationResult(snapshot: nil, availableCapacity: nil, queues: lastQueues, degraded: reason,
+                          identities: lastIdentities, identitiesAreLastKnown: !lastIdentities.isEmpty)
     }
 }
 

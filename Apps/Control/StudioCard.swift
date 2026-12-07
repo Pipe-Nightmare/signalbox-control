@@ -4,10 +4,14 @@ import SwiftUI
 struct StudioCard: View {
     let content: CardContent
     var language = "en"
+    /// A window scrolls its inspector; a render has no scroll view and caps its rows.
+    var scrolling = false
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
-    init(content: CardContent, language: String = "en") { self.content = content; self.language = language }
+    init(content: CardContent, language: String = "en", scrolling: Bool = false) {
+        self.content = content; self.language = language; self.scrolling = scrolling
+    }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -22,6 +26,23 @@ struct StudioCard: View {
                 Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(.secondary)
             }
             Text(text("Overview")).font(.headline)
+            if let inspector = content.inspector {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    JobIdentityView(content: inspector, language: language, scrolling: scrolling)
+                }
+            } else {
+                overview
+            }
+            Text(text(content.footerKey)).font(.caption).foregroundStyle(.secondary)
+            Spacer()
+        }
+        .padding(24)
+        .frame(width: 1100, height: 760)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .accessibilityLabel(text(content.accessibilityKey))
+    }
+    private var overview: some View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline) {
                     Label(text("Mac Studio"), systemImage: "desktopcomputer").font(.title3.weight(.semibold))
@@ -42,8 +63,10 @@ struct StudioCard: View {
                     Text(PreviewStrings.jobs(count, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
                 // Lease labels are display data from the source, shown verbatim and never executed.
-                ForEach(Array(content.jobLabels.prefix(8).enumerated()), id: \.offset) { _, label in
-                    Text(verbatim: label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                if content.inspector == nil {
+                    ForEach(Array(content.jobLabels.prefix(8).enumerated()), id: \.offset) { _, label in
+                        Text(verbatim: label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
                 if let age = content.ageSeconds {
                     Text(PreviewStrings.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
@@ -52,13 +75,6 @@ struct StudioCard: View {
             .padding(20)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator, lineWidth: 0.5))
-            Text(text(content.footerKey)).font(.caption).foregroundStyle(.secondary)
-            Spacer()
-        }
-        .padding(24)
-        .frame(width: 1100, height: 760)
-        .background(Color(nsColor: .windowBackgroundColor))
-        .accessibilityLabel(text(content.accessibilityKey))
     }
 }
 
@@ -82,7 +98,13 @@ struct StudioCard: View {
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {
         guard let destination = options.capture else { return }
-        let data = try live.map { try png(CardContent.live($0)) } ?? png(FixturePresentation(options.fixture))
+        let data: Data
+        if options.captureFormat == .inspectorJSON {
+            guard let live else { throw PreviewError.invalidArguments }
+            data = try JobInspectorContent(live.identities, lastKnown: live.identitiesAreLastKnown).json()
+        } else {
+            data = try live.map { try png(CardContent.live($0)) } ?? png(FixturePresentation(options.fixture))
+        }
         if destination.path == "/dev/stdout" || destination.path == "/dev/fd/3" {
             let output = destination.path == "/dev/fd/3" ? FileHandle(fileDescriptor: 3) : .standardOutput
             try output.write(contentsOf: data)

@@ -259,7 +259,7 @@ private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
         let args = config.arguments(now: Date(timeIntervalSince1970: 5))
         #expect(args.prefix(4) == ["-B", "/a/verification-fleet.py", "--mode", "studio"])
         #expect(ProcessExecutor.permits(args, script: config.adapter))
-        for forbidden in ["--run-metadata", "--simulator-root", "--sequence"] {
+        for forbidden in ["--simulator-root", "--sequence"] {
             #expect(!ProcessExecutor.permits(args + [forbidden, "x"], script: config.adapter))
         }
         #expect(!ProcessExecutor.permits(["-c", "print(1)"], script: config.adapter))

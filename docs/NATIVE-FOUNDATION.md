@@ -73,3 +73,27 @@ revision pin in the project and `Package.resolved`; S-02 landed there as of 2026
 claude-config adapter at `f9e6cdd` (`verification-fleet.py` sha256 `772e975b...16f`, not
 pinned by Control; it is read from the shared checkout path at run time).
 Real Studio/MacBook acceptance and Greg's first look remain pending (S-17, S-18).
+
+# Job identity — S-03
+`Services/ControlService/IdentityJoin.swift` turns the adapter's registered runs (`jobs[]`) and the
+`inferred` lease associations into `JobIdentity` rows; `Apps/Control/JobIdentityView.swift` is the
+job inspector and owns the exported view model (`JobInspectorContent`). The run-envelope contract is
+claude-config `scripts/verification_fleet/envelope.py` at `f9e6cdd` (schema 1, `--run-metadata`
+descriptors); the launcher flag `--run-metadata <abs>` passes explicit descriptors, and
+`--capture-format inspector-json` writes the view model instead of a PNG. The client never creates
+registrations, identities or descriptors.
+- Rows key on host plus the full run identity (controller instance and epoch, run, repository,
+  candidate commit/tree, attempt, partition). A slice number, PID or branch is never a key, so the
+  same slice ID in two repositories, or the same PID on two hosts, stays two rows.
+- Every batch member and work item is listed. Submitted commit, the writer's candidate commit and the
+  candidate tree are separate fields. A missing title stays missing.
+- Provenance is one of supplied (validated registration), inferred (the adapter matched exactly one
+  registered run to a legacy holder; method and sidecar revision kept), unlinked (held, no usable
+  metadata: "Unlinked job", lease label shown only as display text) or unavailable (conflict,
+  unreadable or unsupported metadata, with its reason and any last-known evidence).
+- A registered run that nothing holds is listed but never counts as a running job or changes the
+  Studio status. Unknown slots add no row. After a failed read the last good rows stay, marked last known.
+- Envelope expansions are cached by sidecar source revision (bounded); a changed revision recomputes.
+- Core snapshot values now carry `inferred(envelope)` for an inferred holder, else the S-02 unknown label.
+Real Studio/MacBook acceptance and Greg's first look remain pending (S-17, S-18). No real caller
+metadata is supplied on the Studio yet, so a real read shows every holder as an unlinked job.

@@ -59,6 +59,7 @@ struct ObserveOptions: Equatable {
     var adapter: URL?
     var config: URL?
     var queues: URL?
+    var runMetadata: URL?
     var machine: UUID?
     var boot: UUID?
 
@@ -66,7 +67,7 @@ struct ObserveOptions: Equatable {
         var result = ObservationConfig(adapter: adapter ?? ObservationConfig.defaultAdapter,
                                        roots: ObservationConfig.defaultRoots)
         if let leaseRoot { result.roots = ObservationRoots(leases: leaseRoot, queues: result.roots.queues) }
-        result.config = config; result.queues = queues; result.machine = machine; result.boot = boot
+        result.config = config; result.queues = queues; result.runMetadata = runMetadata; result.machine = machine; result.boot = boot
         return result
     }
     func executor() -> any PresentationExecutor {
@@ -79,11 +80,15 @@ struct PreviewOptions: Equatable {
     let capture: URL?
     let defaultsSuite: String
     var observe: ObserveOptions? = nil
+    /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
+    var captureFormat: CaptureFormat = .png
+    enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
         var suite = "com.signalbox.control.preview"
         var observe: ObserveOptions?
+        var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -123,6 +128,11 @@ struct PreviewOptions: Equatable {
                 observe = observe ?? ObserveOptions(); observe?.config = try absolute(value)
             case "--queues":
                 observe = observe ?? ObserveOptions(); observe?.queues = try absolute(value)
+            case "--run-metadata":
+                observe = observe ?? ObserveOptions(); observe?.runMetadata = try absolute(value)
+            case "--capture-format":
+                guard let parsed = CaptureFormat(rawValue: value) else { throw PreviewError.invalidArguments }
+                format = parsed
             case "--machine-id":
                 observe = observe ?? ObserveOptions(); observe?.machine = try uuid(value)
             case "--boot-id":
@@ -133,7 +143,9 @@ struct PreviewOptions: Equatable {
         }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
-        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe)
+        // The inspector only exists for a live source; a fixture has no job identities to export.
+        if format == .inspectorJSON && observe == nil { throw PreviewError.invalidArguments }
+        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {
@@ -152,6 +164,12 @@ enum PreviewStrings {
     }
     static func age(_ seconds: Int, language: String = "en") -> String {
         String(format: text("observed.age", language: language), locale: Locale(identifier: language), seconds)
+    }
+    static func items(_ count: Int, language: String = "en") -> String {
+        String(format: text("items.count", language: language), locale: Locale(identifier: language), arguments: [count])
+    }
+    static func moreJobs(_ count: Int, language: String = "en") -> String {
+        String(format: text("inspector.more", language: language), locale: Locale(identifier: language), arguments: [count])
     }
     static func jobs(_ count: Int, language: String = "en") -> String {
         String(format: text("jobs.count", language: language), locale: Locale(identifier: language), arguments: [count])

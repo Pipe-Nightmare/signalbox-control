@@ -34,7 +34,7 @@ import SwiftUI
 struct LiveStudioView: View {
     @ObservedObject var model: StudioModel
     var body: some View {
-        StudioCard(content: .live(model.state)).task { await model.run() }
+        StudioCard(content: .live(model.state), scrolling: true).task { await model.run() }
     }
 }
 enum LiveCapture {

@@ -8,6 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		5A1D0C0E1B2C3D4E5F600002 /* ObservationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */; };
+		5A1D0C0E1B2C3D4E5F6100A2 /* IdentityJoin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100A1 /* IdentityJoin.swift */; };
+		5A1D0C0E1B2C3D4E5F6100A4 /* JobIdentityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100A3 /* JobIdentityView.swift */; };
+		5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100A5 /* JobIdentityTests.swift */; };
 		5A1D0C0E1B2C3D4E5F600004 /* StudioModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */; };
 		5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */; };
 		5A1D0C0E1B2C3D4E5F600009 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D0C0E1B2C3D4E5F600008 /* SignalboxCore */; };
@@ -35,6 +38,9 @@
 		5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ObservationClient.swift; path = Services/ControlService/ObservationClient.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StudioModel.swift; path = Apps/Control/StudioModel.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ObservationTests.swift; path = Tests/SignalboxControlTests/ObservationTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100A1 /* IdentityJoin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = IdentityJoin.swift; path = Services/ControlService/IdentityJoin.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100A3 /* JobIdentityView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = JobIdentityView.swift; path = Apps/Control/JobIdentityView.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100A5 /* JobIdentityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = JobIdentityTests.swift; path = Tests/SignalboxControlTests/JobIdentityTests.swift; sourceTree = "<group>"; };
 		36E10101A7ACDF2CB13966FC /* ControlApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ControlApp.swift; path = Apps/Control/ControlApp.swift; sourceTree = "<group>"; };
 		4536CAAAA57A72B5AA6DF451 /* FixturePresentation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixturePresentation.swift; path = Apps/Control/FixturePresentation.swift; sourceTree = "<group>"; };
 		8A941B9A364029F5DFECA61A /* FixtureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureTests.swift; path = Tests/SignalboxControlTests/FixtureTests.swift; sourceTree = "<group>"; };
@@ -88,6 +94,9 @@
 				5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */,
 				5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */,
 				5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */,
+				5A1D0C0E1B2C3D4E5F6100A1 /* IdentityJoin.swift */,
+				5A1D0C0E1B2C3D4E5F6100A3 /* JobIdentityView.swift */,
+				5A1D0C0E1B2C3D4E5F6100A5 /* JobIdentityTests.swift */,
 				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
 			);
 			sourceTree = "<group>";
@@ -216,6 +225,8 @@
 				4338C36AB07BF6F5B4F8F852 /* StudioCard.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600002 /* ObservationClient.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600004 /* StudioModel.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100A2 /* IdentityJoin.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100A4 /* JobIdentityView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -225,6 +236,7 @@
 			files = (
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
