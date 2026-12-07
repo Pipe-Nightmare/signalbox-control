@@ -75,6 +75,8 @@ struct CardContent: Equatable {
     var inspector: JobInspectorContent? = nil
     /// Copy keys for service facts shown under the overview (quit and drain behaviour).
     var serviceNotes: [String] = []
+    /// Worker pairing state replayed through the controller endpoint (fixture peers only).
+    var pairing: PairingContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

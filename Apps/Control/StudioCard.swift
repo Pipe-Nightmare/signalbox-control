@@ -26,7 +26,12 @@ struct StudioCard: View {
                 Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(.secondary)
             }
             Text(text("Overview")).font(.headline)
-            if let inspector = content.inspector {
+            if let pairing = content.pairing {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    PairingView(content: pairing, language: language)
+                }
+            } else if let inspector = content.inspector {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
                     JobIdentityView(content: inspector, language: language, scrolling: scrolling)
@@ -119,6 +124,13 @@ struct StudioCard: View {
         } else {
             try data.write(to: destination, options: .atomic)
         }
+    }
+    /// A capture of a pairing replay: the card with the pairing panel, or the panel's JSON.
+    static func write(_ options: PreviewOptions, pairing: PairingContent) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try pairing.json() : try png(CardContent.pairing(pairing))
+        try emit(data, to: destination)
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {
         guard let destination = options.capture else { return }

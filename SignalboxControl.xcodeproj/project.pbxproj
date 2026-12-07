@@ -26,6 +26,10 @@
 		5A1D0C0E1B2C3D4E5F6100B4 /* XPCBoundary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */; };
 		5A1D0C0E1B2C3D4E5F6100B6 /* ServiceConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */; };
 		5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */; };
+		5A1D0C0E1B2C3D4E5F6100C2 /* PairingEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */; };
+		5A1D0C0E1B2C3D4E5F6100C4 /* PairingReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */; };
+		5A1D0C0E1B2C3D4E5F6100C6 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */; };
+		5A1D0C0E1B2C3D4E5F6100C8 /* PairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -58,6 +62,10 @@
 		5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = XPCBoundary.swift; path = Services/ControlService/XPCBoundary.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceConnection.swift; path = Apps/Control/ServiceConnection.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LifecycleTests.swift; path = Tests/ControlServiceTests/LifecycleTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingEndpoint.swift; path = Services/ControlService/PairingEndpoint.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingReplay.swift; path = Services/ControlService/PairingReplay.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingView.swift; path = Apps/Control/PairingView.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingTests.swift; path = Tests/ControlServiceTests/PairingTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -109,6 +117,10 @@
 				5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */,
 				5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */,
 				5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */,
+				5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */,
+				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
+				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
+				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
 				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
 			);
 			sourceTree = "<group>";
@@ -242,6 +254,9 @@
 				5A1D0C0E1B2C3D4E5F6100B2 /* ServiceMain.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B4 /* XPCBoundary.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B6 /* ServiceConnection.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100C2 /* PairingEndpoint.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100C4 /* PairingReplay.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100C6 /* PairingView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -253,6 +268,7 @@
 				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100C8 /* PairingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

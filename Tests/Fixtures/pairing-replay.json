@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "workers": [
+    {
+      "name": "studio-mac",
+      "installation": "10000001-0000-0000-0000-000000000001",
+      "instance": "20000001-0000-0000-0000-000000000001",
+      "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "state": "approved",
+      "credential": "keychain:signalbox.studio-mac"
+    },
+    {
+      "name": "macbook",
+      "installation": "10000002-0000-0000-0000-000000000001",
+      "instance": "20000002-0000-0000-0000-000000000001",
+      "fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "state": "pending"
+    },
+    {
+      "name": "old-mini",
+      "installation": "10000003-0000-0000-0000-000000000001",
+      "instance": "20000003-0000-0000-0000-000000000001",
+      "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "state": "revoked"
+    },
+    {
+      "name": "short-lived",
+      "installation": "10000004-0000-0000-0000-000000000001",
+      "instance": "20000004-0000-0000-0000-000000000001",
+      "fingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "state": "approved",
+      "approvalSeconds": 30
+    },
+    {
+      "name": "swapped-key",
+      "installation": "10000005-0000-0000-0000-000000000001",
+      "instance": "20000005-0000-0000-0000-000000000001",
+      "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "state": "approved",
+      "presentedFingerprint": "9999999999999999999999999999999999999999999999999999999999999999"
+    },
+    {
+      "name": "stranger",
+      "installation": "10000006-0000-0000-0000-000000000001",
+      "instance": "20000006-0000-0000-0000-000000000001",
+      "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": "unpaired"
+    }
+  ],
+  "steps": [
+    {
+      "worker": "studio-mac",
+      "frame": "heartbeat",
+      "atSeconds": 0
+    },
+    {
+      "worker": "studio-mac",
+      "frame": "again"
+    },
+    {
+      "worker": "studio-mac",
+      "frame": "pause"
+    },
+    {
+      "worker": "studio-mac",
+      "frame": "arbitraryCommand"
+    },
+    {
+      "worker": "studio-mac",
+      "frame": "oversized"
+    },
+    {
+      "worker": "macbook",
+      "frame": "heartbeat"
+    },
+    {
+      "worker": "old-mini",
+      "frame": "heartbeat"
+    },
+    {
+      "worker": "swapped-key",
+      "frame": "heartbeat"
+    },
+    {
+      "worker": "stranger",
+      "frame": "heartbeat"
+    },
+    {
+      "worker": "short-lived",
+      "frame": "heartbeat"
+    },
+    {
+      "worker": "short-lived",
+      "frame": "heartbeat",
+      "atSeconds": 60
+    }
+  ]
+}

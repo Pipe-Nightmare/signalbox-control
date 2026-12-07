@@ -128,3 +128,33 @@ real XPC and real code-signing checks without any system permission).
   the identifier alone until a team exists.
 - Real logout/reboot, Login Items approval and revocation observations on the Studio and MacBook,
   and Greg's first look.
+# Worker pairing — S-07
+`Services/ControlService/PairingEndpoint.swift` is the controller's endpoint for Worker messages;
+`PairingReplay.swift` is the permanent fake peer; `Apps/Control/PairingView.swift` renders the result.
+Core (pinned `d56f1ca`) owns the frame (`ControlFrameCodec`: 4-byte length, 65 536-byte limit, schema
+and unknown-key checks) and `PublicKeyFingerprint`. Control owns who may speak. Core's
+`ControllerApproval` is the Worker's view of a controller, so Control keeps its own `PairingRecord`
+(pending, approved with expiry, revoked) and reuses no Core approval type.
+- Only the native approval owner changes a record (`requestApproval`, `approve`, `revoke`); a Worker's
+  request never approves itself. Approval lasts 600 s (`PairingPolicy`), then the peer is `expired`.
+- `establish` pins a session to the approved installation, instance and public-key fingerprint.
+  Trust is re-checked on every frame, so revocation, expiry or a swapped key ends the session at once.
+- Frames are refused for: no session, replayed request ID (remembered per Worker; when the 4 096-ID
+  budget is full new frames are refused, never old IDs forgotten), oversized, truncated, empty,
+  length-mismatched, malformed or unknown-key (arbitrary-command) payloads, unsupported major or
+  minor, and any controller command (`executePartition`, `cancelAttempt`, `pause`, `drain`,
+  `requestSnapshot`). Workers may send capabilities, heartbeat, readiness snapshot and admission response.
+- Credentials are references only (`keychain:<name>`); material is never accepted, stored, logged or
+  captured. The store holds public fingerprints, state, expiry and the reference. An unreadable store
+  trusts nobody and cannot approve; a failed save leaves the in-memory record unchanged.
+- Every outcome is a typed `PairingRejection` with a catalog key in en/es/de/fr/ja. Events and the
+  exported `PairingContent` hold the first 12 fingerprint characters and an 8-character host, never
+  a request ID, full key or credential reference.
+Launcher: `--pairing-replay <abs scenario.json>` (with `--capture`, and `--capture-format
+inspector-json` for the view model) runs a scenario (`Tests/Fixtures/pairing-replay.json`) of fake
+peers through a real endpoint with a stepped clock and an in-memory store. It never combines with
+`--fixture`, `--service` or `--observe`. Frames `heartbeat`, `again`, `pause`, `executePartition`,
+`oversized`, `unsupportedMajor`, `arbitraryCommand`, `truncated`.
+Not done here: the network listener, mutual TLS, certificate/installation validation and the real
+approval prompt (S-18 and the Worker's S-03 consumer). A replay is not network trust and not an
+installation result; the card says so. Real Studio/MacBook pairing and Greg's first look remain pending.

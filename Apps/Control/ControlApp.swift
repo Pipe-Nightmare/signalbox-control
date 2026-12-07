@@ -4,6 +4,7 @@ import SwiftUI
 @main struct SignalboxControlApp: App {
     private let options: PreviewOptions
     private let model: ServiceModel?
+    private let pairing: PairingContent?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -11,8 +12,13 @@ import SwiftUI
         do { options = try PreviewOptions.parse(args) }
         catch { fputs("Invalid preview arguments\n", stderr); exit(2) }
         _ = options.isolatedDefaults()
+        pairing = Self.replay(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
+        if options.capture != nil, let pairing {
+            do { try NativeCapture.write(options, pairing: pairing); exit(0) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
         if options.capture != nil {
             do {
                 // One blocking read before the single render; the window path refreshes continuously.
@@ -22,6 +28,12 @@ import SwiftUI
             }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
+    }
+    /// `--pairing-replay <scenario>` runs fake Worker peers through an in-process endpoint.
+    private static func replay(_ options: PreviewOptions) -> PairingContent? {
+        guard let url = options.pairingReplay else { return nil }
+        do { return try PairingReplay.run(PairingReplay.load(url)) }
+        catch { fputs("Pairing replay failed: \(error)\n", stderr); exit(1) }
     }
     /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
     /// isolated in-process service for fixtures and captures; the window still only talks to it
@@ -35,7 +47,8 @@ import SwiftUI
     }
     var body: some Scene {
         WindowGroup("Signalbox Control") {
-            if let model { ServiceStudioView(model: model) }
+            if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
+            else if let model { ServiceStudioView(model: model) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)
     }
