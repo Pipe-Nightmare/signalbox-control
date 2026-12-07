@@ -71,6 +71,9 @@ struct StudioCard: View {
                 if let age = content.ageSeconds {
                     Text(PreviewStrings.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                 }
+                ForEach(content.serviceNotes, id: \.self) { key in
+                    Text(text(key)).font(.caption).foregroundStyle(.secondary)
+                }
             }
             .padding(20)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
@@ -96,6 +99,27 @@ struct StudioCard: View {
         }
         return data
     }
+    /// A capture of the service route: the card exactly as the window renders it, or its inspector JSON.
+    static func write(_ options: PreviewOptions, service state: ConnectionState?) throws {
+        guard let destination = options.capture, let state else { return }
+        let content = CardContent.service(state)
+        let data: Data
+        if options.captureFormat == .inspectorJSON {
+            guard let inspector = content.inspector else { throw PreviewError.invalidArguments }
+            data = try inspector.json()
+        } else {
+            data = try png(content)
+        }
+        try emit(data, to: destination)
+    }
+    private static func emit(_ data: Data, to destination: URL) throws {
+        if destination.path == "/dev/stdout" || destination.path == "/dev/fd/3" {
+            let output = destination.path == "/dev/fd/3" ? FileHandle(fileDescriptor: 3) : .standardOutput
+            try output.write(contentsOf: data)
+        } else {
+            try data.write(to: destination, options: .atomic)
+        }
+    }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {
         guard let destination = options.capture else { return }
         let data: Data
@@ -105,11 +129,6 @@ struct StudioCard: View {
         } else {
             data = try live.map { try png(CardContent.live($0)) } ?? png(FixturePresentation(options.fixture))
         }
-        if destination.path == "/dev/stdout" || destination.path == "/dev/fd/3" {
-            let output = destination.path == "/dev/fd/3" ? FileHandle(fileDescriptor: 3) : .standardOutput
-            try output.write(contentsOf: data)
-        } else {
-            try data.write(to: destination, options: .atomic)
-        }
+        try emit(data, to: destination)
     }
 }

@@ -80,6 +80,8 @@ struct PreviewOptions: Equatable {
     let capture: URL?
     let defaultsSuite: String
     var observe: ObserveOptions? = nil
+    /// Connect to the registered background service over XPC (the production route).
+    var service = false
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
@@ -88,6 +90,7 @@ struct PreviewOptions: Equatable {
         var capture: URL?
         var suite = "com.signalbox.control.preview"
         var observe: ObserveOptions?
+        var service = false
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -118,6 +121,9 @@ struct PreviewOptions: Equatable {
             case "--observe":
                 guard value == "live" else { throw PreviewError.invalidArguments }
                 observe = observe ?? ObserveOptions()
+            case "--service":
+                guard value == "live" else { throw PreviewError.invalidArguments }
+                service = true
             case "--observe-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.snapshot = try absolute(value)
             case "--lease-root":
@@ -143,9 +149,11 @@ struct PreviewOptions: Equatable {
         }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
+        // A registered service and an isolated one are different sources; never combine them.
+        if service && (observe != nil || fixtureGiven) { throw PreviewError.invalidArguments }
         // The inspector only exists for a live source; a fixture has no job identities to export.
-        if format == .inspectorJSON && observe == nil { throw PreviewError.invalidArguments }
-        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, captureFormat: format)
+        if format == .inspectorJSON && observe == nil && !service { throw PreviewError.invalidArguments }
+        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

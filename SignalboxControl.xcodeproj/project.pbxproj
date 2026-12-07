@@ -22,6 +22,10 @@
 		97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A941B9A364029F5DFECA61A /* FixtureTests.swift */; };
 		E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
 		9A9BD51F26B43E109AD9D3DB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA8531129D7BD7896F6278C4 /* Assets.xcassets */; };
+		5A1D0C0E1B2C3D4E5F6100B2 /* ServiceMain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B1 /* ServiceMain.swift */; };
+		5A1D0C0E1B2C3D4E5F6100B4 /* XPCBoundary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */; };
+		5A1D0C0E1B2C3D4E5F6100B6 /* ServiceConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */; };
+		5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -50,6 +54,10 @@
 		F06D7E1DC5B0A4DB90001BA3 /* StudioCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StudioCard.swift; path = Apps/Control/StudioCard.swift; sourceTree = "<group>"; };
 		F89317A1414B0F2717DEA824 /* SignalboxControlTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxControlTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		BA8531129D7BD7896F6278C4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100B1 /* ServiceMain.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceMain.swift; path = Services/ControlService/ServiceMain.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = XPCBoundary.swift; path = Services/ControlService/XPCBoundary.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceConnection.swift; path = Apps/Control/ServiceConnection.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LifecycleTests.swift; path = Tests/ControlServiceTests/LifecycleTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -97,6 +105,10 @@
 				5A1D0C0E1B2C3D4E5F6100A1 /* IdentityJoin.swift */,
 				5A1D0C0E1B2C3D4E5F6100A3 /* JobIdentityView.swift */,
 				5A1D0C0E1B2C3D4E5F6100A5 /* JobIdentityTests.swift */,
+				5A1D0C0E1B2C3D4E5F6100B1 /* ServiceMain.swift */,
+				5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */,
+				5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */,
+				5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */,
 				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
 			);
 			sourceTree = "<group>";
@@ -227,6 +239,9 @@
 				5A1D0C0E1B2C3D4E5F600004 /* StudioModel.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A2 /* IdentityJoin.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A4 /* JobIdentityView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100B2 /* ServiceMain.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100B4 /* XPCBoundary.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100B6 /* ServiceConnection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -237,6 +252,7 @@
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

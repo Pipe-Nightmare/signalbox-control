@@ -73,6 +73,8 @@ struct CardContent: Equatable {
     var jobLabels: [String] = []
     var ageSeconds: Int?
     var inspector: JobInspectorContent? = nil
+    /// Copy keys for service facts shown under the overview (quit and drain behaviour).
+    var serviceNotes: [String] = []
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

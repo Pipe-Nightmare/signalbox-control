@@ -65,7 +65,7 @@ turns the snapshot into the row. Only a complete read with nothing held is Idle.
 unreadable or unsupported read is Unknown with the age of the last good read and never offers
 capacity. A missing queue lane directory is tolerated; an unreadable one is not. The source
 identity must be supplied (`--machine-id`) or reported by the adapter; none is invented, so
-without one the row stays Unknown. The temporary direct launch is removed by S-06.
+without one the row stays Unknown. The temporary direct launch was removed by S-06 (see below).
 Launcher flags: `--observe live`, `--observe-snapshot <abs>`, `--lease-root`, `--adapter`,
 `--lease-config`, `--queues`, `--machine-id`, `--boot-id`; they never combine with `--fixture`.
 Dependencies recorded: signalbox-core `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (remote
@@ -97,3 +97,34 @@ registrations, identities or descriptors.
 - Core snapshot values now carry `inferred(envelope)` for an inferred holder, else the S-02 unknown label.
 Real Studio/MacBook acceptance and Greg's first look remain pending (S-17, S-18). No real caller
 metadata is supplied on the Studio yet, so a real read shows every holder as an unlinked job.
+
+# Persistent service — S-06
+The window no longer builds an observer. `Apps/Control/ServiceConnection.swift` is its only
+route to live data: `ServiceConnection` attaches to a service as one client, `fetch()` returns
+`connecting`, `connected(ServiceSnapshot)` or a concrete `setup(SetupState)`, and `close()` only
+detaches. `Services/ControlService/ServiceMain.swift` holds the service side: `ControlServiceHost`
+(one supervisor, started once however many clients attach; a service epoch and revision that every
+client reads alike; admitted `OwnedWork`; `drain` closes admission only; `cancel(workID:)` is the
+only path that cancels work), `InstanceLock` (a second service on one lock directory is refused)
+and `ServiceMain.run` (lock, host, listener). `Services/ControlService/XPCBoundary.swift` holds the
+`@objc` wire protocol, a listener delegate that refuses a peer the validator refuses and also sets the
+system-enforced code-signing requirement, `PeerRequirement` (plain identifiers only),
+`CodeSignaturePeerValidator`, `XPCEndpoint`, and the read-only `SMAppServiceRegistration`.
+Setup states: not registered, approval needed, approval revoked (was enabled, now needs approval),
+service missing from the app, service unreachable. None of them shows idle or capacity.
+Launcher: `--service live` connects to the registered service (the production route; with no
+service registered it shows the real registration state). `--observe*` flags now build an isolated
+in-process service from the same host and read it through the same connection; they are fixtures,
+not the production route. `StudioModel`, `LiveCapture` and the adapter seam remain for tests.
+Quit copy says Quitting leaves the background service running and running jobs are not cancelled.
+Tests: `Tests/ControlServiceTests/LifecycleTests.swift` (part of the app-hosted
+`SignalboxControlTests` target; XPC tests use a real anonymous `NSXPCListener`, so they exercise
+real XPC and real code-signing checks without any system permission).
+## Not done here, owed to S-18 and the real hosts
+- Embedding a service executable and `com.signalbox.control.service.plist` in the app bundle,
+  and signing it. Until then the registration state is `notFound`.
+- Calling `SMAppService.register()`; no permission is requested by this slice.
+- Pinning the signing team in the XPC requirement (`PeerRequirement.string(team:)`); the app uses
+  the identifier alone until a team exists.
+- Real logout/reboot, Login Items approval and revocation observations on the Studio and MacBook,
+  and Greg's first look.

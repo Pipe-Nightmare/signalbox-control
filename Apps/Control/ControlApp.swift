@@ -3,7 +3,7 @@ import SwiftUI
 
 @main struct SignalboxControlApp: App {
     private let options: PreviewOptions
-    private let model: StudioModel?
+    private let model: ServiceModel?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -11,30 +11,42 @@ import SwiftUI
         do { options = try PreviewOptions.parse(args) }
         catch { fputs("Invalid preview arguments\n", stderr); exit(2) }
         _ = options.isolatedDefaults()
-        model = options.observe.map { observe in
-            StudioModel(client: ObservationClient(config: observe.configuration(), executor: observe.executor()))
-        }
+        // The window never builds an observer: live data comes only from the service connection.
+        model = Self.connection(for: options).map(ServiceModel.init)
         if options.capture != nil {
             do {
                 // One blocking read before the single render; the window path refreshes continuously.
-                let live = model.map { LiveCapture.observeOnce($0) }
-                try NativeCapture.write(options, live: live)
+                let live = model.map { ServiceCapture.fetchOnce($0.connection) }
+                try NativeCapture.write(options, service: live)
                 exit(0)
             }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
     }
+    /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
+    /// isolated in-process service for fixtures and captures; the window still only talks to it
+    /// through the same connection.
+    private static func connection(for options: PreviewOptions) -> ServiceConnection? {
+        if let observe = options.observe { return ServiceConnection(endpoint: observe.isolatedService()) }
+        guard options.service else { return nil }
+        let requirement = PeerRequirement.string(identifier: ServiceMain.machServiceName, team: nil)
+        return ServiceConnection(endpoint: XPCEndpoint(serviceRequirement: requirement),
+                                 registration: SMAppServiceRegistration())
+    }
     var body: some Scene {
         WindowGroup("Signalbox Control") {
-            if let model { LiveStudioView(model: model) }
+            if let model { ServiceStudioView(model: model) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)
     }
 }
-struct LiveStudioView: View {
-    @ObservedObject var model: StudioModel
+struct ServiceStudioView: View {
+    @ObservedObject var model: ServiceModel
     var body: some View {
-        StudioCard(content: .live(model.state), scrolling: true).task { await model.run() }
+        StudioCard(content: model.content, scrolling: true)
+            .task { await model.run() }
+            // Closing the window tells the service this UI left. It never stops or cancels anything.
+            .onDisappear { let connection = model.connection; Task { await connection.close() } }
     }
 }
 enum LiveCapture {
