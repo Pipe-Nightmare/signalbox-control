@@ -26,6 +26,10 @@
 		5A1D0C0E1B2C3D4E5F6100B4 /* XPCBoundary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */; };
 		5A1D0C0E1B2C3D4E5F6100B6 /* ServiceConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */; };
 		5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */; };
+		5A1D0C0E1B2C3D4E5F6100D2 /* WorkerRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100D1 /* WorkerRegistry.swift */; };
+		5A1D0C0E1B2C3D4E5F6100D4 /* ReadinessReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100D3 /* ReadinessReplay.swift */; };
+		5A1D0C0E1B2C3D4E5F6100D6 /* WorkerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100D5 /* WorkerCard.swift */; };
+		5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100D7 /* WorkerReadinessTests.swift */; };
 		5A1D0C0E1B2C3D4E5F6100C2 /* PairingEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */; };
 		5A1D0C0E1B2C3D4E5F6100C4 /* PairingReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */; };
 		5A1D0C0E1B2C3D4E5F6100C6 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */; };
@@ -62,6 +66,10 @@
 		5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = XPCBoundary.swift; path = Services/ControlService/XPCBoundary.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ServiceConnection.swift; path = Apps/Control/ServiceConnection.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LifecycleTests.swift; path = Tests/ControlServiceTests/LifecycleTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100D1 /* WorkerRegistry.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerRegistry.swift; path = Services/ControlService/WorkerRegistry.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100D3 /* ReadinessReplay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ReadinessReplay.swift; path = Services/ControlService/ReadinessReplay.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100D5 /* WorkerCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerCard.swift; path = Apps/Control/WorkerCard.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100D7 /* WorkerReadinessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerReadinessTests.swift; path = Tests/SignalboxControlTests/WorkerReadinessTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingEndpoint.swift; path = Services/ControlService/PairingEndpoint.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingReplay.swift; path = Services/ControlService/PairingReplay.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingView.swift; path = Apps/Control/PairingView.swift; sourceTree = "<group>"; };
@@ -117,6 +125,10 @@
 				5A1D0C0E1B2C3D4E5F6100B3 /* XPCBoundary.swift */,
 				5A1D0C0E1B2C3D4E5F6100B5 /* ServiceConnection.swift */,
 				5A1D0C0E1B2C3D4E5F6100B7 /* LifecycleTests.swift */,
+				5A1D0C0E1B2C3D4E5F6100D1 /* WorkerRegistry.swift */,
+				5A1D0C0E1B2C3D4E5F6100D3 /* ReadinessReplay.swift */,
+				5A1D0C0E1B2C3D4E5F6100D5 /* WorkerCard.swift */,
+				5A1D0C0E1B2C3D4E5F6100D7 /* WorkerReadinessTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
@@ -257,6 +269,9 @@
 				5A1D0C0E1B2C3D4E5F6100C2 /* PairingEndpoint.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100C4 /* PairingReplay.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100C6 /* PairingView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100D2 /* WorkerRegistry.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100D4 /* ReadinessReplay.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100D6 /* WorkerCard.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -269,6 +284,7 @@
 				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100C8 /* PairingTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

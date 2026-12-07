@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "requirements": {
+    "sdk": "iphonesimulator",
+    "architecture": "arm64",
+    "xcodeVersion": "27.2",
+    "xcodeBuild": "18C99",
+    "runtimeIdentifier": "iOS-27-2",
+    "runtimeBuild": "24C101",
+    "modelIdentifier": "iPhone-17",
+    "verifierVersion": "fixture-verifier",
+    "workKind": "simulatorUnit",
+    "minimumStorageBytes": 50000000000
+  },
+  "studioPlaces": null,
+  "workers": [
+    {
+      "name": "macbook-ready",
+      "installation": "10000011-0000-0000-0000-000000000001",
+      "instance": "20000011-0000-0000-0000-000000000001",
+      "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "name": "macbook-busy",
+      "installation": "10000012-0000-0000-0000-000000000001",
+      "instance": "20000012-0000-0000-0000-000000000001",
+      "fingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "name": "macbook-paused",
+      "installation": "10000013-0000-0000-0000-000000000001",
+      "instance": "20000013-0000-0000-0000-000000000001",
+      "fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "name": "macbook-draining",
+      "installation": "10000014-0000-0000-0000-000000000001",
+      "instance": "20000014-0000-0000-0000-000000000001",
+      "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    },
+    {
+      "name": "macbook-stale",
+      "installation": "10000015-0000-0000-0000-000000000001",
+      "instance": "20000015-0000-0000-0000-000000000001",
+      "fingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    {
+      "name": "macbook-setup",
+      "installation": "10000016-0000-0000-0000-000000000001",
+      "instance": "20000016-0000-0000-0000-000000000001",
+      "fingerprint": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    }
+  ],
+  "steps": [
+    {
+      "worker": "macbook-stale",
+      "atSeconds": 0,
+      "readiness": {
+        "power": "external",
+        "pressure": "normal",
+        "awake": true,
+        "executionUser": true,
+        "inventoryComplete": true,
+        "storageBytes": 120000000000,
+        "lease": "available",
+        "requirements": "match",
+        "simulatorPlaces": 1,
+        "advice": "ready"
+      }
+    },
+    {
+      "worker": "macbook-ready",
+      "atSeconds": 40,
+      "readiness": {
+        "power": "external",
+        "pressure": "normal",
+        "awake": true,
+        "executionUser": true,
+        "inventoryComplete": true,
+        "storageBytes": 120000000000,
+        "lease": "available",
+        "requirements": "match",
+        "simulatorPlaces": 1,
+        "advice": "ready"
+      }
+    },
+    {
+      "worker": "macbook-busy",
+      "atSeconds": 41,
+      "readiness": {
+        "power": "external",
+        "pressure": "normal",
+        "awake": true,
+        "executionUser": true,
+        "inventoryComplete": true,
+        "storageBytes": 120000000000,
+        "lease": "occupied",
+        "requirements": "match",
+        "simulatorPlaces": 1,
+        "advice": "blocked",
+        "blockers": [
+          "capacityOccupied"
+        ]
+      }
+    },
+    {
+      "worker": "macbook-paused",
+      "atSeconds": 42,
+      "readiness": {
+        "power": "external",
+        "pressure": "normal",
+        "awake": true,
+        "executionUser": true,
+        "inventoryComplete": true,
+        "storageBytes": 120000000000,
+        "lease": "available",
+        "requirements": "match",
+        "simulatorPlaces": 1,
+        "advice": "blocked",
+        "blockers": [
+          "paused"
+        ]
+      }
+    },
+    {
+      "worker": "macbook-draining",
+      "atSeconds": 43,
+      "readiness": {
+        "power": "external",
+        "pressure": "normal",
+        "awake": true,
+        "executionUser": true,
+        "inventoryComplete": true,
+        "storageBytes": 120000000000,
+        "lease": "available",
+        "requirements": "match",
+        "simulatorPlaces": 1,
+        "advice": "blocked",
+        "blockers": [
+          "draining"
+        ]
+      }
+    },
+    {
+      "worker": "macbook-setup",
+      "atSeconds": 44,
+      "readiness": {
+        "power": "battery",
+        "pressure": "normal",
+        "awake": true,
+        "executionUser": true,
+        "inventoryComplete": true,
+        "storageBytes": 120000000000,
+        "lease": "available",
+        "requirements": "match",
+        "simulatorPlaces": 1,
+        "advice": "blocked",
+        "blockers": [
+          "environmentMismatch"
+        ],
+        "xcodeBuild": "18C100"
+      }
+    }
+  ],
+  "endSeconds": 45
+}

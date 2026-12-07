@@ -31,6 +31,11 @@ struct StudioCard: View {
                     overview.frame(width: 440, alignment: .top)
                     PairingView(content: pairing, language: language)
                 }
+            } else if let workers = content.workers {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    WorkersPanel(content: workers, language: language)
+                }
             } else if let inspector = content.inspector {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
@@ -130,6 +135,13 @@ struct StudioCard: View {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
             ? try pairing.json() : try png(CardContent.pairing(pairing))
+        try emit(data, to: destination)
+    }
+    /// A capture of a readiness replay: the card with the Worker machine cards, or their JSON.
+    static func write(_ options: PreviewOptions, workers: WorkerContent) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try workers.json() : try png(CardContent.workers(workers))
         try emit(data, to: destination)
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {

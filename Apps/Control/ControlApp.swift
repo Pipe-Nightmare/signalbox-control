@@ -5,6 +5,7 @@ import SwiftUI
     private let options: PreviewOptions
     private let model: ServiceModel?
     private let pairing: PairingContent?
+    private let workers: WorkerContent?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -13,10 +14,15 @@ import SwiftUI
         catch { fputs("Invalid preview arguments\n", stderr); exit(2) }
         _ = options.isolatedDefaults()
         pairing = Self.replay(options)
+        workers = Self.readiness(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
         if options.capture != nil, let pairing {
             do { try NativeCapture.write(options, pairing: pairing); exit(0) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
+        if options.capture != nil, let workers {
+            do { try NativeCapture.write(options, workers: workers); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         if options.capture != nil {
@@ -35,6 +41,12 @@ import SwiftUI
         do { return try PairingReplay.run(PairingReplay.load(url)) }
         catch { fputs("Pairing replay failed: \(error)\n", stderr); exit(1) }
     }
+    /// `--readiness-replay <scenario>` runs fake Worker readiness reports through the in-process registry.
+    private static func readiness(_ options: PreviewOptions) -> WorkerContent? {
+        guard let url = options.readinessReplay else { return nil }
+        do { return try ReadinessReplay.run(ReadinessReplay.load(url)) }
+        catch { fputs("Readiness replay failed: \(error)\n", stderr); exit(1) }
+    }
     /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
     /// isolated in-process service for fixtures and captures; the window still only talks to it
     /// through the same connection.
@@ -48,6 +60,7 @@ import SwiftUI
     var body: some Scene {
         WindowGroup("Signalbox Control") {
             if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
+            else if let workers { StudioCard(content: CardContent.workers(workers)) }
             else if let model { ServiceStudioView(model: model) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)

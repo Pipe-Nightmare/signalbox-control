@@ -158,3 +158,25 @@ peers through a real endpoint with a stepped clock and an in-memory store. It ne
 Not done here: the network listener, mutual TLS, certificate/installation validation and the real
 approval prompt (S-18 and the Worker's S-03 consumer). A replay is not network trust and not an
 installation result; the card says so. Real Studio/MacBook pairing and Greg's first look remain pending.
+# Worker readiness — S-08
+`Services/ControlService/WorkerRegistry.swift` keeps one Core `ReadinessReceiver` per paired Worker host and
+turns its retained report into a card state; `ReadinessReplay.swift` is the permanent fake Worker source;
+`Apps/Control/WorkerCard.swift` renders `WorkerContent`. Input is only what `PairingEndpoint.receive` already
+accepted, and a snapshot naming another machine than the authenticated peer is refused before Core sees it.
+- States: `ready`, `busy`, `paused`, `draining`, `stale`, `setupBlocked`, `unknown`. Only `ready` accepts new work.
+  Precedence: no report (`unknown`), stale source (`stale`, keeping the last-known state and blockers), paused,
+  draining, setup, busy, advice. Paused and draining stay visible and take nothing.
+- `ready` needs the Worker's own `ready` advice, no blockers, a lease presentation of `available`, a report whose
+  requirements equal the Studio's, and observations that do not contradict it: external power (unless battery is
+  allowed), normal pressure, awake, an execution user, a complete runtime list, enough disk, and matching Xcode,
+  architecture, work kind and simulator runtime. Unknown observations block; nothing is inferred from a connection,
+  a heartbeat or a capabilities frame. Without Studio requirements nothing can be `ready`.
+- A busy Worker keeps its admission reason (`capacityOccupied`/`leaseUnavailable` and the lease presentation).
+  Worker local admission stays authoritative; the registry sends nothing and calls no lease method.
+- `CapacityGrouping` reports Worker simulator places beside the Studio's passed-through figure; compilation
+  capacity from Workers is always 0. Staleness uses Core's 30 s / 60 s thresholds on an injected monotonic clock.
+Launcher: `--readiness-replay <abs scenario.json>` (`Tests/Fixtures/readiness-replay.json`: six fake MacBook
+Workers, one per state), with `--capture` and optionally `--capture-format inspector-json`; it never combines with
+`--fixture`, `--service`, `--observe` or `--pairing-replay`.
+Not done here: real Worker capability and readiness reports, the network transport, sending the Studio's readiness
+context to a Worker, and dispatch (S-10). Real Studio/MacBook acceptance and Greg's first look remain pending.

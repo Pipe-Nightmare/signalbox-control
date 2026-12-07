@@ -84,6 +84,8 @@ struct PreviewOptions: Equatable {
     var service = false
     /// Replays a scenario of fake Worker peers through the controller pairing endpoint.
     var pairingReplay: URL? = nil
+    /// Replays fake Worker readiness reports through the pairing endpoint and the Worker registry.
+    var readinessReplay: URL? = nil
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
@@ -94,6 +96,7 @@ struct PreviewOptions: Equatable {
         var observe: ObserveOptions?
         var service = false
         var pairingReplay: URL?
+        var readinessReplay: URL?
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -129,6 +132,8 @@ struct PreviewOptions: Equatable {
                 service = true
             case "--pairing-replay":
                 pairingReplay = try absolute(value)
+            case "--readiness-replay":
+                readinessReplay = try absolute(value)
             case "--observe-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.snapshot = try absolute(value)
             case "--lease-root":
@@ -159,9 +164,11 @@ struct PreviewOptions: Equatable {
         // The inspector only exists for a live source; a fixture has no job identities to export.
         // A pairing replay is its own source: never a fixture, a live read or the service.
         if pairingReplay != nil && (observe != nil || service || fixtureGiven) { throw PreviewError.invalidArguments }
-        if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil { throw PreviewError.invalidArguments }
+        // A readiness replay is likewise its own source.
+        if readinessReplay != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil) { throw PreviewError.invalidArguments }
+        if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil { throw PreviewError.invalidArguments }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
-                    pairingReplay: pairingReplay, captureFormat: format)
+                    pairingReplay: pairingReplay, readinessReplay: readinessReplay, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

@@ -77,6 +77,8 @@ struct CardContent: Equatable {
     var serviceNotes: [String] = []
     /// Worker pairing state replayed through the controller endpoint (fixture peers only).
     var pairing: PairingContent? = nil
+    /// Worker readiness replayed through the pairing endpoint and registry (fixture peers only).
+    var workers: WorkerContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String
