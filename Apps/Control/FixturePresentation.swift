@@ -89,6 +89,8 @@ struct PreviewOptions: Equatable {
     /// Sends a synthetic package through the real sender; `transferScratch` is the owned directory it is written under.
     var transferFixture: String? = nil
     var transferScratch: URL? = nil
+    /// Runs the real dispatcher over a synthetic plan and fake Worker; nothing is written or contacted.
+    var partitionFixture: String? = nil
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
@@ -102,6 +104,7 @@ struct PreviewOptions: Equatable {
         var readinessReplay: URL?
         var transferFixture: String?
         var transferScratch: URL?
+        var partitionFixture: String?
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -142,6 +145,9 @@ struct PreviewOptions: Equatable {
             case "--transfer-fixture":
                 guard TransferReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
                 transferFixture = value
+            case "--partition-fixture":
+                guard PartitionReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
+                partitionFixture = value
             case "--transfer-scratch":
                 let url = try absolute(value)
                 guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
@@ -183,12 +189,16 @@ struct PreviewOptions: Equatable {
         if transferFixture != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil) {
             throw PreviewError.invalidArguments
         }
-        if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil {
+        // A partition fixture is its own source as well.
+        if partitionFixture != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil || transferFixture != nil) {
+            throw PreviewError.invalidArguments
+        }
+        if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil && partitionFixture == nil {
             throw PreviewError.invalidArguments
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
-                    transferScratch: transferScratch, captureFormat: format)
+                    transferScratch: transferScratch, partitionFixture: partitionFixture, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

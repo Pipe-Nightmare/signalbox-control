@@ -81,6 +81,8 @@ struct CardContent: Equatable {
     var workers: WorkerContent? = nil
     /// A product transfer decided by the real sender over a synthetic package (fixture only).
     var transfer: TransferContent? = nil
+    /// Unit partition attempts decided by the real dispatcher over a synthetic plan and Worker (fixture only).
+    var partition: PartitionContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

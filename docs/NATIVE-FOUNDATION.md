@@ -202,3 +202,34 @@ in the producer's layout and runs the real sender (`TransferReplay.swift`), with
 `--capture-format inspector-json`; it never combines with other sources.
 Not done here: the network transport and the Worker endpoint (Worker S-06), receiver verification, a package from a real
 verifier run, dispatch (S-10). Real Studio/MacBook acceptance and Greg's first look remain pending.
+
+# Unit partition dispatch — S-10
+`Services/ControlService/PartitionDispatch.swift` gives one unit partition one current attempt and keeps what came back
+from it. The producer contract is the Studio verifier's whole-plan/residual unit selection (claude-config
+`scripts/PreparedArtifacts`, `verifier-unit-selection-v1`, with the Worker-side `UnitExecutor`). Control assigns, observes
+and records; it builds, compiles, resolves and runs nothing, takes no payload that is a command, and calls no acquire,
+cancel or release on any lease: local admission stays the Studio's own, and the dispatcher only reads what it is told.
+- Assignment refuses, with a concrete reason and before anything is journaled or delivered: repository disabled, repository
+  unproven, any work kind but `simulatorUnit`, a Worker that is not `ready` or whose capabilities are unknown, Core's
+  artifact eligibility (always evaluated for the target's location; a remote target needs relocation evidence for that
+  exact manifest, supplied by the caller and never inferred), and Core's attempt authority (busy worker, retry not allowed).
+- Core's `AttemptAuthority` owns generations, fencing and expiry. A partition has one current generation (the highest);
+  a replacement is only possible after an inconclusive or never-started end; a genuine test failure is never retried.
+  The assignment is journaled before it is delivered (`PartitionEndpoint`); a failed step ends it as never started.
+- Worker observations (`PartitionEvent`) are checked against the attempt's owner and current generation: transfer progress
+  (remote only, monotonic), admission (a read of the local or Worker lease, never an action), start (needs a granted place
+  and, for remote, a complete transfer), renewal and cleanup. A stage never says more than Core's phase: `running` only after
+  Core started the attempt. A remote attempt's transfer and admission wait hold no Studio simulator place.
+- A receipt is bound to its attempt (owner, manifest digest, candidate, plan, configuration, environment) and classified:
+  `executed` (the only success marker), `failed`, `zeroTests`, `allSkipped`, `missing`, `unparseable`. Everything that is not
+  a genuine failure or a clean execution is inconclusive to Core. A late result from a replaced generation is refused.
+  The retained outcome carries its evidence identity (run, partition, generation, owner, manifest digest, candidate, plan,
+  configuration, bundles) and the receipt itself for the aggregate step (S-11).
+- `PartitionPlanner` cuts the discovered tests into explicit carved partitions plus a residual that excludes exactly them, so a
+  test added later lands in the residual. The real producer supports only the whole residual profile today.
+Launcher: `--partition-fixture plan|collected|failed|refused|retried` runs the real dispatcher over a synthetic plan, Worker and
+executor (`PartitionReplay.swift`), with `--capture` and optionally `--capture-format inspector-json`; it never combines with
+other sources and writes nothing.
+Not done here: the Worker endpoint and network transport (Worker S-06/S-07), the native owner that runs `UnitExecutor`, a real
+product and real relocation evidence, whole-plan coverage and the Studio-only gate (S-11), recovery (S-13), real execution
+(S-12). The fixture's "remote" evidence is synthetic. Real Studio/MacBook acceptance and Greg's first look remain pending.

@@ -216,6 +216,13 @@ final class WorkerRegistry: @unchecked Sendable {
         endpoint.receive(bytes, from: peer).map { receive($0, from: peer) }
     }
 
+    /// What dispatch may ask about one Worker: its card state and the capabilities it last reported.
+    func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?) {
+        lock.lock(); defer { lock.unlock() }
+        guard let receiver = entries[machine.installationID]?.receiver else { return (.unknown, nil) }
+        let contact = receiver.contact(clock: clock, requirements: requirements)
+        return (WorkerReadinessRule.classify(contact, requirements: requirements).state, contact.report?.capabilities)
+    }
     func content(studioPlaces: Int? = nil) -> WorkerContent {
         lock.lock(); defer { lock.unlock() }
         let rows = entries.map { key, entry in row(key, entry) }.sorted { $0.host < $1.host }

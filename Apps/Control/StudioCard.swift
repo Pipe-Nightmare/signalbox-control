@@ -41,6 +41,11 @@ struct StudioCard: View {
                     overview.frame(width: 440, alignment: .top)
                     TransferPanel(content: transfer, language: language)
                 }
+            } else if let partition = content.partition {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    PartitionPanel(content: partition, language: language)
+                }
             } else if let inspector = content.inspector {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
@@ -154,6 +159,13 @@ struct StudioCard: View {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
             ? try transfer.json() : try png(CardContent.transfer(transfer))
+        try emit(data, to: destination)
+    }
+    /// A capture of a partition fixture: the card with the partition rows, or their JSON.
+    static func write(_ options: PreviewOptions, partition: PartitionContent) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try partition.json() : try png(CardContent.partition(partition))
         try emit(data, to: destination)
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {

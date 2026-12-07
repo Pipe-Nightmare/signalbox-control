@@ -38,6 +38,10 @@
 		5A1D0C0E1B2C3D4E5F6100C6 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */; };
 		5A1D0C0E1B2C3D4E5F6100C8 /* PairingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */; };
 		5A1D0C0E1B2C3D4E5F6100E8 /* ArtifactSenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100E7 /* ArtifactSenderTests.swift */; };
+		5A1D0C0E1B2C3D4E5F6100F2 /* PartitionDispatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100F1 /* PartitionDispatch.swift */; };
+		5A1D0C0E1B2C3D4E5F6100F4 /* PartitionReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100F3 /* PartitionReplay.swift */; };
+		5A1D0C0E1B2C3D4E5F6100F6 /* PartitionRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100F5 /* PartitionRows.swift */; };
+		5A1D0C0E1B2C3D4E5F6100F8 /* DispatchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100F7 /* DispatchTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -82,6 +86,10 @@
 		5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingView.swift; path = Apps/Control/PairingView.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingTests.swift; path = Tests/ControlServiceTests/PairingTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F6100E7 /* ArtifactSenderTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ArtifactSenderTests.swift; path = Tests/ControlServiceTests/ArtifactSenderTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100F1 /* PartitionDispatch.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PartitionDispatch.swift; path = Services/ControlService/PartitionDispatch.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100F3 /* PartitionReplay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PartitionReplay.swift; path = Services/ControlService/PartitionReplay.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100F5 /* PartitionRows.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PartitionRows.swift; path = Apps/Control/PartitionRows.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6100F7 /* DispatchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DispatchTests.swift; path = Tests/ControlServiceTests/DispatchTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -142,6 +150,10 @@
 				5A1D0C0E1B2C3D4E5F6100D7 /* WorkerReadinessTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C7 /* PairingTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100E7 /* ArtifactSenderTests.swift */,
+				5A1D0C0E1B2C3D4E5F6100F1 /* PartitionDispatch.swift */,
+				5A1D0C0E1B2C3D4E5F6100F3 /* PartitionReplay.swift */,
+				5A1D0C0E1B2C3D4E5F6100F5 /* PartitionRows.swift */,
+				5A1D0C0E1B2C3D4E5F6100F7 /* DispatchTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
@@ -287,6 +299,9 @@
 				5A1D0C0E1B2C3D4E5F6100E4 /* TransferReplay.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D6 /* WorkerCard.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100E6 /* TransferDetail.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100F2 /* PartitionDispatch.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100F4 /* PartitionReplay.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100F6 /* PartitionRows.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -300,6 +315,7 @@
 				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100C8 /* PairingTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100E8 /* ArtifactSenderTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6100F8 /* DispatchTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

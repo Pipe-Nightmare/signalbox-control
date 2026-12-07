@@ -7,6 +7,7 @@ import SwiftUI
     private let pairing: PairingContent?
     private let workers: WorkerContent?
     private let transfer: TransferContent?
+    private let partition: PartitionContent?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -17,6 +18,7 @@ import SwiftUI
         pairing = Self.replay(options)
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
+        partition = Self.partitions(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
         if options.capture != nil, let pairing {
@@ -29,6 +31,10 @@ import SwiftUI
         }
         if options.capture != nil, let transfer {
             do { try NativeCapture.write(options, transfer: transfer); exit(0) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
+        if options.capture != nil, let partition {
+            do { try NativeCapture.write(options, partition: partition); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         if options.capture != nil {
@@ -59,6 +65,12 @@ import SwiftUI
         do { return try TransferReplay.run(name, scratch: scratch) }
         catch { fputs("Transfer fixture failed: \(error)\n", stderr); exit(1) }
     }
+    /// `--partition-fixture <scenario>` runs the real dispatcher over a synthetic plan and fake Worker.
+    private static func partitions(_ options: PreviewOptions) -> PartitionContent? {
+        guard let name = options.partitionFixture else { return nil }
+        do { return try PartitionReplay.run(name) }
+        catch { fputs("Partition fixture failed: \(error)\n", stderr); exit(1) }
+    }
     /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
     /// isolated in-process service for fixtures and captures; the window still only talks to it
     /// through the same connection.
@@ -74,6 +86,7 @@ import SwiftUI
             if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
             else if let workers { StudioCard(content: CardContent.workers(workers)) }
             else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
+            else if let partition { StudioCard(content: CardContent.partition(partition)) }
             else if let model { ServiceStudioView(model: model) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)
