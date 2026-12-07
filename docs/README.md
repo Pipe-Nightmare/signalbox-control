@@ -6,6 +6,7 @@ A native macOS dashboard for your verification fleet.
 
 | Guide | What it covers |
 | --- | --- |
+| [Brand artwork](brand/README.md) | Approved light and dark logo masters. |
 | [Development guide](DEVELOPMENT.md) | Setup requirements, commands and current implementation. |
 | [Native foundation](NATIVE-FOUNDATION.md) | Fixture previews, test seams and headless captures. |
 | [Integration map](INTEGRATION.md) | Component ownership and dependencies. |

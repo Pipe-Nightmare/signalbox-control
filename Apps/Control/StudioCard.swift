@@ -8,7 +8,12 @@ struct StudioCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
             HStack {
-                Label(text("Signalbox"), systemImage: "switch.2").font(.title2.weight(.semibold))
+                HStack(spacing: 10) {
+                    Image("SignalboxLogo").resizable().scaledToFit()
+                        .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 7))
+                        .accessibilityHidden(true)
+                    Text(text("Signalbox")).font(.title2.weight(.semibold))
+                }
                 Spacer()
                 Label(text("Fixture preview"), systemImage: "photo").foregroundStyle(.secondary)
             }

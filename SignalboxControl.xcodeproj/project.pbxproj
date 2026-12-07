@@ -14,6 +14,7 @@
 		79CD6860E5C52FFF1D61059A /* ControlApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36E10101A7ACDF2CB13966FC /* ControlApp.swift */; };
 		97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A941B9A364029F5DFECA61A /* FixtureTests.swift */; };
 		E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9D71397F0B4FC89E230CD9B9 /* Cocoa.framework */; };
+		9A9BD51F26B43E109AD9D3DB /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA8531129D7BD7896F6278C4 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -35,6 +36,7 @@
 		EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */ = {isa = PBXFileReference; includeInIndex = 1; name = Localizable.xcstrings; path = Resources/Localizable.xcstrings; sourceTree = "<group>"; };
 		F06D7E1DC5B0A4DB90001BA3 /* StudioCard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StudioCard.swift; path = Apps/Control/StudioCard.swift; sourceTree = "<group>"; };
 		F89317A1414B0F2717DEA824 /* SignalboxControlTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxControlTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		BA8531129D7BD7896F6278C4 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -68,6 +70,7 @@
 		9A733CB492DB8E5722629AE9 = {
 			isa = PBXGroup;
 			children = (
+				BA8531129D7BD7896F6278C4 /* Assets.xcassets */,
 				B17E19CD39E6E4836A46C348 /* Products */,
 				04FF366E7980A0A4224BCB56 /* Frameworks */,
 				36E10101A7ACDF2CB13966FC /* ControlApp.swift */,
@@ -172,6 +175,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9A9BD51F26B43E109AD9D3DB /* Assets.xcassets in Resources */,
 				2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
