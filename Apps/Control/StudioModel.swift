@@ -1,0 +1,102 @@
+import Combine
+import Foundation
+import SignalboxCore
+
+/// What the native Studio row shows. `unknown` is never idle and never offers capacity.
+struct StudioState: Equatable {
+    enum Status: Equatable { case testing, idle, unknown }
+    var status: Status
+    var jobLabels: [String]
+    /// Whole seconds since the last successful read, in the controller's monotonic clock.
+    var ageSeconds: Int?
+    /// Jobs of the last good read, kept while the current read is unknown.
+    var lastKnownJobCount: Int?
+    var availableCapacity: Int?
+    var degraded: DegradedReason?
+
+    static let notObserved = StudioState(status: .unknown, jobLabels: [], ageSeconds: nil,
+                                         lastKnownJobCount: nil, availableCapacity: nil, degraded: nil)
+
+    init(status: Status, jobLabels: [String], ageSeconds: Int?, lastKnownJobCount: Int?,
+         availableCapacity: Int?, degraded: DegradedReason?) {
+        self.status = status; self.jobLabels = jobLabels; self.ageSeconds = ageSeconds
+        self.lastKnownJobCount = lastKnownJobCount; self.availableCapacity = availableCapacity
+        self.degraded = degraded
+    }
+
+    init(_ result: ObservationResult) {
+        degraded = result.degraded
+        guard let snapshot = result.snapshot else {
+            self = .notObserved; degraded = result.degraded; return
+        }
+        ageSeconds = snapshot.ageNanoseconds.map { Int($0 / 1_000_000_000) }
+        let labels = snapshot.values.jobs.sorted { $0.key < $1.key }.map { _, link -> String in
+            switch link {
+            case .unknown(let label): return label
+            case .explicit(let run), .inferred(let run): return run.repository.key
+            }
+        }
+        switch snapshot.status {
+        case .current:
+            status = .testing; jobLabels = labels; lastKnownJobCount = labels.count
+            availableCapacity = result.availableCapacity
+        case .empty:
+            status = .idle; jobLabels = []; lastKnownJobCount = 0
+            availableCapacity = result.availableCapacity
+        case .partial, .stale, .unavailable, .unknown:
+            status = .unknown; jobLabels = []; availableCapacity = nil
+            lastKnownJobCount = snapshot.receivedAtNanoseconds == nil ? nil : labels.count
+        }
+    }
+}
+
+/// Everything the card renders, shared by fixtures and live observation.
+struct CardContent: Equatable {
+    var headerKey: String
+    var headerSymbol: String
+    var statusKey: String
+    var detailKey: String
+    var noteKey: String
+    var footerKey: String
+    var accessibilityKey: String
+    var symbol: String
+    var jobCount: Int?
+    var jobLabels: [String] = []
+    var ageSeconds: Int?
+
+    static func live(_ state: StudioState) -> CardContent {
+        let status: String, detail: String, symbol: String
+        switch state.status {
+        case .testing: status = "Testing"; detail = "Verification job in progress"; symbol = "testtube.2"
+        case .idle: status = "Idle"; detail = "No jobs held in the observed source"; symbol = "pause.circle"
+        case .unknown:
+            status = "Unknown"; symbol = "questionmark.circle"
+            detail = state.ageSeconds == nil ? "Observation unavailable. Last state is unknown."
+                                             : "Source could not be read. Last state is unknown."
+        }
+        return CardContent(headerKey: "Live observation", headerSymbol: "eye", statusKey: status,
+                           detailKey: detail, noteKey: "Read-only observation of the Studio lease source.",
+                           footerKey: "Live observation is not gate or landing evidence.",
+                           accessibilityKey: "Studio live overview", symbol: symbol,
+                           jobCount: state.status == .unknown ? nil : state.jobLabels.count,
+                           jobLabels: state.jobLabels, ageSeconds: state.ageSeconds)
+    }
+}
+
+@MainActor final class StudioModel: ObservableObject {
+    @Published private(set) var state = StudioState.notObserved
+    nonisolated private let client: ObservationClient
+    init(client: ObservationClient) { self.client = client }
+
+    nonisolated func observeOnceOffMain() async -> StudioState { await StudioState(client.observe()) }
+
+    func refresh() async { state = StudioState(await client.observe()) }
+
+    /// Re-reads every `interval` seconds until the surrounding task is cancelled.
+    func run(every interval: Duration = .seconds(5)) async {
+        while !Task.isCancelled {
+            await refresh()
+            try? await Task.sleep(for: interval)
+        }
+    }
+}

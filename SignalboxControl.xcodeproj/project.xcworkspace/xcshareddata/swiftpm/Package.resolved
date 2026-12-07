@@ -1,0 +1,14 @@
+{
+  "originHash" : "a87e989ff9b57f68144e0b85743dda5b71be1d0d350695f603cf83dc1e108c24",
+  "pins" : [
+    {
+      "identity" : "signalbox-core",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Pipe-Nightmare/signalbox-core",
+      "state" : {
+        "revision" : "d56f1ca8e8930656581c3bac222c9e1b3608d4fd"
+      }
+    }
+  ],
+  "version" : 3
+}

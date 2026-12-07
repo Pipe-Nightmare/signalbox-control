@@ -54,3 +54,22 @@ app entry 18/20, native card/renderer 138/142. The starting commit contained no 
 source or harness, so before coverage is unavailable and no measured improvement is claimed.
 The final full native gate and remote proof belong in the external S-01 run receipt.
 Greg's visual acceptance is separately pending at S-17; signed lifecycle acceptance is S-18.
+
+# Live observation — S-02
+`Services/ControlService/ObservationClient.swift` runs the configured claude-config adapter
+(`scripts/verification-fleet.py`, schema 1, kind `studio_observation`, read-only) through
+`ProcessExecutor`, which refuses any argument vector except `-B <adapter> --mode studio` plus
+the fixed flags `--now --lease-root --config --queues --machine-id --boot-id`. Output maps to
+Core `SnapshotEvent` values and one `SourceSnapshotReducer`; `Apps/Control/StudioModel.swift`
+turns the snapshot into the row. Only a complete read with nothing held is Idle. A partial,
+unreadable or unsupported read is Unknown with the age of the last good read and never offers
+capacity. A missing queue lane directory is tolerated; an unreadable one is not. The source
+identity must be supplied (`--machine-id`) or reported by the adapter; none is invented, so
+without one the row stays Unknown. The temporary direct launch is removed by S-06.
+Launcher flags: `--observe live`, `--observe-snapshot <abs>`, `--lease-root`, `--adapter`,
+`--lease-config`, `--queues`, `--machine-id`, `--boot-id`; they never combine with `--fixture`.
+Dependencies recorded: signalbox-core `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (remote
+revision pin in the project and `Package.resolved`; S-02 landed there as of 2026-12-06);
+claude-config adapter at `f9e6cdd` (`verification-fleet.py` sha256 `772e975b...16f`, not
+pinned by Control; it is read from the shared checkout path at run time).
+Real Studio/MacBook acceptance and Greg's first look remain pending (S-17, S-18).

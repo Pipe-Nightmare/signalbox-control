@@ -73,7 +73,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ID | Slice | Done when | Depends on | Landed | Lane |
 |---|---|---|---|---|---|
 | ~~S-01~~ | ~~A fixture becomes one native Studio card~~ | A labelled native fixture capture shows one Studio job or an explicit idle/unknown state | — | 2026-12-06 | CONTROL-INTEGRATION |
-| S-02 | A live Studio observation stays read only | The native Studio row shows a supplied live job or a dated unknown source without changing lease files | S-01; signalbox-core:S-02; claude-config pure snapshot adapter contract | | CONTROL-OBSERVATION |
+| ~~S-02~~ | ~~A live Studio observation stays read only~~ | The native Studio row shows a supplied live job or a dated unknown source without changing lease files | S-01; signalbox-core:S-02; claude-config pure snapshot adapter contract | 2026-12-07 | CONTROL-OBSERVATION |
 | S-03 | Every job retains its batch identity | A job inspector lists every supplied work item and preserves unknown or inferred provenance | S-02; signalbox-core:S-02; claude-config run-envelope adapter contract | | CONTROL-OBSERVATION |
 | S-04 | Every configured pool and wait has an owner | Overview exposes numbered and reserved claims while Queues separates merge work from admission waits | S-03; signalbox-core:S-07; claude-config queue and lease snapshot contracts | | CONTROL-OBSERVATION |
 | S-05 | Physical devices stay beneath their host | The Studio iPad row shows its actual claim and waiters separately from simulator capacity | S-04; claude-config physical-device pure snapshot contract | | CONTROL-OBSERVATION |

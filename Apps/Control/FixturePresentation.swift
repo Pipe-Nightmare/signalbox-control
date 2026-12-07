@@ -43,17 +43,56 @@ struct FixturePresentation: Equatable {
     init(_ fixture: StudioFixture, dependencies: FixtureDependencies) {
         self.init(fixture, clock: dependencies.clock)
     }
+    var content: CardContent {
+        CardContent(headerKey: "Fixture preview", headerSymbol: "photo", statusKey: fixture.statusKey,
+                    detailKey: fixture.detailKey, noteKey: "Presentation data only. No live sources connected.",
+                    footerKey: "Fixture data is not gate or landing evidence.",
+                    accessibilityKey: "Studio fixture overview", symbol: fixture.symbol, jobCount: fixture.jobCount)
+    }
 }
 
 enum PreviewError: Error { case invalidArguments, invalidDefaultsSuite, renderingFailed }
+/// Where a live observation reads from. `snapshot` injects one adapter output file.
+struct ObserveOptions: Equatable {
+    var snapshot: URL?
+    var leaseRoot: URL?
+    var adapter: URL?
+    var config: URL?
+    var queues: URL?
+    var machine: UUID?
+    var boot: UUID?
+
+    func configuration() -> ObservationConfig {
+        var result = ObservationConfig(adapter: adapter ?? ObservationConfig.defaultAdapter,
+                                       roots: ObservationConfig.defaultRoots)
+        if let leaseRoot { result.roots = ObservationRoots(leases: leaseRoot, queues: result.roots.queues) }
+        result.config = config; result.queues = queues; result.machine = machine; result.boot = boot
+        return result
+    }
+    func executor() -> any PresentationExecutor {
+        if let snapshot { return SnapshotFileExecutor(file: snapshot) }
+        return ProcessExecutor(script: adapter ?? ObservationConfig.defaultAdapter)
+    }
+}
 struct PreviewOptions: Equatable {
     let fixture: StudioFixture
     let capture: URL?
     let defaultsSuite: String
+    var observe: ObserveOptions? = nil
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
         var suite = "com.signalbox.control.preview"
+        var observe: ObserveOptions?
+        var fixtureGiven = false
+        func absolute(_ value: String) throws -> URL {
+            guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
+            return URL(fileURLWithPath: value)
+        }
+        func uuid(_ value: String) throws -> UUID {
+            guard let id = UUID(uuidString: value) else { throw PreviewError.invalidArguments }
+            return id
+        }
         var index = 0
         while index < arguments.count {
             let key = arguments[index]
@@ -62,7 +101,7 @@ struct PreviewOptions: Equatable {
             switch key {
             case "--fixture":
                 guard let parsed = StudioFixture(rawValue: value) else { throw PreviewError.invalidArguments }
-                fixture = parsed
+                fixture = parsed; fixtureGiven = true
             case "--capture":
                 guard value == "-" || value.hasPrefix("/") else { throw PreviewError.invalidArguments }
                 capture = URL(fileURLWithPath: value == "-" ? "/dev/stdout" : value)
@@ -71,11 +110,30 @@ struct PreviewOptions: Equatable {
                     throw PreviewError.invalidDefaultsSuite
                 }
                 suite = value
+            case "--observe":
+                guard value == "live" else { throw PreviewError.invalidArguments }
+                observe = observe ?? ObserveOptions()
+            case "--observe-snapshot":
+                observe = observe ?? ObserveOptions(); observe?.snapshot = try absolute(value)
+            case "--lease-root":
+                observe = observe ?? ObserveOptions(); observe?.leaseRoot = try absolute(value)
+            case "--adapter":
+                observe = observe ?? ObserveOptions(); observe?.adapter = try absolute(value)
+            case "--lease-config":
+                observe = observe ?? ObserveOptions(); observe?.config = try absolute(value)
+            case "--queues":
+                observe = observe ?? ObserveOptions(); observe?.queues = try absolute(value)
+            case "--machine-id":
+                observe = observe ?? ObserveOptions(); observe?.machine = try uuid(value)
+            case "--boot-id":
+                observe = observe ?? ObserveOptions(); observe?.boot = try uuid(value)
             default: throw PreviewError.invalidArguments
             }
             index += 2
         }
-        return Self(fixture: fixture, capture: capture, defaultsSuite: suite)
+        // A fixture and a live source are different claims; never combine them.
+        if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
+        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {
@@ -91,6 +149,9 @@ enum PreviewStrings {
     }
     static func text(_ key: String, language: String = "en") -> String {
         bundle(language).localizedString(forKey: key, value: key, table: nil)
+    }
+    static func age(_ seconds: Int, language: String = "en") -> String {
+        String(format: text("observed.age", language: language), locale: Locale(identifier: language), seconds)
     }
     static func jobs(_ count: Int, language: String = "en") -> String {
         String(format: text("jobs.count", language: language), locale: Locale(identifier: language), arguments: [count])

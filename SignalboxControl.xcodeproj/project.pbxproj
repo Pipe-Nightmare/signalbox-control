@@ -3,10 +3,14 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 46;
+	objectVersion = 56;
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5A1D0C0E1B2C3D4E5F600002 /* ObservationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */; };
+		5A1D0C0E1B2C3D4E5F600004 /* StudioModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */; };
+		5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */; };
+		5A1D0C0E1B2C3D4E5F600009 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D0C0E1B2C3D4E5F600008 /* SignalboxCore */; };
 		2743D0C7207FEF9DC4399EAF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
 		4338C36AB07BF6F5B4F8F852 /* StudioCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06D7E1DC5B0A4DB90001BA3 /* StudioCard.swift */; };
 		61603EA21B1254592055AD91 /* FixturePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4536CAAAA57A72B5AA6DF451 /* FixturePresentation.swift */; };
@@ -28,6 +32,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ObservationClient.swift; path = Services/ControlService/ObservationClient.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = StudioModel.swift; path = Apps/Control/StudioModel.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ObservationTests.swift; path = Tests/SignalboxControlTests/ObservationTests.swift; sourceTree = "<group>"; };
 		36E10101A7ACDF2CB13966FC /* ControlApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ControlApp.swift; path = Apps/Control/ControlApp.swift; sourceTree = "<group>"; };
 		4536CAAAA57A72B5AA6DF451 /* FixturePresentation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixturePresentation.swift; path = Apps/Control/FixturePresentation.swift; sourceTree = "<group>"; };
 		8A941B9A364029F5DFECA61A /* FixtureTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FixtureTests.swift; path = Tests/SignalboxControlTests/FixtureTests.swift; sourceTree = "<group>"; };
@@ -45,6 +52,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				64C052774D5BBCA676ED6F8C /* Cocoa.framework in Frameworks */,
+				5A1D0C0E1B2C3D4E5F600009 /* SignalboxCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -77,6 +85,9 @@
 				4536CAAAA57A72B5AA6DF451 /* FixturePresentation.swift */,
 				F06D7E1DC5B0A4DB90001BA3 /* StudioCard.swift */,
 				8A941B9A364029F5DFECA61A /* FixtureTests.swift */,
+				5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */,
+				5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */,
+				5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */,
 				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
 			);
 			sourceTree = "<group>";
@@ -132,6 +143,9 @@
 			dependencies = (
 			);
 			name = SignalboxControl;
+			packageProductDependencies = (
+				5A1D0C0E1B2C3D4E5F600008 /* SignalboxCore */,
+			);
 			productName = SignalboxControl;
 			productReference = 9E8EB302318E06DDC189EC78 /* Signalbox Control.app */;
 			productType = "com.apple.product-type.application";
@@ -160,6 +174,9 @@
 			mainGroup = 9A733CB492DB8E5722629AE9;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 100;
+			packageReferences = (
+				5A1D0C0E1B2C3D4E5F600007 /* XCRemoteSwiftPackageReference "signalbox-core" */,
+			);
 			productRefGroup = B17E19CD39E6E4836A46C348 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -197,6 +214,8 @@
 				79CD6860E5C52FFF1D61059A /* ControlApp.swift in Sources */,
 				61603EA21B1254592055AD91 /* FixturePresentation.swift in Sources */,
 				4338C36AB07BF6F5B4F8F852 /* StudioCard.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F600002 /* ObservationClient.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F600004 /* StudioModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -205,6 +224,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -429,6 +449,23 @@
 		};
 /* End XCBuildConfiguration section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		5A1D0C0E1B2C3D4E5F600007 /* XCRemoteSwiftPackageReference "signalbox-core" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/Pipe-Nightmare/signalbox-core";
+			requirement = {
+				kind = revision;
+				revision = d56f1ca8e8930656581c3bac222c9e1b3608d4fd;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+/* Begin XCSwiftPackageProductDependency section */
+		5A1D0C0E1B2C3D4E5F600008 /* SignalboxCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A1D0C0E1B2C3D4E5F600007 /* XCRemoteSwiftPackageReference "signalbox-core" */;
+			productName = SignalboxCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 /* Begin XCConfigurationList section */
 		B0D6040EDD4F3484A3781852 /* Build configuration list for PBXNativeTarget "SignalboxControl" */ = {
 			isa = XCConfigurationList;
