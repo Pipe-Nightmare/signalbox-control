@@ -79,6 +79,8 @@ struct CardContent: Equatable {
     var pairing: PairingContent? = nil
     /// Worker readiness replayed through the pairing endpoint and registry (fixture peers only).
     var workers: WorkerContent? = nil
+    /// A product transfer decided by the real sender over a synthetic package (fixture only).
+    var transfer: TransferContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

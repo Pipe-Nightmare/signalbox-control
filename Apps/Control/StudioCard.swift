@@ -36,6 +36,11 @@ struct StudioCard: View {
                     overview.frame(width: 440, alignment: .top)
                     WorkersPanel(content: workers, language: language)
                 }
+            } else if let transfer = content.transfer {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    TransferPanel(content: transfer, language: language)
+                }
             } else if let inspector = content.inspector {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
@@ -142,6 +147,13 @@ struct StudioCard: View {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
             ? try workers.json() : try png(CardContent.workers(workers))
+        try emit(data, to: destination)
+    }
+    /// A capture of a transfer fixture: the card with the transfer detail, or its JSON.
+    static func write(_ options: PreviewOptions, transfer: TransferContent) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try transfer.json() : try png(CardContent.transfer(transfer))
         try emit(data, to: destination)
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {

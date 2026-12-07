@@ -180,3 +180,25 @@ Workers, one per state), with `--capture` and optionally `--capture-format inspe
 `--fixture`, `--service`, `--observe` or `--pairing-replay`.
 Not done here: real Worker capability and readiness reports, the network transport, sending the Studio's readiness
 context to a Worker, and dispatch (S-10). Real Studio/MacBook acceptance and Greg's first look remain pending.
+
+# Exact product sender — S-09
+`Services/ControlService/ArtifactSender.swift` names one exact sealed product and streams it, or refuses before the
+transport sees anything. The producer is the Studio verifier's prepared-product contract (`verifier-prepared-product-v1`,
+claude-config `scripts/PreparedArtifacts`): it publishes `manifest.json`, `seal.json` and `payload/`. Control builds,
+exports and resolves nothing.
+- Trust: the local service holds the manifest digest and the provenance (seal) digest (`TrustedProduct`); a request for any
+  other digest, or a seal whose digest differs, is refused. Peers never supply paths, commands or digests to trust.
+- Reading: no symbolic link is followed (`O_NOFOLLOW`, `lstat`), hard-linked, setuid and special members are refused, and
+  credential/signing/cache names (the producer's own list) and private-key bytes never travel. Core's
+  `ArtifactEligibilityPolicy` then judges the observed inventory against the manifest and the Worker's capabilities, always
+  with location `local`: this grants no remote execution eligibility (relocation stays unverified).
+- Sending: every member is held, re-hashed against the verified plan and only then offered in 32 KiB chunks (limits: 64 MiB,
+  4096 entries). A member that changes after verification is never sent and the sink is told to discard. Only regular
+  files cross; directories, links, modes and signature declarations ride in the unchanged manifest and seal. The sender does
+  not check code signatures itself; the producer's declarations are bound by the provenance digest.
+- Progress counts bytes the transport consumed; it carries no compilation, simulator or receiver claim.
+Launcher: `--transfer-fixture sent|progress|corrupt|mismatch --transfer-scratch <abs owned dir>` writes a synthetic package
+in the producer's layout and runs the real sender (`TransferReplay.swift`), with `--capture` and optionally
+`--capture-format inspector-json`; it never combines with other sources.
+Not done here: the network transport and the Worker endpoint (Worker S-06), receiver verification, a package from a real
+verifier run, dispatch (S-10). Real Studio/MacBook acceptance and Greg's first look remain pending.

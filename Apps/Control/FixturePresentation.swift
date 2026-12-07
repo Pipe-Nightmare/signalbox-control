@@ -86,6 +86,9 @@ struct PreviewOptions: Equatable {
     var pairingReplay: URL? = nil
     /// Replays fake Worker readiness reports through the pairing endpoint and the Worker registry.
     var readinessReplay: URL? = nil
+    /// Sends a synthetic package through the real sender; `transferScratch` is the owned directory it is written under.
+    var transferFixture: String? = nil
+    var transferScratch: URL? = nil
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
@@ -97,6 +100,8 @@ struct PreviewOptions: Equatable {
         var service = false
         var pairingReplay: URL?
         var readinessReplay: URL?
+        var transferFixture: String?
+        var transferScratch: URL?
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -134,6 +139,13 @@ struct PreviewOptions: Equatable {
                 pairingReplay = try absolute(value)
             case "--readiness-replay":
                 readinessReplay = try absolute(value)
+            case "--transfer-fixture":
+                guard TransferReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
+                transferFixture = value
+            case "--transfer-scratch":
+                let url = try absolute(value)
+                guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
+                transferScratch = url
             case "--observe-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.snapshot = try absolute(value)
             case "--lease-root":
@@ -166,9 +178,17 @@ struct PreviewOptions: Equatable {
         if pairingReplay != nil && (observe != nil || service || fixtureGiven) { throw PreviewError.invalidArguments }
         // A readiness replay is likewise its own source.
         if readinessReplay != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil) { throw PreviewError.invalidArguments }
-        if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil { throw PreviewError.invalidArguments }
+        // A transfer fixture is its own source too, and needs the scratch root it writes under (and only that).
+        if (transferFixture == nil) != (transferScratch == nil) { throw PreviewError.invalidArguments }
+        if transferFixture != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil) {
+            throw PreviewError.invalidArguments
+        }
+        if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil {
+            throw PreviewError.invalidArguments
+        }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
-                    pairingReplay: pairingReplay, readinessReplay: readinessReplay, captureFormat: format)
+                    pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
+                    transferScratch: transferScratch, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

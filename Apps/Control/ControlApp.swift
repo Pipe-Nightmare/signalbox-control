@@ -6,6 +6,7 @@ import SwiftUI
     private let model: ServiceModel?
     private let pairing: PairingContent?
     private let workers: WorkerContent?
+    private let transfer: TransferContent?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -15,6 +16,7 @@ import SwiftUI
         _ = options.isolatedDefaults()
         pairing = Self.replay(options)
         workers = Self.readiness(options)
+        transfer = Self.productTransfer(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
         if options.capture != nil, let pairing {
@@ -23,6 +25,10 @@ import SwiftUI
         }
         if options.capture != nil, let workers {
             do { try NativeCapture.write(options, workers: workers); exit(0) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
+        if options.capture != nil, let transfer {
+            do { try NativeCapture.write(options, transfer: transfer); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         if options.capture != nil {
@@ -47,6 +53,12 @@ import SwiftUI
         do { return try ReadinessReplay.run(ReadinessReplay.load(url)) }
         catch { fputs("Readiness replay failed: \(error)\n", stderr); exit(1) }
     }
+    /// `--transfer-fixture <scenario> --transfer-scratch <dir>` sends a synthetic package through the real sender.
+    private static func productTransfer(_ options: PreviewOptions) -> TransferContent? {
+        guard let name = options.transferFixture, let scratch = options.transferScratch else { return nil }
+        do { return try TransferReplay.run(name, scratch: scratch) }
+        catch { fputs("Transfer fixture failed: \(error)\n", stderr); exit(1) }
+    }
     /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
     /// isolated in-process service for fixtures and captures; the window still only talks to it
     /// through the same connection.
@@ -61,6 +73,7 @@ import SwiftUI
         WindowGroup("Signalbox Control") {
             if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
             else if let workers { StudioCard(content: CardContent.workers(workers)) }
+            else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
             else if let model { ServiceStudioView(model: model) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)
