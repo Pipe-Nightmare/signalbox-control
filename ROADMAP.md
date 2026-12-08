@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-07
+  updated: 2026-12-08
   milestone: "v1.0.0 — Studio verification control"
   state: in-progress
   target: null
@@ -20,7 +20,7 @@ visual approval or real-host acceptance is complete. There is no committed deliv
 | Every pool, queue and attached device | F-02; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. | F-02: 0/2 slices; open: S-04, S-05; acceptance: pending; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. |
 | Persistent service and trusted workers | F-03; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. | F-03: 3/3 slices; acceptance: pending; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. |
 | Exact products and unit partition dispatch | F-04; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. | F-04: 2/3 slices; open: S-12; acceptance: pending; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. |
-| Studio-only whole-gate authority | F-05; Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof. | F-05: 0/2 slices; open: S-11, S-12; acceptance: pending; Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof. |
+| Studio-only whole-gate authority | F-05; Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof. | F-05: 1/2 slices; open: S-12; acceptance: pending; Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof. |
 | Fenced recovery and safe draining | F-06; Real disconnect/sleep/restarts and duplicate/late messages reject old authority; uncertain cleanup retains unavailable claims. | F-06: 0/1 slices; open: S-13; acceptance: pending; Real disconnect/sleep/restarts and duplicate/late messages reject old authority; uncertain cleanup retains unavailable claims. |
 | Simulator UI after accepted unit execution | F-07; Accepted real unit and full gate precede UI opt-in; real Worker-local UI admission preserves pointer/device ownership. | F-07: 0/1 slices; open: S-14; acceptance: pending; Accepted real unit and full gate precede UI opt-in; real Worker-local UI admission preserves pointer/device ownership. |
 | Fresh live state across machines | F-08; Real source changes reach native render normally within 15 seconds and within 60; stale at 30/unavailable at 60 retain last data. | F-08: 0/1 slices; open: S-15; acceptance: pending; Real source changes reach native render normally within 15 seconds and within 60; stale at 30/unavailable at 60 retain last data. |

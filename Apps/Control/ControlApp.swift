@@ -8,6 +8,7 @@ import SwiftUI
     private let workers: WorkerContent?
     private let transfer: TransferContent?
     private let partition: PartitionContent?
+    private let gate: GateContent?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -19,6 +20,7 @@ import SwiftUI
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
         partition = Self.partitions(options)
+        gate = Self.gateEvidence(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
         if options.capture != nil, let pairing {
@@ -35,6 +37,10 @@ import SwiftUI
         }
         if options.capture != nil, let partition {
             do { try NativeCapture.write(options, partition: partition); exit(0) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
+        if options.capture != nil, let gate {
+            do { try NativeCapture.write(options, gate: gate); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         if options.capture != nil {
@@ -71,6 +77,13 @@ import SwiftUI
         do { return try PartitionReplay.run(name) }
         catch { fputs("Partition fixture failed: \(error)\n", stderr); exit(1) }
     }
+    /// `--gate-fixture <scenario> --gate-evidence <dir>` replays one gate through the real collector and the
+    /// Studio verifier's own read-only completeness adapter, over the raw evidence in that directory.
+    private static func gateEvidence(_ options: PreviewOptions) -> GateContent? {
+        guard let name = options.gateFixture, let evidence = options.gateEvidence else { return nil }
+        do { return try GateReplay.run(name, evidence: evidence, aggregator: ProcessAggregator(script: ObservationConfig.defaultAdapter)) }
+        catch { fputs("Gate fixture failed: \(error)\n", stderr); exit(1) }
+    }
     /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
     /// isolated in-process service for fixtures and captures; the window still only talks to it
     /// through the same connection.
@@ -87,6 +100,7 @@ import SwiftUI
             else if let workers { StudioCard(content: CardContent.workers(workers)) }
             else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
             else if let partition { StudioCard(content: CardContent.partition(partition)) }
+            else if let gate { StudioCard(content: CardContent.gate(gate)) }
             else if let model { ServiceStudioView(model: model) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)

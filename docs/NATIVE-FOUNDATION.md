@@ -233,3 +233,38 @@ other sources and writes nothing.
 Not done here: the Worker endpoint and network transport (Worker S-06/S-07), the native owner that runs `UnitExecutor`, a real
 product and real relocation evidence, whole-plan coverage and the Studio-only gate (S-11), recovery (S-13), real execution
 (S-12). The fixture's "remote" evidence is synthetic. Real Studio/MacBook acceptance and Greg's first look remain pending.
+
+# Studio-only gate evidence — S-11
+`Services/ControlService/ResultCollector.swift` keeps every result a gate received and asks the Studio verifier whether the whole
+gate is covered; `GateReplay.swift` is the permanent replay; `Apps/Control/GateDetail.swift` renders `GateContent`. The consumed
+contract is claude-config's read-only completeness report (`scripts/verification-fleet.py --mode aggregate`, request schema 1,
+`verifier-gate-aggregate-v1`, receipt `verifier-gate-candidate-receipt-v1`), which reads each raw `.xcresult` and log with the
+verifier's unchanged reader. Control collects, validates and forwards; it reads no raw result and decides no pass.
+- Two checks must both be clean. Core's `ResultCompletenessPolicy` judges the attempt authority and the receipts (current
+  generation, owner, fencing, the recorded outcome). The verifier's report judges the raw evidence. A failure in either is
+  `failed`; any other issue from either is `unable to verify`; only then is the gate `complete` (codes 0, 1, 2 unchanged).
+- The history is append-only and bounded at the request's 256 results. A result the dispatcher refused is still a result that
+  arrived, so a duplicate, a stale generation or another candidate's result is reported, never dropped or replaced by a retry.
+- The request names bundles as the raw result does, through the verifier's sealed name-to-path mapping
+  (`verifier-unit-selection-v1`, `bundlePathsByName`); a path with no name is refused, never guessed. Test identifiers pass
+  through unchanged. A residual's exclusions are sent as the tests the other partitions were assigned; an excluded test nobody
+  was assigned is refused. Worker-supplied fields are checked first: a malformed one stays out of the request and still counts.
+- A Worker's pass flag, exit code and counts travel only as an echo the verifier ignores. If the raw totals differ from what the
+  receipts reported, nothing is returned (`evidence_disagrees`).
+- A report is used only if it answers exactly this request: schema, the Studio's own machine, the request's SHA-256, candidate,
+  run, a consistent verdict code, and an authority block that claims no proof. The candidate receipt must also name this gate's
+  plan, bundles, configurations and each partition's current generation and manifest digest.
+- A candidate receipt exists only for a complete gate. It is the verifier adapter's own object with the exact report bytes, and
+  it goes back to the Studio verifier through `VerifierReturn`, once per evidence set. Control writes one thing, its request
+  (`gate-request-<digest>.json` in its own directory), and never a pass stamp, a lease, a queue file or evidence.
+- The detail shows four separate claims: Tests passed, Gate passed, Landed, Accepted. Only the first can be shown here; the other
+  three always read as not established.
+Launcher: `--gate-fixture exact|missing|duplicated|changed|failed --gate-evidence <abs owned dir>` replays one gate through the
+real dispatcher, Core authority, collector and the real adapter, with `--capture` and optionally `--capture-format inspector-json`.
+The directory holds `gate-replay.json` (keys `version`, `repositoryKey`, `candidateTree`, `bundles`, `tests`, `carve`, all
+required) and `<partition>/test.xcresult` plus `<partition>/test.log`; requests are written under `control-requests/`. It never
+combines with other sources.
+Not done here: the Studio verifier has no intake for the receipt yet (claude-config F-08), so `HeldReceipts` only holds it; the
+service does not yet own a collector for a real run; storing a Worker's raw result on the Studio; the expected test set of a real
+plan (the replay takes it from its plan file). A replay's manifests, attempts and receipts are synthetic. A real local-plus-remote
+gate (S-12), recovery (S-13), real Studio/MacBook acceptance and Greg's first look remain pending.

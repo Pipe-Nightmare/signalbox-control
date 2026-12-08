@@ -83,6 +83,8 @@ struct CardContent: Equatable {
     var transfer: TransferContent? = nil
     /// Unit partition attempts decided by the real dispatcher over a synthetic plan and Worker (fixture only).
     var partition: PartitionContent? = nil
+    /// Gate evidence concluded by the real collector over a replayed plan (replay only).
+    var gate: GateContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

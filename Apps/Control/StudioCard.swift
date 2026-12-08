@@ -46,6 +46,11 @@ struct StudioCard: View {
                     overview.frame(width: 440, alignment: .top)
                     PartitionPanel(content: partition, language: language)
                 }
+            } else if let gate = content.gate {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    GatePanel(content: gate, language: language)
+                }
             } else if let inspector = content.inspector {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
@@ -166,6 +171,13 @@ struct StudioCard: View {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
             ? try partition.json() : try png(CardContent.partition(partition))
+        try emit(data, to: destination)
+    }
+    /// A capture of a gate replay: the card with the gate detail, or its JSON.
+    static func write(_ options: PreviewOptions, gate: GateContent) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try gate.json() : try png(CardContent.gate(gate))
         try emit(data, to: destination)
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {
