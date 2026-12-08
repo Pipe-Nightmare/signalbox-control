@@ -7,6 +7,10 @@ acceptance, avoiding circular consumer dependencies. Product acceptance remains 
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md). No cost report/whole-scene benchmark exists and no
 ordinary slice asks for timings. No install, release or upload is part of this planning cut.
 
+Five first-link slices, S-19 to S-23, were added on 2026-12-08. They build the listener, pairing approval and
+readiness transport that S-12 and S-18 assumed and no slice named. Greg's ruling the same day, in the run's
+tracking session, brought the MacBook link forward: they are taken ahead of the other open slices, in ID order.
+
 ---
 
 ## About this file
@@ -83,13 +87,18 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-09~~ | ~~A sender names the exact immutable product~~ | An artifact request yields the matching package manifest or a concrete eligibility rejection | S-08; signalbox-core:S-04; claude-config artifact packaging contract | 2026-12-07 | CONTROL-COORDINATION |
 | ~~S-10~~ | ~~One unit partition has a current attempt~~ | A service job emits one assigned unit partition with its current candidate, generation and collected outcome | S-09; signalbox-core:S-05; signalbox-core:S-06; claude-config partition adapter contract | 2026-12-07 | CONTROL-COORDINATION |
 | ~~S-11~~ | ~~Only the Studio verifier can finish the gate~~ | A candidate receipt is returned to the verifier only when raw current evidence covers every required partition | S-10; signalbox-core:S-06; claude-config authoritative aggregate adapter contract | 2026-12-08 | CONTROL-COORDINATION |
-| S-12 | A real unit gate uses one built product | Recorded real unit and complete local-plus-remote gate evidence bind the same product and unchanged candidate | S-11; signalbox-worker:S-08; landed claude-config pilot adapters | | CONTROL-INTEGRATION |
+| S-12 | A real unit gate uses one built product | Recorded real unit and complete local-plus-remote gate evidence bind the same product and unchanged candidate | S-11; S-22; signalbox-worker:S-08; landed claude-config pilot adapters | | CONTROL-INTEGRATION |
 | ~~S-13~~ | ~~Lost authority stays fenced across restart~~ | A late success from an expired generation is rejected while recovery names its new attempt and uncertain claims | S-11; signalbox-core:S-05 | 2026-12-08 | CONTROL-COORDINATION |
 | S-14 | Simulator UI waits behind the Worker gate | A phase-two simulator UI partition stays disabled without accepted unit proof and then keeps its Worker UI ticket | S-12 accepted real unit and full-gate evidence; S-13; signalbox-core:S-04; claude-config UI adapter contract | | CONTROL-COORDINATION |
 | S-15 | Each source retains its own live age | Changed healthy sources reach the native model within the freshness contract while failed sources keep last known data | S-04; S-05; S-08; S-13; signalbox-core:S-07 | | CONTROL-OBSERVATION |
 | S-16 | One inspector follows queue to proof | Filtering a real-shaped job retains selection across its queue, candidate, attempts and safe evidence links | S-11; S-14; S-15; signalbox-core:S-07 | | CONTROL-PRESENTATION |
 | S-17 | The native hierarchy earns a first look | A consolidated labelled capture set exposes every specified state at desktop and compact widths | S-16 | | CONTROL-PRESENTATION |
 | S-18 | Two hosts install, drain and fall back safely | A signed two-host acceptance record proves lifecycle, failure recovery and disabled-remote local verification | S-12; S-13; S-14; S-17; signalbox-worker:S-11; all affected adapters landed | | CONTROL-INTEGRATION |
+| S-19 | The Studio holds its own link identity | A second create request reports the same public-key fingerprint as the first | S-07 | | CONTROL-COORDINATION |
+| S-20 | A pairing request shows the Worker's code | A Worker's pairing request appears as a pending row carrying the same eight-character code the Worker displays | S-19; signalbox-worker:S-15 | | CONTROL-COORDINATION |
+| S-21 | Only the Worker's code approves it | A pending request becomes approved only when the code typed at the Studio equals its own | S-20 | | CONTROL-COORDINATION |
+| S-22 | A paired Worker's own report backs its card | A readiness report an approved Worker sends over the link appears as its card with its own blockers and age | S-08; S-21 | | CONTROL-COORDINATION |
+| S-23 | The live overview shows a linked Worker | The running overview's export file lists each paired Worker beside the Studio row | S-06; S-22 | | CONTROL-INTEGRATION |
 
 ### S-02 — A live Studio observation stays read only
 
@@ -469,6 +478,187 @@ source, unit/UI, recovery and fallback evidence. Record each pending or accepted
 
 **Out of scope** No release/notarization upload or speedup promise. The separately authorized rollout
 comparison uses quiet spike leases on both hosts with occupancy beside every timing.
+
+### S-19 — The Studio holds its own link identity
+
+**Feature** F-03 — Persistent service and trusted workers, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/LinkIdentity.swift`, `Apps/Control/PairingView.swift`,
+`Apps/Control/FixturePresentation.swift` (`--link-identity create|status`), `Resources/Localizable.xcstrings`,
+`SignalboxControl.xcodeproj/project.pbxproj`, `Tests/ControlServiceTests/LinkIdentityTests.swift`.
+
+**Context** [trust](SPEC.md#persistent-service-and-trust). Each Mac makes its own key where it will be used; no
+private key is copied, exported or shared with a test. Create a P-256 key in the login Keychain, not extractable,
+with a self-signed certificate under the label `com.signalbox.control.tls.identity`. Security.framework has no
+public call that creates a certificate: encode one fixed-shape X.509 certificate by hand and sign it with the
+key, rather than add a package. The Worker checks this certificate as its own anchor under the basic X.509
+policy, so it must be inside its validity dates on every later day: give it a long fixed life. The fingerprint
+both Macs compare is the lowercase hex SHA-256 of the certificate public key's external representation, exactly
+as `signalbox-worker` `Services/WorkerService/ControllerConnection.swift` computes it. Also create once, and keep
+in Application Support, the controller's installation and instance identifiers and a start counter that only
+rises (Core `ControllerIdentity`); `ObservationConfig` deliberately invents no machine identity, so this slice is
+its first owner. Creating is an explicit action, never automatic, and a second create changes nothing: a
+replaced key would silently unpin every paired Worker.
+
+**Tests** Swift Testing through S-01’s genuine harness; the Keychain sits behind an injected seam:
+- the encoded certificate parses, passes the basic policy as its own anchor, and yields the key's fingerprint;
+- create over an existing identity returns the same fingerprint and identifiers and writes nothing;
+- status with no identity is a concrete setup state, never a placeholder fingerprint;
+- identifiers survive a reload and the start counter never falls; an unreadable record is setup-needed, not new;
+- no key bytes reach a log, capture or exported file; en/es/de/fr/ja cover the identity row, setup and errors;
+- no test adds to or reads the login Keychain; real Keychain creation is observed only in Demonstrate.
+
+**Demonstrate** On the Studio run the app with `--link-identity create` twice, then `status`: each prints the
+same fingerprint and identifiers, and a native capture of the pairing panel shows that fingerprint. Record that
+no password or permission prompt appeared; if one does, stop and report it rather than answer it.
+
+**Out of scope** No listener and no network: S-20. No rotation or replacement of an identity, no certificate
+authority, and nothing copied to or from another Mac.
+
+### S-20 — A pairing request shows the Worker's code
+
+**Feature** F-03 — Persistent service and trusted workers, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/LinkListener.swift`, `LinkReplay.swift`, `PairingEndpoint.swift`;
+`Apps/Control/PairingView.swift`, `FixturePresentation.swift` (`--link-replay`); `Resources/Localizable.xcstrings`;
+the project file; `Tests/ControlServiceTests/LinkListenerTests.swift` and its test-bundle-only throwaway identity.
+
+**Context** [trust](SPEC.md#persistent-service-and-trust). The Worker's half is built and is the contract:
+`signalbox-worker` `docs/INSTALLATION.md`, endpoint contract, as amended by `signalbox-worker:S-15`. A message
+is a 4-byte big-endian length then JSON; a hello over 4096 bytes is refused. Over TLS 1.3 with its client
+certificate the Worker sends `{version: 1, lane, nonce, worker: {machine: {installationID}, instanceID}}`, lane
+`enrollment`, `control` or `bulk`, nonce 32 bytes. Reply `{version: 1, controller, workerNonce, controllerNonce}`:
+S-19's identity, the nonce echoed, 32 fresh random bytes — exactly these keys in Foundation's default JSON
+coding, because the Worker re-encodes the reply and refuses any difference. The code on both screens is the
+first four bytes of SHA-256 over workerNonce, controllerNonce, then the UTF-8 lowercase hex controller
+fingerprint, as eight uppercase hex characters. Check the peer certificate as its own anchor and fingerprint it
+by S-19's rule. Only `enrollment` is answered here: it records a pending request, grants nothing, and lapses
+with the Worker's 120-second window. Trap: `requestApproval` returns an existing record unchanged — replace a
+stale pending record, never an approved or revoked one. Listener shape: `signalbox-worker` `PairingTests.swift`
+`LoopbackTLSFixture`. The shipping app carries no test key: tests import a throwaway identity into memory; the
+replay uses the Studio's own S-19 identity for both ends on loopback.
+
+**Tests** Swift Testing through S-01’s genuine harness, over loopback TLS on an ephemeral port:
+- a valid enrollment hello gets the reply and a pending row whose code equals one the test computes itself;
+- no client certificate, TLS 1.2, wrong version, unknown lane, unnamed Worker or oversized hello: typed reason, no row;
+- `control` and `bulk` hellos are refused for every peer; the reply's start counter exceeds the previous start;
+- a repeat request replaces the pending record; one from an approved or revoked Worker changes nothing; the
+  pending row lapses by the injected clock; en/es/de/fr/ja cover the row, code label, lapse and refusals.
+
+**Demonstrate** `--link-replay`, a permanent seam beside `--pairing-replay`, starts the listener on loopback,
+dials it as a stand-in Worker and captures a pending row carrying the code the stand-in logs, labelled a replay.
+
+**Out of scope** Approval is S-21; the other lanes and readiness S-22; the long-running listener in the live app
+S-23. No discovery, no listener without TLS, and no port opened unless asked.
+
+### S-21 — Only the Worker's code approves it
+
+**Feature** F-03 — Persistent service and trusted workers, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/PairingEndpoint.swift`, `LinkReplay.swift`; `Apps/Control/PairingView.swift`,
+`FixturePresentation.swift` (`--pairing approve|revoke`, `--pairing-store`); `Resources/Localizable.xcstrings`;
+the project file; `Tests/ControlServiceTests/PairingTests.swift`, `PairingApprovalTests.swift`.
+
+**Context** [trust](SPEC.md#persistent-service-and-trust); `signalbox-core` `docs/ARCHITECTURE.md`, Worker
+enrolment: matching verification information on both Macs and an explicit approval. Nobody sits at the Studio's
+screen, so an Approve button could be pressed blind. Approval here takes the eight characters as input: a person
+reads them from the Worker's screen and the Studio approves only when they equal the code it derived itself.
+The code is a comparison aid, not a secret — the Studio's own captures show it — so the rule that it comes from
+the Worker's screen and is never read back from the Studio is procedural: state it in the field label and the
+command's help. Approval must work from a second process, because the listener lives inside the running app
+(S-23): keep the pending request, its code and lapse time in the pairing store file; have `--pairing approve
+<worker name> --code <code>` reload, compare and save under a file lock with an atomic replace; have the
+listener reload before each trust decision. Three wrong codes end a request. Change one landed rule: SPEC makes
+the *request* short-lived and the identity pinned until revoked, and the Worker keeps its pin without expiry,
+yet `PairingPolicy.approvalLifetime` drops an approved Worker after 600 seconds. An approved record now lasts
+until revoked; only an unapproved request lapses. Amend S-07's expiry assertions and keep its other cases.
+
+**Tests** Swift Testing through S-01’s genuine harness; use its injected clock and store seams:
+- the matching code approves; a wrong, empty, lapsed or already-used code approves nothing and names why;
+- case and spacing in the typed code do not matter; the third wrong code ends the request;
+- an approved Worker still establishes a session past the old 600-second limit; a revoked one never does;
+- approve and revoke through a second store instance reach the first without losing a record written between;
+- an unreadable or half-written store refuses every peer and never reads as empty; en/es/de/fr/ja cover the
+  code field, approved, mismatch, lapse and revoke, and the command names the Worker it approved.
+
+**Demonstrate** Run `--link-replay` with `--pairing-store` naming a scratch file; from a second process approve
+with a wrong code (the next capture still reads pending), then with the code the stand-in logged (approved).
+
+**Out of scope** Lanes and readiness are S-22; live composition S-23. No approval without a code, no automatic
+approval, no remembered code, no approval lifetime setting.
+
+### S-22 — A paired Worker's own report backs its card
+
+**Feature** F-03 — Persistent service and trusted workers, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/LinkSession.swift`, `LinkListener.swift`, `LinkReplay.swift`,
+`WorkerRegistry.swift`; `Apps/Control/WorkerCard.swift`, `FixturePresentation.swift`;
+`Resources/Localizable.xcstrings`; the project file; `Tests/ControlServiceTests/LinkSessionTests.swift`.
+
+**Context** [trust](SPEC.md#persistent-service-and-trust), [dispatch](SPEC.md#artifacts-and-dispatch). Once
+approved, the Worker redials every five seconds and opens `control` then `bulk`, each with a hello. It requires
+both replies to name one controller identity, start counter included, and drops the link when nothing arrives on
+`control` for 30 seconds. Answer both lanes only for an approved Worker whose certificate fingerprint and named
+identity match its record; send a Core heartbeat frame on `control` every 10 seconds; hold `bulk` open and
+idle. Pass each inbound frame through `PairingEndpoint.receive`, then hand readiness snapshots to
+`WorkerRegistry.ingest`, which requires the snapshot's source machine to equal the hello's
+(`signalbox-worker:S-15` guarantees it). A controller may send only `heartbeat`, `requestSnapshot`,
+`readinessContext` and `admissionRequest`; send the first two. Do not send `readinessContext`: Core forbids a
+synthesized environment and no real product's environment exists before S-12, so a correctly linked Worker says
+its requirements are unknown, and that is the truthful first card. Two known limits stay visible: ISSUES.md
+B-03 (the replay budget fills within half a day of reports) and lease observation unavailable on that Mac.
+
+**Tests** Swift Testing through S-01’s genuine harness, over loopback TLS with the injected clocks:
+- an approved Worker's report appears as its card with the blockers, power, capabilities and age it sent;
+- `control` and `bulk` from an unknown, pending, revoked or wrong-key peer, or naming a Worker other than the
+  key's record, close before any frame is read;
+- a report naming another machine changes no card; a replayed request and a controller-only operation are refused;
+- heartbeats leave at the interval; both lane replies carry one identical controller identity;
+- a dropped link turns the card stale then unavailable with its last report and age; revoking closes both lanes;
+- en/es/de/fr/ja cover linked, link lost, and the requirements-not-sent wording.
+
+**Demonstrate** `--link-replay` takes the stand-in through request, approval, both lanes and two real-shaped
+reports; the capture shows a second machine card reading setup needed with those reasons, labelled a replay.
+
+**Out of scope** No work, artifact or admission message, and no readiness requirements (owed with the S-12
+pilot). S-15 owns general freshness reconciliation; S-23 composes this into the live app.
+
+### S-23 — The live overview shows a linked Worker
+
+**Feature** F-03 — Persistent service and trusted workers, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/ServiceMain.swift`, `XPCBoundary.swift`; `Apps/Control/ControlApp.swift`,
+`ServiceConnection.swift`, `StudioCard.swift`, `FixturePresentation.swift` (`--link live`, `--link-port`,
+`--link-state`, `--link-standin`); `Resources/Localizable.xcstrings`; `scripts/run-link.sh`;
+`docs/NATIVE-FOUNDATION.md`; the project file; `Tests/ControlServiceTests/LinkCompositionTests.swift`.
+
+**Context** [persistent service](SPEC.md#persistent-service-and-trust). `ServiceSnapshot` carries no pairing or
+Worker content and the live window draws only the Studio card. Add pending requests and paired Workers to the
+snapshot, raise its revision when either changes, and draw them live with the S-08 card. Run the listener in
+the app's in-process service host for now: it is the same object the installed background service would run, a
+readiness-only link owns no work that quitting could orphan, and the installed route still lacks its embedding,
+registration and signing check, all owed to S-18. Say on screen that the link ends when Control quits; S-18
+removes that note. `--link live` opens no port without S-19's identity; the port defaults to 4433 and binds only
+when the flag is given. `scripts/run-control.sh` holds the UI gate and a build-lease slot for the life of the
+process, which would block every other session while a link is up: add `scripts/run-link.sh`, which builds
+inside the lease, releases it, then launches holding neither. Nobody watches the Studio's screen, so write the
+link state as JSON to `--link-state <absolute path>`, replaced atomically on every change, and render captures
+from it. The real pairing store file and controller record are first composed here.
+
+**Tests** Swift Testing through S-01’s genuine harness; use its injected seams:
+- a pending request and a paired Worker each enter the service snapshot and raise its revision for a client
+  attached earlier; the XPC coding round-trips the new fields and still decodes a snapshot without them;
+- the export equals the snapshot's link content, holds public values only, and is absent without the flag;
+- no identity means a setup state and no open port; a port in use is a concrete card state, not a crash;
+- after a restart a stored pairing reads not connected; `run-link.sh` holds no UI gate or lease after launch;
+- en/es/de/fr/ja cover the link row, the ends-when-Control-quits note and port/setup errors.
+
+**Demonstrate** Run `scripts/run-link.sh` with `--link-standin` and a scratch pairing store: the export and a
+capture list the Studio and a paired stand-in with its reasons, while the lease and UI gate stay free. The
+attended MacBook attempt uses the same launcher with the real store and is F-03 acceptance evidence, not this slice.
+
+**Out of scope** The installed background service, its signing check and logout survival are S-18; readiness
+requirements S-12. No discovery, and no firewall or system setting is changed.
 
 ---
 

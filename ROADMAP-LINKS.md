@@ -42,9 +42,16 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       "slices": [
         "S-06",
         "S-07",
-        "S-08"
+        "S-08",
+        "S-19",
+        "S-20",
+        "S-21",
+        "S-22",
+        "S-23"
       ],
-      "remaining": [],
+      "remaining": [
+        "Send the Studio's readiness requirements to a paired Worker so its card can read ready; needs a real product's environment, first available at the S-12 pilot"
+      ],
       "acceptance": {
         "state": "pending",
         "evidence": "Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness."

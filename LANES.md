@@ -5,13 +5,16 @@ Every one of the eleven v1.0.0 roadmap features has its complete slice set in
 Lanes assign ownership, not new scope or permission to skip dependencies. S-01 supplies the
 native foundation; the other seventeen slices remain planned. The existing briefs and completion criteria are unchanged.
 
+Five first-link slices, S-19 to S-23, were added on 2026-12-08 under F-03 and are taken ahead of the other open
+slices. F-03 is now the one feature with unsliced construction, named in the coverage table below.
+
 ## Assignment and readiness
 
 | Lane | Slices | Responsibility and handoff |
 |---|---|---|
-| CONTROL-INTEGRATION | S-01, S-06, S-12, S-18 | Native foundation, service wiring, real unit/gate pilot and final signed rollout; serial shared-file owner throughout |
+| CONTROL-INTEGRATION | S-01, S-06, S-12, S-18, S-23 | Native foundation, service wiring, live link composition, real unit/gate pilot and final signed rollout; serial shared-file owner throughout |
 | CONTROL-OBSERVATION | S-02, S-03, S-04, S-05, S-15 | Pure local observation, batch identity, pools/queues/devices and live reconciliation |
-| CONTROL-COORDINATION | S-07, S-08, S-09, S-10, S-11, S-13, S-14 | Pairing, readiness, exact products, dispatch, evidence, fencing and phase-two UI eligibility |
+| CONTROL-COORDINATION | S-07, S-08, S-09, S-10, S-11, S-13, S-14, S-19, S-20, S-21, S-22 | Pairing, readiness, exact products, dispatch, evidence, fencing, phase-two UI eligibility, and the link identity, listener, code approval and readiness transport |
 | CONTROL-PRESENTATION | S-16, S-17 | Queue-to-proof navigation, native refinement and consolidated first-look evidence |
 
 One active worker per lane, each item in its own owned worktree/branch. The lane order does
@@ -28,9 +31,9 @@ Read each selected brief's **Owns** as well: a lane cannot widen that slice's sc
 | Owner | Exclusive paths |
 |---|---|
 | CONTROL-INTEGRATION — common files | `SignalboxControl.xcodeproj/**`; target membership, signing/entitlements and LaunchAgent configuration; app/service entry and composition files; `Resources/**` including every shared string catalog; `test/run.sh`, `scripts/**`; dependency pins; shared fixture clock/root/process/transport/executor seams, capture registry and common test support |
-| CONTROL-INTEGRATION — named scope | `Services/ControlService/ServiceMain.swift`, `XPCBoundary.swift`; `Apps/Control/ServiceConnection.swift`; `Tests/SignalboxControlTests/FixtureTests.swift`, `Tests/ControlServiceTests/LifecycleTests.swift`, `PilotPolicyTests.swift`, `RolloutPolicyTests.swift`; `Services/ControlService/RemoteOptInPolicy.swift`; shared `docs/ACCEPTANCE.md`, `docs/INSTALLATION.md`, `docs/VISUAL-REVIEW.md` |
+| CONTROL-INTEGRATION — named scope | `Services/ControlService/ServiceMain.swift`, `XPCBoundary.swift`; `Apps/Control/ServiceConnection.swift`; `Tests/SignalboxControlTests/FixtureTests.swift`, `Tests/ControlServiceTests/LifecycleTests.swift`, `LinkCompositionTests.swift`, `PilotPolicyTests.swift`, `RolloutPolicyTests.swift`; `Services/ControlService/RemoteOptInPolicy.swift`; shared `docs/ACCEPTANCE.md`, `docs/INSTALLATION.md`, `docs/VISUAL-REVIEW.md` |
 | CONTROL-OBSERVATION | `Services/ControlService/ObservationClient.swift`, `IdentityJoin.swift`, `DeviceInventory.swift`, `EventJournal.swift`, `Reconciliation.swift`; `Apps/Control/StudioModel.swift`, `JobIdentityView.swift`, `ResourceRows.swift`, `QueuesView.swift`, `PhysicalDeviceRows.swift`; named `Tests/SignalboxControlTests/ObservationTests.swift`, `JobIdentityTests.swift`, `QueueProjectionTests.swift`, `PhysicalDeviceTests.swift`, `FreshnessTests.swift` |
-| CONTROL-COORDINATION | `Services/ControlService/PairingEndpoint.swift`, `WorkerRegistry.swift`, `ArtifactSender.swift`, `PartitionDispatch.swift`, `ResultCollector.swift`, `AttemptJournal.swift`, `Recovery.swift`, `UIEligibility.swift`; `Apps/Control/PairingView.swift`, `WorkerCard.swift`, `TransferDetail.swift`, `PartitionRows.swift`, `GateDetail.swift`, `ResourceWaitDetail.swift`; named `Tests/ControlServiceTests/PairingTests.swift`, `ArtifactSenderTests.swift`, `DispatchTests.swift`, `GateEvidenceTests.swift`, `RecoveryTests.swift`, `UIEligibilityTests.swift`; `Tests/SignalboxControlTests/WorkerReadinessTests.swift` |
+| CONTROL-COORDINATION | `Services/ControlService/PairingEndpoint.swift`, `WorkerRegistry.swift`, `ArtifactSender.swift`, `PartitionDispatch.swift`, `ResultCollector.swift`, `AttemptJournal.swift`, `Recovery.swift`, `UIEligibility.swift`, `LinkIdentity.swift`, `LinkListener.swift`, `LinkSession.swift`, `LinkReplay.swift`; `Apps/Control/PairingView.swift`, `WorkerCard.swift`, `TransferDetail.swift`, `PartitionRows.swift`, `GateDetail.swift`, `ResourceWaitDetail.swift`; named `Tests/ControlServiceTests/PairingTests.swift`, `ArtifactSenderTests.swift`, `DispatchTests.swift`, `GateEvidenceTests.swift`, `RecoveryTests.swift`, `UIEligibilityTests.swift`, `LinkIdentityTests.swift`, `LinkListenerTests.swift`, `PairingApprovalTests.swift`, `LinkSessionTests.swift`; `Tests/SignalboxControlTests/WorkerReadinessTests.swift` |
 | CONTROL-PRESENTATION | `Apps/Control/InspectorView.swift`, `ActivityView.swift`; `Tests/SignalboxControlTests/NavigationTests.swift`; `Tests/ControlCaptureTests/**`; native leaf-view refinements transferred after S-16 as described below |
 
 Every path not explicitly allocated above defaults to CONTROL-INTEGRATION, including new
@@ -72,6 +75,10 @@ until review integration finishes. Common string/capture-fixture additions remai
 CONTROL-INTEGRATION requests. If disjoint paths or stable interfaces cannot be demonstrated,
 run serially. A lane name alone is never concurrency evidence.
 
+S-19 to S-23 run serially, in ID order: each one edits the launch-argument parser, the string catalog and the
+project file, which are integration-owned, so every one of them carries an integration handoff. S-20 also waits
+for the landed `signalbox-worker:S-15` hello. None may overlap another slice that touches `PairingEndpoint.swift`.
+
 ## Tracking and evidence exception
 
 A slice worker must update its own completion row/archive and reconcile its affected
@@ -89,7 +96,7 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 |---|---|---|---|
 | F-01 — Truthful native local overview | S-01, S-02, S-03 | none | pending |
 | F-02 — Every pool, queue and attached device | S-04, S-05 | none | pending |
-| F-03 — Persistent service and trusted workers | S-06, S-07, S-08 | none | pending |
+| F-03 — Persistent service and trusted workers | S-06, S-07, S-08, S-19, S-20, S-21, S-22, S-23 | Sending the Studio's readiness requirements to a paired Worker; it needs a real product's environment, first available at the S-12 pilot | pending |
 | F-04 — Exact products and unit partition dispatch | S-09, S-10, S-12 | none | pending |
 | F-05 — Studio-only whole-gate authority | S-11, S-12 | none | pending |
 | F-06 — Fenced recovery and safe draining | S-13 | none | pending |
