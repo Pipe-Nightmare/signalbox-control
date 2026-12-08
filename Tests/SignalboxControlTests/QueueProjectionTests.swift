@@ -492,7 +492,7 @@ private func write(_ text: String, to url: URL) throws {
         #expect(!ProcessExecutor.permits(queueArguments + ["--lease-root", "/l"], script: adapter))
         #expect(!ProcessExecutor.permits(poolArguments + ["--mode", "worker"], script: adapter))
         #expect(!ProcessExecutor.permits(queueArguments + ["--queue-items"], script: adapter))
-        for mode in ["devices", "worker", "status", "prune", "acquire", "release"] {
+        for mode in ["worker", "status", "prune", "acquire", "release"] {
             #expect(!ProcessExecutor.permits(["-B", adapter.path, "--mode", mode], script: adapter), Comment(rawValue: mode))
         }
         #expect(!ProcessExecutor.permits(poolArguments, script: URL(fileURLWithPath: "/other.py")))

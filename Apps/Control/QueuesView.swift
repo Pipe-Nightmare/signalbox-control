@@ -368,6 +368,7 @@ extension CardContent {
         var content = self
         content.destination = destination ?? .automatic
         if content.destination == .overview && content.resources == nil { content.resources = .notObserved }
+        if content.destination == .overview && content.devices == nil { content.devices = .notObserved }
         if content.destination == .queues && content.queues == nil { content.queues = .notObserved }
         return content
     }

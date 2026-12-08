@@ -207,19 +207,25 @@ struct ProcessExecutor: PresentationExecutor {
     var timeout: TimeInterval = 15
     var outputLimit = 4 * 1024 * 1024
     private static let python = URL(fileURLWithPath: "/usr/bin/python3")
-    /// The three read-only reports this client may ask for, each with its own flags and no others.
+    /// The four read-only reports this client may ask for, each with its own flags and no others.
     /// The mode is named once, first: a later flag can never change which report runs.
     private static let flags: [String: Set<String>] = [
         "studio": ["--now", "--lease-root", "--config", "--queues", "--machine-id", "--boot-id", "--run-metadata"],
         "pools": ["--now", "--lease-root", "--ui-gate-root", "--config", "--machine-id", "--boot-id"],
         "queues": ["--now", "--queue-owners", "--queue-history", "--queue-items", "--machine-id", "--boot-id"],
+        "devices": ["--now", "--device-root", "--config", "--device-inventory", "--machine-id", "--boot-id"],
     ]
+    /// Flags that take no value. `--device-probe` lists this Mac's own device registry and sends
+    /// nothing to a device. The lock probe, which does message the device, is not here and is refused.
+    private static let switches: [String: Set<String>] = ["devices": ["--device-probe"]]
 
     static func permits(_ arguments: [String], script: URL) -> Bool {
         guard arguments.count >= 4, arguments[0] == "-B", arguments[1] == script.path,
               arguments[2] == "--mode", let flags = flags[arguments[3]] else { return false }
+        let valueless = Self.switches[arguments[3]] ?? []
         var index = 4
         while index < arguments.count {
+            if valueless.contains(arguments[index]) { index += 1; continue }
             guard flags.contains(arguments[index]), index + 1 < arguments.count else { return false }
             index += 2
         }

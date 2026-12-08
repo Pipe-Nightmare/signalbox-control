@@ -1,0 +1,328 @@
+{
+ "api": "physical-device-snapshot-v1",
+ "authority": {
+  "admission": false,
+  "automatic_destination": false,
+  "ready": false,
+  "simulator_capacity": false
+ },
+ "capabilities": {
+  "admission": false,
+  "device_claims": true,
+  "exact_batch_correlation": false,
+  "inventory": true,
+  "lock_state": false,
+  "physical_devices": true,
+  "ready": false,
+  "remote_devices": false,
+  "waiting_tickets": true
+ },
+ "claims": {
+  "holder_count": 1,
+  "source": {
+   "modified_at": 1796762861.4509714,
+   "path": "/fixture/blocked/state.json",
+   "reason": null,
+   "sha256": "6f6f941ba8946686cc9a127b22ba51837cf3b84f10f978bfee1fb9288e525a4f",
+   "status": "available"
+  },
+  "state": "available",
+  "ticket_count": 2,
+  "ticket_sequence": 10
+ },
+ "configuration": {
+  "aliases": [
+   {
+    "alias": "bench-ipad",
+    "udid": "00008FA1-000A0000C0DE0001"
+   },
+   {
+    "alias": "bench-phone",
+    "udid": "00008FA1-000A0000C0DE0002"
+   },
+   {
+    "alias": "old-phone",
+    "udid": "00008FA1-000A0000C0DE0004"
+   },
+   {
+    "alias": "pocket-phone",
+    "udid": "00008FA1-000A0000C0DE0002"
+   },
+   {
+    "alias": "spare-ipad",
+    "udid": "00008FA1-000A0000C0DE0003"
+   }
+  ],
+  "rejected": [],
+  "source": {
+   "modified_at": 1796762860.1380835,
+   "path": "/fixture/build-lease.conf",
+   "reason": null,
+   "sha256": "8615390a0b1a6f01c50ea53d9e24efb6ed1252ba4fd791f365e868cffa051995",
+   "status": "available"
+  }
+ },
+ "devices": [
+  {
+   "aliases": [
+    "bench-ipad"
+   ],
+   "claim": {
+    "holder": {
+     "age_seconds": 540.0,
+     "correlation": "unknown",
+     "identity": {
+      "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+      "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+      "pid": 74994,
+      "process_start": "Tue Dec 8 20:47:40 2026",
+      "provenance": "supplied"
+     },
+     "label": "verify-app.sh orchard-ios --device bench-ipad",
+     "liveness": "live",
+     "reason": null,
+     "recorded_at": 1796762321,
+     "state": "held",
+     "work_items": null
+    },
+    "state": "held"
+   },
+   "configured": true,
+   "device": {
+    "connection_state": "connected",
+    "developer_mode": "enabled",
+    "lock_state": "unknown",
+    "model": "iPad Pro 11-inch (M4)",
+    "name": "Bench iPad",
+    "os_version": "19.1",
+    "pairing_state": "paired",
+    "transport": "wired"
+   },
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0001",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "attached",
+   "udid": "00008FA1-000A0000C0DE0001",
+   "waiting": [
+    {
+     "age_seconds": 300.0,
+     "correlation": "unknown",
+     "identity": {
+      "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+      "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+      "pid": 74996,
+      "process_start": "Tue Dec 8 20:47:40 2026",
+      "provenance": "supplied"
+     },
+     "label": "verify-app.sh harbour-ios --device bench-ipad",
+     "liveness": "live",
+     "order": 7,
+     "position": 1,
+     "reason": null,
+     "recorded_at": 1796762561,
+     "state": "waiting",
+     "work_items": null
+    },
+    {
+     "age_seconds": 45.0,
+     "correlation": "unknown",
+     "identity": {
+      "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+      "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+      "pid": 74999,
+      "process_start": "Tue Dec 8 20:47:40 2026",
+      "provenance": "supplied"
+     },
+     "label": "verify-app.sh lantern-ios --only LanternUITests",
+     "liveness": "live",
+     "order": 9,
+     "position": 2,
+     "reason": null,
+     "recorded_at": 1796762816,
+     "state": "waiting",
+     "work_items": null
+    }
+   ],
+   "waiting_state": "waiting"
+  },
+  {
+   "aliases": [
+    "bench-phone",
+    "pocket-phone"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "idle"
+   },
+   "configured": true,
+   "device": {
+    "connection_state": "connected",
+    "developer_mode": "enabled",
+    "lock_state": "unknown",
+    "model": "iPhone 16",
+    "name": "Bench iPhone",
+    "os_version": "19.1",
+    "pairing_state": "paired",
+    "transport": "localNetwork"
+   },
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0002",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "attached",
+   "udid": "00008FA1-000A0000C0DE0002",
+   "waiting": [],
+   "waiting_state": "idle"
+  },
+  {
+   "aliases": [
+    "spare-ipad"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "idle"
+   },
+   "configured": true,
+   "device": null,
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0003",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "missing",
+   "udid": "00008FA1-000A0000C0DE0003",
+   "waiting": [],
+   "waiting_state": "idle"
+  },
+  {
+   "aliases": [
+    "old-phone"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "idle"
+   },
+   "configured": true,
+   "device": {
+    "connection_state": "disconnected",
+    "developer_mode": "enabled",
+    "lock_state": "unknown",
+    "model": "iPhone 13",
+    "name": "Old iPhone",
+    "os_version": "19.1",
+    "pairing_state": "paired",
+    "transport": null
+   },
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0004",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "unavailable",
+   "udid": "00008FA1-000A0000C0DE0004",
+   "waiting": [],
+   "waiting_state": "idle"
+  }
+ ],
+ "inventory": {
+  "age_seconds": 4.0,
+  "freshness": "fresh",
+  "max_age_seconds": 60,
+  "observed_at": 1796762857,
+  "physical_listed": 3,
+  "record": {
+   "api": "physical-device-inventory-v1",
+   "devices": {
+    "00008FA1-000A0000C0DE0001": {
+     "connection_state": "connected",
+     "developer_mode": "enabled",
+     "lock_state": "unknown",
+     "model": "iPad Pro 11-inch (M4)",
+     "name": "Bench iPad",
+     "os_version": "19.1",
+     "pairing_state": "paired",
+     "transport": "wired",
+     "udid": "00008FA1-000A0000C0DE0001"
+    },
+    "00008FA1-000A0000C0DE0002": {
+     "connection_state": "connected",
+     "developer_mode": "enabled",
+     "lock_state": "unknown",
+     "model": "iPhone 16",
+     "name": "Bench iPhone",
+     "os_version": "19.1",
+     "pairing_state": "paired",
+     "transport": "localNetwork",
+     "udid": "00008FA1-000A0000C0DE0002"
+    },
+    "00008FA1-000A0000C0DE0004": {
+     "connection_state": "disconnected",
+     "developer_mode": "enabled",
+     "lock_state": "unknown",
+     "model": "iPhone 13",
+     "name": "Old iPhone",
+     "os_version": "19.1",
+     "pairing_state": "paired",
+     "transport": null,
+     "udid": "00008FA1-000A0000C0DE0004"
+    }
+   },
+   "kind": "physical_device_inventory",
+   "list_source": {
+    "reason": null,
+    "sha256": "f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7f1c7",
+    "status": "available"
+   },
+   "lock_probe": false,
+   "observed_at": 1796762857,
+   "provider": "fixture device list",
+   "schema_version": 1
+  },
+  "source": {
+   "modified_at": 1796762861.4517581,
+   "path": "/fixture/list.json",
+   "provider": "cached inventory file",
+   "reason": null,
+   "sha256": "a7b0b44fbe17e3eb87f945546f7e389971eeed9048ea9ee8a89ea35cfedf4629",
+   "status": "available"
+  }
+ },
+ "kind": "physical_device_observation",
+ "machine": {
+  "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+  "identity_provenance": "supplied",
+  "installation_id": "5a1d0c0e-0000-4000-8000-000000000005"
+ },
+ "observed_at": 1796762861.0,
+ "process_source": {
+  "reason": null,
+  "status": "available"
+ },
+ "producer": {
+  "api": "physical-device-snapshot-v1",
+  "device_rules": {
+   "functions": [
+    "physical_alias",
+    "physical_lookup",
+    "physical_preflight"
+   ],
+   "path": "scripts/verify-app.sh",
+   "sha256": "f4ce2b9d5510aafb1015e41f09a1de282b43957e488de1389f8a13525703fe9f"
+  },
+  "lease_owner": {
+   "class": "Devices",
+   "path": "scripts/simulator-lease.py",
+   "sha256": "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2"
+  },
+  "sha256": "54cb3c6f4944008edd97ba279a9e87630850ab7b70c40ef8c8719da2f4bdfa0f"
+ },
+ "schema_version": 1,
+ "sequence": null
+}

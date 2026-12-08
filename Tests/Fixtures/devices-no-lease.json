@@ -1,0 +1,196 @@
+{
+ "api": "physical-device-snapshot-v1",
+ "authority": {
+  "admission": false,
+  "automatic_destination": false,
+  "ready": false,
+  "simulator_capacity": false
+ },
+ "capabilities": {
+  "admission": false,
+  "device_claims": true,
+  "exact_batch_correlation": false,
+  "inventory": false,
+  "lock_state": false,
+  "physical_devices": true,
+  "ready": false,
+  "remote_devices": false,
+  "waiting_tickets": true
+ },
+ "claims": {
+  "holder_count": null,
+  "source": {
+   "modified_at": null,
+   "path": "/fixture/absent-lease/state.json",
+   "reason": "device lease state does not exist; its owner creates it at the first admission",
+   "sha256": null,
+   "status": "missing"
+  },
+  "state": "unknown",
+  "ticket_count": null,
+  "ticket_sequence": null
+ },
+ "configuration": {
+  "aliases": [
+   {
+    "alias": "bench-ipad",
+    "udid": "00008FA1-000A0000C0DE0001"
+   },
+   {
+    "alias": "bench-phone",
+    "udid": "00008FA1-000A0000C0DE0002"
+   },
+   {
+    "alias": "old-phone",
+    "udid": "00008FA1-000A0000C0DE0004"
+   },
+   {
+    "alias": "pocket-phone",
+    "udid": "00008FA1-000A0000C0DE0002"
+   },
+   {
+    "alias": "spare-ipad",
+    "udid": "00008FA1-000A0000C0DE0003"
+   }
+  ],
+  "rejected": [],
+  "source": {
+   "modified_at": 1796762860.1380835,
+   "path": "/fixture/build-lease.conf",
+   "reason": null,
+   "sha256": "8615390a0b1a6f01c50ea53d9e24efb6ed1252ba4fd791f365e868cffa051995",
+   "status": "available"
+  }
+ },
+ "devices": [
+  {
+   "aliases": [
+    "bench-ipad"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "unknown"
+   },
+   "configured": true,
+   "device": null,
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0001",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "unknown",
+   "udid": "00008FA1-000A0000C0DE0001",
+   "waiting": [],
+   "waiting_state": "unknown"
+  },
+  {
+   "aliases": [
+    "bench-phone",
+    "pocket-phone"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "unknown"
+   },
+   "configured": true,
+   "device": null,
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0002",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "unknown",
+   "udid": "00008FA1-000A0000C0DE0002",
+   "waiting": [],
+   "waiting_state": "unknown"
+  },
+  {
+   "aliases": [
+    "spare-ipad"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "unknown"
+   },
+   "configured": true,
+   "device": null,
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0003",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "unknown",
+   "udid": "00008FA1-000A0000C0DE0003",
+   "waiting": [],
+   "waiting_state": "unknown"
+  },
+  {
+   "aliases": [
+    "old-phone"
+   ],
+   "claim": {
+    "holder": null,
+    "state": "unknown"
+   },
+   "configured": true,
+   "device": null,
+   "identity": {
+    "id": "00008FA1-000A0000C0DE0004",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+    "pool": "physical_device"
+   },
+   "last_known": null,
+   "state": "unknown",
+   "udid": "00008FA1-000A0000C0DE0004",
+   "waiting": [],
+   "waiting_state": "unknown"
+  }
+ ],
+ "inventory": {
+  "age_seconds": null,
+  "freshness": null,
+  "max_age_seconds": 60,
+  "observed_at": null,
+  "physical_listed": null,
+  "record": null,
+  "source": {
+   "provider": null,
+   "reason": "no inventory was supplied; attachment is unknown",
+   "status": "not_supplied"
+  }
+ },
+ "kind": "physical_device_observation",
+ "machine": {
+  "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+  "identity_provenance": "supplied",
+  "installation_id": "5a1d0c0e-0000-4000-8000-000000000005"
+ },
+ "observed_at": 1796762861.0,
+ "process_source": {
+  "reason": null,
+  "status": "available"
+ },
+ "producer": {
+  "api": "physical-device-snapshot-v1",
+  "device_rules": {
+   "functions": [
+    "physical_alias",
+    "physical_lookup",
+    "physical_preflight"
+   ],
+   "path": "scripts/verify-app.sh",
+   "sha256": "f4ce2b9d5510aafb1015e41f09a1de282b43957e488de1389f8a13525703fe9f"
+  },
+  "lease_owner": {
+   "class": "Devices",
+   "path": "scripts/simulator-lease.py",
+   "sha256": "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2"
+  },
+  "sha256": "54cb3c6f4944008edd97ba279a9e87630850ab7b70c40ef8c8719da2f4bdfa0f"
+ },
+ "schema_version": 1,
+ "sequence": null
+}

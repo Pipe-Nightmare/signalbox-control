@@ -73,6 +73,10 @@ struct ObserveOptions: Equatable {
     /// Injects one pool report file, or one queue report file, in place of running that report.
     var poolsSnapshot: URL?
     var queuesSnapshot: URL?
+    /// Where the device lease's record is, when not its owner's default.
+    var deviceRoot: URL?
+    /// Injects one device report file in place of running that report.
+    var devicesSnapshot: URL?
 
     func configuration() -> ObservationConfig {
         var result = ObservationConfig(adapter: adapter ?? ObservationConfig.defaultAdapter,
@@ -117,7 +121,7 @@ struct PreviewOptions: Equatable {
     var linkReports = false
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
-    enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
+    enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json" }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`: changes one
     /// Worker in the pairing store file, prints the outcome and opens no window. The code is what a
     /// person read from the Worker's screen; it is never taken from this Mac.
@@ -285,6 +289,10 @@ struct PreviewOptions: Equatable {
                 observe = observe ?? ObserveOptions(); observe?.poolsSnapshot = try absolute(value)
             case "--queues-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.queuesSnapshot = try absolute(value)
+            case "--device-root":
+                observe = observe ?? ObserveOptions(); observe?.deviceRoot = try absolute(value)
+            case "--devices-snapshot":
+                observe = observe ?? ObserveOptions(); observe?.devicesSnapshot = try absolute(value)
             case "--destination":
                 guard let parsed = Destination(rawValue: value), Destination.offered.contains(parsed) else { throw PreviewError.invalidArguments }
                 destination = parsed
@@ -305,6 +313,10 @@ struct PreviewOptions: Equatable {
         if destination != nil && observe == nil && !service { throw PreviewError.invalidArguments }
         // An injected queue report stands in for the queue report: descriptors beside it would never be read.
         if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
+        // An injected device report stands in for the device report: a lease root beside it would never be read.
+        if observe?.devicesSnapshot != nil && observe?.deviceRoot != nil { throw PreviewError.invalidArguments }
+        // The device export is the live window's device rows: it needs an observed source or the service, and no link state file.
+        if format == .devicesJSON && ((observe == nil && !service) || linkState != nil || linkLive) { throw PreviewError.invalidArguments }
         // A registered service and an isolated one are different sources; never combine them.
         if service && (observe != nil || fixtureGiven) { throw PreviewError.invalidArguments }
         // The inspector only exists for a live source; a fixture has no job identities to export.

@@ -63,8 +63,11 @@
 		5A1D0C0E1B2C3D4E5F610126 /* LinkCompositionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610125 /* LinkCompositionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610128 /* ResourceObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */; };
 		5A1D0C0E1B2C3D4E5F61012A /* ResourceRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */; };
+		5A1D0C0E1B2C3D4E5F610130 /* DeviceInventory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012F /* DeviceInventory.swift */; };
+		5A1D0C0E1B2C3D4E5F610132 /* PhysicalDeviceRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */; };
 		5A1D0C0E1B2C3D4E5F61012C /* QueuesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -134,8 +137,11 @@
 		5A1D0C0E1B2C3D4E5F610125 /* LinkCompositionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkCompositionTests.swift; path = Tests/ControlServiceTests/LinkCompositionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ResourceObservation.swift; path = Services/ControlService/ResourceObservation.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ResourceRows.swift; path = Apps/Control/ResourceRows.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61012F /* DeviceInventory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DeviceInventory.swift; path = Services/ControlService/DeviceInventory.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceRows.swift; path = Apps/Control/PhysicalDeviceRows.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueuesView.swift; path = Apps/Control/QueuesView.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueueProjectionTests.swift; path = Tests/SignalboxControlTests/QueueProjectionTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceTests.swift; path = Tests/SignalboxControlTests/PhysicalDeviceTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -221,8 +227,11 @@
 				5A1D0C0E1B2C3D4E5F610125 /* LinkCompositionTests.swift */,
 				5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */,
 				5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */,
+				5A1D0C0E1B2C3D4E5F61012F /* DeviceInventory.swift */,
+				5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */,
 				5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */,
 				5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */,
+				5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
@@ -385,6 +394,8 @@
 				5A1D0C0E1B2C3D4E5F610106 /* GateDetail.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610128 /* ResourceObservation.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012A /* ResourceRows.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610130 /* DeviceInventory.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610132 /* PhysicalDeviceRows.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012C /* QueuesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -408,6 +419,7 @@
 				5A1D0C0E1B2C3D4E5F610124 /* LinkSessionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610126 /* LinkCompositionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

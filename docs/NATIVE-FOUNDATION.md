@@ -564,3 +564,42 @@ On this Mac today only Moon Cola's queue reads observed; YIELD's and the others'
 input state and not a defect here. A capture lists up to 14 branches across the queues and eight claims a pool, and says how many
 it left out; the window scrolls and lists all of them.
 Real paired-host use and Greg's first look remain pending.
+
+# Physical devices stay beneath their host — S-05
+The overview lists this Mac's physical devices directly beneath its host card: what each device is, whether it is attached, who
+holds it and who waits for it. It is read-only and comes from claude-config's pure device report, run by the same fixed-flag
+executor: `verification-fleet.py --mode devices` (`physical_device_observation`, `physical-device-snapshot-v1`). `ProcessExecutor`
+now permits four modes. `devices` takes `--now`, `--device-root`, `--config`, `--device-inventory`, `--machine-id`, `--boot-id` and
+the one valueless switch `--device-probe`; `--device-lock-probe` and every other flag are refused, and so is a second `--mode`.
+- Devices (`Apps/Control/PhysicalDeviceRows.swift`). `PhysicalDeviceContent` holds one row per configured device in the report's
+  order: its aliases, the report's own state word (`attached`, `locked`, `unavailable`, `missing`, `unknown`), Core's connection
+  and readiness words, what the device list says of it, its claim and its waiting tickets. The row's pool is the report's own
+  `physical_device`, scoped to the host the report names; it is no pool of `ResourceRowsContent` and adds to no count there.
+- Claim and waiters. A holder is the owner's own record: label verbatim, age, process, and Core's lease word, `occupied` only for a
+  held device whose holder the owner calls live, `available` only for an idle device with no holder in a report just read, and
+  `unknown` for anything else, a dead or reused holder included, which still holds the device. Tickets keep the owner's order and
+  position. A capture shows the first two and says how many it left out; the window scrolls and lists all of them.
+- Never ready, never a destination. Attached is not ready: readiness is `locked`, `unpaired` or `developerModeDisabled` when the
+  report says so and `unknown` otherwise, never `ready`. A report that claims any authority (admission, readiness, simulator
+  capacity or an automatic destination) is treated as unsupported and shown as unknown. Only an attached, idle device of a report
+  just read draws a free tile; a missing, locked, unavailable or unknown one draws none.
+- The device list is cached and the lock is never asked. `--device-probe` lists the registry and nothing else; Control asks for it
+  no more often than every 15 seconds (`DeviceObservationClient.probeIntervalSeconds`) and on the cheaper refreshes in between
+  hands the saved list back with `--device-inventory`, so claims and waiters stay current while the list ages. The saved list is
+  the adapter's own output, kept in the app's caches directory with owner-only permissions and written only once a second read
+  needs it. The owner calls a list stale after 60 seconds: the row then reads unknown and keeps what was seen as last known, with
+  its age. The lock probe sends two queries to the device itself and is not run: lock state reads "not asked", never unlocked.
+- Failure. A read that fails keeps the last good report as last known with its age and offers nothing; a probe that fails falls
+  back to the saved list for that read. With no device source the section says not observed.
+- The service snapshot gains `devices` (`PhysicalDeviceContent`), read after the Studio source and the pools so a slow device list
+  never holds those back; the first snapshot waits for it. A snapshot without it still decodes.
+Launcher: `--observe live` now reads the devices too; `--device-root <abs dir>` names a device lease root that is not at its
+owner's default. A replay never runs the adapter and never probes: it reads devices only from `--devices-snapshot <abs file>`.
+`--capture-format devices-json` writes the device view model (sorted keys); the overview's `inspector-json` export is unchanged, and
+a capture without `--destination` is the card as it was. `Tests/Fixtures/devices-blocked.json`, `devices-mixed.json`,
+`devices-stale.json` and `devices-no-lease.json` are the real adapter's output over a synthetic lease root with invented devices.
+Not done here: booting, unlocking, pairing, reserving or releasing a device, and remote devices, which this app does not do; a
+timed lock probe, which needs a ruling before it is added; per-source freshness (S-15). The view model is built from the report
+directly with Core's words, not through `PresentationPolicy.project`, for the reason given under S-04. The devices appear in the
+overview destination only; the rows have been rendered by tests and captured through the launcher, and clicked by nobody.
+Real paired-host use, a device that is attached and held while Control watches, and Greg's first look remain pending.

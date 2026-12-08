@@ -91,6 +91,8 @@ struct CardContent: Equatable {
     var resources: ResourceRowsContent? = nil
     /// The merge queues and the resource waits, kept apart, when the source observes them (S-04).
     var queues: QueuesContent? = nil
+    /// This Mac's physical devices, shown beneath its card in the overview, when the source observes them (S-05).
+    var devices: PhysicalDeviceContent? = nil
     /// Which part of the window the card shows. `automatic` is the card as it was before S-04.
     var destination: Destination = .automatic
 

@@ -1,0 +1,347 @@
+import SignalboxCore
+import SwiftUI
+
+// The physical devices beneath their host (S-05): every device this Mac's configuration names or
+// its device lease records, with whether it is attached, locked, missing or not connected, who
+// holds its lease and who waits for it. `PhysicalDeviceContent` is what the view renders and what
+// a capture exports, so a picture and its JSON cannot disagree.
+//
+// A device sits under the host that observed it and nowhere else. It is never a simulator place,
+// never a build place and never a destination a run may pick by itself: nothing here adds to a
+// pool, and a device that is locked, missing or not connected offers no place at all. Attached
+// means its Mac reports it connected and nothing more. What the owners do not record is shown as
+// not recorded: a lock state nobody asked for reads not asked, never unlocked, and a lease with no
+// record reads unknown, never idle.
+
+struct PhysicalDeviceContent: Codable, Equatable {
+    /// A run that holds a device, or one that waits for it.
+    struct Owner: Codable, Equatable {
+        /// The owner's word: `held` or `waiting` for a process its own test calls live, else `unknown`.
+        let state: String
+        /// Display text from the source, shown verbatim and never executed.
+        let label: String?
+        let liveness: String?
+        /// Since the run asked for the device, which is the time its owner calls held-for and waited.
+        let ageSeconds: Int?
+        let processID: Int32?
+        /// A ticket's number in the owner's own sequence, and its 1-based place among this device's tickets.
+        let order: Int?
+        let position: Int?
+    }
+    struct Device: Codable, Equatable, Identifiable {
+        /// The device's UDID as its owner records it.
+        let id: String
+        let aliases: [String]
+        /// Nil when the configuration could not be read; false for a device claimed without an alias.
+        let configured: Bool?
+        /// Always the owner's `physical_device`: never a simulator, build or UI pool.
+        let pool: String
+        /// The owner's word: `attached`, `locked`, `unavailable`, `missing` or `unknown`.
+        let state: String
+        /// Core's connection word for that state.
+        let connection: String
+        /// Core's readiness word. Never `ready`: no source says a device is ready for a run.
+        let readiness: String
+        /// `locked`, `unlocked` or `unknown` from a list that asked, else `not_asked`.
+        let lock: String
+        let name: String?
+        let model: String?
+        let osVersion: String?
+        /// The device list's own word for a device that is listed but not connected.
+        let connectionState: String?
+        let transport: String?
+        let developerMode: String?
+        /// What an out-of-date device list last said, and how old that list is. Never current.
+        let lastKnownState: String?
+        let lastKnownAgeSeconds: Int?
+        /// The owner's word for the lease: `held`, `idle` or `unknown`.
+        let claim: String
+        /// Core's lease word. `available` only for a lease read whole, now, that names no holder.
+        let lease: String
+        /// The holder record, kept even when its process is gone: only the owner drops it.
+        let holder: Owner?
+        /// `waiting`, `idle` or `unknown`. Unknown is not nobody.
+        let waitingState: String
+        let waiting: [Owner]
+    }
+    /// `observed`, or `unknown` when the latest read gave no usable report.
+    var state: String
+    var reason: String?
+    /// True when `devices` is an earlier read kept after a failed one. Nothing in it is current.
+    var lastKnown: Bool
+    var ageSeconds: Int?
+    /// The installation the rows sit under, when the source was given one.
+    var host: String?
+    /// `available`, or `unknown` when the lease record is missing or could not be read whole.
+    var claims: String
+    var claimsSource: String
+    /// `fresh`, `stale` or `future` for a device list that was read, else why there is none.
+    var inventory: String
+    var inventoryAgeSeconds: Int?
+    var lockAsked: Bool
+    var devices: [Device]
+
+    static let notObserved = PhysicalDeviceContent(state: "unknown", reason: "notObserved", lastKnown: false, ageSeconds: nil, host: nil,
+                                                   claims: "unknown", claimsSource: "unknown", inventory: "not_supplied",
+                                                   inventoryAgeSeconds: nil, lockAsked: false, devices: [])
+
+    init(state: String, reason: String?, lastKnown: Bool, ageSeconds: Int?, host: String?, claims: String, claimsSource: String,
+         inventory: String, inventoryAgeSeconds: Int?, lockAsked: Bool, devices: [Device]) {
+        self.state = state; self.reason = reason; self.lastKnown = lastKnown; self.ageSeconds = ageSeconds; self.host = host
+        self.claims = claims; self.claimsSource = claimsSource; self.inventory = inventory
+        self.inventoryAgeSeconds = inventoryAgeSeconds; self.lockAsked = lockAsked; self.devices = devices
+    }
+
+    /// `report` is the latest good report; `failure` says the latest read was not it.
+    init(_ report: DeviceReport?, failure: String?, ageSeconds: Int?) {
+        let kept = failure != nil
+        state = kept ? "unknown" : "observed"
+        reason = failure
+        lastKnown = kept && report != nil
+        self.ageSeconds = lastKnown ? ageSeconds : nil
+        host = report?.machine.installationId
+        claims = report?.claims.state ?? "unknown"
+        claimsSource = report?.claims.source.status ?? "unknown"
+        inventory = report.map { $0.inventory.freshness ?? $0.inventory.source.status } ?? "not_supplied"
+        inventoryAgeSeconds = report?.inventory.ageSeconds.flatMap { $0 >= 0 ? Int($0) : nil }
+        let asked = report?.capabilities.lockState == true
+        lockAsked = asked
+        func owner(_ record: DeviceReport.Owner) -> Owner {
+            Owner(state: record.state, label: record.label, liveness: record.liveness,
+                  ageSeconds: record.ageSeconds.flatMap { $0 >= 0 ? Int($0) : nil }, processID: record.identity?.pid,
+                  order: record.order, position: record.position)
+        }
+        devices = (report?.devices ?? []).map { row in
+            let described = row.device
+            let connection: DeviceConnection = kept ? .unknown
+                : ["attached", "locked"].contains(row.state) ? .attached
+                : ["unavailable", "missing"].contains(row.state) ? .disconnected : .unknown
+            // A list that never asked says nothing about the lock: that is not asked, never unlocked.
+            let said = described?.lockState ?? "unknown"
+            let lock = !asked ? "not_asked" : said == "locked" || said == "unlocked" ? said : "unknown"
+            let readiness: DeviceReadiness = kept ? .unknown
+                : lock == "locked" ? .locked
+                : described?.developerMode == "disabled" ? .developerModeDisabled
+                : described?.pairingState == "unpaired" ? .unpaired : .unknown
+            // Only a lease read whole, now, with no holder is free. A holder whose process is gone
+            // still holds its device until the owner drops it, and an old read frees nothing.
+            let lease: LeasePresentation = row.claim.state == "held" && row.claim.holder?.state == "held" ? .occupied
+                : row.claim.state == "idle" && row.claim.holder == nil && !kept ? .available : .unknown
+            return Device(id: row.udid, aliases: row.aliases, configured: row.configured, pool: row.identity?.pool ?? "physical_device",
+                          state: row.state, connection: connection.rawValue, readiness: readiness.rawValue, lock: lock,
+                          name: described?.name ?? row.lastKnown?.device?.name, model: described?.model ?? row.lastKnown?.device?.model,
+                          osVersion: described?.osVersion, connectionState: described?.connectionState, transport: described?.transport,
+                          developerMode: described?.developerMode, lastKnownState: row.lastKnown?.state,
+                          lastKnownAgeSeconds: row.lastKnown?.ageSeconds.flatMap { $0 >= 0 ? Int($0) : nil },
+                          claim: row.claim.state, lease: lease.rawValue, holder: row.claim.holder.map(owner),
+                          waitingState: row.waitingState, waiting: row.waiting.map(owner))
+        }
+    }
+
+    /// The one lease word to draw beside a device, or nil when there is nothing to offer: a held or
+    /// unconfirmed lease always shows, and a free one shows only for a device that is attached now.
+    /// A locked, missing, unconnected or unknown device with a free lease is no place.
+    static func tile(_ device: Device) -> String? {
+        if device.lease != LeasePresentation.available.rawValue { return device.lease }
+        return device.state == "attached" ? device.lease : nil
+    }
+
+    /// Sorted keys so two exports of one state are byte-identical.
+    func json() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        return try encoder.encode(self)
+    }
+}
+
+struct PhysicalDeviceRows: View {
+    let content: PhysicalDeviceContent
+    var language = "en"
+    /// A window scrolls; a render has no scroll view and a card of fixed height, so it shows the
+    /// devices that fit beneath the host card, caps each one's tickets, and says how many it left out.
+    var scrolling = false
+    /// The height a render has for its device rows before the lines above them are taken off.
+    var renderHeight = PhysicalDeviceRows.renderHeight(hostLines: 0)
+    static let renderedTicketLimit = 2
+    /// Measured on the 1100 by 760 card: what is left beneath the shortest host card, and what each
+    /// further line of that card takes away.
+    static func renderHeight(hostLines: Int) -> CGFloat { 250 - 33 * CGFloat(hostLines) }
+    /// A row's height in a render: its three lines, then one line a ticket and one for those left out.
+    static func renderCost(_ device: PhysicalDeviceContent.Device) -> CGFloat {
+        52 + 15 * CGFloat(min(device.waiting.count, renderedTicketLimit) + (device.waiting.count > renderedTicketLimit ? 1 : 0))
+    }
+    /// How many devices a render shows: all of them when they fit, else as many as fit above the
+    /// line that says how many were left out. A card with any device always shows the first.
+    static func fitted(_ content: PhysicalDeviceContent, height: CGFloat, language: String = "en") -> Int {
+        let costs = content.devices.map(renderCost)
+        guard !costs.isEmpty else { return 0 }
+        let room = height - statusLines(content, language: language).reduce(0) { $0 + ($1.warning ? 31 : 18) }
+        if costs.reduce(0, +) <= room + 18 { return costs.count }
+        var used: CGFloat = 0, count = 0
+        for cost in costs {
+            if used + cost > room { break }
+            used += cost; count += 1
+        }
+        return max(1, count)
+    }
+    static let states: Set<String> = ["attached", "locked", "unavailable", "missing", "unknown"]
+    static let locks: Set<String> = ["locked", "unlocked", "unknown", "not_asked"]
+    static let inventories: Set<String> = ["fresh", "stale", "future", "not_supplied", "unavailable"]
+    static let reasons: Set<String> = ["notObserved", "adapterFailed", "schemaUnsupported"]
+    struct Line: Equatable, Hashable { let text: String; let warning: Bool }
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    /// A state this app has a word for reads by that word; any other is shown as its owner said it.
+    static func stateWord(_ state: String, language: String = "en") -> String {
+        states.contains(state) ? PreviewStrings.text("devices.state." + state, language: language) : state
+    }
+    /// What the section says above its rows: why nothing is current, how old the device list is,
+    /// and that a lease with no readable record is unknown.
+    static func statusLines(_ content: PhysicalDeviceContent, language: String = "en") -> [Line] {
+        let text = { PreviewStrings.text($0, language: language) }
+        if content.state != "observed" && !content.lastKnown {
+            return [Line(text: text("devices.reason." + (reasons.contains(content.reason ?? "") ? content.reason ?? "" : "adapterFailed")), warning: true)]
+        }
+        var lines: [Line] = []
+        if content.lastKnown {
+            lines.append(Line(text: ResourceText.named("pools.lastKnown", ResourceText.age(content.ageSeconds ?? 0, language: language), language: language), warning: true))
+        }
+        let age = ResourceText.age(content.inventoryAgeSeconds ?? 0, language: language)
+        switch content.inventory {
+        case "fresh": lines.append(Line(text: ResourceText.named("devices.inventory.fresh", age, language: language), warning: false))
+        case "stale": lines.append(Line(text: ResourceText.named("devices.inventory.stale", age, language: language), warning: true))
+        case "future": lines.append(Line(text: text("devices.inventory.future"), warning: true))
+        case "not_supplied": lines.append(Line(text: text("devices.inventory.not_supplied"), warning: true))
+        default: lines.append(Line(text: text("devices.inventory.unavailable"), warning: true))
+        }
+        if content.claims != "available" {
+            lines.append(Line(text: text(content.claimsSource == "missing" ? "devices.claims.missing" : "devices.claims.unknown"), warning: true))
+        }
+        if content.devices.isEmpty { lines.append(Line(text: text("devices.empty"), warning: false)) }
+        return lines
+    }
+    /// The name a row leads with: its aliases, else the device's own name, else its UDID.
+    static func title(_ device: PhysicalDeviceContent.Device) -> String {
+        device.aliases.isEmpty ? device.name ?? device.id : device.aliases.joined(separator: ", ")
+    }
+    /// The device's own name and model beside its aliases; source text, shown verbatim.
+    static func detail(_ device: PhysicalDeviceContent.Device) -> String? {
+        let parts = [device.aliases.isEmpty ? nil : device.name, device.model].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+    /// Lock, connection and configuration, each only as far as a source said it.
+    static func facts(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
+        let text = { PreviewStrings.text($0, language: language) }
+        var parts = [text("devices.lock." + (locks.contains(device.lock) ? device.lock : "unknown"))]
+        if device.state == "unavailable", let raw = device.connectionState { parts.append(ResourceText.named("devices.connection", raw, language: language)) }
+        if device.developerMode == "disabled" { parts.append(text("devices.developerMode.disabled")) }
+        if device.readiness == DeviceReadiness.unpaired.rawValue { parts.append(text("devices.unpaired")) }
+        if let was = device.lastKnownState {
+            parts.append(String(format: text("devices.lastKnown"), locale: Locale(identifier: language),
+                                stateWord(was, language: language), ResourceText.age(device.lastKnownAgeSeconds ?? 0, language: language)))
+        }
+        if device.configured == false { parts.append(text("devices.unconfigured")) }
+        if device.configured == nil { parts.append(text("devices.configuration.unknown")) }
+        return parts.joined(separator: " · ")
+    }
+    /// Who holds the lease, in the owner's terms: a live holder, a record whose process is gone, nobody, or unknown.
+    static func claimText(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
+        let text = { PreviewStrings.text($0, language: language) }
+        if let holder = device.holder {
+            let label = holder.label.flatMap { $0.isEmpty ? nil : $0 } ?? text("pools.claim.unlabelled")
+            return ResourceText.named(device.lease == LeasePresentation.occupied.rawValue ? "devices.claim.held" : "devices.claim.unconfirmed", label, language: language)
+        }
+        return text(device.claim == "idle" ? "devices.claim.idle" : "devices.claim.unknown")
+    }
+    /// How many runs wait for this device. Unknown is said as unknown, never as nobody.
+    static func waitText(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
+        let text = { PreviewStrings.text($0, language: language) }
+        if device.waiting.isEmpty { return text(device.waitingState == "idle" ? "devices.waiting.none" : "devices.waiting.unknown") }
+        let count = ResourceText.count("devices.waiting", device.waiting.count, language: language)
+        return device.waitingState == "unknown" ? count + " · " + text("devices.ticket.unknown") : count
+    }
+    static func accessibilityText(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
+        ([title(device), detail(device), stateWord(device.state, language: language), facts(device, language: language),
+          claimText(device, language: language), waitText(device, language: language)] as [String?]).compactMap { $0 }.joined(separator: ", ")
+    }
+    /// Attached is plain, because attached is not ready; every other state is a thing in the way.
+    static func tint(_ state: String) -> Color { state == "attached" ? .secondary : .orange }
+
+    var body: some View {
+        let shown = scrolling ? content.devices : Array(content.devices.prefix(Self.fitted(content, height: renderHeight, language: language)))
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(text("devices.title"), systemImage: "ipad.and.iphone").font(.headline)
+                Spacer()
+                if !content.devices.isEmpty {
+                    Text(ResourceText.count("devices.count", content.devices.count, language: language)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            ForEach(Self.statusLines(content, language: language), id: \.self) { line in
+                Text(verbatim: line.text).font(.caption2).foregroundStyle(line.warning ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if scrolling { ScrollView { rows(shown) } } else { rows(shown) }
+            if content.devices.count > shown.count {
+                Text(ResourceText.count("gate.more", content.devices.count - shown.count, language: language)).font(.caption2).foregroundStyle(.secondary)
+            }
+            Text(text("devices.note")).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text("devices.title"))
+    }
+    private func rows(_ devices: [PhysicalDeviceContent.Device]) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(devices) { device in row(device) }
+        }
+    }
+    private func row(_ device: PhysicalDeviceContent.Device) -> some View {
+        let tickets = scrolling ? device.waiting : Array(device.waiting.prefix(Self.renderedTicketLimit))
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if let lease = PhysicalDeviceContent.tile(device) {
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(lease == LeasePresentation.available.rawValue ? Color.clear : ResourceRows.tint(lease))
+                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(ResourceRows.tint(lease), lineWidth: 1))
+                        .frame(width: 9, height: 9).accessibilityHidden(true)
+                }
+                // Aliases and device names are display data from the source, shown verbatim.
+                Text(verbatim: Self.title(device)).font(.caption.weight(.semibold)).lineLimit(1)
+                if let detail = Self.detail(device) { Text(verbatim: detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                Spacer(minLength: 4)
+                Text(verbatim: Self.stateWord(device.state, language: language)).font(.caption2.weight(.semibold))
+                    .foregroundStyle(Self.tint(device.state)).fixedSize()
+            }
+            Text(verbatim: Self.facts(device, language: language)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // The label gives way first: who waits is never the part cut short.
+                Text(verbatim: Self.claimText(device, language: language)).lineLimit(1)
+                    .foregroundStyle(device.lease == LeasePresentation.unknown.rawValue ? Color.orange : Color.primary)
+                if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+                Spacer(minLength: 4)
+                Text(verbatim: Self.waitText(device, language: language))
+                    .foregroundStyle(device.waitingState == "unknown" ? Color.orange : Color.secondary).fixedSize()
+            }.font(.caption2)
+            ForEach(Array(tickets.enumerated()), id: \.offset) { _, ticket in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if let position = ticket.position { Text(verbatim: String(position)).monospaced().foregroundStyle(.secondary).fixedSize() }
+                    Text(verbatim: ticket.label.flatMap { $0.isEmpty ? nil : $0 } ?? text("pools.claim.unlabelled")).lineLimit(1)
+                    if ticket.state != "waiting" { Text(text("devices.ticket.unknown")).foregroundStyle(.orange).fixedSize() }
+                    Spacer(minLength: 4)
+                    if let age = ticket.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+                }.font(.caption2).padding(.leading, 12)
+            }
+            if device.waiting.count > tickets.count {
+                Text(ResourceText.count("gate.more", device.waiting.count - tickets.count, language: language)).font(.caption2)
+                    .foregroundStyle(.secondary).padding(.leading, 12)
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Self.accessibilityText(device, language: language))
+    }
+}

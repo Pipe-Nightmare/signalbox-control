@@ -30,7 +30,16 @@ struct StudioCard: View {
                 QueuesView(content: queues, language: language, scrolling: scrolling)
             } else if content.destination == .overview, let resources = content.resources {
                 HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
+                    // A physical device sits beneath the host that observed it, apart from the pools beside it.
+                    if let devices = content.devices {
+                        VStack(alignment: .leading, spacing: 12) {
+                            overview
+                            PhysicalDeviceRows(content: devices, language: language, scrolling: scrolling,
+                                               renderHeight: PhysicalDeviceRows.renderHeight(hostLines: hostLines))
+                        }.frame(width: 440, alignment: .top)
+                    } else {
+                        overview.frame(width: 440, alignment: .top)
+                    }
                     ResourceRows(content: resources, language: language, scrolling: scrolling)
                 }
             } else if let link = content.link {
@@ -78,6 +87,11 @@ struct StudioCard: View {
         .frame(width: 1100, height: 760)
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityLabel(text(content.accessibilityKey))
+    }
+    /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
+    private var hostLines: Int {
+        (content.jobCount != nil ? 1 : 0) + (content.ageSeconds != nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
+            + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
     }
     private var overview: some View {
             VStack(alignment: .leading, spacing: 18) {
@@ -220,7 +234,10 @@ struct LinkPanel: View {
         guard let destination = options.capture, let state else { return }
         let content = CardContent.service(state).showing(options.destination)
         let data: Data
-        if options.captureFormat == .inspectorJSON {
+        if options.captureFormat == .devicesJSON {
+            // The physical devices as the overview shows them beneath the host, whichever part is in front.
+            data = try (content.devices ?? .notObserved).json()
+        } else if options.captureFormat == .inspectorJSON {
             // The export is the view model of the destination the picture would show.
             if content.destination == .queues, let queues = content.queues {
                 data = try queues.json()
