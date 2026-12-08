@@ -52,7 +52,11 @@ Options:
 
 Context: the 2026-12-08 run was scoped by Greg to the three Signalbox repositories, so it did not widen itself into the tooling repository. What is missing, as established by the 2026-12-07 run and re-checked on 2026-12-08: (1) the queue and lease snapshot contract `S-04` reads, where the Studio snapshot still reports `all_queues: false`, and which needs a read-only current-state seam in each of LVLA, Exodrive, Moon Cola, Matter and YIELD first; (2) the physical-device snapshot contract `S-05` reads (`physical_devices: false`); (3) the authoritative aggregate adapter contract `S-11` reads, which has no source and no roadmap row. The first is the tooling roadmap's "Configured pools and authoritative current queue observation", authorised on 2026-12-06 as a prerequisite and not yet built. The earlier Signalbox runs built four such adapters the same way. No Control code was written for these three slices and no branch exists for them.
 
-## D-06 · Which project's merge queue is the first to have unit tests run on the MacBook?
+## D-06 · Which project's merge queue is the first to have unit tests run on the MacBook? — RESOLVED
+
+> **RESOLVED 2026-12-08 by Greg: "Probably moon cola" — the recommended option, Moon Cola. He said "probably"; the answer is one configuration value and can be changed before any pilot starts.**
+>
+> **What was rejected and why.** LVLA, Exodrive and Matter were not chosen; no reason was given.
 
 **What it blocks:** `S-12` — the first real remote unit run and whole gate cannot be set up until one queue is named, and `S-14` and `S-18` wait on that evidence.
 

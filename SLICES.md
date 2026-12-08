@@ -87,7 +87,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-09~~ | ~~A sender names the exact immutable product~~ | An artifact request yields the matching package manifest or a concrete eligibility rejection | S-08; signalbox-core:S-04; claude-config artifact packaging contract | 2026-12-07 | CONTROL-COORDINATION |
 | ~~S-10~~ | ~~One unit partition has a current attempt~~ | A service job emits one assigned unit partition with its current candidate, generation and collected outcome | S-09; signalbox-core:S-05; signalbox-core:S-06; claude-config partition adapter contract | 2026-12-07 | CONTROL-COORDINATION |
 | ~~S-11~~ | ~~Only the Studio verifier can finish the gate~~ | A candidate receipt is returned to the verifier only when raw current evidence covers every required partition | S-10; signalbox-core:S-06; claude-config authoritative aggregate adapter contract | 2026-12-08 | CONTROL-COORDINATION |
-| S-12 | A real unit gate uses one built product | Recorded real unit and complete local-plus-remote gate evidence bind the same product and unchanged candidate | S-11; S-22; signalbox-worker:S-08; landed claude-config pilot adapters; D-06 | | CONTROL-INTEGRATION |
+| S-12 | A real unit gate uses one built product | Recorded real unit and complete local-plus-remote gate evidence bind the same product and unchanged candidate | S-11; S-22; signalbox-worker:S-08; landed claude-config pilot adapters | | CONTROL-INTEGRATION |
 | ~~S-13~~ | ~~Lost authority stays fenced across restart~~ | A late success from an expired generation is rejected while recovery names its new attempt and uncertain claims | S-11; signalbox-core:S-05 | 2026-12-08 | CONTROL-COORDINATION |
 | S-14 | Simulator UI waits behind the Worker gate | A phase-two simulator UI partition stays disabled without accepted unit proof and then keeps its Worker UI ticket | S-12 accepted real unit and full-gate evidence; S-13; signalbox-core:S-04; claude-config UI adapter contract | | CONTROL-COORDINATION |
 | ~~S-15~~ | ~~Each source retains its own live age~~ | Changed healthy sources reach the native model within the freshness contract while failed sources keep last known data | S-04; S-05; S-08; S-13; signalbox-core:S-07 | 2026-12-08 | CONTROL-OBSERVATION |
@@ -345,7 +345,7 @@ MacBook; retain logs, manifests, raw results and the runner’s ordinary remote 
 **Out of scope** No timing or speedup claim. Source readiness of Worker S-08 suffices to start;
 its shared real-unit/full-gate acceptance is recorded here, not an additional cyclic dependency.
 
-**Status 2026-12-08** Open, blocked on [D-06](DECISIONS.md) (which queue) and on the real run. The opt-in rule, its tests and the
+**Status 2026-12-08** Open, blocked on the real run. [D-06](DECISIONS.md) is resolved (Moon Cola) and not yet set as configuration. The opt-in rule, its tests and the
 pending checklist in `docs/ACCEPTANCE.md` are landed; remote work stays switched off. No actual run occurred. The row is struck
 only when the real unit and whole-gate evidence is recorded there.
 
