@@ -201,18 +201,23 @@ enum ObservationMapper {
 
 // MARK: - Executors
 
-/// Runs only the one configured adapter script with the fixed read-only flag set.
+/// Runs only the one configured adapter script, in one of its read-only report modes, with that mode's fixed flag set.
 struct ProcessExecutor: PresentationExecutor {
     let script: URL
     var timeout: TimeInterval = 15
     var outputLimit = 4 * 1024 * 1024
     private static let python = URL(fileURLWithPath: "/usr/bin/python3")
-    private static let flags: Set<String> = ["--mode", "--now", "--lease-root", "--config",
-                                             "--queues", "--machine-id", "--boot-id", "--run-metadata"]
+    /// The three read-only reports this client may ask for, each with its own flags and no others.
+    /// The mode is named once, first: a later flag can never change which report runs.
+    private static let flags: [String: Set<String>] = [
+        "studio": ["--now", "--lease-root", "--config", "--queues", "--machine-id", "--boot-id", "--run-metadata"],
+        "pools": ["--now", "--lease-root", "--ui-gate-root", "--config", "--machine-id", "--boot-id"],
+        "queues": ["--now", "--queue-owners", "--queue-history", "--queue-items", "--machine-id", "--boot-id"],
+    ]
 
     static func permits(_ arguments: [String], script: URL) -> Bool {
         guard arguments.count >= 4, arguments[0] == "-B", arguments[1] == script.path,
-              arguments[2] == "--mode", arguments[3] == "studio" else { return false }
+              arguments[2] == "--mode", let flags = flags[arguments[3]] else { return false }
         var index = 4
         while index < arguments.count {
             guard flags.contains(arguments[index]), index + 1 < arguments.count else { return false }

@@ -25,8 +25,15 @@ struct StudioCard: View {
                 Spacer()
                 Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(.secondary)
             }
-            Text(text("Overview")).font(.headline)
-            if let link = content.link {
+            Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).font(.headline)
+            if content.destination == .queues, let queues = content.queues {
+                QueuesView(content: queues, language: language, scrolling: scrolling)
+            } else if content.destination == .overview, let resources = content.resources {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    ResourceRows(content: resources, language: language, scrolling: scrolling)
+                }
+            } else if let link = content.link {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
                     LinkPanel(content: link, language: language)
@@ -211,11 +218,18 @@ struct LinkPanel: View {
     /// A capture of the service route: the card exactly as the window renders it, or its inspector JSON.
     static func write(_ options: PreviewOptions, service state: ConnectionState?) throws {
         guard let destination = options.capture, let state else { return }
-        let content = CardContent.service(state)
+        let content = CardContent.service(state).showing(options.destination)
         let data: Data
         if options.captureFormat == .inspectorJSON {
-            guard let inspector = content.inspector else { throw PreviewError.invalidArguments }
-            data = try inspector.json()
+            // The export is the view model of the destination the picture would show.
+            if content.destination == .queues, let queues = content.queues {
+                data = try queues.json()
+            } else if content.destination == .overview, let resources = content.resources {
+                data = try resources.json()
+            } else {
+                guard let inspector = content.inspector else { throw PreviewError.invalidArguments }
+                data = try inspector.json()
+            }
         } else {
             data = try png(content)
         }

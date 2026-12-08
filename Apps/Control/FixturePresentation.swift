@@ -66,6 +66,13 @@ struct ObserveOptions: Equatable {
     var runMetadata: URL?
     var machine: UUID?
     var boot: UUID?
+    /// Where the UI gate's records are, when not its owner's default.
+    var uiGateRoot: URL?
+    /// The caller's queue-owner descriptors. Without them every merge queue reads unknown.
+    var queueOwners: URL?
+    /// Injects one pool report file, or one queue report file, in place of running that report.
+    var poolsSnapshot: URL?
+    var queuesSnapshot: URL?
 
     func configuration() -> ObservationConfig {
         var result = ObservationConfig(adapter: adapter ?? ObservationConfig.defaultAdapter,
@@ -131,6 +138,9 @@ struct PreviewOptions: Equatable {
     /// `--link-standin loopback`: this Mac's own stand-in Worker dials the live link over loopback.
     /// It needs a records file of its own, never the real one.
     var linkStandIn = false
+    /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
+    /// and which a capture renders or exports. Without it a capture is the card as it was before S-04.
+    var destination: Destination? = nil
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
@@ -157,6 +167,7 @@ struct PreviewOptions: Equatable {
         var linkPort: UInt16?
         var linkState: URL?
         var linkStandIn = false
+        var destination: Destination?
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -266,6 +277,17 @@ struct PreviewOptions: Equatable {
                 observe = observe ?? ObserveOptions(); observe?.queues = try absolute(value)
             case "--run-metadata":
                 observe = observe ?? ObserveOptions(); observe?.runMetadata = try absolute(value)
+            case "--ui-gate-root":
+                observe = observe ?? ObserveOptions(); observe?.uiGateRoot = try absolute(value)
+            case "--queue-owners":
+                observe = observe ?? ObserveOptions(); observe?.queueOwners = try absolute(value)
+            case "--pools-snapshot":
+                observe = observe ?? ObserveOptions(); observe?.poolsSnapshot = try absolute(value)
+            case "--queues-snapshot":
+                observe = observe ?? ObserveOptions(); observe?.queuesSnapshot = try absolute(value)
+            case "--destination":
+                guard let parsed = Destination(rawValue: value), Destination.offered.contains(parsed) else { throw PreviewError.invalidArguments }
+                destination = parsed
             case "--capture-format":
                 guard let parsed = CaptureFormat(rawValue: value) else { throw PreviewError.invalidArguments }
                 format = parsed
@@ -279,6 +301,10 @@ struct PreviewOptions: Equatable {
         }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
+        // A destination is a part of the live window: it needs an observed source or the service.
+        if destination != nil && observe == nil && !service { throw PreviewError.invalidArguments }
+        // An injected queue report stands in for the queue report: descriptors beside it would never be read.
+        if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
         // A registered service and an isolated one are different sources; never combine them.
         if service && (observe != nil || fixtureGiven) { throw PreviewError.invalidArguments }
         // The inspector only exists for a live source; a fixture has no job identities to export.
@@ -354,7 +380,7 @@ struct PreviewOptions: Equatable {
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
-                    linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn)
+                    linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn, destination: destination)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

@@ -57,6 +57,9 @@ struct ServiceSnapshot: Codable, Equatable {
     var studio: StudioWire
     /// The Worker link, when this service runs one (S-23). Absent otherwise, and from an older service.
     var link: LinkSnapshot? = nil
+    /// This Mac's pools and the queues, when this service observes them (S-04). Absent otherwise,
+    /// and from an older service.
+    var resources: ResourceReading? = nil
 }
 
 struct ServiceAttachment: Codable, Equatable { let client: UUID; let snapshot: ServiceSnapshot }
@@ -95,6 +98,8 @@ actor ControlServiceHost: ServiceEndpoint {
     private let linkFile: LinkStateFile?
     private let linkClock: any PresentationClock
     private var lastLink: LinkSnapshot?
+    private let resources: (any ResourceObserving)?
+    private var resourceReading: ResourceReading?
     private var publisher: Task<Void, Never>?
     /// False after a link state write failed, so the next success and the next failure are each said once.
     private(set) var linkFileWritten: Bool?
@@ -114,9 +119,11 @@ actor ControlServiceHost: ServiceEndpoint {
          pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
          link: (any LinkSource)? = nil,
          linkPause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) },
-         linkFile: LinkStateFile? = nil, linkClock: any PresentationClock = SystemPresentationClock()) {
+         linkFile: LinkStateFile? = nil, linkClock: any PresentationClock = SystemPresentationClock(),
+         resources: (any ResourceObserving)? = nil) {
         self.observer = observer; self.pause = pause
         self.link = link; self.linkPause = linkPause; self.linkFile = linkFile; self.linkClock = linkClock
+        self.resources = resources
     }
 
     /// Idempotent: a second client, or a reconnect, never starts a second supervisor.
@@ -155,7 +162,9 @@ actor ControlServiceHost: ServiceEndpoint {
     }
     private func refresh() async {
         let state = await observer.observe()
-        studio = StudioWire(state); revision += 1
+        // The pools and queues are read beside the Studio source, at the same pace, and only read.
+        let pools = await resources?.observe()
+        studio = StudioWire(state); resourceReading = pools; revision += 1
     }
     private func current() -> ServiceSnapshot {
         // The link is read now, never remembered: a request, an approval made by another process and
@@ -164,7 +173,7 @@ actor ControlServiceHost: ServiceEndpoint {
         if reading != lastLink { revision += 1; lastLink = reading }
         return ServiceSnapshot(epoch: epoch, revision: revision, admission: admission, clients: clients.count,
                                work: order.compactMap { id in work[id].map { OwnedWorkRecord(id: id, finished: $0.isFinished) } },
-                               studio: studio, link: reading)
+                               studio: studio, link: reading, resources: resourceReading)
     }
     /// Attached UI count; a refused peer never adds to it.
     func snapshotClientCount() -> Int { clients.count }
@@ -234,9 +243,10 @@ enum ServiceMain {
     static func run(lockDirectory: URL, observer: any StudioObserving, validator: any PeerValidating,
                     requirement: String?, listener: NSXPCListener,
                     pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
-                    link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil) async throws -> RunningService {
+                    link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil,
+                    resources: (any ResourceObserving)? = nil) async throws -> RunningService {
         let lock = try InstanceLock(directory: lockDirectory)
-        let host = ControlServiceHost(observer: observer, pause: pause, link: link, linkFile: linkFile)
+        let host = ControlServiceHost(observer: observer, pause: pause, link: link, linkFile: linkFile, resources: resources)
         await host.start()
         let delegate = ServiceListenerDelegate(host: host, validator: validator, requirement: requirement)
         listener.delegate = delegate
@@ -250,7 +260,7 @@ extension ObserveOptions {
     /// It is the same host the service process runs; it is not the production route.
     func isolatedService(link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil) -> ControlServiceHost {
         ControlServiceHost(observer: ObservationClientObserver(ObservationClient(config: configuration(), executor: executor())),
-                           link: link, linkFile: linkFile)
+                           link: link, linkFile: linkFile, resources: resourceClient())
     }
 }
 

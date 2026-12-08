@@ -1,0 +1,797 @@
+import AppKit
+import CryptoKit
+import Foundation
+import SignalboxCore
+import SwiftUI
+import Testing
+@testable import SignalboxControl
+
+// S-04: every configured pool and wait has an owner. The pool and Studio fixtures are the real
+// adapter's own output over a synthetic lease root; the queue fixture is written to the queue-owner
+// contract with invented repositories. Nothing here reads a real lease, gate or queue.
+
+// MARK: - Doubles
+
+private struct Refused: Error {}
+private final class Script: PresentationExecutor {
+    var responses: [Result<Data, Error>]
+    var calls: [[String]] = []
+    init(_ responses: [Result<Data, Error>]) { self.responses = responses }
+    func execute(_ arguments: [String]) async throws -> Data {
+        calls.append(arguments)
+        return try responses.removeFirst().get()
+    }
+}
+private final class TickingClock: MonotonicClock, @unchecked Sendable {
+    var now: UInt64 = 1_000_000_000_000
+    func nowNanoseconds() -> UInt64 { now }
+    func advance(seconds: UInt64) { now += seconds * 1_000_000_000 }
+}
+private struct FixedWall: PresentationClock { func now() -> Date { Date(timeIntervalSince1970: 1_800_000_000) } }
+private struct IdleStudio: StudioObserving { func observe() async -> StudioState { .notObserved } }
+private struct FixedResources: ResourceObserving {
+    let reading: ResourceReading
+    func observe() async -> ResourceReading { reading }
+}
+
+private let machineID = UUID(uuidString: "11111111-2222-3333-4444-555555555555")!
+private let bootID = UUID(uuidString: "99999999-2222-3333-4444-555555555555")!
+private let languages = ["en", "es", "de", "fr", "ja"]
+
+// MARK: - Fixtures
+
+private func fixtureURL(_ name: String) -> URL {
+    URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/" + name)
+}
+private func fixture(_ name: String) throws -> Data { try Data(contentsOf: fixtureURL(name)) }
+private func pools(_ name: String = "pools-full.json") throws -> PoolReport { try PoolReport.decode(try fixture(name)) }
+private func queueReport() throws -> QueueOwnerReport { try QueueOwnerReport.decode(try fixture("queues-mixed.json")) }
+/// One fixture with one change made to its JSON, as the report might next say it.
+private func changed(_ name: String, _ change: (inout [String: Any]) throws -> Void) throws -> Data {
+    var object = try #require(JSONSerialization.jsonObject(with: try fixture(name)) as? [String: Any])
+    try change(&object)
+    return try JSONSerialization.data(withJSONObject: object)
+}
+private func rows(_ object: [String: Any], _ key: String) throws -> [[String: Any]] { try #require(object[key] as? [[String: Any]]) }
+private func content(_ report: PoolReport) -> ResourceRowsContent { ResourceRowsContent(report, failure: nil, ageSeconds: nil) }
+private func queues(_ pools: PoolReport?, _ report: QueueOwnerReport?) -> QueuesContent {
+    QueuesContent(pools: pools, poolFailure: pools == nil ? "notObserved" : nil, poolAgeSeconds: nil,
+                  queues: report, queueFailure: report == nil ? QueuesContent.notConfigured : nil, queueAgeSeconds: nil)
+}
+private func client(pools: Script?, queues: Script? = nil, owners: String? = nil,
+                    clock: TickingClock = TickingClock()) -> ResourceObservationClient {
+    let config = ResourceObservationConfig(adapter: URL(fileURLWithPath: "/adapter.py"), queueOwners: owners.map { URL(fileURLWithPath: $0) })
+    return ResourceObservationClient(config: config, pools: pools, queues: queues, clock: FixedWall(), monotonic: clock)
+}
+
+// MARK: - Real-source helpers
+
+private func fingerprint(_ root: URL) throws -> [String] {
+    var records: [String] = []
+    let manager = FileManager.default
+    var paths = [root.path]
+    if let walker = manager.enumerator(atPath: root.path) { paths += walker.compactMap { $0 as? String }.map { root.path + "/" + $0 } }
+    for path in paths.sorted() {
+        let attributes = try manager.attributesOfItem(atPath: path)
+        var digest = "-"
+        if (attributes[.type] as? FileAttributeType) == .typeRegular {
+            digest = SHA256.hash(data: try Data(contentsOf: URL(fileURLWithPath: path))).map { String(format: "%02x", $0) }.joined()
+        }
+        let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        records.append("\(path)|\(attributes[.size] ?? 0)|\(modified)|\(attributes[.posixPermissions] ?? 0)|\(digest)")
+    }
+    return records
+}
+private func ownStart() throws -> String {
+    let process = Process(); let pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/ps"); process.arguments = ["-axo", "pid=,lstart="]
+    process.environment = ["LC_ALL": "C"]; process.standardOutput = pipe
+    try process.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
+    let pid = String(ProcessInfo.processInfo.processIdentifier)
+    let line = try #require(String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.split(separator: " ").first.map(String.init) == pid })
+    return line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)[1].trimmingCharacters(in: .whitespaces)
+}
+private func temporaryRoot() throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("control-pools-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    return root.resolvingSymlinksInPath()
+}
+private func write(_ text: String, to url: URL) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try text.write(to: url, atomically: false, encoding: .utf8)
+}
+
+@Suite(.serialized) @MainActor struct QueueProjectionTests {
+    // MARK: Configured pools
+
+    @Test func everyConfiguredPoolAppearsWithItsOwnerOrUnknown() throws {
+        let shown = content(try pools())
+        #expect(shown.state == "observed" && shown.reason == nil && !shown.lastKnown && shown.ageSeconds == nil)
+        #expect(shown.pools.map(\.id) == ["numbered", "gate", "ui", "interactive", "render", "gate-render", "ui-gate-macos", "ui-gate-ios"])
+        #expect(shown.pools.map(\.poolClass) == ["numbered", "reserved", "reserved", "reserved", "allowance", "allowance", "reserved", "shared"])
+        #expect(shown.pools.map { $0.owner ?? "unknown" } == Array(repeating: "build-lease.sh", count: 6) + ["ui-test-gate.sh", "ui-test-gate.sh"])
+        // Capacity is what each owner's configuration says, with where it came from.
+        #expect(shown.pools.map(\.capacity) == [6, 2, 1, 1, 1, 1, 1, 6])
+        #expect(shown.pools.map(\.capacityOrigin) == ["configuration", "configuration", "owner_fixed", "owner_fixed", "owner_default",
+                                                      "owner_default", "owner_fixed", "follows_build_lease"])
+        // The build cap is the numbered pool alone: the reserved places beside it are never added.
+        #expect(shown.buildCap == 6)
+        #expect(shown.pools.filter { $0.claimKind == "physical" && $0.poolClass != "numbered" }.compactMap(\.capacity).reduce(0, +) == 11)
+        #expect(ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: []).buildCap == nil)
+
+        // Every place a full pool holds names its holder, verbatim, and no place is drawn free.
+        let numbered = shown.pools[0]
+        #expect(numbered.claims.map(\.id) == (1...6).map { "slot-\($0)" })
+        #expect(numbered.claims.map(\.label) == ["verify-app.sh orchard-ios S-12", "S-140", "verify-app.sh lantern-mac (render)",
+                                                 "canary:slice/s07-tide-table", "verify-app.sh harbour-ios (simulator reserved)", "coverage sweep"])
+        #expect(numbered.claims.allSatisfy { $0.lease == "occupied" && $0.liveness == "live" && $0.processID != nil && $0.ageSeconds != nil })
+        #expect(numbered.claims[2].workload == "render" && numbered.claims[5].reason == "coverage")
+        #expect(numbered.held == 6 && numbered.free == 0 && numbered.waiting == 5 && numbered.waitsRecorded)
+        #expect(ResourceRowsContent.tiles(numbered) == Array(repeating: "occupied", count: 6))
+        #expect(ResourceRows.summary(numbered) == "6 of 6 held · 0 free · 5 waiting")
+        // Past three claims a pool lists them two to a line; every claim is still listed once.
+        #expect(ResourceRows.lines(numbered.claims).map { $0.map(\.id) } == [["slot-1", "slot-2"], ["slot-3", "slot-4"], ["slot-5", "slot-6"]])
+        #expect(ResourceRows.lines(Array(numbered.claims.prefix(5))).map(\.count) == [2, 2, 1])
+        #expect(ResourceRows.lines(Array(numbered.claims.prefix(3))).map(\.count) == [1, 1, 1] && ResourceRows.lines([]).isEmpty)
+        let gate = shown.pools[1]
+        #expect(gate.claims.map(\.label) == ["verify-app.sh orchard-merge-queue-runner", "verify-app.sh lantern-merge-queue-runner"])
+        #expect(gate.claims.allSatisfy { $0.runnerPID != nil && $0.id == "slot-gate-\($0.runnerPID ?? 0)" })
+        #expect(ResourceRows.summary(gate) == "2 of 2 held · 0 free · 1 waiting")
+        #expect(shown.pools[2].claims.map(\.label) == ["verify-app.sh harbour-ios --ui"])
+        #expect(shown.pools[3].claims.map(\.label) == ["Signalbox preview"])
+        // A pool whose owner keeps no waiter records says so: its waiters are unknown, not none.
+        #expect(shown.pools[2].waiting == nil && !shown.pools[2].waitsRecorded)
+        #expect(ResourceRows.summary(shown.pools[2]) == "1 of 1 held · 0 free · waiters not recorded")
+
+        // An allowance is a limit over places already counted elsewhere: members, never claims or tiles.
+        let render = shown.pools[4], gateRender = shown.pools[5]
+        #expect(render.claimKind == "logicalReservation" && gateRender.claimKind == "logicalReservation")
+        #expect(render.claims.isEmpty && render.members == ["slot-3"] && ResourceRowsContent.tiles(render).isEmpty)
+        #expect(gateRender.members == [gate.claims[1].id] && gateRender.claims.isEmpty)
+        #expect(ResourceRows.summary(render) == "1 of 1 in use · 1 waiting")
+        #expect(ResourceRows.summary(gateRender) == "1 of 1 in use · waiters not recorded")
+        #expect(shown.pools.filter { $0.claimKind == "physical" }.map(\.id) == ["numbered", "gate", "ui", "interactive", "ui-gate-macos", "ui-gate-ios"])
+
+        // The UI gate: one exclusive desktop claim, and a simulator claim whose process is gone is
+        // unknown and still holds its place. It is never idle and never free.
+        #expect(shown.pools[6].claims.map(\.label) == ["Signalbox fixture capture"] && shown.pools[6].claims[0].lease == "occupied")
+        let simulators = shown.pools[7]
+        #expect(simulators.claims.map(\.lease) == Array(repeating: "occupied", count: 5) + ["unknown"])
+        #expect(simulators.claims[5].label == "verify-app.sh ghost" && simulators.claims[5].liveness == "absent")
+        #expect(simulators.held == 5 && simulators.unknown == 1 && simulators.free == 0)
+        #expect(ResourceRowsContent.tiles(simulators).filter { $0 == "available" }.isEmpty)
+        #expect(ResourceRows.summary(simulators) == "5 of 6 held · 0 free · 1 claim unknown · waiters not recorded")
+        #expect(ResourceRows.accessibilityText(simulators).hasPrefix("Simulator UI gate, Shared, 5 of 6 held"))
+        #expect(ResourceRows.statusLine(shown) == nil)
+
+        // The numbered pool agrees with the Studio observation of the same root: same cap, same holders.
+        let studio = try #require(JSONSerialization.jsonObject(with: try fixture("studio-full.json")) as? [String: Any])
+        let lease = try #require(studio["build_lease"] as? [String: Any])
+        let held = try rows(lease, "resources").filter { $0["pool"] as? String == "numbered" && $0["state"] as? String == "held" }
+        #expect(lease["configured_capacity"] as? Int == shown.buildCap)
+        #expect(held.compactMap { $0["label"] as? String } == numbered.claims.compactMap(\.label))
+
+        // An idle place is no claim, and a free place is drawn only from the owner's own count.
+        let roomy = content(try PoolReport.decode(try changed("pools-full.json") { object in
+            var all = try rows(object, "pools")
+            var slots = try rows(all[0], "slots")
+            slots[5]["state"] = "idle"; slots[5]["holder"] = NSNull()
+            all[0]["slots"] = slots; all[0]["held"] = 5; all[0]["free"] = 1
+            all[4]["members"] = [String](); all[4]["held"] = 0; all[4]["free"] = 1
+            object["pools"] = all
+        }))
+        // An allowance nobody uses still has no place of its own to draw as free.
+        #expect(roomy.pools[4].free == 1 && ResourceRowsContent.tiles(roomy.pools[4]).isEmpty)
+        #expect(ResourceRows.summary(roomy.pools[4]) == "0 of 1 in use · 1 waiting")
+        #expect(roomy.pools[0].claims.count == 5 && ResourceRowsContent.tiles(roomy.pools[0]) == Array(repeating: "occupied", count: 5) + ["available"])
+        #expect(ResourceRows.summary(roomy.pools[0]) == "5 of 6 held · 1 free · 5 waiting")
+        // A pool or a word this app has no name for is shown as its owner wrote it.
+        #expect(ResourceText.pool("numbered") == "Build slots" && ResourceText.pool("slot-farm") == "slot-farm")
+        #expect(ResourceText.poolClass("reserved") == "Reserved" && ResourceText.poolClass("borrowed") == "borrowed")
+        #expect(ResourceText.origin("environment") == "from an override" && ResourceText.origin("guessed") == "guessed")
+        #expect([0, 119, 120, 7_199, 7_200, 172_799, 172_800, -5].map { ResourceText.age($0) } ==
+                ["0 s", "119 s", "2 min", "119 min", "2 h", "47 h", "2 d", "0 s"])
+    }
+
+    @Test func anUnavailableSourceHasNoFreeTiles() async throws {
+        // The owner's records could not be read: every pool is unknown and offers nothing.
+        let unreadable = content(try pools("pools-unavailable.json"))
+        #expect(unreadable.pools.count == 8 && unreadable.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && $0.waiting == nil })
+        #expect(unreadable.pools.allSatisfy { ResourceRowsContent.tiles($0).isEmpty })
+        #expect(unreadable.buildCap == nil && unreadable.pools[0].capacityOrigin == "unknown")
+        #expect(ResourceRows.summary(unreadable.pools[0]) == "Unknown. No free place is shown.")
+        // An unread allowance states no use either.
+        #expect(ResourceRows.summary(unreadable.pools[4]) == "Unknown. No free place is shown.")
+        #expect(ResourceRows.summary(unreadable.pools[5]) == "Unknown. No free place is shown. · waiters not recorded")
+
+        // Nothing was ever read: no pools at all, and the reason is said.
+        let failing = client(pools: Script([.failure(Refused())]))
+        let never = await failing.observe().resources
+        #expect(never.state == "unknown" && never.reason == "adapterFailed" && !never.lastKnown && never.pools.isEmpty)
+        #expect(ResourceRows.statusLine(never) == "The pool report could not be read.")
+        #expect(ResourceRows.statusLine(.notObserved) == "No pool source is observed.")
+        let unobserved = await client(pools: nil).observe()
+        #expect(unobserved.resources == .notObserved && unobserved.queues.resourceReason == "notObserved")
+
+        // A good read, then a failed one: the last report is kept as last known, never as current,
+        // so every free place and every empty tile goes with it.
+        let roomy = try changed("pools-full.json") { object in
+            var all = try rows(object, "pools")
+            var slots = try rows(all[0], "slots")
+            slots[5]["state"] = "idle"; slots[5]["holder"] = NSNull()
+            all[0]["slots"] = slots; all[0]["held"] = 5; all[0]["free"] = 1
+            object["pools"] = all
+        }
+        let wrongKind = try changed("pools-full.json") { $0["kind"] = "studio_observation" }
+        let wrongVersion = try changed("pools-full.json") { $0["schema_version"] = 2 }
+        let wrongAPI = try changed("pools-full.json") { $0["api"] = "configured-pool-snapshot-v2" }
+        let clock = TickingClock()
+        let script = Script([.success(roomy), .failure(Refused()), .success(wrongKind), .success(wrongVersion), .success(wrongAPI),
+                             .success(Data("not json".utf8)), .success(roomy)])
+        let reader = client(pools: script, clock: clock)
+        let first = await reader.observe().resources
+        #expect(first.state == "observed" && first.pools[0].free == 1 && ResourceRowsContent.tiles(first.pools[0]).last == "available")
+        clock.advance(seconds: 90)
+        let kept = await reader.observe()
+        #expect(kept.resources.state == "unknown" && kept.resources.reason == "adapterFailed" && kept.resources.lastKnown)
+        #expect(kept.resources.ageSeconds == 90 && kept.resources.pools.count == 8)
+        #expect(kept.resources.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && $0.waiting == nil })
+        #expect(kept.resources.pools.allSatisfy { !ResourceRowsContent.tiles($0).contains("available") })
+        #expect(ResourceRowsContent.tiles(kept.resources.pools[0]) == Array(repeating: "occupied", count: 5))
+        #expect(ResourceRows.statusLine(kept.resources) == "Last read 90 s ago. Nothing shown here is current.")
+        #expect(kept.queues.resourceState == "unknown" && kept.queues.resourceLastKnown && kept.queues.resourceAgeSeconds == 90)
+        // A waiting ticket kept from the last read is that much older, and still not current.
+        #expect(kept.queues.waits.count == 6 && kept.queues.waits[0].ageSeconds == 30 + 90)
+        clock.advance(seconds: 30)
+        for _ in 0..<3 {
+            let unsupported = await reader.observe().resources
+            #expect(unsupported.reason == "schemaUnsupported" && unsupported.lastKnown && unsupported.ageSeconds == 120)
+            #expect(ResourceRows.statusLine(unsupported) == "Last read 2 min ago. Nothing shown here is current.")
+        }
+        #expect(await reader.observe().resources.reason == "adapterFailed")
+        // The next good read is current again.
+        let healed = await reader.observe().resources
+        #expect(healed.state == "observed" && !healed.lastKnown && healed.ageSeconds == nil && healed.pools[0].free == 1)
+        #expect(script.calls.count == 7 && script.responses.isEmpty)
+        // An unsupported report with nothing before it has a reason and no pools.
+        let onlyUnsupported = await client(pools: Script([.success(wrongKind)])).observe().resources
+        #expect(onlyUnsupported.reason == "schemaUnsupported" && onlyUnsupported.pools.isEmpty && !onlyUnsupported.lastKnown)
+        #expect(ResourceRows.statusLine(onlyUnsupported) == "The pool report is a version this app does not read.")
+
+        // A readable pool whose capacity is not known offers no free place even if a count is sent.
+        let uncapped = content(try PoolReport.decode(try changed("pools-full.json") { object in
+            var all = try rows(object, "pools")
+            var capacity = try #require(all[0]["capacity"] as? [String: Any])
+            capacity["value"] = NSNull(); capacity["origin"] = "unknown"
+            all[0]["capacity"] = capacity; all[0]["free"] = 3; all[4]["capacity"] = capacity
+            object["pools"] = all
+        }))
+        #expect(uncapped.pools[0].state == "available" && uncapped.pools[0].free == nil && uncapped.buildCap == nil)
+        #expect(ResourceRowsContent.tiles(uncapped.pools[0]) == Array(repeating: "occupied", count: 6))
+        #expect(ResourceRows.summary(uncapped.pools[0]) == "Capacity unknown · 5 waiting")
+        #expect(ResourceRows.summary(uncapped.pools[4]) == "Capacity unknown · 1 waiting")
+        // A slot with no readable holder is still a claim, shown as unknown.
+        let holderless = content(try PoolReport.decode(try changed("pools-full.json") { object in
+            var all = try rows(object, "pools")
+            var slots = try rows(all[0], "slots")
+            slots[0]["state"] = "unknown"; slots[0]["holder"] = NSNull()
+            all[0]["slots"] = slots
+            object["pools"] = all
+        }))
+        #expect(holderless.pools[0].claims[0].lease == "unknown" && holderless.pools[0].claims[0].label == nil)
+        #expect(holderless.pools[0].claims[0].exclusive == false && holderless.pools[0].claims.count == 6)
+    }
+
+    // MARK: Merge queues
+
+    @Test func theFiveQueueOwnersKeepTheirRunnersOwnStates() throws {
+        let shown = queues(nil, try queueReport())
+        #expect(shown.mergeState == "observed" && shown.mergeReason == nil)
+        #expect(shown.merge.map(\.owner) == ["exodrive", "lvla", "matter", "moon-cola", "yield"])
+        #expect(shown.merge.map { QueuesView.ownerName($0.owner) } == ["Exodrive", "LVLA", "Matter", "Moon Cola", "YIELD"])
+        #expect(shown.merge.map(\.state) == ["unknown", "observed", "unknown", "observed", "unknown"])
+        #expect(shown.merge.map(\.reason) == ["expired", nil, "partial", nil, "expired"])
+        #expect(shown.merge.map(\.lastKnown) == [true, false, true, false, true])
+        // Each runner's own word for itself, and each branch's own word from its runner.
+        #expect(shown.merge.map(\.runnerState) == ["running", "running", "stopped", "running", "running"])
+        #expect(shown.merge.map(\.ageSeconds) == [183_710, 12, 95, 31, 20_884])
+        #expect(shown.merge.map(\.memberCount) == [0, 4, 2, 0, 2])
+        #expect(shown.merge.map(\.membershipComplete) == [true, true, false, true, true])
+        #expect(shown.merge.map(\.ownerErrors) == [0, 0, 1, 0, 0])
+        let lvla = shown.merge[1], matter = shown.merge[2], yield = shown.merge[4]
+        #expect(lvla.items.map(\.branch) == ["slice/s41-ferry-timetable", "slice/s38-quay-lights", "slice/s44-harbour-chart", "slice/s47-tide-gauge"])
+        #expect(lvla.items.map(\.state) == ["gating", "needs-intervention", "held", "queued"])
+        // `unknown` here is Matter's own word for a row, and an unfamiliar word is shown as itself.
+        #expect(matter.items.map(\.state) == ["conflict", "unknown"])
+        #expect(matter.items[0].detail == "Packages/Scenes/Kettle/NOTES.md")
+        #expect(yield.items.map(\.state) == ["queued", "defrosting"])
+        #expect(shown.merge[0].items.isEmpty && shown.merge[3].items.isEmpty)
+        #expect(lvla.items[0].submittedCommit == String(repeating: "01", count: 20))
+        // No owner publishes an order, so no branch is given a place.
+        #expect(shown.merge.flatMap(\.items).allSatisfy { $0.position == nil && QueuesView.position($0) == "order not published" })
+
+        #expect(QueuesView.status(lvla) == "Observed · runner: running · published 12 s ago")
+        #expect(QueuesView.membership(lvla) == "4 branches in queue")
+        // A capture lists every branch while there is room, and three a queue first when there is not.
+        #expect(QueuesView.itemLimits(shown.merge) == [0, 4, 2, 0, 2])
+        // An observed queue with nothing in it is empty; an unknown one is never empty and never healthy.
+        #expect(QueuesView.status(shown.merge[3]) == "Observed · runner: running · published 31 s ago")
+        #expect(QueuesView.membership(shown.merge[3]) == "0 branches in queue")
+        #expect(QueuesView.status(matter) == "Unknown · its publication is incomplete · runner: stopped · last known, 95 s old, not current")
+        #expect(QueuesView.membership(matter) == "2 branches in queue · membership incomplete · 1 source error")
+        #expect(QueuesView.status(yield) == "Unknown · its last publication has expired · runner: running · last known, 5 h old, not current")
+        #expect(QueuesView.status(shown.merge[0]) == "Unknown · its last publication has expired · runner: running · last known, 2 d old, not current")
+        #expect(QueuesView.accessibilityText(yield).hasPrefix("YIELD, Unknown · its last publication has expired"))
+
+        // A row its owner no longer counts as a member is not queue work; an owner this app does not
+        // know still gets its row; an owner the report leaves out is unknown, not empty.
+        let altered = queues(nil, try QueueOwnerReport.decode(try changed("queues-mixed.json") { object in
+            var all = try rows(object, "queues")
+            var current = try #require(all[1]["current"] as? [String: Any])
+            var items = try rows(current, "items")
+            items[0]["member"] = false; items[1]["position"] = 2; items[2]["position"] = "soon"; items[3]["detail"] = "\n"; items[3]["position"] = 0
+            current["items"] = items; all[1]["current"] = current
+            var extra = all[3]; extra["owner"] = "tidepool"
+            all[3] = extra
+            // A row that says observed without a publication is not observed.
+            all[0]["state"] = "observed"; all[0]["reason"] = NSNull(); all[0]["last_known"] = NSNull()
+            // An unknown row with no reason given, and one whose reason is newer than this app.
+            all[2]["reason"] = NSNull(); all[4]["reason"] = "quarantined"
+            object["queues"] = all
+        }))
+        #expect(altered.merge.map(\.owner) == ["exodrive", "lvla", "matter", "moon-cola", "yield", "tidepool"])
+        #expect(altered.merge[1].items.map(\.branch) == ["slice/s38-quay-lights", "slice/s44-harbour-chart", "slice/s47-tide-gauge"])
+        #expect(altered.merge[1].items.map(\.position) == [2, nil, nil] && altered.merge[1].items[2].detail == nil)
+        #expect(QueuesView.position(altered.merge[1].items[0]) == "place 2")
+        #expect(altered.merge[0].state == "unknown" && altered.merge[0].reason == "notReported" && !altered.merge[0].lastKnown)
+        #expect(QueuesView.status(altered.merge[0]) == "Unknown · the report has no row for it · runner state not published")
+        #expect(QueuesView.membership(altered.merge[0]) == "Membership not known")
+        #expect(altered.merge[2].reason == "notReported" && altered.merge[2].lastKnown)
+        #expect(altered.merge[3].state == "unknown" && altered.merge[3].reason == "notReported" && altered.merge[3].items.isEmpty)
+        #expect(QueuesView.reason("quarantined") == "quarantined" && QueuesView.status(altered.merge[4]).contains(" · quarantined · "))
+        #expect(altered.merge[5].state == "observed" && QueuesView.ownerName("tidepool") == "tidepool")
+        #expect(QueuesView.membership(QueuesContent.MergeQueue(owner: "lvla", state: "observed", reason: nil, runnerState: "running", lastKnown: false,
+                                                               ageSeconds: 1, membershipComplete: true, memberCount: 1, items: [], ownerErrors: 2))
+                == "1 branch in queue · 2 source errors")
+    }
+
+    @Test func withoutDescriptorsEveryQueueIsUnknownAndNeverEmpty() async throws {
+        // No queue-owner file was given: the queue report is never run, and no queue reads as observed.
+        let poolScript = Script(try (0..<3).map { _ in .success(try fixture("pools-full.json")) })
+        let bare = await client(pools: poolScript).observe().queues
+        #expect(bare.mergeState == "unknown" && bare.mergeReason == "not_configured")
+        #expect(bare.merge.map(\.owner) == QueuesContent.owners)
+        #expect(bare.merge.allSatisfy { $0.state == "unknown" && $0.reason == "not_configured" && !$0.lastKnown && $0.memberCount == nil })
+        #expect(bare.merge.allSatisfy { $0.items.isEmpty && $0.runnerState == nil && $0.ageSeconds == nil })
+        #expect(QueuesView.status(bare.merge[4]) == "Unknown · no queue source configured · runner state not published")
+        #expect(QueuesView.membership(bare.merge[4]) == "Membership not known")
+        // The pools are still read, so resource waits are shown beside five unknown queues.
+        #expect(bare.resourceState == "observed" && bare.waits.count == 6)
+        #expect(QueuesContent.notObserved.merge.allSatisfy { $0.state == "unknown" && $0.reason == "notObserved" })
+        #expect(QueuesContent.notObserved.resourceReason == "notObserved" && QueuesContent.notObserved.waits.isEmpty)
+
+        // With descriptors the report is asked for members only and no history, then kept as last
+        // known through a failed read: each row unknown, each publication that much older.
+        let clock = TickingClock()
+        let queueScript = Script([.success(try fixture("queues-mixed.json")), .failure(Refused()),
+                                  .success(try changed("queues-mixed.json") { $0["api"] = "queue-owner-snapshot-v2" })])
+        let reader = client(pools: poolScript, queues: queueScript, owners: "/d/owners.json", clock: clock)
+        let first = await reader.observe().queues
+        #expect(first.mergeState == "observed" && first.merge.map(\.state) == ["unknown", "observed", "unknown", "observed", "unknown"])
+        #expect(queueScript.calls[0] == ["-B", "/adapter.py", "--mode", "queues", "--now", "1800000000.000", "--queue-owners", "/d/owners.json",
+                                         "--queue-history", "0", "--queue-items", "members"])
+        clock.advance(seconds: 200)
+        let kept = await client(pools: nil, queues: queueScript, owners: "/d/owners.json", clock: clock).observe().queues
+        #expect(kept.mergeReason == "adapterFailed" && kept.merge.allSatisfy { $0.state == "unknown" && $0.reason == "adapterFailed" && !$0.lastKnown })
+        let lost = await reader.observe().queues
+        #expect(lost.mergeState == "unknown" && lost.mergeReason == "schemaUnsupported")
+        #expect(lost.merge.allSatisfy { $0.state == "unknown" && $0.reason == "schemaUnsupported" && $0.lastKnown })
+        #expect(lost.merge[1].items.count == 4 && lost.merge[1].ageSeconds == 12 + 200)
+        #expect(QueuesView.status(lost.merge[1]) == "Unknown · the report is a version this app does not read · runner: running · last known, 3 min old, not current")
+        #expect(QueuesView.reason("adapterFailed") == "the report could not be read")
+    }
+
+    // MARK: Merge work and resource waits stay apart
+
+    @Test func mergeWorkAndResourceWaitsKeepSeparatePositionsReasonsAndHolders() throws {
+        let report = try pools()
+        let shown = queues(report, try queueReport())
+        // Two kinds, in Core's words, that never share a row.
+        #expect(Set(shown.merge.flatMap(\.items).map(\.kind)) == [QueueKind.merge.rawValue])
+        #expect(Set(shown.waits.map(\.kind)) == [QueueKind.resource.rawValue])
+        #expect(shown.mergeItemCount == 8 && shown.waits.count == 6)
+        #expect(Set(shown.waits.map(\.id)).isDisjoint(with: Set(shown.merge.flatMap(\.items).map(\.branch))))
+
+        // A waiting ticket has a place in its own lane and a count served first; a queued branch has neither.
+        #expect(shown.waits.map(\.lane) == ["q-short", "q-front", "q", "q", "q", "q-gate"])
+        #expect(shown.waits.map(\.lanePosition) == [1, 1, 1, 2, 3, 1])
+        #expect(shown.waits.map(\.ahead) == [0, 1, 1, 2, 4, nil])
+        #expect(shown.waits.map(\.pool) == ["numbered", "numbered", "numbered", "numbered", "numbered", "gate"])
+        #expect(shown.merge.flatMap(\.items).allSatisfy { $0.position == nil })
+        #expect(QueuesView.place(shown.waits[0]) == "Short lane · place 1 in its lane · 0 tickets served first")
+        #expect(QueuesView.place(shown.waits[1]) == "Front lane · place 1 in its lane · 1 ticket served first")
+        #expect(QueuesView.place(shown.waits[4]) == "Main lane · place 3 in its lane · 4 tickets served first")
+        // A landing gate keeps no order between its waiters, so none is shown.
+        #expect(QueuesView.place(shown.waits[5]) == "Landing-gate lane · place 1 in its lane · no order recorded")
+        #expect(QueuesView.lane("q-express") == "q-express")
+
+        // Holders: who holds the pool the ticket waits for, by label.
+        #expect(shown.waits[0].holders == content(report).pools[0].claims.compactMap(\.label))
+        #expect(shown.waits[5].holders == ["verify-app.sh orchard-merge-queue-runner", "verify-app.sh lantern-merge-queue-runner"])
+        #expect(QueuesView.holders(shown.waits[5]) == "Landing gates held by: verify-app.sh orchard-merge-queue-runner, verify-app.sh lantern-merge-queue-runner")
+        #expect(QueuesView.holders(shown.waits[0]) == "Build slots held by: verify-app.sh orchard-ios S-12, S-140, verify-app.sh lantern-mac (render) +3")
+
+        // Reasons: the build lease does not record why a ticket still waits. It is shown as not
+        // recorded, never inferred from the holders beside it.
+        #expect(shown.waits.allSatisfy { $0.reason == nil && $0.reasonSource == "not_recorded" })
+        #expect(shown.waits.allSatisfy { QueuesView.waitReason($0) == "Reason not recorded by the build lease" })
+        #expect(QueuesView.accessibilityText(shown.waits[5]).hasSuffix(", Reason not recorded by the build lease"))
+        #expect(shown.waits[2].workload == "render" && shown.waits[2].alsoNeeds == "render" && shown.waits[3].admission == "exclusive")
+        // A ticket whose process is gone is unknown and still counted in its lane.
+        #expect(shown.waits[4].state == "unknown" && shown.waits[4].liveness == "absent" && shown.waits[4].lanePosition == 3)
+        #expect(shown.waits.map(\.ageSeconds) == [30, 200, 1_200, 650, 10, 50])
+
+        // Nothing is counted twice: the tickets are the lanes' tickets and the physical pools'
+        // waiters, once each. The render allowance's waiter is a numbered waiter already.
+        #expect(shown.lanes.map(\.id) == ["q-short", "q-front", "q", "q-gate"])
+        #expect(shown.lanes.compactMap(\.count).reduce(0, +) == shown.waits.count)
+        let rowsShown = content(report)
+        #expect(rowsShown.pools.filter { $0.claimKind == "physical" }.compactMap(\.waiting).reduce(0, +) == shown.waits.count)
+        let renderTickets = try #require(report.pools[4].waits.tickets), numberedTickets = try #require(report.pools[0].waits.tickets)
+        #expect(renderTickets.count == 1 && numberedTickets.contains(renderTickets[0]) && renderTickets[0] == shown.waits[2].id)
+        #expect(shown.waits.count + shown.mergeItemCount == 14)
+        // UI-gate waiters are not recorded by their owner: named as unrecorded, never as none.
+        #expect(shown.unrecordedPools == ["ui", "interactive", "gate-render", "ui-gate-macos", "ui-gate-ios"])
+
+        // If an owner ever records a reason it is shown in the owner's words; anything else is nothing.
+        let worded = queues(try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            var tickets = try rows(waits, "tickets")
+            tickets[0]["blocker"] = "slot"; tickets[0]["blocker_source"] = "ticket"
+            tickets[1]["blocker"] = 7; tickets[1]["blocker_source"] = NSNull(); tickets[1]["lane_position"] = 0
+            waits["tickets"] = tickets
+            var all = try rows(object, "pools")
+            all[1]["slots"] = [[String: Any]]()
+            var slots = try rows(all[0], "slots")
+            var holder = try #require(slots[0]["holder"] as? [String: Any])
+            holder["label"] = NSNull(); slots[0]["holder"] = holder
+            all[0]["slots"] = slots
+            object["pools"] = all; object["resource_waits"] = waits
+        }), nil)
+        #expect(worded.waits[0].reason == "slot" && worded.waits[0].reasonSource == "ticket")
+        #expect(QueuesView.waitReason(worded.waits[0]) == "Reason: slot")
+        #expect(worded.waits[1].reason == nil && worded.waits[1].reasonSource == "not_recorded")
+        // Only a positive place its source gave is a place, for a ticket as for a branch.
+        #expect(worded.waits[1].lanePosition == nil && QueuesView.place(worded.waits[1]) == "Front lane · 1 ticket served first")
+        // A holder with no label is named by its slot; a pool with no claim has no holder to name.
+        #expect(worded.waits[0].holders.first == "slot-1")
+        #expect(worded.waits[5].holders.isEmpty && QueuesView.holders(worded.waits[5]) == "Landing gates: no holder recorded")
+    }
+
+    // MARK: Commands and sources
+
+    @Test func commandVectorsAreFixedReadOnlyAndPermitted() throws {
+        let adapter = URL(fileURLWithPath: "/a/verification-fleet.py")
+        let now = Date(timeIntervalSince1970: 5)
+        var config = ResourceObservationConfig(adapter: adapter)
+        #expect(config.poolArguments(now: now) == ["-B", adapter.path, "--mode", "pools", "--now", "5.000"])
+        // No descriptors, no queue command: the queue report is never asked for.
+        #expect(config.queueArguments(now: now) == nil)
+        config.leaseRoot = URL(fileURLWithPath: "/l"); config.uiGateRoot = URL(fileURLWithPath: "/g")
+        config.config = URL(fileURLWithPath: "/c.conf"); config.queueOwners = URL(fileURLWithPath: "/d/owners.json")
+        config.machine = machineID; config.boot = bootID
+        let poolArguments = config.poolArguments(now: now), queueArguments = try #require(config.queueArguments(now: now))
+        #expect(poolArguments == ["-B", adapter.path, "--mode", "pools", "--now", "5.000", "--lease-root", "/l", "--ui-gate-root", "/g",
+                                  "--config", "/c.conf", "--machine-id", machineID.uuidString.lowercased(), "--boot-id", bootID.uuidString.lowercased()])
+        #expect(queueArguments == ["-B", adapter.path, "--mode", "queues", "--now", "5.000", "--queue-owners", "/d/owners.json",
+                                   "--queue-history", "0", "--queue-items", "members",
+                                   "--machine-id", machineID.uuidString.lowercased(), "--boot-id", bootID.uuidString.lowercased()])
+        #expect(ProcessExecutor.permits(poolArguments, script: adapter) && ProcessExecutor.permits(queueArguments, script: adapter))
+        // Each report takes its own flags and no other's; the mode is named once and cannot be changed later.
+        #expect(!ProcessExecutor.permits(poolArguments + ["--queue-owners", "/d/owners.json"], script: adapter))
+        #expect(!ProcessExecutor.permits(queueArguments + ["--lease-root", "/l"], script: adapter))
+        #expect(!ProcessExecutor.permits(poolArguments + ["--mode", "worker"], script: adapter))
+        #expect(!ProcessExecutor.permits(queueArguments + ["--queue-items"], script: adapter))
+        for mode in ["devices", "worker", "status", "prune", "acquire", "release"] {
+            #expect(!ProcessExecutor.permits(["-B", adapter.path, "--mode", mode], script: adapter), Comment(rawValue: mode))
+        }
+        #expect(!ProcessExecutor.permits(poolArguments, script: URL(fileURLWithPath: "/other.py")))
+        #expect(ProcessExecutor.permits(["-B", adapter.path, "--mode", "studio", "--now", "5.000", "--lease-root", "/l", "--queues", "/q"], script: adapter))
+        #expect(!ProcessExecutor.permits(["-B", adapter.path, "--mode", "studio", "--ui-gate-root", "/g"], script: adapter))
+    }
+
+    @Test func theRealReportsReadAnIsolatedRootWithoutChangingIt() async throws {
+        let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let lease = root.appendingPathComponent("lease"), gate = root.appendingPathComponent("ui-gate")
+        let pid = ProcessInfo.processInfo.processIdentifier, start = try ownStart()
+        try write("slots=3\ngate_slots=1\n", to: root.appendingPathComponent("build-lease.conf"))
+        try write("\(pid)\nS-04 live label\n\(start)\n", to: lease.appendingPathComponent("slot-1/owner"))
+        try write("1796000000\n", to: lease.appendingPathComponent("slot-1/at"))
+        try write("verify\n", to: lease.appendingPathComponent("slot-1/reason"))
+        try write("build\n", to: lease.appendingPathComponent("slot-1/workload"))
+        // slot-2 names a process that cannot exist: it still holds its place.
+        try write("999999\nghost\nMon Dec  7 09:00:00 2026\n", to: lease.appendingPathComponent("slot-2/owner"))
+        for lane in ["q", "q-front", "q-short", "q-gate"] {
+            try FileManager.default.createDirectory(at: lease.appendingPathComponent(lane), withIntermediateDirectories: true)
+        }
+        try write("\(pid)\n\(start)\nbuild\n", to: lease.appendingPathComponent("q/1796000000-" + String(format: "%07d", pid)))
+        try write("\(pid)\nS-04 capture\n", to: gate.appendingPathComponent("excl/owner"))
+        try write("[]\n", to: root.appendingPathComponent("owners.json"))
+        let adapter = ObservationConfig.defaultAdapter
+        let config = ResourceObservationConfig(adapter: adapter, leaseRoot: lease, uiGateRoot: gate, config: root.appendingPathComponent("build-lease.conf"),
+                                               queueOwners: root.appendingPathComponent("owners.json"), machine: machineID, boot: bootID)
+        let reader = ResourceObservationClient(config: config, pools: ProcessExecutor(script: adapter), queues: ProcessExecutor(script: adapter))
+        let before = try fingerprint(root)
+        let reading = await reader.observe()
+        #expect(try fingerprint(root) == before)
+
+        let shown = reading.resources
+        #expect(shown.state == "observed" && shown.pools.map(\.id) == ["numbered", "gate", "ui", "interactive", "render", "gate-render", "ui-gate-macos", "ui-gate-ios"])
+        let numbered = try #require(shown.pools.first)
+        #expect(numbered.capacity == 3 && numbered.capacityOrigin == "configuration" && shown.buildCap == 3)
+        #expect(numbered.claims.map(\.id) == ["slot-1", "slot-2"] && numbered.claims.map(\.lease) == ["occupied", "unknown"])
+        #expect(numbered.claims[0].label == "S-04 live label" && numbered.claims[0].processID == pid)
+        // The dead claim still occupies its place: one free of three, never two.
+        #expect(numbered.free == 1 && ResourceRowsContent.tiles(numbered) == ["occupied", "unknown", "available"])
+        #expect(numbered.waiting == 1)
+        #expect(shown.pools[1].capacity == 1 && shown.pools[1].claims.isEmpty && shown.pools[1].free == 1)
+        #expect(shown.pools[6].claims.map(\.label) == ["S-04 capture"])
+        #expect(shown.pools[7].capacity == 3 && shown.pools[7].capacityOrigin == "follows_build_lease")
+        #expect(reading.queues.waits.count == 1 && reading.queues.waits[0].lane == "q" && reading.queues.waits[0].lanePosition == 1)
+        #expect(reading.queues.waits[0].holders == ["S-04 live label", "ghost"] && reading.queues.waits[0].reason == nil)
+        // A descriptor file that names no owner is five unknown queues, never five empty ones.
+        #expect(reading.queues.mergeState == "observed" && reading.queues.merge.map(\.owner) == QueuesContent.owners)
+        #expect(reading.queues.merge.allSatisfy { $0.state == "unknown" && $0.reason == "not_configured" && $0.items.isEmpty })
+
+        // The owners' records are gone: every pool unknown, no free place, no tile. Not idle.
+        try FileManager.default.removeItem(at: lease); try FileManager.default.removeItem(at: gate)
+        let afterRemoval = try fingerprint(root)
+        let missing = await ResourceObservationClient(config: config, pools: ProcessExecutor(script: adapter), queues: nil).observe()
+        #expect(try fingerprint(root) == afterRemoval)
+        #expect(missing.resources.state == "observed" && missing.resources.pools.count == 8)
+        #expect(missing.resources.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && ResourceRowsContent.tiles($0).isEmpty })
+        #expect(missing.queues.merge.allSatisfy { $0.reason == "not_configured" })
+    }
+
+    // MARK: Service, launcher and window
+
+    @Test func theServiceCarriesPoolsAndQueuesAndStillReadsAnOlderSnapshot() async throws {
+        let reading = ResourceReading(resources: content(try pools()), queues: queues(try pools(), try queueReport()))
+        let host = ControlServiceHost(observer: IdleStudio(), pause: { try? await Task.sleep(for: .seconds(3600)) },
+                                      resources: FixedResources(reading: reading))
+        guard case .connected(let snapshot) = await ServiceConnection(endpoint: host).fetch() else { Issue.record("not connected"); return }
+        #expect(snapshot.resources == reading)
+        let card = CardContent.service(.connected(snapshot))
+        #expect(card.resources == reading.resources && card.queues == reading.queues && card.destination == .automatic)
+        // The window opens on the pools when they are observed, on what the launch asked for when it
+        // asked, and on what was picked once someone picks.
+        #expect(ServiceStudioView.shown(card, requested: nil, picked: nil) == card.showing(.overview))
+        #expect(ServiceStudioView.shown(card, requested: .queues, picked: nil) == card.showing(.queues))
+        #expect(ServiceStudioView.shown(card, requested: .queues, picked: .inspector).destination == .inspector)
+        let model = ServiceModel(connection: ServiceConnection(endpoint: host))
+        await model.refresh()
+        #expect(model.content.resources == reading.resources)
+        let renderer = ImageRenderer(content: ServiceStudioView(model: model, requested: .queues))
+        renderer.scale = 1
+        #expect(try NativeCapture.encode(renderer.nsImage).count > 10_000)
+        await host.stopObserving()
+        // A service that observes neither sends neither, and its card is the card as it was.
+        let plain = ControlServiceHost(observer: IdleStudio(), pause: { try? await Task.sleep(for: .seconds(3600)) })
+        guard case .connected(let without) = await ServiceConnection(endpoint: plain).fetch() else { Issue.record("not connected"); return }
+        let plainCard = CardContent.service(.connected(without))
+        #expect(without.resources == nil && plainCard.resources == nil && plainCard.queues == nil)
+        #expect(plainCard.showing(nil) == plainCard && Destination.initial(plainCard, requested: nil) == .automatic)
+        #expect(ServiceStudioView.shown(plainCard, requested: nil, picked: nil) == plainCard)
+        await plain.stopObserving()
+
+        // The wire round-trips the reading and still reads what a service built before this slice sends.
+        let coded = try JSONEncoder().encode(snapshot)
+        #expect(try JSONDecoder().decode(ServiceSnapshot.self, from: coded) == snapshot)
+        var older = try #require(JSONSerialization.jsonObject(with: coded) as? [String: Any])
+        older["resources"] = nil
+        let decoded = try JSONDecoder().decode(ServiceSnapshot.self, from: JSONSerialization.data(withJSONObject: older))
+        #expect(decoded.resources == nil && decoded.revision == snapshot.revision && decoded.studio == snapshot.studio)
+        #expect(try JSONDecoder().decode(ResourceReading.self, from: JSONEncoder().encode(ResourceReading.notObserved)) == .notObserved)
+
+        // Which part the window shows first: what was asked for, else the pools when they are observed.
+        #expect(Destination.initial(card, requested: nil) == .overview && Destination.initial(card, requested: .queues) == .queues)
+        #expect(Destination.initial(plainCard, requested: .inspector) == .inspector)
+        // A window that runs the Worker link keeps its link panel in front until someone picks.
+        var linked = card
+        let identity = LinkIdentityContent(.ready(LinkIdentity(fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32)),
+                                                               machine: MachineIdentity(installationID: machineID), instanceID: bootID,
+                                                               startCounter: 1, certificate: Data())))
+        linked.link = LinkPanelContent(link: LinkSnapshot(state: "stopped", port: 0, startCounter: nil, error: nil, identity: identity,
+                                                          pairing: PairingContent(records: [], events: [], now: Date(timeIntervalSince1970: 0)),
+                                                          workers: WorkerContent(workers: [], capacity: CapacityGrouping(studioPlaces: nil, rows: []))))
+        #expect(Destination.initial(linked, requested: nil) == .automatic && Destination.initial(linked, requested: .overview) == .overview)
+        #expect(ServiceStudioView.shown(linked, requested: nil, picked: nil) == linked)
+        #expect(ServiceStudioView.shown(linked, requested: nil, picked: .overview).destination == .overview)
+        #expect(Destination.offered == [.overview, .queues, .inspector] && !Destination.offered.contains(.automatic))
+        #expect(Destination.allCases.map(\.titleKey) == ["Overview", "Overview", "queues.title", "inspector.title"])
+        // Asking for a part the source does not observe shows an honest unknown, never another panel.
+        #expect(plainCard.showing(.queues).queues == .notObserved && plainCard.showing(.overview).resources == .notObserved)
+        #expect(plainCard.showing(.inspector).queues == nil && card.showing(.queues).queues == reading.queues)
+    }
+
+    @Test func launcherOptionsNameResourceSourcesAndDestinations() async throws {
+        let live = try PreviewOptions.parse(["--observe", "live", "--lease-root", "/l", "--ui-gate-root", "/g", "--queue-owners", "/d/owners.json",
+                                             "--destination", "queues"])
+        #expect(live.observe?.uiGateRoot?.path == "/g" && live.observe?.queueOwners?.path == "/d/owners.json" && live.destination == .queues)
+        #expect(live.observe?.resourceClient() != nil)
+        #expect(try PreviewOptions.parse(["--observe", "live"]).destination == nil)
+        #expect(try PreviewOptions.parse(["--service", "live", "--destination", "overview"]).destination == .overview)
+        // A Studio replay reads no pools or queues unless each report is named beside it.
+        #expect(try PreviewOptions.parse(["--observe-snapshot", "/s.json"]).observe?.resourceClient() == nil)
+        let replay = try PreviewOptions.parse(["--observe-snapshot", "/s.json", "--pools-snapshot", fixtureURL("pools-full.json").path,
+                                               "--destination", "overview"])
+        let pooled = try #require(replay.observe?.resourceClient())
+        let onlyPools = await pooled.observe()
+        #expect(onlyPools.resources.pools.count == 8 && onlyPools.queues.mergeReason == "not_configured" && onlyPools.queues.waits.count == 6)
+        let both = try PreviewOptions.parse(["--observe-snapshot", "/s.json", "--pools-snapshot", fixtureURL("pools-full.json").path,
+                                             "--queues-snapshot", fixtureURL("queues-mixed.json").path])
+        let replayed = await (try #require(both.observe?.resourceClient())).observe()
+        #expect(replayed.queues.mergeState == "observed" && replayed.queues.mergeItemCount == 8 && replayed.resources.buildCap == 6)
+        let onlyQueues = try PreviewOptions.parse(["--observe-snapshot", "/s.json", "--queues-snapshot", fixtureURL("queues-mixed.json").path])
+        let queued = await (try #require(onlyQueues.observe?.resourceClient())).observe()
+        #expect(queued.resources == .notObserved && queued.queues.mergeItemCount == 8 && queued.queues.resourceReason == "notObserved")
+        for bad in [["--observe", "live", "--destination", "automatic"], ["--observe", "live", "--destination", "builds"],
+                    ["--destination", "queues"], ["--fixture", "active", "--destination", "overview"],
+                    ["--observe", "live", "--queue-owners", "owners.json"], ["--observe", "live", "--ui-gate-root", "gate"],
+                    ["--observe-snapshot", "/s.json", "--pools-snapshot", "pools.json"],
+                    ["--observe", "live", "--queues-snapshot", "/q.json", "--queue-owners", "/d/owners.json"]] {
+            #expect(throws: (any Error).self, Comment(rawValue: bad.joined(separator: " "))) { try PreviewOptions.parse(bad) }
+        }
+    }
+
+    @Test func aCaptureExportsTheViewModelOfTheDestinationItShows() async throws {
+        let reading = ResourceReading(resources: content(try pools()), queues: queues(try pools(), try queueReport()))
+        let state = ConnectionState.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [],
+                                                              studio: .notObserved, resources: reading))
+        let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let out = root.appendingPathComponent("capture")
+        func capture(_ arguments: [String]) throws -> Data {
+            try NativeCapture.write(try PreviewOptions.parse(["--observe-snapshot", "/s.json", "--capture", out.path] + arguments), service: state)
+            return try Data(contentsOf: out)
+        }
+        let queuesJSON = try capture(["--destination", "queues", "--capture-format", "inspector-json"])
+        #expect(queuesJSON == (try reading.queues.json()))
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: queuesJSON) == reading.queues)
+        let poolsJSON = try capture(["--destination", "overview", "--capture-format", "inspector-json"])
+        #expect(poolsJSON == (try reading.resources.json()))
+        #expect(try JSONDecoder().decode(ResourceRowsContent.self, from: poolsJSON) == reading.resources)
+        // Two exports of one state are byte-identical, and neither holds the other's records.
+        #expect(try capture(["--destination", "queues", "--capture-format", "inspector-json"]) == queuesJSON)
+        #expect(!String(decoding: poolsJSON, as: UTF8.self).contains("slice/s41-ferry-timetable"))
+        #expect(String(decoding: queuesJSON, as: UTF8.self).contains("\"reasonSource\" : \"not_recorded\""))
+        // Without a destination, and for the inspector, the export is the inspector as before.
+        let inspector = try capture(["--capture-format", "inspector-json"])
+        #expect(inspector == (try capture(["--destination", "inspector", "--capture-format", "inspector-json"])))
+        #expect(inspector != queuesJSON && inspector != poolsJSON)
+        // The pictures of the two destinations differ from each other and from the card before S-04.
+        let overviewPNG = try capture(["--destination", "overview"]), queuesPNG = try capture(["--destination", "queues"])
+        let plainPNG = try capture([])
+        #expect(Set([overviewPNG, queuesPNG, plainPNG]).count == 3 && overviewPNG.count > 10_000 && queuesPNG.count > 10_000)
+    }
+
+    @Test func overviewAndQueuesRenderEveryStateInEveryLanguage() throws {
+        let keys = ["pools.title", "pools.note", "pools.lastKnown", "pools.reason.notObserved", "pools.reason.adapterFailed",
+                    "pools.reason.schemaUnsupported", "age.seconds", "age.minutes", "age.hours", "age.days", "pools.allowance",
+                    "pools.capacity.unknown", "pools.state.unknown", "pools.occupancy", "pools.waiting.unrecorded", "pools.claim.unlabelled",
+                    "pools.claim.unknown", "pools.claim.exclusive", "pools.free", "pools.unknownClaims", "pools.waiting",
+                    "queues.title", "queues.accessibility", "queues.merge.title", "queues.merge.subtitle", "queues.resource.title",
+                    "queues.resource.subtitle", "queues.resource.empty", "queues.resource.unrecorded", "queues.state.observed",
+                    "queues.state.unknown", "queues.runner", "queues.runner.unknown", "queues.lastKnown", "queues.published",
+                    "queues.members.unknown", "queues.members.incomplete", "queues.position", "queues.position.unpublished",
+                    "queues.wait.position", "queues.wait.ahead.unrecorded", "queues.wait.heldBy", "queues.wait.heldBy.none",
+                    "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.exclusive", "queues.wait.alsoNeeds",
+                    "queues.wait.unknown", "queues.note", "queues.members", "queues.errors", "queues.wait.ahead", "queues.lane.count",
+                    "destination.picker"]
+            + ResourceText.poolNames.map { "pools.name." + $0 } + ResourceText.poolClasses.map { "pools.class." + $0 }
+            + ResourceText.origins.map { "pools.origin." + $0 } + QueuesContent.reasons.map { "queues.reason." + $0 }
+            + QueuesContent.lanes.map { "queues.lane." + $0 }
+        #expect(keys.count == 90 && Set(keys).count == 90)
+        let free = ["en": ["1 free", "2 free"], "es": ["1 libre", "2 libres"], "de": ["1 frei", "2 frei"],
+                    "fr": ["1 libre", "2 libres"], "ja": ["空き 1", "空き 2"]]
+        let report = try pools()
+        let reading = ResourceReading(resources: content(report), queues: queues(report, try queueReport()))
+        var base = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [],
+                                                                  studio: .notObserved, resources: reading)))
+        var renders: [Data] = []
+        for language in languages {
+            for key in keys {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+            #expect((1...2).map { ResourceText.count("pools.free", $0, language: language) } == free[language])
+            // Every plural string takes its number in every language.
+            for key in ["pools.unknownClaims", "pools.waiting", "queues.members", "queues.errors", "queues.wait.ahead", "queues.lane.count"] {
+                let one = ResourceText.count(key, 1, language: language), two = ResourceText.count(key, 2, language: language)
+                #expect(one.contains("1") && two.contains("2") && one != two, Comment(rawValue: language + " " + key))
+            }
+            // Source text stays verbatim in every language: a label, a branch, a runner's word.
+            #expect(QueuesView.holders(reading.queues.waits[5], language: language).contains("verify-app.sh orchard-merge-queue-runner"))
+            #expect(QueuesView.status(reading.queues.merge[2], language: language).contains("stopped"))
+            #expect(ResourceRows.summary(reading.resources.pools[7], language: language).contains("5") )
+            for destination in [Destination.overview, .queues] {
+                let png = try NativeCapture.png(base.showing(destination), language: language)
+                #expect(png.count > 10_000, Comment(rawValue: language + " " + destination.rawValue))
+                renders.append(png)
+                Attachment.record(Attachment(png, named: "\(destination.rawValue)-full-\(language).png"))
+            }
+        }
+        #expect(Set(renders).count == 10)
+        #expect(ResourceText.count("queues.members", 1) == "1 branch in queue" && ResourceText.count("queues.wait.ahead", 2) == "2 tickets served first")
+
+        // Unknown and last-known states are native states too, each distinct from the current one.
+        func png(_ resources: ResourceRowsContent, _ queuesShown: QueuesContent, _ destination: Destination, _ name: String) throws -> Data {
+            base.resources = resources; base.queues = queuesShown
+            let data = try NativeCapture.png(base.showing(destination))
+            Attachment.record(Attachment(data, named: name + ".png"))
+            return data
+        }
+        let unreadable = try pools("pools-unavailable.json")
+        let kept = ResourceRowsContent(report, failure: "adapterFailed", ageSeconds: 90)
+        let keptQueues = QueuesContent(pools: report, poolFailure: "adapterFailed", poolAgeSeconds: 90,
+                                       queues: try queueReport(), queueFailure: "adapterFailed", queueAgeSeconds: 90)
+        let states = [try png(reading.resources, reading.queues, .overview, "overview-full"),
+                      try png(content(unreadable), queues(unreadable, nil), .overview, "overview-unavailable"),
+                      try png(kept, keptQueues, .overview, "overview-last-known"),
+                      try png(.notObserved, .notObserved, .overview, "overview-not-observed"),
+                      try png(reading.resources, reading.queues, .queues, "queues-mixed"),
+                      try png(content(unreadable), queues(unreadable, nil), .queues, "queues-not-configured"),
+                      try png(kept, keptQueues, .queues, "queues-last-known"),
+                      try png(.notObserved, .notObserved, .queues, "queues-not-observed")]
+        #expect(Set(states).count == 8 && states.allSatisfy { $0.count > 10_000 })
+        // An observed source with nobody waiting says so; that is not the unknown state.
+        let quiet = queues(try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            waits["tickets"] = [[String: Any]]()
+            object["resource_waits"] = waits
+        }), try queueReport())
+        #expect(quiet.waits.isEmpty && quiet.resourceState == "observed")
+        #expect(try png(reading.resources, quiet, .queues, "queues-no-waits") != states[4])
+        // The window's scrolling form shows every row; the capture caps long lists and says how many it left out.
+        let crowded = try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            let tickets = try rows(waits, "tickets")
+            waits["tickets"] = tickets + tickets.map { ticket in var copy = ticket; copy["ticket"] = "\(ticket["ticket"] ?? "")-b"; return copy }
+            var all = try rows(object, "pools")
+            let slots = try rows(all[7], "slots")
+            all[7]["slots"] = slots + slots.map { slot in var copy = slot; copy["id"] = "\(slot["id"] ?? "")-b"; return copy }
+            // Five claims, one exclusive and one with no label: an odd last line and both markers.
+            var numbered = Array(try rows(all[0], "slots").prefix(5))
+            var first = try #require(numbered[0]["holder"] as? [String: Any]), second = try #require(numbered[1]["holder"] as? [String: Any])
+            first["exclusive"] = true; second["label"] = NSNull()
+            numbered[0]["holder"] = first; numbered[1]["holder"] = second
+            all[0]["slots"] = numbered
+            object["pools"] = all; object["resource_waits"] = waits
+        })
+        let busy = try QueueOwnerReport.decode(try changed("queues-mixed.json") { object in
+            var all = try rows(object, "queues")
+            var current = try #require(all[1]["current"] as? [String: Any]), last = try #require(all[4]["last_known"] as? [String: Any])
+            let items = try rows(current, "items"), later = try rows(last, "items")
+            current["items"] = (0..<5).flatMap { round in items.map { item in var copy = item; copy["branch"] = "\(item["branch"] ?? "")-\(round)"; return copy } }
+            last["items"] = (0..<3).flatMap { round in later.map { item in var copy = item; copy["branch"] = "\(item["branch"] ?? "")-\(round)"; return copy } }
+            all[1]["current"] = current; all[4]["last_known"] = last
+            object["queues"] = all
+        })
+        let many = queues(crowded, busy), manyRows = content(crowded)
+        #expect(many.merge.map(\.items.count) == [0, 20, 2, 0, 6])
+        #expect(QueuesView.itemLimits(many.merge) == [0, 9, 2, 0, 3] && QueuesView.itemLimits(many.merge).reduce(0, +) == QueuesView.renderedItemBudget)
+        #expect(manyRows.pools[7].claims.count == 12 && manyRows.pools[7].claims.count > ResourceRows.renderedClaimLimit)
+        #expect(manyRows.pools[0].claims.count == 5 && manyRows.pools[0].claims[0].exclusive && manyRows.pools[0].claims[1].label == nil)
+        #expect(try png(manyRows, many, .overview, "overview-capped") != states[0])
+        #expect(many.waits.count == 12 && many.waits.count > QueuesView.renderedWaitLimit)
+        #expect(try png(manyRows, many, .queues, "queues-capped") != states[4])
+        base.resources = manyRows; base.queues = many
+        for destination in [Destination.overview, .queues] {
+            let renderer = ImageRenderer(content: StudioCard(content: base.showing(destination), scrolling: true).frame(width: 1100, height: 760))
+            renderer.scale = 1
+            #expect(try NativeCapture.encode(renderer.nsImage).count > 10_000)
+        }
+        // The title follows the destination, and a card with neither is the card as it was.
+        base.resources = nil; base.queues = nil
+        #expect(try NativeCapture.png(base) == NativeCapture.png(base.showing(.inspector)))
+        #expect(ResourceRows.tint("occupied") != ResourceRows.tint("unknown") && ResourceRows.tint("available") != ResourceRows.tint("occupied"))
+    }
+}

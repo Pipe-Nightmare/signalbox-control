@@ -103,6 +103,8 @@ extension CardContent {
             content.accessibilityKey = "Studio service overview"
             content.inspector = snapshot.studio.inspector
             content.serviceNotes = [quit] + (snapshot.admission == .draining ? ["service.draining"] : [])
+            content.resources = snapshot.resources?.resources
+            content.queues = snapshot.resources?.queues
             if let link = snapshot.link {
                 // A service that runs the link is this app's own for now (S-18 installs the real one),
                 // so quitting ends it: the card says that instead of promising a service that stays.

@@ -87,6 +87,12 @@ struct CardContent: Equatable {
     var gate: GateContent? = nil
     /// The Worker link as the service holds it, or as a state file said it was (S-23).
     var link: LinkPanelContent? = nil
+    /// This Mac's configured pools and who holds them, when the source observes them (S-04).
+    var resources: ResourceRowsContent? = nil
+    /// The merge queues and the resource waits, kept apart, when the source observes them (S-04).
+    var queues: QueuesContent? = nil
+    /// Which part of the window the card shows. `automatic` is the card as it was before S-04.
+    var destination: Destination = .automatic
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

@@ -1,0 +1,661 @@
+{
+ "api": "queue-owner-snapshot-v1",
+ "authority": {
+  "landing_proof": false,
+  "queue_control": false,
+  "refresh": false,
+  "scheduler": false
+ },
+ "capabilities": {
+  "adapters": [
+   "exodrive",
+   "lvla",
+   "matter",
+   "moon-cola",
+   "yield"
+  ],
+  "all_queues": true,
+  "current_membership": true,
+  "landing_proof": false,
+  "positions": false,
+  "queue_control": false,
+  "resource_waits": false
+ },
+ "configuration": {
+  "configured": [
+   "exodrive",
+   "lvla",
+   "matter",
+   "moon-cola",
+   "yield"
+  ],
+  "history_limit": 0,
+  "items_scope": "members",
+  "missing": [],
+  "source": {
+   "modified_at": 1799996400.0,
+   "path": "/fixture/queue-owners.json",
+   "reason": null,
+   "sha256": "de5cde5cde5cde5cde5cde5cde5cde5cde5cde5cde5cde5cde5cde5cde5cde5c",
+   "status": "available"
+  }
+ },
+ "contract": {
+  "file": "queue-observation-v1.json",
+  "max_bytes": 1048576,
+  "max_items": 1000,
+  "schema": "queue-owner-observation/v1",
+  "sha256": "c047c047c047c047c047c047c047c047c047c047c047c047c047c047c047c047",
+  "ttl_seconds": 120
+ },
+ "kind": "queue_owner_observation",
+ "machine": {
+  "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+  "identity_provenance": "supplied",
+  "installation_id": "5a1d0c0e-0000-4000-8000-000000000004"
+ },
+ "observed_at": 1800000000.0,
+ "producer": {
+  "api": "queue-owner-snapshot-v1",
+  "sha256": "ab5eab5eab5eab5eab5eab5eab5eab5eab5eab5eab5eab5eab5eab5eab5eab5e"
+ },
+ "queues": [
+  {
+   "api": "exodrive-queue-observation/v1",
+   "configured": true,
+   "current": null,
+   "descriptor": {
+    "code_sha256": [
+     "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"
+    ],
+    "home": "/fixture/repos/exodrive/.git/exodrive-queue",
+    "owner": "exodrive",
+    "remote": "origin",
+    "remote_url": "git@example.invalid:fixture/exodrive.git",
+    "repo": "/fixture/repos/exodrive",
+    "target": "master"
+   },
+   "detail": "fixture: expired",
+   "endpoint_rule": "git-transport-endpoint/v1",
+   "format_supported": true,
+   "last_known": {
+    "age_seconds": 183710.6,
+    "authority": {
+     "kind": "runner-lock-owned",
+     "pid": 4101,
+     "process_session": 4100,
+     "process_started_at": null,
+     "session": "fixture-session-4101",
+     "started_at": 1799910000.0
+    },
+    "errors": [],
+    "expires_at": 1799816409.4,
+    "generation": "f1x7u2e0000000000000000000004101",
+    "history": [],
+    "history_omitted": 300,
+    "history_omitted_by_observer": 50,
+    "items": [],
+    "items_omitted_by_observer": 40,
+    "items_total": 40,
+    "membership": {
+     "complete": true,
+     "observed_at": 1799816289.4,
+     "refs": {}
+    },
+    "observed_at": 1799816289.4,
+    "owner_fields": {
+     "coordinator": null
+    },
+    "runner": {
+     "state": "running"
+    },
+    "source": {
+     "code_sha256": "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de",
+     "config_sha256": "c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1",
+     "coordinator": "/fixture/repos/exodrive/.git/exodrive-queue/coordinator",
+     "endpoint_attestation": {
+      "endpoint_sha256": "e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0",
+      "error": false,
+      "kind": "git-trace2-transport",
+      "matched": true,
+      "normalization": "git-transport-endpoint/v1",
+      "overflow": false
+     },
+     "machine": "fixture-studio.invalid"
+    }
+   },
+   "owner": "exodrive",
+   "reason": "expired",
+   "source": {
+    "bytes": 4096,
+    "modified_at": 1799999995.0,
+    "path": "/fixture/repos/exodrive/.git/exodrive-queue/queue-observation-v1.json",
+    "reason": null,
+    "sha256": "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e",
+    "status": "available"
+   },
+   "state": "unknown"
+  },
+  {
+   "api": "lvla-queue-observation/v1",
+   "configured": true,
+   "current": {
+    "age_seconds": 12.4,
+    "authority": {
+     "kind": "runner-lock-owned",
+     "pid": 4102,
+     "process_session": 4101,
+     "process_started_at": null,
+     "session": "fixture-session-4102",
+     "started_at": 1799910000.0
+    },
+    "errors": [],
+    "expires_at": 1800000107.6,
+    "generation": "f1x7u2e0000000000000000000004102",
+    "history": [],
+    "history_omitted": 300,
+    "history_omitted_by_observer": 50,
+    "items": [
+     {
+      "branch": "slice/s41-ferry-timetable",
+      "detail": "landing gate running",
+      "member": true,
+      "metadata": {
+       "branch": "slice/s41-ferry-timetable",
+       "detail": "landing gate running",
+       "sha": "0101010101010101010101010101010101010101",
+       "state": "gating",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "slice/s41-ferry-timetable",
+       "detail": "landing gate running",
+       "sha": "0101010101010101010101010101010101010101",
+       "state": "gating",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "gating",
+      "status_code": 3,
+      "submitted_commit": "0101010101010101010101010101010101010101"
+     },
+     {
+      "branch": "slice/s38-quay-lights",
+      "detail": "gate failed twice; held for a person",
+      "member": true,
+      "metadata": {
+       "branch": "slice/s38-quay-lights",
+       "detail": "gate failed twice; held for a person",
+       "sha": "0202020202020202020202020202020202020202",
+       "state": "needs-intervention",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "slice/s38-quay-lights",
+       "detail": "gate failed twice; held for a person",
+       "sha": "0202020202020202020202020202020202020202",
+       "state": "needs-intervention",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "needs-intervention",
+      "status_code": 3,
+      "submitted_commit": "0202020202020202020202020202020202020202"
+     },
+     {
+      "branch": "slice/s44-harbour-chart",
+      "detail": "conflicts with an earlier batch member: Tests/Fixtures/pins/Chart.json",
+      "member": true,
+      "metadata": {
+       "branch": "slice/s44-harbour-chart",
+       "detail": "conflicts with an earlier batch member: Tests/Fixtures/pins/Chart.json",
+       "sha": "0303030303030303030303030303030303030303",
+       "state": "held",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "slice/s44-harbour-chart",
+       "detail": "conflicts with an earlier batch member: Tests/Fixtures/pins/Chart.json",
+       "sha": "0303030303030303030303030303030303030303",
+       "state": "held",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "held",
+      "status_code": 3,
+      "submitted_commit": "0303030303030303030303030303030303030303"
+     },
+     {
+      "branch": "slice/s47-tide-gauge",
+      "detail": "waiting for the batch ahead",
+      "member": true,
+      "metadata": {
+       "branch": "slice/s47-tide-gauge",
+       "detail": "waiting for the batch ahead",
+       "sha": "0404040404040404040404040404040404040404",
+       "state": "queued",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "slice/s47-tide-gauge",
+       "detail": "waiting for the batch ahead",
+       "sha": "0404040404040404040404040404040404040404",
+       "state": "queued",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "queued",
+      "status_code": 3,
+      "submitted_commit": "0404040404040404040404040404040404040404"
+     }
+    ],
+    "items_omitted_by_observer": 40,
+    "items_total": 44,
+    "membership": {
+     "complete": true,
+     "observed_at": 1799999987.6,
+     "refs": {
+      "slice/s38-quay-lights": "0202020202020202020202020202020202020202",
+      "slice/s41-ferry-timetable": "0101010101010101010101010101010101010101",
+      "slice/s44-harbour-chart": "0303030303030303030303030303030303030303",
+      "slice/s47-tide-gauge": "0404040404040404040404040404040404040404"
+     }
+    },
+    "observed_at": 1799999987.6,
+    "owner_fields": {},
+    "runner": {
+     "state": "running"
+    },
+    "source": {
+     "code_sha256": "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de",
+     "config_sha256": "c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1",
+     "endpoint_attestation": {
+      "endpoint_sha256": "e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0",
+      "error": false,
+      "kind": "git-trace2-transport",
+      "matched": true,
+      "normalization": "git-transport-endpoint/v1",
+      "overflow": false
+     },
+     "machine": "fixture-studio.invalid"
+    }
+   },
+   "descriptor": {
+    "code_sha256": [
+     "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"
+    ],
+    "home": "/fixture/repos/lvla/.git/lvla-queue",
+    "owner": "lvla",
+    "remote": "origin",
+    "remote_url": "git@example.invalid:fixture/lvla.git",
+    "repo": "/fixture/repos/lvla",
+    "target": "master"
+   },
+   "detail": null,
+   "endpoint_rule": "git-transport-endpoint/v1",
+   "format_supported": true,
+   "last_known": null,
+   "owner": "lvla",
+   "reason": null,
+   "source": {
+    "bytes": 4096,
+    "modified_at": 1799999995.0,
+    "path": "/fixture/repos/lvla/.git/lvla-queue/queue-observation-v1.json",
+    "reason": null,
+    "sha256": "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e",
+    "status": "available"
+   },
+   "state": "observed"
+  },
+  {
+   "api": "matter-queue-observation/v1",
+   "configured": true,
+   "current": null,
+   "descriptor": {
+    "code_sha256": [
+     "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"
+    ],
+    "home": "/fixture/repos/matter/.git/matter-queue",
+    "owner": "matter",
+    "remote": "origin",
+    "remote_url": "git@example.invalid:fixture/matter.git",
+    "repo": "/fixture/repos/matter",
+    "target": "master"
+   },
+   "detail": "fixture: partial",
+   "endpoint_rule": "git-transport-endpoint/v1",
+   "format_supported": true,
+   "last_known": {
+    "age_seconds": 95.0,
+    "authority": {
+     "kind": "runner-lock-owned",
+     "pid": 4103,
+     "process_session": 4102,
+     "process_started_at": null,
+     "session": "fixture-session-4103",
+     "started_at": 1799910000.0
+    },
+    "errors": [
+     "remote: fixture: the remote could not be read"
+    ],
+    "expires_at": 1800000025.0,
+    "generation": "f1x7u2e0000000000000000000004103",
+    "history": [],
+    "history_omitted": 300,
+    "history_omitted_by_observer": 50,
+    "items": [
+     {
+      "branch": "codex/s12-popcorn-pan",
+      "detail": "Packages/Scenes/Kettle/NOTES.md\nPackages/Scenes/Kettle/SPEC.md",
+      "member": true,
+      "metadata": {
+       "branch": "codex/s12-popcorn-pan",
+       "detail": "Packages/Scenes/Kettle/NOTES.md\nPackages/Scenes/Kettle/SPEC.md",
+       "sha": "0505050505050505050505050505050505050505",
+       "state": "conflict",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "codex/s12-popcorn-pan",
+       "detail": "Packages/Scenes/Kettle/NOTES.md\nPackages/Scenes/Kettle/SPEC.md",
+       "sha": "0505050505050505050505050505050505050505",
+       "state": "conflict",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "conflict",
+      "status_code": 1,
+      "submitted_commit": "0505050505050505050505050505050505050505"
+     },
+     {
+      "branch": "codex/s15-copper-lid",
+      "detail": "a row its owner does not classify",
+      "member": true,
+      "metadata": {
+       "branch": "codex/s15-copper-lid",
+       "detail": "a row its owner does not classify",
+       "sha": "0606060606060606060606060606060606060606",
+       "state": "unknown",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "codex/s15-copper-lid",
+       "detail": "a row its owner does not classify",
+       "sha": "0606060606060606060606060606060606060606",
+       "state": "unknown",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "unknown",
+      "status_code": 2,
+      "submitted_commit": "0606060606060606060606060606060606060606"
+     }
+    ],
+    "items_omitted_by_observer": 40,
+    "items_total": 42,
+    "membership": {
+     "complete": false,
+     "observed_at": 1799999905.0,
+     "refs": {
+      "codex/s12-popcorn-pan": "0505050505050505050505050505050505050505",
+      "codex/s15-copper-lid": "0606060606060606060606060606060606060606"
+     }
+    },
+    "observed_at": 1799999905.0,
+    "owner_fields": {},
+    "runner": {
+     "child": null,
+     "coordinator": null,
+     "gate": null,
+     "state": "stopped"
+    },
+    "source": {
+     "code_sha256": "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de",
+     "common_dir": "/fixture/repos/matter/.git",
+     "config_sha256": "c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1",
+     "endpoint_attestation": {
+      "endpoint_sha256": "e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0",
+      "error": false,
+      "kind": "git-trace2-transport",
+      "matched": true,
+      "normalization": "git-transport-endpoint/v1",
+      "overflow": false
+     },
+     "machine": "fixture-studio.invalid"
+    }
+   },
+   "owner": "matter",
+   "reason": "partial",
+   "source": {
+    "bytes": 4096,
+    "modified_at": 1799999995.0,
+    "path": "/fixture/repos/matter/.git/matter-queue/queue-observation-v1.json",
+    "reason": null,
+    "sha256": "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e",
+    "status": "available"
+   },
+   "state": "unknown"
+  },
+  {
+   "api": "moon-cola-queue-observation/v1",
+   "configured": true,
+   "current": {
+    "age_seconds": 31.7,
+    "authority": {
+     "kind": "runner-lock-owned",
+     "pid": 4104,
+     "process_session": 4103,
+     "process_started_at": null,
+     "session": "fixture-session-4104",
+     "started_at": 1799910000.0
+    },
+    "errors": [],
+    "expires_at": 1800000088.3,
+    "generation": "f1x7u2e0000000000000000000004104",
+    "history": [],
+    "history_omitted": 300,
+    "history_omitted_by_observer": 50,
+    "items": [],
+    "items_omitted_by_observer": 40,
+    "items_total": 40,
+    "membership": {
+     "complete": true,
+     "observed_at": 1799999968.3,
+     "refs": {}
+    },
+    "observed_at": 1799999968.3,
+    "owner_fields": {},
+    "runner": {
+     "state": "running",
+     "stopped_on_purpose": false
+    },
+    "source": {
+     "code_sha256": "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de",
+     "config_sha256": "c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1",
+     "endpoint_attestation": {
+      "endpoint_sha256": "e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0",
+      "error": false,
+      "kind": "git-trace2-transport",
+      "matched": true,
+      "normalization": "git-transport-endpoint/v1",
+      "overflow": false
+     },
+     "machine": "fixture-studio.invalid"
+    }
+   },
+   "descriptor": {
+    "code_sha256": [
+     "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"
+    ],
+    "home": "/fixture/repos/moon-cola/.git/mooncola-queue",
+    "owner": "moon-cola",
+    "remote": "origin",
+    "remote_url": "git@example.invalid:fixture/moon-cola.git",
+    "repo": "/fixture/repos/moon-cola",
+    "target": "master"
+   },
+   "detail": null,
+   "endpoint_rule": "git-transport-endpoint/v1",
+   "format_supported": true,
+   "last_known": null,
+   "owner": "moon-cola",
+   "reason": null,
+   "source": {
+    "bytes": 4096,
+    "modified_at": 1799999995.0,
+    "path": "/fixture/repos/moon-cola/.git/mooncola-queue/queue-observation-v1.json",
+    "reason": null,
+    "sha256": "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e",
+    "status": "available"
+   },
+   "state": "observed"
+  },
+  {
+   "api": "yield-queue-observation/v1",
+   "configured": true,
+   "current": null,
+   "descriptor": {
+    "code_sha256": [
+     "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de"
+    ],
+    "home": "/fixture/repos/yield/.git/yield-queue",
+    "owner": "yield",
+    "remote": "origin",
+    "remote_url": "git@example.invalid:fixture/yield.git",
+    "repo": "/fixture/repos/yield",
+    "target": "master"
+   },
+   "detail": "fixture: expired",
+   "endpoint_rule": "yield-git-transport-endpoint/v1",
+   "format_supported": true,
+   "last_known": {
+    "age_seconds": 20884.5,
+    "authority": {
+     "kind": "runner-lock-owned",
+     "pid": 4105,
+     "process_session": 4104,
+     "process_started_at": null,
+     "session": "fixture-session-4105",
+     "started_at": 1799910000.0
+    },
+    "errors": [],
+    "expires_at": 1799979235.5,
+    "generation": "f1x7u2e0000000000000000000004105",
+    "history": [],
+    "history_omitted": 300,
+    "history_omitted_by_observer": 50,
+    "items": [
+     {
+      "basis": "observed-ref",
+      "branch": "feat/queue-observer",
+      "detail": "F-12: passive queue observation",
+      "member": true,
+      "metadata": {
+       "branch": "feat/queue-observer",
+       "detail": "F-12: passive queue observation",
+       "sha": "0707070707070707070707070707070707070707",
+       "state": "queued",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "feat/queue-observer",
+       "detail": "F-12: passive queue observation",
+       "sha": "0707070707070707070707070707070707070707",
+       "state": "queued",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "queued",
+      "status_code": 3,
+      "submitted_commit": "0707070707070707070707070707070707070707"
+     },
+     {
+      "basis": "observed-ref",
+      "branch": "feat/lane-two-rest",
+      "detail": "a state word newer than this app",
+      "member": true,
+      "metadata": {
+       "branch": "feat/lane-two-rest",
+       "detail": "a state word newer than this app",
+       "sha": "0808080808080808080808080808080808080808",
+       "state": "defrosting",
+       "time": 1799999400.0
+      },
+      "position": null,
+      "raw_event": {
+       "branch": "feat/lane-two-rest",
+       "detail": "a state word newer than this app",
+       "sha": "0808080808080808080808080808080808080808",
+       "state": "defrosting",
+       "time": 1799999400.0
+      },
+      "resource_wait": null,
+      "state": "defrosting",
+      "status_code": 3,
+      "submitted_commit": "0808080808080808080808080808080808080808"
+     }
+    ],
+    "items_omitted_by_observer": 40,
+    "items_total": 42,
+    "membership": {
+     "complete": true,
+     "observed_at": 1799979115.5,
+     "refs": {
+      "feat/lane-two-rest": "0808080808080808080808080808080808080808",
+      "feat/queue-observer": "0707070707070707070707070707070707070707"
+     }
+    },
+    "observed_at": 1799979115.5,
+    "owner_fields": {},
+    "runner": {
+     "mode": "loop",
+     "state": "running"
+    },
+    "source": {
+     "code_sha256": "c0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0dec0de",
+     "config_sha256": "c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1c0f1",
+     "endpoint_attestation": {
+      "endpoint_sha256": "e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0e0d0",
+      "error": false,
+      "kind": "git-trace2-transport",
+      "matched": true,
+      "normalization": "git-transport-endpoint/v1",
+      "overflow": false
+     },
+     "machine": "fixture-studio.invalid"
+    }
+   },
+   "owner": "yield",
+   "reason": "expired",
+   "source": {
+    "bytes": 4096,
+    "modified_at": 1799999995.0,
+    "path": "/fixture/repos/yield/.git/yield-queue/queue-observation-v1.json",
+    "reason": null,
+    "sha256": "f11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11ef11e",
+    "status": "available"
+   },
+   "state": "unknown"
+  }
+ ],
+ "schema_version": 1,
+ "sequence": null,
+ "summary": {
+  "observed": [
+   "lvla",
+   "moon-cola"
+  ],
+  "unknown": {
+   "exodrive": "expired",
+   "matter": "partial",
+   "yield": "expired"
+  }
+ }
+}

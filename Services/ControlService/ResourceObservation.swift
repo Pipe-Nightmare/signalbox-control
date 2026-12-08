@@ -1,0 +1,262 @@
+import Foundation
+import SignalboxCore
+
+// Read-only observation of this Mac's configured pools and of the five merge queues (S-04), through
+// claude-config's two pure reports: `verification-fleet.py --mode pools` (schema 1, kind
+// `pool_observation`, api `configured-pool-snapshot-v1`) and `--mode queues --queue-owners <file>`
+// (schema 1, kind `queue_owner_observation`, api `queue-owner-snapshot-v1`). Neither report takes a
+// lock, reaps a claim, runs a runner or contacts a remote, and this file runs nothing else: no
+// lease status, prune, acquire or release, no build, test, fetch or cleanup.
+//
+// Three things the owners do not record are carried as not recorded and never worked out here: why
+// a build ticket is still waiting, a merge item's place in its queue, and who waits for the UI gate.
+
+// MARK: - Pool report (decoded subset; unknown keys are ignored)
+
+struct PoolReport: Decodable, Equatable {
+    static let kind = "pool_observation"
+    static let api = "configured-pool-snapshot-v1"
+    struct Source: Decodable, Equatable { let status: String; let reason: String? }
+    struct Capacity: Decodable, Equatable { let value: Int?; let origin: String }
+    struct HolderIdentity: Decodable, Equatable { let pid: Int32? }
+    struct Holder: Decodable, Equatable {
+        let state: String
+        let liveness: String?
+        let label: String?
+        let ageSeconds: Double?
+        let reason: String?
+        let workload: String?
+        let exclusive: Bool?
+        let identity: HolderIdentity?
+    }
+    struct Slot: Decodable, Equatable {
+        let id: String
+        let state: String
+        let holder: Holder?
+        let runnerPid: Int32?
+    }
+    struct Waits: Decodable, Equatable { let recorded: Bool; let tickets: [String]? }
+    struct Pool: Decodable, Equatable {
+        let id: String
+        let poolClass: String
+        let owner: String?
+        let capacity: Capacity
+        let state: String
+        let held: Int?
+        let unknown: Int?
+        let free: Int?
+        let slots: [Slot]?
+        let members: [String]?
+        let waits: Waits
+        enum CodingKeys: String, CodingKey {
+            case id, poolClass = "class", owner, capacity, state, held, unknown, free, slots, members, waits
+        }
+    }
+    struct Lane: Decodable, Equatable {
+        let id: String
+        let state: String
+        let count: Int?
+        let truncated: Bool?
+    }
+    struct Ticket: Decodable, Equatable {
+        let ticket: String
+        let lane: String
+        let ageSeconds: Double?
+        let workload: String?
+        let waitsFor: String
+        let alsoNeeds: String?
+        let admission: String?
+        let lanePosition: Int?
+        let ahead: Int?
+        let state: String
+        let liveness: String?
+        /// Null from the owner today. Anything but text is carried as nothing rather than guessed at.
+        let blocker: Lenient<String>?
+        let blockerSource: String?
+    }
+    struct ResourceWaits: Decodable, Equatable { let lanes: [Lane]; let tickets: [Ticket] }
+    let schemaVersion: Int
+    let kind: String
+    let api: String
+    let pools: [Pool]
+    let resourceWaits: ResourceWaits
+
+    static func decode(_ data: Data) throws -> Self {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(Self.self, from: data)
+    }
+    var isSupported: Bool { schemaVersion == 1 && kind == Self.kind && api == Self.api }
+}
+
+// MARK: - Queue-owner report (decoded subset; unknown keys are ignored)
+
+/// The length of a JSON list whose elements this client never shows (an owner's error texts).
+struct ListCount: Decodable, Equatable {
+    let count: Int
+    init(from decoder: Decoder) throws {
+        var list = try decoder.unkeyedContainer()
+        var seen = 0
+        while !list.isAtEnd { _ = try list.decode(Ignored.self); seen += 1 }
+        count = seen
+    }
+    private struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
+}
+
+struct QueueOwnerReport: Decodable, Equatable {
+    static let kind = "queue_owner_observation"
+    static let api = "queue-owner-snapshot-v1"
+    struct Runner: Decodable, Equatable { let state: String? }
+    struct Membership: Decodable, Equatable { let complete: Bool?; let refs: [String: String]? }
+    struct Item: Decodable, Equatable {
+        let branch: String
+        let submittedCommit: String?
+        let member: Bool?
+        /// The owner's own word. It is never translated, mapped or dropped.
+        let state: String?
+        let detail: String?
+        /// Null from every owner today; only a number is ever a position.
+        let position: Lenient<Int>?
+    }
+    struct Publication: Decodable, Equatable {
+        let ageSeconds: Double?
+        let runner: Runner?
+        let membership: Membership?
+        let items: [Item]?
+        let errors: ListCount?
+    }
+    struct Queue: Decodable, Equatable {
+        let owner: String
+        let state: String
+        let reason: String?
+        let current: Publication?
+        let lastKnown: Publication?
+    }
+    let schemaVersion: Int
+    let kind: String
+    let api: String
+    let queues: [Queue]
+
+    static func decode(_ data: Data) throws -> Self {
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        return try decoder.decode(Self.self, from: data)
+    }
+    var isSupported: Bool { schemaVersion == 1 && kind == Self.kind && api == Self.api }
+}
+
+// MARK: - Configuration and command vectors
+
+struct ResourceObservationConfig: Equatable {
+    var adapter: URL
+    /// Nil leaves the report on the owners' own default locations.
+    var leaseRoot: URL? = nil
+    var uiGateRoot: URL? = nil
+    var config: URL? = nil
+    /// The caller's queue-owner descriptors: trusted local configuration that names real paths and
+    /// remotes, so it is never bundled, defaulted or discovered. Nil leaves every queue unknown.
+    var queueOwners: URL? = nil
+    var machine: UUID? = nil
+    var boot: UUID? = nil
+
+    private func identity() -> [String] {
+        var args: [String] = []
+        if let machine { args += ["--machine-id", machine.uuidString.lowercased()] }
+        if let boot { args += ["--boot-id", boot.uuidString.lowercased()] }
+        return args
+    }
+    /// The fixed, read-only argument vector of the pool report. Values are paths and numbers.
+    func poolArguments(now: Date) -> [String] {
+        var args = ["-B", adapter.path, "--mode", "pools", "--now", String(format: "%.3f", now.timeIntervalSince1970)]
+        if let leaseRoot { args += ["--lease-root", leaseRoot.path] }
+        if let uiGateRoot { args += ["--ui-gate-root", uiGateRoot.path] }
+        if let config { args += ["--config", config.path] }
+        return args + identity()
+    }
+    /// The fixed, read-only argument vector of the queue report, or nil when no descriptors were
+    /// given. It asks for members only and no history: the whole output was over a megabyte.
+    func queueArguments(now: Date) -> [String]? {
+        guard let queueOwners else { return nil }
+        return ["-B", adapter.path, "--mode", "queues", "--now", String(format: "%.3f", now.timeIntervalSince1970),
+                "--queue-owners", queueOwners.path, "--queue-history", "0", "--queue-items", "members"] + identity()
+    }
+}
+
+/// One reading of both reports, as the window and the XPC snapshot carry it.
+struct ResourceReading: Codable, Equatable {
+    var resources: ResourceRowsContent
+    var queues: QueuesContent
+    static let notObserved = ResourceReading(resources: .notObserved, queues: .notObserved)
+}
+
+protocol ResourceObserving: Sendable { func observe() async -> ResourceReading }
+
+/// Owns the last good copy of each report. A failed read keeps it and says how old it is; it is
+/// then last known, never current, and offers no free place. The host calls this from one
+/// supervisor task, so it is never entered concurrently.
+final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
+    private let config: ResourceObservationConfig
+    private let pools: (any PresentationExecutor)?
+    private let queues: (any PresentationExecutor)?
+    private let clock: any PresentationClock
+    private let monotonic: any MonotonicClock
+    private var lastPools: (report: PoolReport, received: UInt64)?
+    private var lastQueues: (report: QueueOwnerReport, received: UInt64)?
+
+    /// `pools` and `queues` each run one report; nil means that report is not observed at all. A
+    /// queue executor with no descriptors to pass (`queueArguments` nil) must ignore its arguments,
+    /// which only an injected report file does.
+    init(config: ResourceObservationConfig, pools: (any PresentationExecutor)?, queues: (any PresentationExecutor)?,
+         clock: any PresentationClock = SystemPresentationClock(), monotonic: any MonotonicClock = SystemMonotonicClock()) {
+        self.config = config; self.pools = pools; self.queues = queues; self.clock = clock; self.monotonic = monotonic
+    }
+
+    private enum Failure: Error { case unsupported }
+
+    func observe() async -> ResourceReading {
+        let received = monotonic.nowNanoseconds()
+        func age(_ since: UInt64) -> Int { Int((received >= since ? received - since : 0) / 1_000_000_000) }
+        var poolFailure: String?
+        if let pools {
+            do {
+                let report: PoolReport
+                do { report = try PoolReport.decode(try await pools.execute(config.poolArguments(now: clock.now()))) }
+                guard report.isSupported else { throw Failure.unsupported }
+                lastPools = (report, received)
+            } catch Failure.unsupported { poolFailure = "schemaUnsupported" } catch { poolFailure = "adapterFailed" }
+        } else { poolFailure = "notObserved" }
+        var queueFailure: String?
+        if let queues {
+            do {
+                let report = try QueueOwnerReport.decode(try await queues.execute(config.queueArguments(now: clock.now()) ?? []))
+                guard report.isSupported else { throw Failure.unsupported }
+                lastQueues = (report, received)
+            } catch Failure.unsupported { queueFailure = "schemaUnsupported" } catch { queueFailure = "adapterFailed" }
+        } else { queueFailure = QueuesContent.notConfigured }
+        let poolAge = poolFailure == nil ? nil : lastPools.map { age($0.received) }
+        let queueAge = queueFailure == nil ? nil : lastQueues.map { age($0.received) }
+        return ResourceReading(
+            resources: ResourceRowsContent(lastPools?.report, failure: poolFailure, ageSeconds: poolAge),
+            queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure, poolAgeSeconds: poolAge,
+                                  queues: lastQueues?.report, queueFailure: queueFailure, queueAgeSeconds: queueAge))
+    }
+}
+
+extension ObserveOptions {
+    /// What reads the pools and the queues for these options, or nil when nothing does. A live
+    /// observation reads both reports from the adapter (the queues only with descriptors). An
+    /// injected Studio snapshot is a replay, so each report then comes only from a file named
+    /// beside it and the adapter is never run.
+    func resourceClient() -> ResourceObservationClient? {
+        let replay = snapshot != nil
+        if replay && poolsSnapshot == nil && queuesSnapshot == nil { return nil }
+        let script = adapter ?? ObservationConfig.defaultAdapter
+        let pools: (any PresentationExecutor)? = poolsSnapshot.map { SnapshotFileExecutor(file: $0) }
+            ?? (replay ? nil : ProcessExecutor(script: script))
+        let queues: (any PresentationExecutor)? = queuesSnapshot.map { SnapshotFileExecutor(file: $0) }
+            ?? (replay || queueOwners == nil ? nil : ProcessExecutor(script: script))
+        let config = ResourceObservationConfig(adapter: script, leaseRoot: leaseRoot, uiGateRoot: uiGateRoot, config: config,
+                                               queueOwners: queueOwners, machine: machine, boot: boot)
+        return ResourceObservationClient(config: config, pools: pools, queues: queues)
+    }
+}

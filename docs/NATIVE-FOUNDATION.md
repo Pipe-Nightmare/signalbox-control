@@ -513,3 +513,54 @@ linked for about half a day has its reports refused. So is B-05: the launched wi
 runs through the launcher and in no test; what it composes is tested. The reader's glue (`ControlApp.linkState`) has run in neither
 yet: the UI gate was held by another session throughout S-23's demonstration, so no second process rendered a state file there
 (ISSUES.md H-02); the rendering it calls is tested. Real Studio/MacBook linking and Greg's first look remain pending.
+# Every configured pool and wait has an owner — S-04
+The overview lists every pool this Mac's owners configure, with who holds each place, and a Queues destination keeps merge work
+and resource waits in two sections that never mix. Both are read-only and come from claude-config's two pure reports, run by the
+same fixed-flag executor as the Studio source: `verification-fleet.py --mode pools` (`pool_observation`,
+`configured-pool-snapshot-v1`) and `--mode queues --queue-owners <file> --queue-history 0 --queue-items members`
+(`queue_owner_observation`, `queue-owner-snapshot-v1`). `ProcessExecutor` now permits three modes, `studio`, `pools` and `queues`,
+each with its own flags and no other's; the mode is named once, so a later flag can never change which report runs.
+- Pools (`Apps/Control/ResourceRows.swift`). `ResourceRowsContent` holds the report's eight rows in its order: build slots, landing
+  gates, the UI test build, the interactive build, the two render allowances, the macOS UI gate and the simulator UI gate. Each has
+  its owner, its class, its capacity and where that came from, and one claim per place that is not idle: slot name, the label shown
+  verbatim, age, and Core's lease word, `occupied` for a holder its owner's own test calls live and `unknown` for a dead, reused or
+  half-written one, which still holds its place. Capacity is read, never assumed. Only the numbered pool is the build cap
+  (`buildCap`); a reserved pool is never added to it, and an allowance is Core's `logicalReservation`: members counted in their own
+  pools, no claims and no tiles.
+- No fake free place. A tile is drawn for each claim and for each place the owner itself counts free. A pool whose records could
+  not be read, a pool with no known capacity, and every pool of a report kept after a failed read draw their claims only and say
+  unknown. A failed read keeps the last good report as last known with its age; it is never current.
+- Queues (`Apps/Control/QueuesView.swift`). `QueuesContent.merge` always has a row for Exodrive, LVLA, Matter, Moon Cola and YIELD.
+  A row is `observed` only when the report was just read, says so and carries a current publication; anything else is `unknown`
+  with the report's own reason, and keeps the owner's last publication only as last known. A runner's state and each branch's state
+  are the owner's own words, shown as themselves, an unfamiliar one included. `QueuesContent.waits` is the build lease's tickets:
+  lane, place in that lane, how many the owner serves first, age, and the labels of whoever holds the pool the ticket waits for.
+  The two sections share no row and no count: a waiting ticket is Core's `resource` kind, a queued branch its `merge` kind.
+- Three things the owners do not record are shown as not recorded and never worked out: why a ticket is still waiting
+  (`reasonSource` is `not_recorded`), a branch's place in its merge queue (every owner publishes none; only a positive number from
+  the source would be shown), and who waits for the UI gate, the UI test build, the interactive build or the landing-gate render
+  allowance (`unrecordedPools`).
+- The queue-owner descriptors are the caller's own configuration, with real paths and remotes in them. Control takes the file's
+  path as `--queue-owners <abs file>` and bundles, defaults and discovers none. Without it the queue report is never run and all
+  five queues read unknown, "no queue source configured": never observed, never empty.
+- The service snapshot gains `resources` (`ResourceReading`: the pools and the queues), read beside the Studio source at the same
+  pace. A service that observes neither sends none, and a snapshot without it still decodes.
+- The window. `Destination` is `overview`, `queues` or `inspector`; a segmented control in the toolbar picks one, and is offered
+  only when the source observes pools or queues. A window opens on the overview with the pools beside the Studio card; one that
+  runs the Worker link keeps its link panel in front until someone picks. Long claim lists run two to a line.
+Launcher: `--observe live` now reads the pools too; add `--queue-owners <abs file>` for the queues and `--ui-gate-root <abs dir>`
+for a UI gate that is not at its owner's default. `--destination overview|queues|inspector` picks what the window shows first and
+what `--capture` renders; with `--capture-format inspector-json` the capture is that destination's view model
+(`ResourceRowsContent` or `QueuesContent`, sorted keys). Without `--destination` a capture is the card as it was before this slice.
+A replay (`--observe-snapshot`) never runs the adapter: it reads pools only from `--pools-snapshot <abs file>` and queues only from
+`--queues-snapshot <abs file>`. `Tests/Fixtures/pools-full.json`, `pools-unavailable.json` and `studio-full.json` are the real
+adapter's output over a synthetic lease root; `queues-mixed.json` is written to the queue-owner contract with invented repositories.
+Not done here: queue control, capacity changes and reordering, which this app does not have; physical devices (S-05); per-source
+freshness (S-15). The pool and queue view models are built from the two reports directly and use Core's lease, claim-kind and
+queue-kind words, not `PresentationPolicy.project`: Core's records need a machine identity this app is often not given, and
+neither report joins a holder, a ticket or a branch to a run. The toolbar control in `ServiceStudioView` has been clicked by no
+test and no person (ISSUES.md H-03); what it chooses between is tested and was captured through the launcher.
+On this Mac today only Moon Cola's queue reads observed; YIELD's and the others' last publications have expired, which is their
+input state and not a defect here. A capture lists up to 14 branches across the queues and eight claims a pool, and says how many
+it left out; the window scrolls and lists all of them.
+Real paired-host use and Greg's first look remain pending.

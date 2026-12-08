@@ -228,15 +228,32 @@ import SwiftUI
             else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
             else if let partition { StudioCard(content: CardContent.partition(partition)) }
             else if let gate { StudioCard(content: CardContent.gate(gate)) }
-            else if let model { ServiceStudioView(model: model) }
+            else if let model { ServiceStudioView(model: model, requested: options.destination) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)
     }
 }
 struct ServiceStudioView: View {
     @ObservedObject var model: ServiceModel
+    /// The destination the launch asked for, if it asked.
+    var requested: Destination? = nil
+    @State private var picked: Destination?
+    /// The card this window shows: what was picked, else what the launch asked for, else its opening view.
+    static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
+        content.showing(picked ?? Destination.initial(content, requested: requested))
+    }
     var body: some View {
-        StudioCard(content: model.content, scrolling: true)
+        let content = model.content
+        let shown = Self.shown(content, requested: requested, picked: picked).destination
+        StudioCard(content: Self.shown(content, requested: requested, picked: picked), scrolling: true)
+            .toolbar {
+                // Offered only when the source observes pools or queues; otherwise the card is as it was.
+                if content.resources != nil || content.queues != nil {
+                    Picker(PreviewStrings.text("destination.picker"), selection: Binding(get: { shown == .automatic ? .inspector : shown }, set: { picked = $0 })) {
+                        ForEach(Destination.offered, id: \.self) { Text(PreviewStrings.text($0.titleKey)).tag($0) }
+                    }.pickerStyle(.segmented)
+                }
+            }
             .task { await model.run() }
             // Closing the window tells the service this UI left. It never stops or cancels anything.
             .onDisappear { let connection = model.connection; Task { await connection.close() } }
