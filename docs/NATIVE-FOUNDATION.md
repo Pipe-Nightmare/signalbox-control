@@ -139,11 +139,21 @@ and unknown-key checks) and `PublicKeyFingerprint`. Control owns who may speak. 
   Worker's request never approves itself. An approval has no expiry: it lasts until revoked (S-21, below).
 - `establish` pins a session to the approved installation, instance and public-key fingerprint.
   Trust is re-checked on every frame, so revocation or a swapped key ends the session at once.
-- Frames are refused for: no session, replayed request ID (remembered per Worker; when the 4 096-ID
-  budget is full new frames are refused, never old IDs forgotten), oversized, truncated, empty,
+- Frames are refused for: no session, replayed request ID (one of the 4 096 this Worker's most recent
+  accepted frames carried), oversized, truncated, empty,
   length-mismatched, malformed or unknown-key (arbitrary-command) payloads, unsupported major or
   minor, and any controller command (`executePartition`, `cancelAttempt`, `pause`, `drain`,
   `requestSnapshot`). Workers may send capabilities, heartbeat, readiness snapshot and admission response.
+- The request-ID memory is per Worker and belongs to no lane: dialling again, or losing and regaining the
+  pin, forgets nothing. It holds the most recent 4 096 accepted frames and lets go of the oldest when a
+  new one is taken, so a Worker is never refused for having stayed linked (B-03; it used to refuse every
+  frame once 4 096 were held, about half a day of reports). A refused frame is not remembered. What it
+  no longer holds: a frame older than those 4 096, and, as always, anything from before this process
+  started. Such a frame is taken again by the endpoint. Only the Worker can send one: a frame reaches
+  the endpoint over a lane that passed mutual TLS 1.3 against that Worker's pinned key, and the key's
+  holder can give any frame a new ID, so the memory catches a Worker's own repeat and is not what
+  keeps anyone else out. A readiness report repeated that late is refused by Core's order rule
+  (`report.eventRejected`) and changes no card.
 - Credentials are references only (`keychain:<name>`); material is never accepted, stored, logged or
   captured. The store holds public fingerprints, state, the reference and an open request. An unreadable store
   trusts nobody and cannot approve; a failed save leaves the in-memory record unchanged.
@@ -452,8 +462,7 @@ exits without a window; with `--capture` it also renders the Workers panel holdi
 reports have the shape a real Worker's first ones have: no requirements, so `requirementsUnknown` and `leaseUnavailable`, and the
 card reads setup blocked. Its records live in memory only, so it refuses `--pairing-store`; it raises the start counter by one.
 Not done here: readiness requirements, admission, work and artifacts (owed with the S-12 pilot); the live app, its fixed port and
-listening for another Mac (S-23). ISSUES.md B-03 is open and is now reachable: a Worker linked for about half a day has its reports
-refused. `TimerTicker` is exercised with a short real interval; `ControlApp`'s print-and-exit glue runs through the launcher and in
+listening for another Mac (S-23). `TimerTicker` is exercised with a short real interval; `ControlApp`'s print-and-exit glue runs through the launcher and in
 no test. Real Studio/MacBook linking and Greg's first look remain pending.
 # The live overview shows a linked Worker — S-23
 `--link live` runs the Worker link inside the running app: S-20's listener with this Mac's own identity, S-22's lanes and a pairing
@@ -508,8 +517,8 @@ Its reports carry no requirements, so its card reads setup blocked with `leaseUn
 `--link live` combines with `--observe` and `--observe-snapshot` and refuses a fixture, `--service`, every replay, `--link-identity`,
 `--capture` and a pairing command. Each launch that opens the port raises this Mac's start counter by one.
 Not done here: the installed background service, its signing check and surviving logout (S-18); readiness requirements, so no card
-reads ready (owed with the S-12 pilot); discovery; a field in the window to type a code into. ISSUES.md B-03 is open: a Worker
-linked for about half a day has its reports refused. So is B-05: the launched window can come to the front on a Mac nobody is using. The launch glue that composes the live link (`ControlApp.liveLink`)
+reads ready (owed with the S-12 pilot); discovery; a field in the window to type a code into. ISSUES.md B-05 is open: the launched
+window can come to the front on a Mac nobody is using. The launch glue that composes the live link (`ControlApp.liveLink`)
 runs through the launcher and in no test; what it composes is tested. The reader's glue (`ControlApp.linkState`) has run in neither
 yet: the UI gate was held by another session throughout S-23's demonstration, so no second process rendered a state file there
 (ISSUES.md H-02); the rendering it calls is tested. Real Studio/MacBook linking and Greg's first look remain pending.

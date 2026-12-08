@@ -78,8 +78,10 @@ struct PairingPolicy: Equatable, Sendable {
     /// Unapproved requests kept at once. Any caller with a certificate can make one, so the store is
     /// bounded: a lapsed one gives way to a new caller, a full set of open ones refuses the next.
     var pendingRequests = 8
-    /// Request IDs remembered per Worker for replay detection. When full, frames are refused rather than
-    /// forgetting an ID, because a forgotten ID would let a replay through.
+    /// How many of a Worker's most recent accepted frames have their request ID remembered, so the same
+    /// frame sent again is refused. The oldest is let go of when a new one is taken: a Worker is never
+    /// refused for having stayed linked, and a frame older than these is not recognised (B-03). At
+    /// least the frame just taken is always remembered.
     var rememberedRequests = 4096
     static let standard = PairingPolicy()
 }
@@ -87,7 +89,7 @@ struct PairingPolicy: Equatable, Sendable {
 /// Typed reasons only; copy is looked up by `messageKey` in every shipped language.
 enum PairingRejection: Error, Equatable, Sendable {
     case unpaired, pendingApproval, revoked, identityMismatch, pinMismatch
-    case noSession, replayed, requestBudgetExhausted
+    case noSession, replayed
     /// A pairing request that was not answered: too many are open, or it could not be saved.
     case requestsFull, notRecorded
     case frame(FrameRejection)
@@ -102,7 +104,6 @@ enum PairingRejection: Error, Equatable, Sendable {
         case .pinMismatch: "pinMismatch"
         case .noSession: "noSession"
         case .replayed: "replayed"
-        case .requestBudgetExhausted: "budget"
         case .requestsFull: "requestsFull"
         case .notRecorded: "notRecorded"
         case .frame(let reason): "frame." + reason.rawValue
@@ -245,6 +246,27 @@ extension JSONDecoder {
     }
 }
 
+/// The request IDs of one Worker's most recent accepted frames, in the order they were taken. It
+/// holds at most `limit` and replaces the oldest, so its size does not grow with how long a Worker
+/// stays linked.
+struct RecentRequests: Sendable {
+    private var held: Set<UUID> = []
+    private var order: [UUID] = []
+    /// Where the oldest ID sits once `order` is full.
+    private var oldest = 0
+
+    var count: Int { held.count }
+    func contains(_ id: UUID) -> Bool { held.contains(id) }
+    /// Remembers `id`, letting go of the oldest when `limit` are held. An ID already held changes nothing.
+    mutating func remember(_ id: UUID, limit: Int) {
+        guard held.insert(id).inserted else { return }
+        guard order.count >= max(1, limit) else { order.append(id); return }
+        held.remove(order[oldest])
+        order[oldest] = id
+        oldest = (oldest + 1) % order.count
+    }
+}
+
 /// One outcome, redacted by construction: no request ID, fingerprint, frame bytes or credential.
 struct PairingEvent: Codable, Equatable, Sendable {
     let host: String
@@ -267,7 +289,8 @@ final class PairingEndpoint: @unchecked Sendable {
     /// The store as last read. Never decided from without reading it again first.
     private var records: [String: PairingRecord] = [:]
     private var sessions: [String: String] = [:]
-    private var seen: [String: Set<UUID>] = [:]
+    /// Per Worker, for the life of this process. No lane owns it: dialling again forgets nothing.
+    private var seen: [String: RecentRequests] = [:]
     private var log: [PairingEvent] = []
     /// The store could not be read: nobody is trusted until the owner repairs it.
     private(set) var storeUnreadable = false
@@ -506,11 +529,9 @@ final class PairingEndpoint: @unchecked Sendable {
         guard Self.workerOperations.contains(frame.operation.kind) else {
             return .failure(.notWorkerOperation(frame.operation.kind))
         }
-        var ids = seen[machine] ?? []
-        guard !ids.contains(frame.requestID) else { return .failure(.replayed) }
-        guard ids.count < policy.rememberedRequests else { return .failure(.requestBudgetExhausted) }
-        ids.insert(frame.requestID)
-        seen[machine] = ids
+        // Only an accepted frame is remembered, and remembering one never refuses the next (B-03).
+        guard seen[machine]?.contains(frame.requestID) != true else { return .failure(.replayed) }
+        seen[machine, default: RecentRequests()].remember(frame.requestID, limit: policy.rememberedRequests)
         return .success(frame)
     }
 

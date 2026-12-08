@@ -168,15 +168,80 @@ private func temp(_ name: String) -> URL {
         #expect(Set(PairingEndpoint.workerOperations) == [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse])
     }
 
-    @Test func aRejectedFrameDoesNotUseUpItsRequestIDAndTheBudgetRefusesRatherThanForget() throws {
+    @Test func aRejectedFrameDoesNotUseUpItsRequestID() throws {
         let peer = worker()
-        let endpoint = try approved(peer, policy: PairingPolicy(rememberedRequests: 2))
+        let endpoint = try approved(peer)
         #expect(rejection(endpoint.receive(try frame(.pause, request: 1), from: peer)) == .notWorkerOperation(.pause))
         #expect(rejection(endpoint.receive(try frame(.heartbeat(sequence: 1), request: 1), from: peer)) == nil)
-        #expect(rejection(endpoint.receive(try frame(.heartbeat(sequence: 2), request: 2), from: peer)) == nil)
-        #expect(rejection(endpoint.receive(try frame(.heartbeat(sequence: 3), request: 3), from: peer)) == .requestBudgetExhausted)
-        // An ID already seen stays remembered, so a replay is still a replay once the budget is full.
         #expect(rejection(endpoint.receive(try frame(.heartbeat(sequence: 1), request: 1), from: peer)) == .replayed)
+    }
+
+    /// B-03. A Worker reports at least every ten seconds, so three days linked is 25 920 frames.
+    @Test func aWorkerLinkedForDaysKeepsHavingItsFramesAcceptedAndARecentFrameIsStillAReplay() throws {
+        let peer = worker()
+        let endpoint = try approved(peer)
+        let frames = 3 * 24 * 60 * 6, remembered = PairingPolicy.standard.rememberedRequests
+        var refused: [String] = []
+        for n in 1...frames where refused.isEmpty {
+            if let reason = rejection(endpoint.receive(try frame(.heartbeat(sequence: UInt64(n)), request: n), from: peer)) {
+                refused.append("frame \(n): \(reason.code)")
+            }
+        }
+        #expect(refused == [])
+        // Each of the most recent frames is still refused when it is sent again, also after the Worker dials again.
+        #expect(endpoint.establish(peer) == nil)
+        let passed = try ((frames - remembered + 1)...frames).filter {
+            rejection(endpoint.receive(try frame(.heartbeat(sequence: UInt64($0)), request: $0), from: peer)) != .replayed
+        }
+        #expect(passed == [])
+        // The refused repeats used up nothing: the next new frame is taken and all of those are still remembered but the oldest.
+        #expect(rejection(endpoint.receive(try frame(request: frames + 1), from: peer)) == nil)
+        #expect(rejection(endpoint.receive(try frame(request: frames - remembered + 2), from: peer)) == .replayed)
+    }
+
+    /// What is remembered is exactly the most recent accepted frames, and only the oldest is let go of.
+    @Test func replayMemoryHoldsTheMostRecentRequestIDsAndLetsGoOfTheOldestFirst() throws {
+        let peer = worker()
+        let endpoint = try approved(peer, policy: PairingPolicy(rememberedRequests: 3))
+        for n in 1...5 { #expect(rejection(endpoint.receive(try frame(request: n), from: peer)) == nil) }
+        for n in [5, 4, 3, 3] { #expect(rejection(endpoint.receive(try frame(request: n), from: peer)) == .replayed, Comment(rawValue: "\(n)")) }
+        // 1 and 2 left when 4 and 5 arrived. Taking 2 again remembers it and lets go of 3, the oldest held.
+        #expect(rejection(endpoint.receive(try frame(request: 2), from: peer)) == nil)
+        for n in [2, 5, 4] { #expect(rejection(endpoint.receive(try frame(request: n), from: peer)) == .replayed, Comment(rawValue: "\(n)")) }
+        #expect(rejection(endpoint.receive(try frame(request: 3), from: peer)) == nil)
+    }
+
+    /// The memory's size is its limit, however many frames a Worker has sent.
+    @Test func theReplayMemoryNeverHoldsMoreThanItsLimit() {
+        var memory = RecentRequests()
+        for n in 1...10_000 { memory.remember(id(n), limit: 4096) }
+        #expect(memory.count == 4096)
+        #expect(memory.contains(id(10_000)) && memory.contains(id(5905)) && !memory.contains(id(5904)) && !memory.contains(id(1)))
+        // An ID already held is not taken twice, so it pushes nothing out.
+        memory.remember(id(10_000), limit: 4096)
+        #expect(memory.count == 4096 && memory.contains(id(5905)))
+    }
+
+    @Test func dialingAgainOrLosingThePinDoesNotForgetWhatWasSeen() throws {
+        let peer = worker()
+        let endpoint = try approved(peer)
+        #expect(rejection(endpoint.receive(try frame(), from: peer)) == nil)
+        // A new `control` lane pins the session again; the memory is the Worker's, not the lane's.
+        #expect(endpoint.establish(peer) == nil)
+        #expect(rejection(endpoint.receive(try frame(), from: peer)) == .replayed)
+        // A caller with another key takes the pin away. Pinned again, the frame is still a replay.
+        #expect(endpoint.establish(worker(fingerprint: hexB)) == .pinMismatch)
+        #expect(rejection(endpoint.receive(try frame(), from: peer)) == .noSession)
+        #expect(endpoint.establish(peer) == nil)
+        #expect(rejection(endpoint.receive(try frame(), from: peer)) == .replayed)
+    }
+
+    @Test func aPolicyThatRemembersNothingStillRefusesTheFrameJustTaken() throws {
+        let peer = worker()
+        let endpoint = try approved(peer, policy: PairingPolicy(rememberedRequests: 0))
+        #expect(rejection(endpoint.receive(try frame(request: 1), from: peer)) == nil)
+        #expect(rejection(endpoint.receive(try frame(request: 1), from: peer)) == .replayed)
+        #expect(rejection(endpoint.receive(try frame(request: 2), from: peer)) == nil)
     }
 
     @Test func twoWorkersKeepSeparateReplayMemory() throws {
@@ -190,7 +255,7 @@ private func temp(_ name: String) -> URL {
 
     @Test func everyRejectionHasATypedCodeAndATranslatedMessage() {
         let all: [PairingRejection] = [.unpaired, .pendingApproval, .revoked, .identityMismatch, .pinMismatch,
-            .noSession, .replayed, .requestBudgetExhausted, .notWorkerOperation(.pause),
+            .noSession, .replayed, .notWorkerOperation(.pause),
             .frame(.oversized), .frame(.unsupportedMajor), .frame(.unsupportedMinor), .frame(.malformed),
             .frame(.truncatedHeader), .frame(.emptyPayload), .frame(.lengthMismatch)]
         #expect(Set(all.map(\.code)).count == all.count)
@@ -405,8 +470,9 @@ private func temp(_ name: String) -> URL {
             renders.append(png)
         }
         #expect(Set(renders).count == 5)
-        // The wording for an approval that ran out is gone with the rule.
-        for gone in ["pairing.expires", "pairing.state.expired", "pairing.reject.expired"] {
+        // The wording for an approval that ran out is gone with the rule, and so is the wording for a
+        // Worker refused for having sent too many frames (B-03).
+        for gone in ["pairing.expires", "pairing.state.expired", "pairing.reject.expired", "pairing.reject.budget"] {
             #expect(PreviewStrings.bundle("en").localizedString(forKey: gone, value: "MISSING", table: nil) == "MISSING")
         }
         // Empty, unreadable-store and capped states are native states too.

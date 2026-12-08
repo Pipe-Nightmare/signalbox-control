@@ -237,6 +237,34 @@ private let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathCompone
         #expect(registry.ingest(later, from: member, through: endpoint) == .failure(.revoked))
         #expect(registry.content().workers[0].state == "ready")
     }
+    /// B-03. More reports than the endpoint remembers request IDs for: every one is still taken and the card is
+    /// the latest. A report old enough to have left that memory is let through by the endpoint and refused by
+    /// Core's order, so it changes no card; a recent one is refused by the endpoint itself.
+    @Test func aWorkerReportingPastTheReplayMemoryKeepsACurrentCardAndAnOldReportChangesNothing() throws {
+        let mono = SteppedMonotonicClock()
+        let endpoint = PairingEndpoint(store: MemoryPairingStore(), clock: SteppedClock(start))
+        let registry = newRegistry(clock: mono)
+        let member = peer()
+        _ = try endpoint.enroll(member, code: "0A1B2C3D").get(); _ = try endpoint.approve(member.machine, code: "0A1B2C3D").get()
+        #expect(endpoint.establish(member) == nil)
+        let first = try ControlFrameCodec.encode(frame(report(advice: .blocked, blockers: [.paused]), sequence: 1, request: 1))
+        #expect(registry.ingest(first, from: member, through: endpoint) == .success(.recorded))
+        let reports = PairingPolicy.standard.rememberedRequests + 64
+        var refused: [String] = [], last = first
+        for n in 2...reports where refused.isEmpty {
+            mono.set(seconds: Double(n) * 10)
+            last = try ControlFrameCodec.encode(frame(report(), sequence: UInt64(n), request: n))
+            let outcome = registry.ingest(last, from: member, through: endpoint)
+            if outcome != .success(.recorded) { refused.append("report \(n): \(outcome)") }
+        }
+        #expect(refused == [])
+        var row = registry.content().workers[0]
+        #expect(row.state == "ready" && row.ageSeconds == 0 && row.lastKnownState == nil)
+        #expect(registry.ingest(first, from: member, through: endpoint) == .success(.rejected(.eventRejected)))
+        #expect(registry.ingest(last, from: member, through: endpoint) == .failure(.replayed))
+        row = registry.content().workers[0]
+        #expect(row.state == "ready" && row.ageSeconds == 0 && row.blockers.isEmpty)
+    }
     @Test func aSnapshotNamingAnotherMachineIsRejectedAndRecordsNothing() {
         let registry = newRegistry()
         #expect(registry.receive(frame(report(), source: peer(2).machine), from: peer(1)) == .rejected(.sourceMismatch))

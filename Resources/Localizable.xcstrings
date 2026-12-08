@@ -2645,40 +2645,6 @@
         }
       }
     },
-    "pairing.reject.budget": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rejected: too many messages remembered for this Worker."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rechazado: demasiados mensajes recordados para este Worker."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abgelehnt: Zu viele gemerkte Nachrichten für diesen Worker."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refusé : trop de messages mémorisés pour ce Worker."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拒否: このWorkerについて記憶したメッセージが多すぎます。"
-          }
-        }
-      }
-    },
     "pairing.reject.oversized": {
       "localizations": {
         "en": {
