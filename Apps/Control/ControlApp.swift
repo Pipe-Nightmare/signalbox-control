@@ -17,6 +17,7 @@ import SwiftUI
         catch { fputs("Invalid preview arguments\n", stderr); exit(2) }
         _ = options.isolatedDefaults()
         if let action = options.linkIdentity { Self.linkIdentity(action, options: options) }
+        if options.linkReplay { Self.linkReplay(options) }
         pairing = Self.replay(options)
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
@@ -69,6 +70,29 @@ import SwiftUI
         if let key = result.content.errorKey { fputs(PreviewStrings.text(key) + "\n", stderr) }
         exit(result.succeeded ? 0 : 1)
     }
+    /// `--link-replay loopback` starts the real listener on this Mac's loopback address with its own identity,
+    /// dials it as a stand-in Worker, prints the code the stand-in derived and exits; with `--capture` it also
+    /// renders the pairing panel holding the pending row. The identity's key is used in place, so a Keychain
+    /// window is refused rather than shown, and a refusal is a failed request.
+    private static func linkReplay(_ options: PreviewOptions) -> Never {
+        SystemLinkKeychain.refusePrompts()
+        let done = DispatchSemaphore(value: 0)
+        let box = ReplayBox()
+        Task.detached {
+            box.result = await LinkReplayCommand.run(manager: .system(), credentials: SystemLinkKeychain())
+            done.signal()
+        }
+        done.wait()
+        guard let result = box.result else { exit(1) }
+        do {
+            // A capture sent to standard output owns it; the printed report then goes to standard error.
+            try (options.capture?.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: result.report + Data("\n".utf8))
+            try NativeCapture.write(options, pairing: result.content)
+        } catch { fputs("Link replay report failed: \(error)\n", stderr); exit(1) }
+        if let key = result.errorKey { fputs(PreviewStrings.text(key) + "\n", stderr) }
+        exit(result.succeeded ? 0 : 1)
+    }
+    private final class ReplayBox: @unchecked Sendable { var result: LinkReplayCommand.Result? }
     /// `--pairing-replay <scenario>` runs fake Worker peers through an in-process endpoint.
     private static func replay(_ options: PreviewOptions) -> PairingContent? {
         guard let url = options.pairingReplay else { return nil }

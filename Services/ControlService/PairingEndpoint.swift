@@ -4,9 +4,9 @@ import SignalboxCore
 // The controller endpoint for remote Workers. It decides only whether a presented peer may speak and
 // whether one frame is acceptable; it executes nothing and never approves a peer on its own.
 // Core owns the frame schema and the fingerprint value. Approval comes only from the native approval
-// owner (`requestApproval`/`approve`/`revoke`). Mutual TLS, certificate checks and installation
-// identity are S-18: `PresentedWorker` is what the service supplies after that validation, and a
-// value here proves no handshake. Fixtures claim no network trust and no installation result.
+// owner (`requestApproval`/`approve`/`revoke`). `PresentedWorker` is what a transport supplies after
+// its own validation: the link listener (S-20) after mutual TLS and the Worker's introduction, or a
+// fixture, which claims no network trust. A value here proves no handshake by itself.
 
 /// A reference to a credential held elsewhere (the Keychain). The material itself is never accepted,
 /// stored, printed or captured.
@@ -53,8 +53,20 @@ struct PairingRecord: Codable, Equatable, Sendable {
     var credential: CredentialReference?
 }
 
+/// One pairing request a Worker made over the link: the code both Macs show for it and when it lapses.
+/// A comparison aid, never a credential. Held in memory only; a restart forgets every open request.
+struct PairingRequest: Codable, Equatable, Sendable {
+    let code: String
+    let lapsesAt: Date
+}
+
 struct PairingPolicy: Equatable, Sendable {
     var approvalLifetime: TimeInterval = 600
+    /// How long a Worker's request stays open: the Worker's own window for approving its half.
+    var requestLifetime: TimeInterval = 120
+    /// Unapproved requests kept at once. Any caller with a certificate can make one, so the store is
+    /// bounded: a lapsed one gives way to a new caller, a full set of open ones refuses the next.
+    var pendingRequests = 8
     /// Request IDs remembered per Worker for replay detection. When full, frames are refused rather than
     /// forgetting an ID, because a forgotten ID would let a replay through.
     var rememberedRequests = 4096
@@ -65,6 +77,8 @@ struct PairingPolicy: Equatable, Sendable {
 enum PairingRejection: Error, Equatable, Sendable {
     case unpaired, pendingApproval, revoked, expired, identityMismatch, pinMismatch
     case noSession, replayed, requestBudgetExhausted
+    /// A pairing request that was not answered: too many are open, or it could not be saved.
+    case requestsFull, notRecorded
     case frame(FrameRejection)
     case notWorkerOperation(ControlOperation.Kind)
 
@@ -79,6 +93,8 @@ enum PairingRejection: Error, Equatable, Sendable {
         case .noSession: "noSession"
         case .replayed: "replayed"
         case .requestBudgetExhausted: "budget"
+        case .requestsFull: "requestsFull"
+        case .notRecorded: "notRecorded"
         case .frame(let reason): "frame." + reason.rawValue
         case .notWorkerOperation: "operation"
         }
@@ -165,6 +181,8 @@ final class PairingEndpoint: @unchecked Sendable {
     private var records: [String: PairingRecord] = [:]
     private var sessions: [String: String] = [:]
     private var seen: [String: Set<UUID>] = [:]
+    /// Open and lapsed link requests by Worker. Never persisted.
+    private var requests: [String: PairingRequest] = [:]
     private var log: [PairingEvent] = []
     /// The store could not be read: nobody is trusted until the owner repairs it.
     private(set) var storeUnreadable = false
@@ -189,6 +207,55 @@ final class PairingEndpoint: @unchecked Sendable {
         try persist(inserting: record)
         return record
     }
+    /// A Worker's pairing request, made over the link after mutual TLS (S-20). An answered request is
+    /// recorded with the code both Macs show; it approves nothing and lapses on its own. A stale
+    /// unapproved record gives way to the new one. An approved or revoked record is never replaced:
+    /// an approved Worker asking again with its pinned key and instance gets a fresh code and its
+    /// record is left alone, because its own window may have lapsed after the Studio approved; a
+    /// changed key, a changed instance or a revoked Worker is refused, and the refusal is logged.
+    func enroll(_ peer: PresentedWorker, code: String) -> Result<PairingRequest, PairingRejection> {
+        lock.lock(); defer { lock.unlock() }
+        let outcome = admit(peer, code: code)
+        if case .failure(let reason) = outcome { record(peer, .failure(reason)) }
+        return outcome
+    }
+    private func admit(_ peer: PresentedWorker, code: String) -> Result<PairingRequest, PairingRejection> {
+        guard !storeUnreadable else { return .failure(.notRecorded) }
+        let key = Self.key(peer.machine), now = clock.now()
+        let fresh = PairingRecord(machine: peer.machine, instanceID: peer.instanceID, fingerprint: peer.fingerprint,
+                                  state: .pending, expiresAt: nil, credential: nil)
+        var next = records
+        switch records[key]?.state {
+        case .revoked: return .failure(.revoked)
+        case .approved:
+            guard records[key]?.fingerprint == peer.fingerprint else { return .failure(.pinMismatch) }
+            guard records[key]?.instanceID == peer.instanceID else { return .failure(.identityMismatch) }
+        case .pending:
+            next[key] = fresh
+        case nil:
+            var waiting = next.filter { $0.value.state == .pending }.map(\.key)
+            if waiting.count >= policy.pendingRequests {
+                // Only a request nobody can still approve makes room; an open one is never dropped.
+                for stale in waiting where requests[stale].map({ $0.lapsesAt <= now }) ?? true { next[stale] = nil }
+                waiting = next.filter { $0.value.state == .pending }.map(\.key)
+            }
+            guard waiting.count < policy.pendingRequests else { return .failure(.requestsFull) }
+            next[key] = fresh
+        }
+        if next != records {
+            do { try store.save(Self.sorted(next)) } catch { return .failure(.notRecorded) }
+            for dropped in records.keys where next[dropped] == nil { requests[dropped] = nil }
+            records = next
+        }
+        let request = PairingRequest(code: code, lapsesAt: now.addingTimeInterval(policy.requestLifetime))
+        requests[key] = request
+        return .success(request)
+    }
+    /// A refusal made before any Worker was named, or by the transport itself. Typed keys only.
+    func note(_ event: PairingEvent) {
+        lock.lock(); defer { lock.unlock() }
+        append(event)
+    }
     func approve(_ machine: MachineIdentity, lifetime: TimeInterval? = nil) throws {
         lock.lock(); defer { lock.unlock() }
         guard var record = records[Self.key(machine)], record.state != .revoked else { throw PairingRejection.unpaired }
@@ -201,13 +268,17 @@ final class PairingEndpoint: @unchecked Sendable {
         guard var record = records[Self.key(machine)] else { throw PairingRejection.unpaired }
         record.state = .revoked; record.expiresAt = nil
         sessions[Self.key(machine)] = nil
+        requests[Self.key(machine)] = nil
         try persist(inserting: record)
     }
     private func persist(inserting record: PairingRecord) throws {
         var next = records
         next[Self.key(record.machine)] = record
-        try store.save(next.values.sorted { $0.machine.installationID.uuidString < $1.machine.installationID.uuidString })
+        try store.save(Self.sorted(next))
         records = next
+    }
+    private static func sorted(_ records: [String: PairingRecord]) -> [PairingRecord] {
+        records.values.sorted { $0.machine.installationID.uuidString < $1.machine.installationID.uuidString }
     }
 
     // MARK: Worker messages
@@ -278,6 +349,9 @@ final class PairingEndpoint: @unchecked Sendable {
         case .failure(let reason):
             event = PairingEvent(host: peer.host, outcome: reason.code, operation: nil, messageKey: reason.messageKey)
         }
+        append(event)
+    }
+    private func append(_ event: PairingEvent) {
         log.append(event)
         if log.count > Self.eventLimit { log.removeFirst(log.count - Self.eventLimit) }
     }
@@ -287,7 +361,8 @@ final class PairingEndpoint: @unchecked Sendable {
     var events: [PairingEvent] { lock.lock(); defer { lock.unlock() }; return log }
     func content() -> PairingContent {
         lock.lock(); defer { lock.unlock() }
-        return PairingContent(records: Array(records.values), events: log, now: clock.now(), storeUnreadable: storeUnreadable)
+        return PairingContent(records: Array(records.values), events: log, now: clock.now(), storeUnreadable: storeUnreadable,
+                              requests: requests)
     }
 }
 
@@ -296,28 +371,39 @@ struct PairingContent: Codable, Equatable {
     struct Row: Codable, Equatable, Identifiable {
         var id: String { host }
         let host: String
-        /// `pending`, `approved`, `expired` or `revoked`.
+        /// `pending`, `lapsed`, `approved`, `expired` or `revoked`. `lapsed` is an unapproved request
+        /// whose window ran out; the Worker has to ask again.
         let state: String
         let expiresInSeconds: Int?
         let hasCredentialReference: Bool
         /// First twelve characters of the public fingerprint.
         let fingerprint: String
+        /// The eight characters the Worker shows for its open request. Absent once it lapses.
+        var code: String? = nil
+        var codeLapsesInSeconds: Int? = nil
     }
     var workers: [Row]
     var events: [PairingEvent]
     var storeUnreadable: Bool
-    /// This Mac's own link identity, when the panel was asked for it (S-19). A replay claims none.
+    /// This Mac's own link identity, when the panel was asked for it (S-19). A fixture replay claims none.
     var identity: LinkIdentityContent? = nil
-    init(records: [PairingRecord], events: [PairingEvent], now: Date, storeUnreadable: Bool = false) {
+    /// The listener these rows came through, when there was one (S-20). A fixture replay has none.
+    var link: LinkContent? = nil
+    init(records: [PairingRecord], events: [PairingEvent], now: Date, storeUnreadable: Bool = false,
+         requests: [String: PairingRequest] = [:]) {
         self.events = events; self.storeUnreadable = storeUnreadable
         workers = records.map { record in
             let remaining = record.expiresAt.map { Int($0.timeIntervalSince(now).rounded(.down)) }
             let expired = record.state == .approved && (remaining ?? 0) <= 0
+            let request = requests[record.machine.installationID.uuidString.lowercased()]
+            let open = request.map { Int($0.lapsesAt.timeIntervalSince(now).rounded(.down)) }.flatMap { $0 > 0 ? $0 : nil }
+            let lapsed = record.state == .pending && request != nil && open == nil
             return Row(host: String(record.machine.installationID.uuidString.lowercased().prefix(8)),
-                       state: expired ? "expired" : record.state.rawValue,
+                       state: expired ? "expired" : lapsed ? "lapsed" : record.state.rawValue,
                        expiresInSeconds: record.state == .approved && !expired ? remaining : nil,
                        hasCredentialReference: record.credential != nil,
-                       fingerprint: String(record.fingerprint.sha256.prefix(12)))
+                       fingerprint: String(record.fingerprint.sha256.prefix(12)),
+                       code: open == nil ? nil : request?.code, codeLapsesInSeconds: open)
         }.sorted { $0.host < $1.host }
     }
     func json() throws -> Data { try JSONEncoder.pairing.encode(self) }

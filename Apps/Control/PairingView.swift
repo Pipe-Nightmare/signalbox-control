@@ -8,10 +8,18 @@ struct PairingView: View {
     var language = "en"
     static let renderedRowLimit = 8
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    /// Where the listener is. A port is a name, not a quantity: its digits are never grouped.
+    static func listening(_ link: LinkContent, language: String = "en") -> String {
+        String(format: PreviewStrings.text("link." + link.source + ".listening", language: language), String(link.port))
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(text("pairing.title")).font(.headline)
             if let identity = content.identity { LinkIdentityRow(identity: identity, language: language) }
+            if let link = content.link {
+                Label(Self.listening(link, language: language),
+                      systemImage: "antenna.radiowaves.left.and.right").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
             if content.storeUnreadable {
                 Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.orange)
@@ -28,14 +36,16 @@ struct PairingView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: event.outcome == "accepted" ? "checkmark.circle" : "xmark.octagon")
                             .foregroundStyle(event.outcome == "accepted" ? .green : .red).accessibilityHidden(true)
-                        Text(verbatim: event.host).monospaced()
+                        // A caller refused before it named a Worker has no name to show.
+                        if !event.host.isEmpty { Text(verbatim: event.host).monospaced() }
                         Text(text(event.messageKey)).lineLimit(2)
                         if let operation = event.operation { Text(verbatim: operation).monospaced().foregroundStyle(.secondary) }
                     }.font(.caption).accessibilityElement(children: .combine)
                 }
             }
-            // Fixture peers are a replay's claim; a panel showing this Mac's real identity makes its own.
-            Text(text(content.identity == nil ? "pairing.note" : "identity.note")).font(.caption).foregroundStyle(.secondary)
+            // Fixture peers are a replay's claim; a panel showing this Mac's real identity, or a listener, makes its own.
+            Text(text(content.link.map { "link." + $0.source + ".note" } ?? (content.identity == nil ? "pairing.note" : "identity.note")))
+                .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -49,6 +59,9 @@ struct WorkerPairingRow: View {
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     private var tint: Color {
         switch worker.state { case "approved": .green; case "pending": .blue; default: .orange }
+    }
+    private var lapse: String? {
+        worker.codeLapsesInSeconds.map { String(format: text("pairing.code.lapses"), locale: Locale(identifier: language), $0) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -65,6 +78,14 @@ struct WorkerPairingRow: View {
                 }
                 Text(text(worker.hasCredentialReference ? "pairing.credential.stored" : "pairing.credential.none"))
             }.font(.caption2).lineLimit(1)
+            // The code the Worker shows for the same request. It is compared, never trusted by itself.
+            if let code = worker.code {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(text("pairing.code")).font(.caption2).foregroundStyle(.secondary)
+                    Text(verbatim: code).font(.title3.weight(.semibold)).monospaced()
+                    if let lapse { Text(lapse).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
+                }
+            }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -72,6 +93,7 @@ struct WorkerPairingRow: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text("pairing.state." + worker.state) + ", " + worker.host)
+        .accessibilityValue(Text(verbatim: worker.code.map { text("pairing.code") + " " + $0 + (lapse.map { ", " + $0 } ?? "") } ?? ""))
     }
 }
 
@@ -128,6 +150,12 @@ extension CardContent {
                                   detailKey: own ? "identity.overview" : "pairing.overview", noteKey: own ? "identity.note" : "pairing.note",
                                   footerKey: own ? "identity.footer" : "Pairing replay is not gate or landing evidence.",
                                   accessibilityKey: "pairing.title", symbol: "questionmark.circle", jobCount: nil)
+        // Rows that came through a listener say which one, ahead of either wording above.
+        if let link = pairing.link {
+            content.detailKey = "link." + link.source + ".overview"
+            content.noteKey = "link." + link.source + ".note"
+            content.footerKey = "link." + link.source + ".footer"
+        }
         content.pairing = pairing
         return content
     }

@@ -51,6 +51,12 @@
 		5A1D0C0E1B2C3D4E5F61010E /* RecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61010D /* RecoveryTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610110 /* LinkIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61010F /* LinkIdentity.swift */; };
 		5A1D0C0E1B2C3D4E5F610112 /* LinkIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610111 /* LinkIdentityTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610114 /* LinkListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610113 /* LinkListener.swift */; };
+		5A1D0C0E1B2C3D4E5F610116 /* LinkReplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610115 /* LinkReplay.swift */; };
+		5A1D0C0E1B2C3D4E5F610118 /* LinkListenerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610117 /* LinkListenerTests.swift */; };
+		5A1D0C0E1B2C3D4E5F61011A /* link-test-controller.p12 in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610119 /* link-test-controller.p12 */; };
+		5A1D0C0E1B2C3D4E5F61011C /* link-test-worker.p12 in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61011B /* link-test-worker.p12 */; };
+		5A1D0C0E1B2C3D4E5F61011E /* link-test-worker-rekeyed.p12 in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61011D /* link-test-worker-rekeyed.p12 */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -108,6 +114,12 @@
 		5A1D0C0E1B2C3D4E5F61010D /* RecoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RecoveryTests.swift; path = Tests/ControlServiceTests/RecoveryTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61010F /* LinkIdentity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkIdentity.swift; path = Services/ControlService/LinkIdentity.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610111 /* LinkIdentityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkIdentityTests.swift; path = Tests/ControlServiceTests/LinkIdentityTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610113 /* LinkListener.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkListener.swift; path = Services/ControlService/LinkListener.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610115 /* LinkReplay.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkReplay.swift; path = Services/ControlService/LinkReplay.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610117 /* LinkListenerTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkListenerTests.swift; path = Tests/ControlServiceTests/LinkListenerTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610119 /* link-test-controller.p12 */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "link-test-controller.p12"; path = "Tests/Fixtures/link-test-controller.p12"; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61011B /* link-test-worker.p12 */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "link-test-worker.p12"; path = "Tests/Fixtures/link-test-worker.p12"; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61011D /* link-test-worker-rekeyed.p12 */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "link-test-worker-rekeyed.p12"; path = "Tests/Fixtures/link-test-worker-rekeyed.p12"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -181,6 +193,12 @@
 				5A1D0C0E1B2C3D4E5F61010D /* RecoveryTests.swift */,
 				5A1D0C0E1B2C3D4E5F61010F /* LinkIdentity.swift */,
 				5A1D0C0E1B2C3D4E5F610111 /* LinkIdentityTests.swift */,
+				5A1D0C0E1B2C3D4E5F610113 /* LinkListener.swift */,
+				5A1D0C0E1B2C3D4E5F610115 /* LinkReplay.swift */,
+				5A1D0C0E1B2C3D4E5F610117 /* LinkListenerTests.swift */,
+				5A1D0C0E1B2C3D4E5F610119 /* link-test-controller.p12 */,
+				5A1D0C0E1B2C3D4E5F61011B /* link-test-worker.p12 */,
+				5A1D0C0E1B2C3D4E5F61011D /* link-test-worker-rekeyed.p12 */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
@@ -297,6 +315,9 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A1D0C0E1B2C3D4E5F61011A /* link-test-controller.p12 in Resources */,
+				5A1D0C0E1B2C3D4E5F61011C /* link-test-worker.p12 in Resources */,
+				5A1D0C0E1B2C3D4E5F61011E /* link-test-worker-rekeyed.p12 in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -334,6 +355,8 @@
 				5A1D0C0E1B2C3D4E5F61010A /* AttemptJournal.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61010C /* Recovery.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610110 /* LinkIdentity.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610114 /* LinkListener.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610116 /* LinkReplay.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610106 /* GateDetail.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -352,6 +375,7 @@
 				5A1D0C0E1B2C3D4E5F610108 /* GateEvidenceTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61010E /* RecoveryTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610112 /* LinkIdentityTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610118 /* LinkListenerTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

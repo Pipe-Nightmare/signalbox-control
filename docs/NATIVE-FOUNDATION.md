@@ -155,8 +155,8 @@ inspector-json` for the view model) runs a scenario (`Tests/Fixtures/pairing-rep
 peers through a real endpoint with a stepped clock and an in-memory store. It never combines with
 `--fixture`, `--service` or `--observe`. Frames `heartbeat`, `again`, `pause`, `executePartition`,
 `oversized`, `unsupportedMajor`, `arbitraryCommand`, `truncated`.
-Not done here: the network listener, mutual TLS, certificate/installation validation and the real
-approval prompt (S-18 and the Worker's S-03 consumer). A replay is not network trust and not an
+Not done here: installation validation and the real approval prompt (S-18 and the Worker's S-03
+consumer); the listener and mutual TLS are S-20, below. A replay is not network trust and not an
 installation result; the card says so. Real Studio/MacBook pairing and Greg's first look remain pending.
 # Worker readiness — S-08
 `Services/ControlService/WorkerRegistry.swift` keeps one Core `ReadinessReceiver` per paired Worker host and
@@ -326,7 +326,7 @@ first row of the pairing panel (`LinkIdentityRow`, carried as `PairingContent.id
   Worker's dialer. It is shown and exported whole; it is the value two Macs compare.
 - `FileLinkIdentityRecordStore` keeps the installation and instance identifiers and the start counter (Core's controller epoch) in
   `~/Library/Application Support/com.signalbox.control/link-identity.json`. `beginStart` raises the counter and saves it before
-  returning it; it never falls, never wraps, and nothing calls it yet (the listener's start is S-20's).
+  returning it; it never falls and never wraps. The listener calls it once per start (S-20).
 - Creating is an explicit request and replaces nothing. Over a complete identity it writes nothing and returns the same values. It
   finishes a missing half (a key with no certificate is completed with that key; a record or a key alone gets its other half). A
   record that is present but unreadable, undecodable or of another version, an unreadable Keychain, two items under the label, or a
@@ -339,3 +339,51 @@ turns Keychain windows off for the process first, so a locked Keychain or a with
 Not done here: no listener and nothing on the network (S-20); no rotation, replacement or removal of an identity; no certificate
 authority; nothing copied to or from another Mac. Tests reach the Keychain only through an in-memory double, so the login Keychain
 adapter (`SystemLinkKeychain`) is exercised by the launcher on a real Mac and by no test.
+
+# Link listener — S-20
+`Services/ControlService/LinkListener.swift` is the Studio's listener for Worker links; `LinkReplay.swift` holds a stand-in Worker and
+the replay built on it. The Worker's half is the contract: `signalbox-worker` `docs/INSTALLATION.md`, "Endpoint contract for the future
+Control pairing endpoint", at `e6d0da1`. A message is a 4-byte big-endian byte count, then that many bytes of JSON.
+- Mutual TLS 1.3 only, with this Mac's S-19 identity. There is no plain listener and no parameter set without TLS. A caller's leaf
+  certificate must be valid at the clock's time as its own anchor under the basic X.509 policy (no system authority, no network fetch,
+  no host name) and is fingerprinted by S-19's rule. A valid unknown key earns a pairing request and nothing else.
+- Nothing opens without S-19's identity and its own key. The key is used in place through one more seam, `LinkCredentialSource`, which
+  hands over a `SecIdentity` reference and never key bytes; the stored pair must be the identity `status` reports. Every start calls
+  `beginStart` first, so each reply carries a start counter above the previous start's. A missing or withheld key, a pair that is not
+  the reported identity, a start that cannot be counted and a port already in use are each a named `StartFailure`.
+- The Worker speaks first: `{version: 1, lane, nonce, worker: {machine: {installationID}, instanceID}}`, at most 4 096 bytes, refused
+  from its header before any of it is read when larger. It is read strictly: version judged first, then lane (`enrollment`, `control`
+  or `bulk`), then the Worker's name, then a 32-byte nonce, and finally that it holds exactly what it would re-encode to (no other
+  key, type or spelling of an identifier).
+- Only `enrollment` is answered, with `{version: 1, controller, workerNonce, controllerNonce}` in Foundation's default JSON coding and
+  nothing else: this Mac's controller identity, the nonce echoed, 32 fresh random bytes. `control` and `bulk` are refused for every
+  peer, paired or not (S-22 serves them). The connection closes after the reply.
+- The code is the first four bytes of SHA-256 over the Worker's nonce, the controller's nonce, then the controller's lowercase hex
+  public-key fingerprint as UTF-8, as eight uppercase hex characters (`LinkCode`). The Worker derives the same from its own side.
+- `PairingEndpoint.enroll` records the request: a pending record and, in memory only, a `PairingRequest` with the code and a lapse
+  time 120 seconds on, the Worker's own window. It approves nothing. A repeat request replaces an unapproved record. An approved
+  Worker asking again with its pinned key and instance gets a new code and its record is not touched; a changed key, a changed
+  instance or a revoked Worker is refused without a reply and logged. A lapsed request reads `lapsed` and shows no code; its record
+  stays unapproved until the Worker asks again. At most 8 unapproved requests are kept (`PairingPolicy.pendingRequests`): a lapsed
+  one gives way to a new caller, a full set of open ones refuses the next (`requestsFull`). A store that cannot be read or written
+  answers nobody (`notRecorded`).
+- A caller has 10 seconds to finish its handshake and introduction, and 16 are heard at once (`LinkListener.Limits`). Every refusal
+  is a typed `LinkRefusal` (`noCertificate`, `tlsVersion`, `certificate`, `handshake`, `timedOut`, `busy`, `oversized`, `malformed`,
+  `version`, `unknownLane`, `unnamedWorker`, `laneNotServed`) logged as a `PairingEvent` with a catalog key in en/es/de/fr/ja and no
+  host until a Worker has named itself. Nothing a caller sent is copied into an event, a row or an export.
+- The listener binds this Mac's loopback address only. Listening for another Mac, the fixed port and the live app are S-23.
+- `PairingContent` rows gain `code` and `codeLapsesInSeconds`, and the panel a `link` entry naming the listener the rows came through;
+  all three are absent from a panel that has none, so earlier exports are unchanged.
+Launcher: `--link-replay loopback` starts the real listener on a free loopback port with this Mac's own identity, dials it as a
+stand-in Worker using that same identity, prints the stand-in's report as JSON on standard output (the Worker name and the code it
+derived itself, the controller key it saw, the start counter and the port) and exits without opening a window. With `--capture` it
+also renders the pairing panel holding the pending row (`--capture-format inspector-json` for its view model), labelled a link
+replay, with the port shown digit for digit. It takes no other value and never combines with another source. It turns Keychain windows off first, so a withheld key is a
+failed request (exit 1 and a typed reason), not a prompt. Each replay is a real start of this controller, so it raises the start
+counter by one; its rows live in memory and are gone when it exits. It contacts no other Mac and approves nothing.
+Tests run real mutual TLS over loopback on a system-chosen port with three throwaway identities that exist only in the test bundle
+(`Tests/Fixtures/link-test-*.p12`, password `fixture-only`), imported into the test process's memory (macOS 15 or later) and never
+into a Keychain. Their private keys are public: never pair a real Mac with one. The shipping app contains none of them.
+Not done here: approval (S-21); the `control` and `bulk` lanes and readiness over the link (S-22); the live listener, its port and
+its export (S-23); discovery. The login Keychain lookup (`SystemLinkKeychain.identity`) is exercised by the launcher on a real Mac
+and by no test (ISSUES.md H-01). Real Studio/MacBook pairing and Greg's first look remain pending.
