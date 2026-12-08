@@ -51,7 +51,11 @@ struct FixturePresentation: Equatable {
     }
 }
 
-enum PreviewError: Error { case invalidArguments, invalidDefaultsSuite, renderingFailed }
+enum PreviewError: Error {
+    case invalidArguments, invalidDefaultsSuite, renderingFailed
+    /// `--pairing` was not one whole approve or revoke command; the launcher answers with its usage.
+    case invalidPairingCommand
+}
 /// Where a live observation reads from. `snapshot` injects one adapter output file.
 struct ObserveOptions: Equatable {
     var snapshot: URL?
@@ -104,6 +108,14 @@ struct PreviewOptions: Equatable {
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
+    /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`: changes one
+    /// Worker in the pairing store file, prints the outcome and opens no window. The code is what a
+    /// person read from the Worker's screen; it is never taken from this Mac.
+    var pairing: PairingAction? = nil
+    /// The pairing records file a `--pairing` command changes, or a link replay records its request in.
+    var pairingStore: URL? = nil
+    /// `--pairing help` prints the command's usage and does nothing else.
+    var pairingHelp = false
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
@@ -120,6 +132,11 @@ struct PreviewOptions: Equatable {
         var gateEvidence: URL?
         var linkIdentity: LinkIdentityAction?
         var linkReplay = false
+        var pairingVerb: String?
+        var pairingWorker = ""
+        var pairingCode: String?
+        var pairingStore: URL?
+        var pairingHelp = false
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -133,7 +150,9 @@ struct PreviewOptions: Equatable {
         var index = 0
         while index < arguments.count {
             let key = arguments[index]
-            guard index + 1 < arguments.count else { throw PreviewError.invalidArguments }
+            guard index + 1 < arguments.count else {
+                throw key == "--pairing" || key == "--code" ? PreviewError.invalidPairingCommand : PreviewError.invalidArguments
+            }
             let value = arguments[index + 1]
             switch key {
             case "--fixture":
@@ -180,6 +199,22 @@ struct PreviewOptions: Equatable {
                 // Loopback is the only place a replay may listen or dial.
                 guard value == "loopback" else { throw PreviewError.invalidArguments }
                 linkReplay = true
+            case "--pairing":
+                guard pairingVerb == nil, !pairingHelp else { throw PreviewError.invalidPairingCommand }
+                if value == "help" { pairingHelp = true; break }
+                // The verb is followed by the Worker's name: the eight characters its own screen shows.
+                guard value == "approve" || value == "revoke", index + 2 < arguments.count else { throw PreviewError.invalidPairingCommand }
+                let name = arguments[index + 2].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty, !name.hasPrefix("--") else { throw PreviewError.invalidPairingCommand }
+                pairingVerb = value; pairingWorker = name
+                index += 1
+            case "--code":
+                guard pairingCode == nil else { throw PreviewError.invalidPairingCommand }
+                pairingCode = value
+            case "--pairing-store":
+                let url = try absolute(value)
+                guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
+                pairingStore = url
             case "--transfer-scratch":
                 let url = try absolute(value)
                 guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
@@ -246,14 +281,31 @@ struct PreviewOptions: Equatable {
                           || partitionFixture != nil || recoveryFixture != nil || gateFixture != nil || linkIdentity != nil) {
             throw PreviewError.invalidArguments
         }
+        // An approval is the verb, the Worker, the typed code and the store, all four; a revocation takes no code.
+        var pairing: PairingAction?
+        switch (pairingVerb, pairingCode) {
+        case ("approve", let code?): pairing = .approve(worker: pairingWorker, code: code)
+        case ("revoke", nil): pairing = .revoke(worker: pairingWorker)
+        case (nil, nil): break
+        default: throw PreviewError.invalidPairingCommand
+        }
+        if pairing != nil && pairingStore == nil { throw PreviewError.invalidPairingCommand }
+        // The command changes real records: its own source, never a fixture, a replay or an observed one.
+        let otherSource = observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil || transferFixture != nil
+            || partitionFixture != nil || recoveryFixture != nil || gateFixture != nil || linkIdentity != nil
+        if (pairing != nil || pairingHelp) && (otherSource || linkReplay) { throw PreviewError.invalidPairingCommand }
+        if pairingHelp && (pairingStore != nil || capture != nil) { throw PreviewError.invalidPairingCommand }
+        // A store file is named only for the command that changes it or the link replay that records into it.
+        if pairingStore != nil && pairing == nil && !linkReplay { throw PreviewError.invalidArguments }
         if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil
-            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay {
+            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay && pairing == nil {
             throw PreviewError.invalidArguments
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
-                    gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, captureFormat: format)
+                    gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, captureFormat: format,
+                    pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

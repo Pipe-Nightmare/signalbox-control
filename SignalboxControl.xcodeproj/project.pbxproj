@@ -57,6 +57,7 @@
 		5A1D0C0E1B2C3D4E5F61011A /* link-test-controller.p12 in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610119 /* link-test-controller.p12 */; };
 		5A1D0C0E1B2C3D4E5F61011C /* link-test-worker.p12 in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61011B /* link-test-worker.p12 */; };
 		5A1D0C0E1B2C3D4E5F61011E /* link-test-worker-rekeyed.p12 in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61011D /* link-test-worker-rekeyed.p12 */; };
+		5A1D0C0E1B2C3D4E5F610120 /* PairingApprovalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61011F /* PairingApprovalTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -120,6 +121,7 @@
 		5A1D0C0E1B2C3D4E5F610119 /* link-test-controller.p12 */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "link-test-controller.p12"; path = "Tests/Fixtures/link-test-controller.p12"; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61011B /* link-test-worker.p12 */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "link-test-worker.p12"; path = "Tests/Fixtures/link-test-worker.p12"; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61011D /* link-test-worker-rekeyed.p12 */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = file; name = "link-test-worker-rekeyed.p12"; path = "Tests/Fixtures/link-test-worker-rekeyed.p12"; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61011F /* PairingApprovalTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PairingApprovalTests.swift; path = Tests/ControlServiceTests/PairingApprovalTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -199,6 +201,7 @@
 				5A1D0C0E1B2C3D4E5F610119 /* link-test-controller.p12 */,
 				5A1D0C0E1B2C3D4E5F61011B /* link-test-worker.p12 */,
 				5A1D0C0E1B2C3D4E5F61011D /* link-test-worker-rekeyed.p12 */,
+				5A1D0C0E1B2C3D4E5F61011F /* PairingApprovalTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
@@ -376,6 +379,7 @@
 				5A1D0C0E1B2C3D4E5F61010E /* RecoveryTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610112 /* LinkIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610118 /* LinkListenerTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610120 /* PairingApprovalTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

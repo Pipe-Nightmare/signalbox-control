@@ -24,12 +24,11 @@
       "state": "revoked"
     },
     {
-      "name": "short-lived",
+      "name": "long-paired",
       "installation": "10000004-0000-0000-0000-000000000001",
       "instance": "20000004-0000-0000-0000-000000000001",
       "fingerprint": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "state": "approved",
-      "approvalSeconds": 30
+      "state": "approved"
     },
     {
       "name": "swapped-key",
@@ -86,13 +85,13 @@
       "frame": "heartbeat"
     },
     {
-      "worker": "short-lived",
+      "worker": "long-paired",
       "frame": "heartbeat"
     },
     {
-      "worker": "short-lived",
+      "worker": "long-paired",
       "frame": "heartbeat",
-      "atSeconds": 60
+      "atSeconds": 86400
     }
   ]
 }

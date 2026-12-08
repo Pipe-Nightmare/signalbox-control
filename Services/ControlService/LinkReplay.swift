@@ -7,8 +7,9 @@ import SignalboxCore
 // introduction over real mutual TLS, to this Mac's loopback address and nowhere else, and checks the
 // reply the way the Worker does. `--link-replay loopback` starts the real listener with this Mac's
 // own S-19 identity, dials it as the stand-in with that same identity, and shows the pending row
-// beside the code the stand-in worked out for itself. It contacts no other Mac, approves nothing and
-// keeps its rows in memory: it proves the two halves agree, not that any Worker is paired.
+// beside the code the stand-in worked out for itself. It contacts no other Mac and approves nothing:
+// it proves the two halves agree, not that any Worker is paired. Its rows live in memory unless a
+// pairing store file is named (S-21), where the request then waits for the owner's typed code.
 
 enum LinkStandIn {
     enum Failure: Error, Equatable, Sendable { case notConnected, unanswered, invalidReply }
@@ -127,10 +128,11 @@ enum LinkReplay {
     }
 
     /// Starts the listener on a free loopback port, makes one pairing request as the stand-in with the
-    /// same identity, and stops the listener. The rows live in memory and are gone when this returns.
-    static func run(manager: LinkIdentityManager, credentials: any LinkCredentialSource,
+    /// same identity, and stops the listener. The request is recorded in `store`: in memory, and gone
+    /// when this returns, unless the caller names a file.
+    static func run(manager: LinkIdentityManager, credentials: any LinkCredentialSource, store: any PairingStore = MemoryPairingStore(),
                     clock: any PresentationClock = SystemPresentationClock()) async throws -> Outcome {
-        let endpoint = PairingEndpoint(store: MemoryPairingStore(), clock: clock)
+        let endpoint = PairingEndpoint(store: store, clock: clock)
         let listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock)
         let started = try await listener.start()
         defer { listener.stop() }
@@ -157,10 +159,10 @@ enum LinkReplayCommand {
     }
     private struct Refused: Codable { let error: String }
 
-    static func run(manager: LinkIdentityManager, credentials: any LinkCredentialSource,
+    static func run(manager: LinkIdentityManager, credentials: any LinkCredentialSource, store: any PairingStore = MemoryPairingStore(),
                     clock: any PresentationClock = SystemPresentationClock()) async -> Result {
         do {
-            let outcome = try await LinkReplay.run(manager: manager, credentials: credentials, clock: clock)
+            let outcome = try await LinkReplay.run(manager: manager, credentials: credentials, store: store, clock: clock)
             return Result(report: (try? JSONEncoder.pairing.encode(outcome.report)) ?? Data(), content: outcome.content, succeeded: true, errorKey: nil)
         } catch {
             // The panel still says what state this Mac's identity is in; it shows no row and no listener.

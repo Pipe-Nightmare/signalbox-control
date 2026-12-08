@@ -24,6 +24,11 @@ struct PairingView: View {
                 Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.orange)
             }
+            // What the owner's command just did, in its own words: it names the Worker or the reason.
+            if let command = content.command {
+                Label(command.message(language: language), systemImage: command.succeeded ? "checkmark.seal" : "xmark.octagon")
+                    .font(.callout).foregroundStyle(command.succeeded ? .green : .orange).fixedSize(horizontal: false, vertical: true)
+            }
             if content.workers.isEmpty {
                 Text(text("pairing.empty")).foregroundStyle(.secondary)
             }
@@ -43,8 +48,9 @@ struct PairingView: View {
                     }.font(.caption).accessibilityElement(children: .combine)
                 }
             }
-            // Fixture peers are a replay's claim; a panel showing this Mac's real identity, or a listener, makes its own.
-            Text(text(content.link.map { "link." + $0.source + ".note" } ?? (content.identity == nil ? "pairing.note" : "identity.note")))
+            // Fixture peers are a replay's claim; a panel showing this Mac's real identity, a listener or the records file makes its own.
+            Text(text(content.link.map { "link." + $0.source + ".note" }
+                      ?? (content.command != nil ? "pairing.command.note" : content.identity == nil ? "pairing.note" : "identity.note")))
                 .font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -63,6 +69,15 @@ struct WorkerPairingRow: View {
     private var lapse: String? {
         worker.codeLapsesInSeconds.map { String(format: text("pairing.code.lapses"), locale: Locale(identifier: language), $0) }
     }
+    private var attempts: String? {
+        worker.codeAttemptsLeft.map { String(format: text("pairing.code.attempts"), locale: Locale(identifier: language), $0) }
+    }
+    /// Said wherever a code can still approve: it is read from the Worker's screen, never from this one.
+    private var field: String? { worker.codeAttemptsLeft == nil ? nil : text("pairing.code.field") }
+    /// The open request in words: its code where the panel shows one, its window, its attempts, the rule.
+    private var open: [String] {
+        [worker.code.map { text("pairing.code") + " " + $0 }, lapse, attempts, field].compactMap { $0 }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
@@ -73,18 +88,22 @@ struct WorkerPairingRow: View {
             HStack(spacing: 10) {
                 Text(text("pairing.fingerprint")).foregroundStyle(.secondary)
                 Text(verbatim: worker.fingerprint).monospaced()
-                if let seconds = worker.expiresInSeconds {
-                    Text(String(format: text("pairing.expires"), locale: Locale(identifier: language), seconds)).monospacedDigit()
-                }
+                // An approval has no end date: only the request before it was short-lived.
+                if worker.state == "approved" { Text(text("pairing.approved.lasting")) }
                 Text(text(worker.hasCredentialReference ? "pairing.credential.stored" : "pairing.credential.none"))
             }.font(.caption2).lineLimit(1)
             // The code the Worker shows for the same request. It is compared, never trusted by itself.
-            if let code = worker.code {
+            // A command's panel leaves the code out and still says how long and how many tries remain.
+            if !open.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(text("pairing.code")).font(.caption2).foregroundStyle(.secondary)
-                    Text(verbatim: code).font(.title3.weight(.semibold)).monospaced()
+                    if let code = worker.code {
+                        Text(text("pairing.code")).font(.caption2).foregroundStyle(.secondary)
+                        Text(verbatim: code).font(.title3.weight(.semibold)).monospaced()
+                    }
                     if let lapse { Text(lapse).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
+                    if let attempts { Text(attempts).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
                 }
+                if let field { Text(field).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
         }
         .padding(8)
@@ -93,7 +112,8 @@ struct WorkerPairingRow: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text("pairing.state." + worker.state) + ", " + worker.host)
-        .accessibilityValue(Text(verbatim: worker.code.map { text("pairing.code") + " " + $0 + (lapse.map { ", " + $0 } ?? "") } ?? ""))
+        .accessibilityValue(Text(verbatim: open.isEmpty ? (worker.state == "approved" ? text("pairing.approved.lasting") : "")
+                                 : open.joined(separator: ", ")))
     }
 }
 
@@ -150,6 +170,11 @@ extension CardContent {
                                   detailKey: own ? "identity.overview" : "pairing.overview", noteKey: own ? "identity.note" : "pairing.note",
                                   footerKey: own ? "identity.footer" : "Pairing replay is not gate or landing evidence.",
                                   accessibilityKey: "pairing.title", symbol: "questionmark.circle", jobCount: nil)
+        // Rows read back after the owner's command say they came from the records file.
+        if pairing.command != nil {
+            content.noteKey = "pairing.command.note"
+            content.footerKey = "pairing.command.footer"
+        }
         // Rows that came through a listener say which one, ahead of either wording above.
         if let link = pairing.link {
             content.detailKey = "link." + link.source + ".overview"

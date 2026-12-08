@@ -14,8 +14,14 @@ import SwiftUI
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
             ? Array(CommandLine.arguments.dropFirst()) : []
         do { options = try PreviewOptions.parse(args) }
-        catch { fputs("Invalid preview arguments\n", stderr); exit(2) }
+        catch {
+            fputs("Invalid preview arguments\n", stderr)
+            if case PreviewError.invalidPairingCommand = error { fputs(PreviewStrings.text("pairing.command.help") + "\n", stderr) }
+            exit(2)
+        }
         _ = options.isolatedDefaults()
+        if options.pairingHelp { print(PreviewStrings.text("pairing.command.help")); exit(0) }
+        if let action = options.pairing, let store = options.pairingStore { Self.pairing(action, store: store, options: options) }
         if let action = options.linkIdentity { Self.linkIdentity(action, options: options) }
         if options.linkReplay { Self.linkReplay(options) }
         pairing = Self.replay(options)
@@ -79,7 +85,9 @@ import SwiftUI
         let done = DispatchSemaphore(value: 0)
         let box = ReplayBox()
         Task.detached {
-            box.result = await LinkReplayCommand.run(manager: .system(), credentials: SystemLinkKeychain())
+            // With `--pairing-store` the request is recorded in that file, where `--pairing approve` finds it.
+            let store: any PairingStore = options.pairingStore.map { FilePairingStore(url: $0) } ?? MemoryPairingStore()
+            box.result = await LinkReplayCommand.run(manager: .system(), credentials: SystemLinkKeychain(), store: store)
             done.signal()
         }
         done.wait()
@@ -93,6 +101,19 @@ import SwiftUI
         exit(result.succeeded ? 0 : 1)
     }
     private final class ReplayBox: @unchecked Sendable { var result: LinkReplayCommand.Result? }
+    /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`, with `--pairing-store`:
+    /// changes that one Worker in the store file, prints what happened as JSON and exits 0 when it was done and
+    /// 1 when it was refused; with `--capture` it also renders the pairing panel as the store then reads. The
+    /// code is the one a person read from the Worker's screen. Nothing printed here says what the right code was.
+    private static func pairing(_ action: PairingAction, store: URL, options: PreviewOptions) -> Never {
+        let result = PairingCommand.run(action, store: FilePairingStore(url: store))
+        do {
+            // A capture sent to standard output owns it; the printed report then goes to standard error.
+            try (options.capture?.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: result.report.printed() + Data("\n".utf8))
+            try NativeCapture.write(options, pairing: result.content)
+        } catch { fputs("Pairing command report failed: \(error)\n", stderr); exit(1) }
+        exit(result.report.succeeded ? 0 : 1)
+    }
     /// `--pairing-replay <scenario>` runs fake Worker peers through an in-process endpoint.
     private static func replay(_ options: PreviewOptions) -> PairingContent? {
         guard let url = options.pairingReplay else { return nil }

@@ -23,12 +23,16 @@ private func endpoint(_ store: any PairingStore = MemoryPairingStore(), clock: S
                       policy: PairingPolicy = .standard) -> PairingEndpoint {
     PairingEndpoint(store: store, clock: clock, policy: policy)
 }
+/// Pairs `peer` the only way there is: it asks with a code, and that code is typed back.
+private func pair(_ peer: PresentedWorker, on endpoint: PairingEndpoint, code: String = "0A1B2C3D") throws {
+    _ = try endpoint.enroll(peer, code: code).get()
+    _ = try endpoint.approve(peer.machine, code: code).get()
+}
 /// An endpoint with one approved Worker whose session is already pinned.
 private func approved(_ peer: PresentedWorker = worker(), clock: SteppedClock = SteppedClock(start),
                       policy: PairingPolicy = .standard) throws -> PairingEndpoint {
     let result = endpoint(clock: clock, policy: policy)
-    try result.requestApproval(peer)
-    try result.approve(peer.machine)
+    try pair(peer, on: result)
     #expect(result.establish(peer) == nil)
     return result
 }
@@ -67,7 +71,7 @@ private func temp(_ name: String) -> URL {
         #expect(endpoint.establish(stranger) == .unpaired)
         try endpoint.requestApproval(waiting)
         #expect(endpoint.establish(waiting) == .pendingApproval)
-        try endpoint.requestApproval(revoked); try endpoint.approve(revoked.machine); try endpoint.revoke(revoked.machine)
+        try pair(revoked, on: endpoint); _ = try endpoint.revoke(revoked.machine).get()
         #expect(endpoint.establish(revoked) == .revoked)
         for peer in [stranger, waiting, revoked] {
             #expect(rejection(endpoint.receive(try frame(), from: peer)) != nil)
@@ -75,7 +79,8 @@ private func temp(_ name: String) -> URL {
         #expect(endpoint.events.map(\.outcome) == ["unpaired", "pending", "revoked", "unpaired", "pending", "revoked"])
     }
 
-    @Test func approvalExpiresAndAnAlreadyPinnedSessionStopsWorking() throws {
+    // S-21 changed this rule on purpose: the request is short-lived, the approval is not.
+    @Test func anApprovalHasNoExpiryAndAnAlreadyPinnedSessionKeepsWorking() throws {
         let clock = SteppedClock(start)
         let peer = worker()
         let endpoint = try approved(peer, clock: clock)
@@ -83,8 +88,8 @@ private func temp(_ name: String) -> URL {
         clock.set(start.addingTimeInterval(599))
         #expect(rejection(endpoint.receive(try frame(request: 2), from: peer)) == nil)
         clock.set(start.addingTimeInterval(600))
-        #expect(rejection(endpoint.receive(try frame(request: 3), from: peer)) == .expired)
-        #expect(endpoint.establish(peer) == .expired)
+        #expect(rejection(endpoint.receive(try frame(request: 3), from: peer)) == nil)
+        #expect(endpoint.establish(peer) == nil)
     }
 
     @Test func aSwappedKeyOrAnotherInstallationIsNotTheApprovedPeer() throws {
@@ -102,23 +107,23 @@ private func temp(_ name: String) -> URL {
     @Test func aFrameNeedsAnEstablishedSessionAndRevocationEndsItMidStream() throws {
         let peer = worker()
         let endpoint = endpoint()
-        try endpoint.requestApproval(peer); try endpoint.approve(peer.machine)
+        try pair(peer, on: endpoint)
         #expect(rejection(endpoint.receive(try frame(), from: peer)) == .noSession)
         #expect(endpoint.establish(peer) == nil)
         #expect(rejection(endpoint.receive(try frame(), from: peer)) == nil)
-        try endpoint.revoke(peer.machine)
+        _ = try endpoint.revoke(peer.machine).get()
         #expect(rejection(endpoint.receive(try frame(request: 2), from: peer)) == .revoked)
         // A revoked Worker cannot be approved again by the same call; it must pair afresh.
-        #expect(throws: PairingRejection.unpaired) { try endpoint.approve(peer.machine) }
+        #expect(endpoint.approve(peer.machine, code: "0A1B2C3D") == .failure(.workerRevoked))
     }
 
     @Test func approvalOwnerCallsOnUnknownPeersFailAndRequestsNeverApprove() throws {
         let peer = worker()
         let endpoint = endpoint()
-        #expect(throws: PairingRejection.unpaired) { try endpoint.approve(peer.machine) }
-        #expect(throws: PairingRejection.unpaired) { try endpoint.revoke(peer.machine) }
+        #expect(endpoint.approve(peer.machine, code: "0A1B2C3D") == .failure(.unknownWorker))
+        #expect(endpoint.revoke(peer.machine) == .failure(.unknownWorker))
         let first = try endpoint.requestApproval(peer)
-        #expect(first.state == .pending && first.expiresAt == nil)
+        #expect(first.state == .pending && first.request == nil)
         // Asking again, even with another key, returns the same pending record and approves nothing.
         #expect(try endpoint.requestApproval(worker(fingerprint: hexB)) == first)
         #expect(endpoint.establish(peer) == .pendingApproval)
@@ -165,7 +170,7 @@ private func temp(_ name: String) -> URL {
 
     @Test func aRejectedFrameDoesNotUseUpItsRequestIDAndTheBudgetRefusesRatherThanForget() throws {
         let peer = worker()
-        let endpoint = try approved(peer, policy: PairingPolicy(approvalLifetime: 600, rememberedRequests: 2))
+        let endpoint = try approved(peer, policy: PairingPolicy(rememberedRequests: 2))
         #expect(rejection(endpoint.receive(try frame(.pause, request: 1), from: peer)) == .notWorkerOperation(.pause))
         #expect(rejection(endpoint.receive(try frame(.heartbeat(sequence: 1), request: 1), from: peer)) == nil)
         #expect(rejection(endpoint.receive(try frame(.heartbeat(sequence: 2), request: 2), from: peer)) == nil)
@@ -177,14 +182,14 @@ private func temp(_ name: String) -> URL {
     @Test func twoWorkersKeepSeparateReplayMemory() throws {
         let a = worker(1), b = worker(2)
         let endpoint = endpoint()
-        for peer in [a, b] { try endpoint.requestApproval(peer); try endpoint.approve(peer.machine); _ = endpoint.establish(peer) }
+        for peer in [a, b] { try pair(peer, on: endpoint); _ = endpoint.establish(peer) }
         #expect(rejection(endpoint.receive(try frame(), from: a)) == nil)
         #expect(rejection(endpoint.receive(try frame(), from: b)) == nil)
         #expect(rejection(endpoint.receive(try frame(), from: a)) == .replayed)
     }
 
     @Test func everyRejectionHasATypedCodeAndATranslatedMessage() {
-        let all: [PairingRejection] = [.unpaired, .pendingApproval, .revoked, .expired, .identityMismatch, .pinMismatch,
+        let all: [PairingRejection] = [.unpaired, .pendingApproval, .revoked, .identityMismatch, .pinMismatch,
             .noSession, .replayed, .requestBudgetExhausted, .notWorkerOperation(.pause),
             .frame(.oversized), .frame(.unsupportedMajor), .frame(.unsupportedMinor), .frame(.malformed),
             .frame(.truncatedHeader), .frame(.emptyPayload), .frame(.lengthMismatch)]
@@ -218,15 +223,19 @@ private func temp(_ name: String) -> URL {
         defer { try? FileManager.default.removeItem(at: url) }
         let peer = worker()
         let first = endpoint(FilePairingStore(url: url))
-        try first.requestApproval(peer, credential: CredentialReference(label: "keychain:signalbox.worker-1"))
-        try first.approve(peer.machine)
+        defer { try? FileManager.default.removeItem(atPath: url.path + ".lock") }
+        // One Worker waits with a credential reference beside it; another is paired with its code.
+        try first.requestApproval(worker(2), credential: CredentialReference(label: "keychain:signalbox.worker-1"))
+        try pair(peer, on: first)
         let text = try String(contentsOf: url, encoding: .utf8)
         #expect(text.contains("keychain:signalbox.worker-1") && text.contains(hexA))
         #expect(!text.contains("PRIVATE") && !text.contains("password") && !text.contains("secret"))
         let restarted = endpoint(FilePairingStore(url: url))
         #expect(restarted.establish(peer) == nil)
         #expect(rejection(restarted.receive(try frame(), from: peer)) == nil)
-        #expect(restarted.content().workers.first?.hasCredentialReference == true)
+        #expect(restarted.content().workers.map(\.hasCredentialReference) == [false, true])
+        // The code that approved is used up: the file keeps no code for the approved Worker.
+        #expect(!text.contains("0A1B2C3D") && !text.contains("expiresAt"))
     }
 
     @Test func anUnreadableStoreTrustsNobodyAndCannotApprove() throws {
@@ -254,8 +263,8 @@ private func temp(_ name: String) -> URL {
     @Test func contentAndEventsNeverCarryTheFullKeyRequestIDOrCredential() throws {
         let peer = worker()
         let endpoint = endpoint()
-        try endpoint.requestApproval(peer, credential: CredentialReference(label: "keychain:signalbox.worker-1"))
-        try endpoint.approve(peer.machine)
+        try endpoint.requestApproval(worker(2), credential: CredentialReference(label: "keychain:signalbox.worker-1"))
+        try pair(peer, on: endpoint)
         _ = endpoint.establish(peer)
         _ = endpoint.receive(try frame(request: 77), from: peer)
         let json = String(decoding: try endpoint.content().json(), as: UTF8.self)
@@ -264,19 +273,20 @@ private func temp(_ name: String) -> URL {
         #expect(json.contains(peer.host))
     }
 
-    @Test func contentNamesExpiryAndOrdersWorkersByHost() throws {
+    @Test func contentOrdersWorkersByHostAndAnApprovedRowNamesNoExpiry() throws {
         let clock = SteppedClock(start)
         let a = worker(2), b = worker(1)
         let endpoint = endpoint(clock: clock)
-        for peer in [a, b] { try endpoint.requestApproval(peer) }
-        try endpoint.approve(a.machine, lifetime: 30)
+        try endpoint.requestApproval(b)
+        try pair(a, on: endpoint)
         var content = endpoint.content()
         #expect(content.workers.map(\.host) == [b.host, a.host])
         #expect(content.workers.map(\.state) == ["pending", "approved"])
-        #expect(content.workers[1].expiresInSeconds == 30 && content.workers[0].expiresInSeconds == nil)
-        clock.set(start.addingTimeInterval(31))
+        clock.set(start.addingTimeInterval(86_400 * 365))
         content = endpoint.content()
-        #expect(content.workers[1].state == "expired" && content.workers[1].expiresInSeconds == nil)
+        #expect(content.workers.map(\.state) == ["pending", "approved"])
+        let json = String(decoding: try content.json(), as: UTF8.self)
+        #expect(!json.contains("expire") && !json.contains("code"))
     }
 
     @Test func theEventLogIsBounded() throws {
@@ -288,15 +298,15 @@ private func temp(_ name: String) -> URL {
     // MARK: Replay (the permanent fake peer)
 
     private func scenario(_ steps: [PairingScenario.Step], workers: [PairingScenario.Worker]? = nil) -> PairingScenario {
-        func entry(_ name: String, _ n: Int, _ state: String, seconds: Double? = nil, presented: String? = nil,
+        func entry(_ name: String, _ n: Int, _ state: String, presented: String? = nil,
                    credential: String? = nil) -> PairingScenario.Worker {
             PairingScenario.Worker(name: name, installation: UUID(uuidString: String(format: "10000%03d-0000-0000-0000-000000000001", n))!,
                                    instance: UUID(uuidString: String(format: "20000%03d-0000-0000-0000-000000000001", n))!,
-                                   fingerprint: hexA, state: state, approvalSeconds: seconds, presentedFingerprint: presented, credential: credential)
+                                   fingerprint: hexA, state: state, presentedFingerprint: presented, credential: credential)
         }
         return PairingScenario(version: 1, workers: workers ?? [
             entry("ok", 1, "approved", credential: "keychain:signalbox.ok"), entry("wait", 2, "pending"),
-            entry("gone", 3, "revoked"), entry("short", 4, "approved", seconds: 5), entry("swap", 5, "approved", presented: hexB),
+            entry("gone", 3, "revoked"), entry("long", 4, "approved"), entry("swap", 5, "approved", presented: hexB),
             entry("none", 6, "unpaired")], steps: steps)
     }
     private func step(_ worker: String, _ frame: String, at: Double? = nil) -> PairingScenario.Step {
@@ -306,16 +316,17 @@ private func temp(_ name: String) -> URL {
     @Test func replayRunsAcceptedAndRejectedFakePeersThroughTheEndpoint() throws {
         let steps = [step("ok", "heartbeat"), step("ok", "again"), step("ok", "pause"), step("ok", "executePartition"),
                      step("ok", "oversized"), step("ok", "unsupportedMajor"), step("ok", "arbitraryCommand"), step("ok", "truncated"),
-                     step("wait", "heartbeat"), step("gone", "heartbeat"), step("short", "heartbeat", at: 10),
+                     step("wait", "heartbeat"), step("gone", "heartbeat"), step("long", "heartbeat", at: 86_400),
                      step("swap", "heartbeat"), step("none", "heartbeat")]
         let content = try PairingReplay.run(scenario(steps))
+        // A day on, the approved Worker is still accepted: an approval does not run out.
         #expect(content.events.map(\.outcome) == ["accepted", "replayed", "operation", "operation", "frame.oversized",
                                                   "frame.unsupportedMajor", "frame.malformed", "frame.truncatedHeader",
-                                                  "pending", "revoked", "expired", "pinMismatch", "unpaired"])
+                                                  "pending", "revoked", "accepted", "pinMismatch", "unpaired"])
         #expect(content.events[0].operation == "heartbeat" && content.events[1].operation == nil)
         let states = Dictionary(uniqueKeysWithValues: content.workers.map { ($0.host, $0.state) })
         #expect(states["10000001"] == "approved" && states["10000002"] == "pending")
-        #expect(Set(content.workers.map(\.state)) == ["approved", "pending", "revoked", "expired"])
+        #expect(Set(content.workers.map(\.state)) == ["approved", "pending", "revoked"])
         #expect(content.workers.filter(\.hasCredentialReference).count == 1)
     }
 
@@ -329,7 +340,7 @@ private func temp(_ name: String) -> URL {
         func variant(name: String = "w", state: String = "approved", fingerprint: String? = nil, presented: String? = nil,
                      credential: String? = nil) -> PairingScenario.Worker {
             PairingScenario.Worker(name: name, installation: template.installation, instance: template.instance,
-                                   fingerprint: fingerprint ?? hexA, state: state, approvalSeconds: nil,
+                                   fingerprint: fingerprint ?? hexA, state: state,
                                    presentedFingerprint: presented, credential: credential)
         }
         for bad in [variant(state: "mystery"), variant(fingerprint: "xyz"), variant(presented: "xyz"), variant(credential: "plaintext-secret")] {
@@ -378,11 +389,11 @@ private func temp(_ name: String) -> URL {
 
     @Test func pairingRendersInEveryLanguageAndTheCatalogCoversItsKeys() throws {
         let content = try PairingReplay.run(scenario([step("ok", "heartbeat"), step("wait", "heartbeat"), step("gone", "heartbeat"),
-                                                       step("short", "heartbeat", at: 10)]))
+                                                       step("long", "heartbeat", at: 10)]))
         let keys = ["Worker pairing", "Pairing replay is not gate or landing evidence.", "pairing.title", "pairing.overview",
                     "pairing.empty", "pairing.events", "pairing.note", "pairing.store.unreadable", "pairing.fingerprint",
-                    "pairing.expires", "pairing.credential.stored", "pairing.credential.none", "pairing.state.pending",
-                    "pairing.state.approved", "pairing.state.expired", "pairing.state.revoked", "pairing.accepted"]
+                    "pairing.approved.lasting", "pairing.credential.stored", "pairing.credential.none", "pairing.state.pending",
+                    "pairing.state.approved", "pairing.state.revoked", "pairing.accepted"]
         var renders: [Data] = []
         for language in ["en", "es", "de", "fr", "ja"] {
             for key in keys {
@@ -394,13 +405,16 @@ private func temp(_ name: String) -> URL {
             renders.append(png)
         }
         #expect(Set(renders).count == 5)
-        #expect(PreviewStrings.text("pairing.expires", language: "ja").contains("%d"))
+        // The wording for an approval that ran out is gone with the rule.
+        for gone in ["pairing.expires", "pairing.state.expired", "pairing.reject.expired"] {
+            #expect(PreviewStrings.bundle("en").localizedString(forKey: gone, value: "MISSING", table: nil) == "MISSING")
+        }
         // Empty, unreadable-store and capped states are native states too.
         let empty = PairingContent(records: [], events: [], now: start)
         let unreadable = PairingContent(records: [], events: [], now: start, storeUnreadable: true)
         #expect(try NativeCapture.png(CardContent.pairing(empty)) != NativeCapture.png(CardContent.pairing(unreadable)))
         let many = PairingContent(records: (1...12).map { PairingRecord(machine: worker($0).machine, instanceID: id($0), fingerprint: worker($0).fingerprint,
-                                                                        state: .pending, expiresAt: nil, credential: nil) },
+                                                                        state: .pending) },
                                   events: [], now: start)
         #expect(many.workers.count == 12 && PairingView.renderedRowLimit == 8)
         #expect(try NativeCapture.png(CardContent.pairing(many)).count > 10_000)

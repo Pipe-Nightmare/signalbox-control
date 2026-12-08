@@ -3,8 +3,9 @@ import SignalboxCore
 
 // A permanent fake peer. A scenario names Workers (with their approval state) and the frames each
 // sends; the replay runs them through a real `PairingEndpoint` with a stepped clock and an in-memory
-// store, so a capture shows exactly what the endpoint decided. It claims no network trust, no TLS
-// result and no installation result: those are S-18.
+// store, so a capture shows exactly what the endpoint decided. A scenario's approved Worker is a
+// record the replay puts in that store itself: nothing here approves one, because approval takes a
+// typed code (S-21). It claims no network trust, no TLS result and no installation result: those are S-18.
 struct PairingScenario: Codable, Equatable {
     struct Worker: Codable, Equatable {
         let name: String
@@ -13,8 +14,6 @@ struct PairingScenario: Codable, Equatable {
         let fingerprint: String
         /// `unpaired`, `pending`, `approved` or `revoked`.
         let state: String
-        /// Approval lifetime for an approved Worker; the policy default when omitted.
-        let approvalSeconds: Double?
         /// Present a different fingerprint than the one pinned (a swapped key).
         let presentedFingerprint: String?
         let credential: String?
@@ -52,7 +51,7 @@ enum PairingReplay {
     static func run(_ scenario: PairingScenario) throws -> PairingContent {
         guard scenario.version == 1 else { throw PairingReplayError.unsupportedVersion }
         let clock = SteppedClock(start)
-        let endpoint = PairingEndpoint(store: MemoryPairingStore(), clock: clock)
+        var records: [PairingRecord] = []
         var peers: [String: (pinned: PresentedWorker, presented: PresentedWorker)] = [:]
         for worker in scenario.workers {
             let machine = MachineIdentity(installationID: worker.installation)
@@ -65,18 +64,11 @@ enum PairingReplay {
             }
             let peer = PresentedWorker(machine: machine, instanceID: worker.instance, fingerprint: pinned)
             peers[worker.name] = (peer, PresentedWorker(machine: machine, instanceID: worker.instance, fingerprint: presented))
-            switch worker.state {
-            case "unpaired": break
-            case "pending": try endpoint.requestApproval(peer, credential: credential)
-            case "approved":
-                try endpoint.requestApproval(peer, credential: credential)
-                try endpoint.approve(machine, lifetime: worker.approvalSeconds)
-            case "revoked":
-                try endpoint.requestApproval(peer, credential: credential)
-                try endpoint.approve(machine); try endpoint.revoke(machine)
-            default: throw PairingReplayError.badWorker(worker.name)
-            }
+            guard worker.state != "unpaired" else { continue }
+            guard let state = PairingState(rawValue: worker.state) else { throw PairingReplayError.badWorker(worker.name) }
+            records.append(PairingRecord(machine: machine, instanceID: worker.instance, fingerprint: pinned, state: state, credential: credential))
         }
+        let endpoint = PairingEndpoint(store: MemoryPairingStore(records), clock: clock)
         var last: [String: Data] = [:]
         for (index, step) in scenario.steps.enumerated() {
             if let at = step.atSeconds { clock.set(start.addingTimeInterval(at)) }

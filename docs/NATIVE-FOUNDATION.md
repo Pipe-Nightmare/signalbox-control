@@ -134,25 +134,25 @@ real XPC and real code-signing checks without any system permission).
 Core (pinned `d56f1ca`) owns the frame (`ControlFrameCodec`: 4-byte length, 65 536-byte limit, schema
 and unknown-key checks) and `PublicKeyFingerprint`. Control owns who may speak. Core's
 `ControllerApproval` is the Worker's view of a controller, so Control keeps its own `PairingRecord`
-(pending, approved with expiry, revoked) and reuses no Core approval type.
-- Only the native approval owner changes a record (`requestApproval`, `approve`, `revoke`); a Worker's
-  request never approves itself. Approval lasts 600 s (`PairingPolicy`), then the peer is `expired`.
+(pending, approved, revoked) and reuses no Core approval type.
+- Only the native approval owner changes a record (`approve` with the Worker's code, `revoke`); a
+  Worker's request never approves itself. An approval has no expiry: it lasts until revoked (S-21, below).
 - `establish` pins a session to the approved installation, instance and public-key fingerprint.
-  Trust is re-checked on every frame, so revocation, expiry or a swapped key ends the session at once.
+  Trust is re-checked on every frame, so revocation or a swapped key ends the session at once.
 - Frames are refused for: no session, replayed request ID (remembered per Worker; when the 4 096-ID
   budget is full new frames are refused, never old IDs forgotten), oversized, truncated, empty,
   length-mismatched, malformed or unknown-key (arbitrary-command) payloads, unsupported major or
   minor, and any controller command (`executePartition`, `cancelAttempt`, `pause`, `drain`,
   `requestSnapshot`). Workers may send capabilities, heartbeat, readiness snapshot and admission response.
 - Credentials are references only (`keychain:<name>`); material is never accepted, stored, logged or
-  captured. The store holds public fingerprints, state, expiry and the reference. An unreadable store
+  captured. The store holds public fingerprints, state, the reference and an open request. An unreadable store
   trusts nobody and cannot approve; a failed save leaves the in-memory record unchanged.
 - Every outcome is a typed `PairingRejection` with a catalog key in en/es/de/fr/ja. Events and the
   exported `PairingContent` hold the first 12 fingerprint characters and an 8-character host, never
   a request ID, full key or credential reference.
 Launcher: `--pairing-replay <abs scenario.json>` (with `--capture`, and `--capture-format
 inspector-json` for the view model) runs a scenario (`Tests/Fixtures/pairing-replay.json`) of fake
-peers through a real endpoint with a stepped clock and an in-memory store. It never combines with
+peers, seeded as already-decided records, through a real endpoint with a stepped clock and an in-memory store. It never combines with
 `--fixture`, `--service` or `--observe`. Frames `heartbeat`, `again`, `pause`, `executePartition`,
 `oversized`, `unsupportedMajor`, `arbitraryCommand`, `truncated`.
 Not done here: installation validation and the real approval prompt (S-18 and the Worker's S-03
@@ -360,8 +360,8 @@ Control pairing endpoint", at `e6d0da1`. A message is a 4-byte big-endian byte c
   peer, paired or not (S-22 serves them). The connection closes after the reply.
 - The code is the first four bytes of SHA-256 over the Worker's nonce, the controller's nonce, then the controller's lowercase hex
   public-key fingerprint as UTF-8, as eight uppercase hex characters (`LinkCode`). The Worker derives the same from its own side.
-- `PairingEndpoint.enroll` records the request: a pending record and, in memory only, a `PairingRequest` with the code and a lapse
-  time 120 seconds on, the Worker's own window. It approves nothing. A repeat request replaces an unapproved record. An approved
+- `PairingEndpoint.enroll` records the request: a pending record holding a `PairingRequest` with the code and a lapse
+  time 120 seconds on, the Worker's own window (kept in the store with the record since S-21). It approves nothing. A repeat request replaces an unapproved record. An approved
   Worker asking again with its pinned key and instance gets a new code and its record is not touched; a changed key, a changed
   instance or a revoked Worker is refused without a reply and logged. A lapsed request reads `lapsed` and shows no code; its record
   stays unapproved until the Worker asks again. At most 8 unapproved requests are kept (`PairingPolicy.pendingRequests`): a lapsed
@@ -380,10 +380,43 @@ derived itself, the controller key it saw, the start counter and the port) and e
 also renders the pairing panel holding the pending row (`--capture-format inspector-json` for its view model), labelled a link
 replay, with the port shown digit for digit. It takes no other value and never combines with another source. It turns Keychain windows off first, so a withheld key is a
 failed request (exit 1 and a typed reason), not a prompt. Each replay is a real start of this controller, so it raises the start
-counter by one; its rows live in memory and are gone when it exits. It contacts no other Mac and approves nothing.
+counter by one; its rows live in memory and are gone when it exits, unless `--pairing-store` names a file to keep them in (S-21).
+It contacts no other Mac and approves nothing.
 Tests run real mutual TLS over loopback on a system-chosen port with three throwaway identities that exist only in the test bundle
 (`Tests/Fixtures/link-test-*.p12`, password `fixture-only`), imported into the test process's memory (macOS 15 or later) and never
 into a Keychain. Their private keys are public: never pair a real Mac with one. The shipping app contains none of them.
-Not done here: approval (S-21); the `control` and `bulk` lanes and readiness over the link (S-22); the live listener, its port and
+Not done here: approval (S-21, below); the `control` and `bulk` lanes and readiness over the link (S-22); the live listener, its port and
 its export (S-23); discovery. The login Keychain lookup (`SystemLinkKeychain.identity`) is exercised by the launcher on a real Mac
 and by no test (ISSUES.md H-01). Real Studio/MacBook pairing and Greg's first look remain pending.
+# Only the Worker's code approves it — S-21
+A pending request becomes approved only when the code typed at this Mac equals the code that request derived. The person reads the
+code from the Worker's own screen; it is never copied from this Mac's display, and nothing here prints it back.
+- `PairingEndpoint.approve(_:code:)` is the one way a record becomes approved; there is no approval without a code. The typed code
+  is compared after dropping white space and raising its case (`normalized(code:)`), so `ab12 cd34` equals `AB12CD34`.
+- Every refusal is a typed `ApprovalRefusal` with a catalog key in en/es/de/fr/ja: `unknownWorker`, `ambiguousWorker`, `codeMissing`,
+  `codeMismatch` (with the attempts left), `requestEnded`, `requestLapsed`, `alreadyApproved`, `workerRevoked`, `storeUnreadable`,
+  `notRecorded`. A refusal changes nothing but the wrong-code count and never names the right code.
+- A request takes three wrong codes (`PairingPolicy.codeAttempts`); the third ends it (`ended` in the row) and the Worker must ask
+  again for a new code. A lapsed request (120 s) approves nothing either. A code approves once: approval removes it from the record.
+- An approval has no expiry. `approvalLifetime`, `expiresAt`, the `expired` state and their three strings are gone; a paired Worker
+  stays paired across restarts until `revoke`, and a revoked Worker is never approved again by a code.
+- The request lives in the record, in the store file. Every change is one locked step, read, change, save (`PairingStore.update`):
+  `FilePairingStore` holds an exclusive `flock` on `<file>.lock` beside the store and replaces the file atomically, so the app and
+  a second process never lose each other's change. An endpoint reads the store again before every decision, so a session, a frame
+  or a row never acts on a record another process has since changed. A store that cannot be read approves nobody, and a failed
+  save leaves the record as it was.
+- `PairingContent` rows gain `codeAttemptsLeft` and the states `ended` and `lapsed`; a command's panel gains `command` (the action,
+  the Worker's short name, the outcome and its message). An approved row says it stays paired until revoked.
+Launcher, the route an agent drives without the pointer:
+`--pairing approve <worker name> --code <code> --pairing-store <abs file>` and `--pairing revoke <worker name> --pairing-store <abs file>`.
+The Worker name is the row's eight-character name; a name matching two Workers is refused. It prints one JSON object on standard
+output (`action`, `worker`, `outcome`, `succeeded`, `message`, and `attemptsLeft` after a wrong code) and exits without opening a
+window: 0 when done, 1 when refused, 2 for arguments it cannot read (with the usage text; `--pairing help` prints it and exits 0).
+With `--capture` it also renders the panel as the store now stands, with every row's code left out: neither the report nor the
+panel of a command hands a code back. It never combines with another source or with a link replay.
+`--link-replay loopback --pairing-store <abs file>` leaves the stand-in's request in that file, so the pair of commands is the whole
+flow on one Mac. No command reads a code from a file, the environment or the screen: it is the `--code` argument and nothing else.
+Not done here: a typed field in the window (the panel says where the code comes from and shows none of its own to type); the
+listener in the live app and the store's fixed place (S-23); the `control` and `bulk` lanes (S-22). The launch glue that prints and
+exits (`ControlApp`) runs through the launcher and in no test; what it prints and decides (`PairingCommand`) is tested. Real
+Studio/MacBook pairing and Greg's first look remain pending.

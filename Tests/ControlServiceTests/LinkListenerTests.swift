@@ -40,6 +40,8 @@ private func caller(_ n: Int = 1, instance: Int = 1) -> WorkerIntroduction.Worke
     WorkerIntroduction.Worker(machine: MachineIdentity(installationID: UUID(uuidString: String(format: "A0000%03d-0000-4000-8000-000000000001", n))!),
                               instanceID: UUID(uuidString: String(format: "B0000%03d-0000-4000-8000-000000000001", instance))!)
 }
+/// The records with each request set aside: what a Worker is pinned to, whatever code its screen shows now.
+private func pins(_ records: [PairingRecord]) -> [PairingRecord] { records.map { var record = $0; record.request = nil; return record } }
 private func name(_ worker: WorkerIntroduction.Worker) -> String { String(worker.machine.installationID.uuidString.lowercased().prefix(8)) }
 
 /// A Keychain double that holds one public certificate and can do nothing else.
@@ -208,10 +210,11 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         let row = try #require(content.workers.first)
         #expect(content.workers.count == 1 && content.events.isEmpty)
         #expect(row.host == "a0000001" && row.state == "pending" && row.code == code && row.codeLapsesInSeconds == 120)
-        #expect(row.fingerprint == String(workerKey.prefix(12)) && row.expiresInSeconds == nil)
-        // It grants nothing: the Worker is recorded, unapproved, with the key it presented.
-        #expect(try rig.store.load() == [PairingRecord(machine: caller().machine, instanceID: caller().instanceID,
-                                                        fingerprint: try PublicKeyFingerprint(sha256: workerKey), state: .pending, expiresAt: nil, credential: nil)])
+        #expect(row.fingerprint == String(workerKey.prefix(12)) && row.codeAttemptsLeft == 3)
+        // It grants nothing: the Worker is recorded, unapproved, with the key it presented and its request beside it.
+        #expect(try pins(rig.store.load()) == [PairingRecord(machine: caller().machine, instanceID: caller().instanceID,
+                                                              fingerprint: try PublicKeyFingerprint(sha256: workerKey), state: .pending)])
+        #expect(try rig.store.load().first?.request == PairingRequest(code: code, lapsesAt: start.addingTimeInterval(120)))
         let peer = PresentedWorker(machine: caller().machine, instanceID: caller().instanceID, fingerprint: try PublicKeyFingerprint(sha256: workerKey))
         #expect(rig.endpoint.establish(peer) == .pendingApproval)
 
@@ -329,13 +332,13 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(await rig.ask(started.port, lane: "control") == nil && rig.endpoint.content().workers.isEmpty)
         let waiting = try #require(await rig.ask(started.port))
         for lane in ["control", "bulk"] { #expect(await rig.ask(started.port, lane: lane) == nil) }
-        try rig.endpoint.approve(caller().machine)
+        _ = try rig.endpoint.approve(caller().machine, code: waiting.code).get()
         let approved = try rig.store.load()
         for lane in ["control", "bulk"] { #expect(await rig.ask(started.port, lane: lane) == nil) }
         #expect(rig.outcomes() == Array(repeating: "link.laneNotServed", count: 5))
         #expect(rig.endpoint.events.allSatisfy { $0.host == "a0000001" && $0.messageKey == "link.refused.laneNotServed" })
-        // Refusing a lane changes nothing: the record, and the open request's code, are as they were.
-        #expect(try rig.store.load() == approved && rig.endpoint.content().workers.first?.code == waiting.code)
+        // Refusing a lane changes nothing: the record is as it was, and the code that approved it is used up.
+        #expect(try rig.store.load() == approved && approved.map(\.state) == [.approved] && rig.endpoint.content().workers.first?.code == nil)
         first.stop()
 
         // The same controller started again presents a higher count, saved before any reply carries it.
@@ -367,11 +370,12 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(rig.endpoint.content().workers.map(\.code) == [second.code] && second.code != first.code)
 
         // Approved: asking again with the pinned key and instance shows a new code and leaves the record alone.
-        try rig.endpoint.approve(caller().machine)
+        _ = try rig.endpoint.approve(caller().machine, code: second.code).get()
         let approved = try rig.store.load()
+        #expect(approved.map(\.state) == [.approved] && approved.map(\.request) == [nil])
         let third = try #require(await rig.ask(started.port, caller(1, instance: 2), with: rig.rekeyed))
         var row = try #require(rig.endpoint.content().workers.first)
-        #expect(try rig.store.load() == approved && row.state == "approved" && row.code == third.code && third.code != second.code)
+        #expect(try pins(rig.store.load()) == approved && row.state == "approved" && row.code == third.code && third.code != second.code)
         #expect(row.codeLapsesInSeconds == 120 && rig.endpoint.events.isEmpty)
 
         // A changed key, or a changed instance, is refused and shown; the pin and the open code stay.
@@ -379,10 +383,10 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(await rig.ask(started.port, caller(1, instance: 1), with: rig.rekeyed) == nil)
         #expect(rig.outcomes() == ["pinMismatch", "identityMismatch"] && rig.endpoint.events.allSatisfy { $0.host == "a0000001" })
         row = try #require(rig.endpoint.content().workers.first)
-        #expect(try rig.store.load() == approved && row.state == "approved" && row.code == third.code)
+        #expect(try pins(rig.store.load()) == approved && row.state == "approved" && row.code == third.code)
 
         // Revoked: refused and shown, with no code left on its row.
-        try rig.endpoint.revoke(caller().machine)
+        _ = try rig.endpoint.revoke(caller().machine).get()
         let revoked = try rig.store.load()
         #expect(await rig.ask(started.port, caller(1, instance: 2), with: rig.rekeyed) == nil)
         row = try #require(rig.endpoint.content().workers.first)
@@ -417,7 +421,7 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(endpoint.events.last == PairingEvent(host: "a0000003", outcome: "requestsFull", operation: nil, messageKey: "pairing.reject.requestsFull"))
         #expect(Set(try store.load().map(\.machine)) == [caller(1).machine, caller(2).machine])
         // An approved Worker takes no place, and is never the one that makes room.
-        try endpoint.approve(caller(1).machine, lifetime: 100_000)
+        _ = try endpoint.approve(caller(1).machine, code: "11112222").get()
         _ = try endpoint.enroll(try peer(3), code: "55556666").get()
         #expect(endpoint.enroll(try peer(4), code: "77778888") == .failure(.requestsFull))
         // Once the open ones lapse they give way to the next caller; the approved record stays.
@@ -611,6 +615,37 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(!none.succeeded && none.errorKey == "link.error.identityNotReady" && none.content.identity?.state == "notCreated")
     }
 
+    @Test func aReplayIntoANamedStoreLeavesARequestTheOwnersCommandApprovesByItsCode() async throws {
+        guard let rig = try Rig.make() else { return }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("link-store-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("pairing.json")
+        let ran = await LinkReplayCommand.run(manager: rig.manager, credentials: Credentials(identity: rig.controller),
+                                              store: FilePairingStore(url: url), clock: rig.clock)
+        let standIn = try JSONDecoder.pairing.decode(LinkReplay.Report.self, from: ran.report)
+        #expect(ran.succeeded && standIn.worker == "5a1d0c0e" && ran.content.workers.map(\.state) == ["pending"])
+        // The replay approved nothing, and its request outlived it: it waits in the file with the code the stand-in derived.
+        let waiting = try FilePairingStore(url: url).load()
+        #expect(waiting.map(\.state) == [.pending] && waiting.first?.request?.code == standIn.code)
+
+        // A second process, as the launcher runs it. A wrong code leaves the request waiting and is not told the right one.
+        let wrong = standIn.code == "00000000" ? "11111111" : "00000000"
+        let refused = PairingCommand.run(.approve(worker: standIn.worker, code: wrong), store: FilePairingStore(url: url), clock: rig.clock)
+        #expect(refused.report.outcome == "codeMismatch" && refused.report.attemptsLeft == 2 && !refused.report.succeeded)
+        #expect(refused.content.workers.map(\.state) == ["pending"] && refused.content.workers.first?.code == nil)
+        #expect(try FilePairingStore(url: url).load().first?.request?.code == standIn.code)
+        #expect(try !String(decoding: refused.report.printed(), as: UTF8.self).contains(standIn.code))
+        // The code the stand-in logged, typed back: approved, and the Worker is named.
+        let done = PairingCommand.run(.approve(worker: standIn.worker, code: standIn.code.lowercased()), store: FilePairingStore(url: url), clock: rig.clock)
+        #expect(done.report.succeeded && done.report.outcome == "approved" && done.report.worker == "5a1d0c0e")
+        #expect(done.content.workers.map(\.state) == ["approved"] && done.content.workers.first?.code == nil)
+        // The same stand-in asking again is the approved Worker asking again: a new code beside a record that stays approved.
+        let again = await LinkReplayCommand.run(manager: rig.manager, credentials: Credentials(identity: rig.controller),
+                                                store: FilePairingStore(url: url), clock: rig.clock)
+        #expect(again.succeeded && again.content.workers.map(\.state) == ["approved"] && again.content.workers.first?.code != nil)
+    }
+
     @Test func theLauncherTakesALinkReplayOnlyOnLoopbackAndOnlyOnItsOwn() throws {
         let replay = try PreviewOptions.parse(["--link-replay", "loopback", "--capture", "/o.json", "--capture-format", "inspector-json"])
         #expect(replay.linkReplay && replay.captureFormat == .inspectorJSON && replay.capture?.path == "/o.json")
@@ -629,16 +664,13 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
 
     private func shown() throws -> PairingContent {
         let key = try PublicKeyFingerprint(sha256: String(repeating: "c", count: 64))
-        func record(_ n: Int, _ state: PairingState) -> PairingRecord {
+        func record(_ n: Int, _ state: PairingState, _ code: String? = nil, _ seconds: TimeInterval = 0) -> PairingRecord {
             PairingRecord(machine: caller(n).machine, instanceID: caller(n).instanceID, fingerprint: key, state: state,
-                          expiresAt: state == .approved ? start.addingTimeInterval(600) : nil, credential: nil)
+                          request: code.map { PairingRequest(code: $0, lapsesAt: start.addingTimeInterval(seconds)) })
         }
-        func request(_ n: Int, _ code: String, _ seconds: TimeInterval) -> (String, PairingRequest) {
-            (caller(n).machine.installationID.uuidString.lowercased(), PairingRequest(code: code, lapsesAt: start.addingTimeInterval(seconds)))
-        }
-        var content = PairingContent(records: [record(1, .pending), record(2, .pending), record(3, .approved), record(4, .pending)],
-                                     events: [LinkRefusal.noCertificate.event(), LinkRefusal.laneNotServed.event(host: "a0000001")], now: start,
-                                     requests: Dictionary(uniqueKeysWithValues: [request(1, "0A1B2C3D", 90), request(2, "11112222", 0), request(3, "33334444", 5)]))
+        var content = PairingContent(records: [record(1, .pending, "0A1B2C3D", 90), record(2, .pending, "11112222", 0), record(3, .approved, "33334444", 5),
+                                               record(4, .pending)],
+                                     events: [LinkRefusal.noCertificate.event(), LinkRefusal.laneNotServed.event(host: "a0000001")], now: start)
         content.link = LinkContent(source: "replay", port: 50123, startCounter: 7)
         return content
     }
@@ -660,7 +692,7 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(text.contains("\"0A1B2C3D\"") && text.contains("\"replay\"") && !text.contains(String(repeating: "c", count: 13)))
         // A panel with no listener and no request exports as it did before: neither key appears.
         let waiting = PairingRecord(machine: caller().machine, instanceID: caller().instanceID,
-                                    fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "c", count: 64)), state: .pending, expiresAt: nil, credential: nil)
+                                    fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "c", count: 64)), state: .pending)
         let plain = String(decoding: try PairingContent(records: [waiting], events: [], now: start).json(), as: UTF8.self)
         #expect(!plain.contains("link") && !plain.contains("code") && plain.contains("\"pending\""))
     }

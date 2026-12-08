@@ -83,7 +83,8 @@ enum ReadinessReplay {
         guard scenario.version == 1 else { throw ReadinessReplayError.unsupportedVersion }
         let mono = SteppedMonotonicClock()
         let date = SteppedClock(PairingReplay.start)
-        let endpoint = PairingEndpoint(store: MemoryPairingStore(), clock: date)
+        // Every Worker in a readiness scenario is already paired: the replay puts those records in its own store.
+        var paired: [PairingRecord] = []
         let requirements = scenario.requirements?.value(identifier: requirementsID)
         let registry = WorkerRegistry(clock: mono, requirements: requirements)
         var peers: [String: PresentedWorker] = [:]
@@ -95,9 +96,9 @@ enum ReadinessReplay {
             let peer = PresentedWorker(machine: MachineIdentity(installationID: worker.installation),
                                        instanceID: worker.instance, fingerprint: fingerprint)
             peers[worker.name] = peer
-            try endpoint.requestApproval(peer)
-            try endpoint.approve(peer.machine)
+            paired.append(PairingRecord(machine: peer.machine, instanceID: peer.instanceID, fingerprint: fingerprint, state: .approved))
         }
+        let endpoint = PairingEndpoint(store: MemoryPairingStore(paired), clock: date)
         for (index, step) in scenario.steps.enumerated() {
             guard let peer = peers[step.worker] else { throw ReadinessReplayError.badWorker(step.worker) }
             mono.set(seconds: step.atSeconds)

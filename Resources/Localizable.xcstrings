@@ -2203,40 +2203,6 @@
         }
       }
     },
-    "pairing.expires": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approval ends in %d s"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "La aprobación termina en %d s"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Genehmigung endet in %d s"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "L’approbation se termine dans %d s"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "承認は%d秒後に終了"
-          }
-        }
-      }
-    },
     "pairing.credential.stored": {
       "localizations": {
         "en": {
@@ -2369,40 +2335,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "承認済み"
-          }
-        }
-      }
-    },
-    "pairing.state.expired": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approval expired"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aprobación caducada"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Genehmigung abgelaufen"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Approbation expirée"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "承認の期限切れ"
           }
         }
       }
@@ -2573,40 +2505,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "拒否: このWorkerのペアリングは取り消されました。"
-          }
-        }
-      }
-    },
-    "pairing.reject.expired": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rejected: this Worker’s approval has expired."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rechazado: la aprobación de este Worker ha caducado."
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Abgelehnt: Die Genehmigung dieses Workers ist abgelaufen."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refusé : l’approbation de ce Worker a expiré."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "拒否: このWorkerの承認は期限切れです。"
           }
         }
       }
@@ -12589,6 +12487,618 @@
           "stringUnit": {
             "state": "translated",
             "value": "代役のWorkerの要求に応答がありませんでした。"
+          }
+        }
+      }
+    },
+    "pairing.approval.approved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Approved Worker %@. It stays paired until revoked."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ aprobado. Sigue emparejado hasta que se revoque."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ genehmigt. Er bleibt gekoppelt, bis die Kopplung widerrufen wird."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ approuvé. Il reste appairé jusqu’à sa révocation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ を承認しました。取り消されるまでペアリングされたままです。"
+          }
+        }
+      }
+    },
+    "pairing.approval.revoked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revoked Worker %@. It can no longer reach this controller."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ revocado. Ya no puede acceder a este controlador."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ widerrufen. Er erreicht diesen Controller nicht mehr."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ révoqué. Il ne peut plus joindre ce contrôleur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ を取り消しました。このコントローラにはもう接続できません。"
+          }
+        }
+      }
+    },
+    "pairing.approval.unknownWorker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Worker named %@ is recorded here. Nothing was changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ningún Worker llamado %@ registrado aquí. No se cambió nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hier ist kein Worker mit dem Namen %@ erfasst. Nichts wurde geändert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun Worker nommé %@ n’est enregistré ici. Rien n’a été modifié."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ という名前のWorkerはここに記録されていません。何も変更していません。"
+          }
+        }
+      }
+    },
+    "pairing.approval.ambiguousWorker": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "More than one Worker is named %@. Nothing was changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hay más de un Worker llamado %@. No se cambió nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehr als ein Worker heißt %@. Nichts wurde geändert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plusieurs Workers sont nommés %@. Rien n’a été modifié."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ という名前のWorkerが複数あります。何も変更していません。"
+          }
+        }
+      }
+    },
+    "pairing.approval.codeMissing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No code was typed. Nothing was approved. Type the eight characters shown on the Worker’s screen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se escribió ningún código. No se aprobó nada. Escribe los ocho caracteres que muestra la pantalla del Worker."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde kein Code eingegeben. Nichts wurde genehmigt. Gib die acht Zeichen ein, die der Bildschirm des Workers zeigt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun code n’a été saisi. Rien n’a été approuvé. Saisissez les huit caractères affichés sur l’écran du Worker."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コードが入力されていません。何も承認していません。Workerの画面に表示された8文字を入力してください。"
+          }
+        }
+      }
+    },
+    "pairing.approval.codeMismatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That is not this Worker’s code. Nothing was approved. Attempts left: %d."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ese no es el código de este Worker. No se aprobó nada. Intentos restantes: %d."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist nicht der Code dieses Workers. Nichts wurde genehmigt. Verbleibende Versuche: %d."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce n’est pas le code de ce Worker. Rien n’a été approuvé. Tentatives restantes : %d."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このWorkerのコードではありません。何も承認していません。残りの試行回数: %d。"
+          }
+        }
+      }
+    },
+    "pairing.approval.requestEnded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many wrong codes ended this request. Nothing was approved. The Worker must ask to pair again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados códigos incorrectos cerraron esta solicitud. No se aprobó nada. El Worker debe volver a solicitar el emparejamiento."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele falsche Codes haben diese Anfrage beendet. Nichts wurde genehmigt. Der Worker muss die Kopplung erneut anfragen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de codes erronés ont mis fin à cette demande. Rien n’a été approuvé. Le Worker doit redemander l’appairage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誤ったコードが多すぎたため、この要求は終了しました。何も承認していません。Workerからもう一度ペアリングを要求してください。"
+          }
+        }
+      }
+    },
+    "pairing.approval.requestLapsed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Worker’s request is no longer open. Nothing was approved. The Worker must ask to pair again."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La solicitud de este Worker ya no está abierta. No se aprobó nada. El Worker debe volver a solicitar el emparejamiento."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Anfrage dieses Workers ist nicht mehr offen. Nichts wurde genehmigt. Der Worker muss die Kopplung erneut anfragen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La demande de ce Worker n’est plus ouverte. Rien n’a été approuvé. Le Worker doit redemander l’appairage."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このWorkerの要求はすでに失効しています。何も承認していません。Workerからもう一度ペアリングを要求してください。"
+          }
+        }
+      }
+    },
+    "pairing.approval.alreadyApproved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ is already approved. A code approves it only once; nothing was changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Worker %@ ya está aprobado. Un código lo aprueba una sola vez; no se cambió nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ ist bereits genehmigt. Ein Code genehmigt ihn nur einmal; nichts wurde geändert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Worker %@ est déjà approuvé. Un code ne l’approuve qu’une fois ; rien n’a été modifié."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ はすでに承認済みです。コードで承認できるのは一度だけで、何も変更していません。"
+          }
+        }
+      }
+    },
+    "pairing.approval.workerRevoked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ was revoked and cannot be approved."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Worker %@ fue revocado y no se puede aprobar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ wurde widerrufen und kann nicht genehmigt werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Worker %@ a été révoqué et ne peut pas être approuvé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker %@ は取り消し済みのため、承認できません。"
+          }
+        }
+      }
+    },
+    "pairing.approval.notRecorded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pairing records could not be saved. Nothing was changed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudieron guardar los registros de emparejamiento. No se cambió nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopplungsdaten konnten nicht gespeichert werden. Nichts wurde geändert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les enregistrements d’appairage n’ont pas pu être enregistrés. Rien n’a été modifié."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングの記録を保存できませんでした。何も変更していません。"
+          }
+        }
+      }
+    },
+    "pairing.code.field": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To approve, type the code read from the Worker’s screen. Never copy it from this Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para aprobar, escribe el código leído en la pantalla del Worker. Nunca lo copies de este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Genehmigen den Code eingeben, der vom Bildschirm des Workers abgelesen wurde. Niemals von diesem Mac kopieren."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour approuver, saisissez le code lu sur l’écran du Worker. Ne le copiez jamais depuis ce Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "承認するには、Workerの画面で読み取ったコードを入力します。このMacからコピーしてはいけません。"
+          }
+        }
+      }
+    },
+    "pairing.code.attempts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attempts left: %d"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Intentos restantes: %d"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbleibende Versuche: %d"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tentatives restantes : %d"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "残りの試行回数: %d"
+          }
+        }
+      }
+    },
+    "pairing.approved.lasting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired until revoked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Emparejado hasta que se revoque"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gekoppelt bis zum Widerruf"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appairé jusqu’à révocation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取り消すまでペアリング"
+          }
+        }
+      }
+    },
+    "pairing.state.ended": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many wrong codes"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demasiados códigos incorrectos"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu viele falsche Codes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trop de codes erronés"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "誤ったコードが多すぎます"
+          }
+        }
+      }
+    },
+    "pairing.command.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read from the pairing records file. No Worker was contacted."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leído del archivo de registros de emparejamiento. No se contactó con ningún Worker."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aus der Datei mit den Kopplungsdaten gelesen. Kein Worker wurde kontaktiert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lu depuis le fichier des enregistrements d’appairage. Aucun Worker n’a été contacté."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングの記録ファイルから読み込みました。Workerには接続していません。"
+          }
+        }
+      }
+    },
+    "pairing.command.footer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A pairing record is not gate or landing evidence."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un registro de emparejamiento no es evidencia de gate ni de integración."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ein Kopplungseintrag ist kein Nachweis für Gate oder Landung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Un enregistrement d’appairage n’est pas une preuve de gate ni d’intégration."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリングの記録は、ゲートや反映の証拠ではありません。"
+          }
+        }
+      }
+    },
+    "pairing.command.help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usage:\n  --pairing approve <worker name> --code <code> --pairing-store <absolute file>\n  --pairing revoke <worker name> --pairing-store <absolute file>\nThe worker name and the code are each the eight characters shown on the Worker’s own screen. Type the code a person read there; never copy it from this Mac. Case and spaces do not matter. Three wrong codes end a request. An approved Worker stays paired until revoked."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uso:\n  --pairing approve <nombre del worker> --code <código> --pairing-store <archivo absoluto>\n  --pairing revoke <nombre del worker> --pairing-store <archivo absoluto>\nEl nombre del worker y el código son, cada uno, los ocho caracteres que muestra la propia pantalla del Worker. Escribe el código que una persona leyó allí; nunca lo copies de este Mac. No importan las mayúsculas ni los espacios. Tres códigos incorrectos cierran una solicitud. Un Worker aprobado sigue emparejado hasta que se revoque."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verwendung:\n  --pairing approve <Worker-Name> --code <Code> --pairing-store <absolute Datei>\n  --pairing revoke <Worker-Name> --pairing-store <absolute Datei>\nWorker-Name und Code sind jeweils die acht Zeichen, die der Bildschirm des Workers selbst zeigt. Gib den Code ein, den eine Person dort abgelesen hat; kopiere ihn niemals von diesem Mac. Groß- und Kleinschreibung und Leerzeichen spielen keine Rolle. Drei falsche Codes beenden eine Anfrage. Ein genehmigter Worker bleibt gekoppelt, bis die Kopplung widerrufen wird."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisation :\n  --pairing approve <nom du worker> --code <code> --pairing-store <fichier absolu>\n  --pairing revoke <nom du worker> --pairing-store <fichier absolu>\nLe nom du worker et le code sont chacun les huit caractères affichés sur l’écran du Worker lui-même. Saisissez le code qu’une personne y a lu ; ne le copiez jamais depuis ce Mac. La casse et les espaces n’ont pas d’importance. Trois codes erronés mettent fin à une demande. Un Worker approuvé reste appairé jusqu’à sa révocation."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使い方:\n  --pairing approve <Worker名> --code <コード> --pairing-store <絶対パスのファイル>\n  --pairing revoke <Worker名> --pairing-store <絶対パスのファイル>\nWorker名とコードは、それぞれWorker自身の画面に表示される8文字です。人がそこで読み取ったコードを入力し、このMacからコピーしてはいけません。大文字と小文字、空白は区別しません。誤ったコードが3回続くと要求は終了します。承認されたWorkerは、取り消されるまでペアリングされたままです。"
           }
         }
       }

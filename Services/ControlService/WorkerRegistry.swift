@@ -211,7 +211,7 @@ final class WorkerRegistry: @unchecked Sendable {
     }
 
     /// The pairing endpoint decides who may speak and whether the frame is acceptable; only then does the
-    /// registry see it. An unpaired, revoked or expired peer never reaches the registry.
+    /// registry see it. An unpaired or revoked peer never reaches the registry.
     func ingest(_ bytes: Data, from peer: PresentedWorker, through endpoint: PairingEndpoint) -> Result<WorkerIngest, PairingRejection> {
         endpoint.receive(bytes, from: peer).map { receive($0, from: peer) }
     }
