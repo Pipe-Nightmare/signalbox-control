@@ -310,3 +310,32 @@ report are injected, not read from a real runner or process; transfer progress a
 Core's completeness policy requires a partition's current attempt to belong to the gate's own run identity, which includes the
 controller epoch, so a result kept from before a restart is retained here but is not by itself a complete gate for the new epoch.
 Real disconnect, sleep, restart and owned cleanup on real hosts are S-18's; Greg's first look remains pending.
+
+# Link identity — S-19
+`Services/ControlService/LinkIdentity.swift` is the Studio's own identity for the Worker link: a P-256 key made in this Mac's login
+Keychain, one self-signed certificate over it, and the controller's identifiers. `Apps/Control/PairingView.swift` shows it as the
+first row of the pairing panel (`LinkIdentityRow`, carried as `PairingContent.identity`).
+- The key is made in place under the label `com.signalbox.control.tls.identity`, permanent and not extractable, and is never read:
+  the seam (`LinkKeychain`) can make a key, return a public key or a certificate, and sign, and nothing else. The attributes sit at
+  the top level of the request; inside `kSecPrivateKeyAttrs` the file Keychain ignores `kSecAttrIsExtractable`.
+- Security.framework makes no certificates, so `LinkCertificate` encodes one fixed shape by hand: X.509 v3, no extensions, serial 1,
+  ECDSA with SHA-256, valid 2025-01-01 to 2125-01-01. A Worker checks it as its own anchor under the basic X.509 policy, dates
+  included, so the life is fixed and long. Its subject is the label, because the file Keychain files a certificate under its subject
+  and ignores a label given on add. A certificate is stored only after its signature verifies against the key it names.
+- The fingerprint is the lowercase hex SHA-256 of the certificate public key's external representation, the same computation as the
+  Worker's dialer. It is shown and exported whole; it is the value two Macs compare.
+- `FileLinkIdentityRecordStore` keeps the installation and instance identifiers and the start counter (Core's controller epoch) in
+  `~/Library/Application Support/com.signalbox.control/link-identity.json`. `beginStart` raises the counter and saves it before
+  returning it; it never falls, never wraps, and nothing calls it yet (the listener's start is S-20's).
+- Creating is an explicit request and replaces nothing. Over a complete identity it writes nothing and returns the same values. It
+  finishes a missing half (a key with no certificate is completed with that key; a record or a key alone gets its other half). A
+  record that is present but unreadable, undecodable or of another version, an unreadable Keychain, two items under the label, or a
+  stored certificate that is not a usable P-256 one is refused: `status` reports a concrete setup state (`notCreated`,
+  `incomplete`, `recordUnreadable`, `keychainUnavailable`, `certificateUnusable`), never a placeholder fingerprint.
+Launcher: `--link-identity create|status` prints the identity as JSON on standard output and exits without opening a window; `create`
+exits 1 when no identity is ready afterwards and says why on standard error. With `--capture` it also renders the pairing panel
+(`--capture-format inspector-json` for its view model). It never combines with a fixture, a replay, `--observe` or `--service`. It
+turns Keychain windows off for the process first, so a locked Keychain or a withheld approval is a failed request, not a prompt.
+Not done here: no listener and nothing on the network (S-20); no rotation, replacement or removal of an identity; no certificate
+authority; nothing copied to or from another Mac. Tests reach the Keychain only through an in-memory double, so the login Keychain
+adapter (`SystemLinkKeychain`) is exercised by the launcher on a real Mac and by no test.

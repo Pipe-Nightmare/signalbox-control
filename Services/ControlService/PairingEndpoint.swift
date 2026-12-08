@@ -306,6 +306,8 @@ struct PairingContent: Codable, Equatable {
     var workers: [Row]
     var events: [PairingEvent]
     var storeUnreadable: Bool
+    /// This Mac's own link identity, when the panel was asked for it (S-19). A replay claims none.
+    var identity: LinkIdentityContent? = nil
     init(records: [PairingRecord], events: [PairingEvent], now: Date, storeUnreadable: Bool = false) {
         self.events = events; self.storeUnreadable = storeUnreadable
         workers = records.map { record in

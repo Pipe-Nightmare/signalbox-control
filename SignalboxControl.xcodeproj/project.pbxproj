@@ -49,6 +49,8 @@
 		5A1D0C0E1B2C3D4E5F610106 /* GateDetail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610105 /* GateDetail.swift */; };
 		5A1D0C0E1B2C3D4E5F610108 /* GateEvidenceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610107 /* GateEvidenceTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61010E /* RecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61010D /* RecoveryTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610110 /* LinkIdentity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61010F /* LinkIdentity.swift */; };
+		5A1D0C0E1B2C3D4E5F610112 /* LinkIdentityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610111 /* LinkIdentityTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -104,6 +106,8 @@
 		5A1D0C0E1B2C3D4E5F610105 /* GateDetail.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GateDetail.swift; path = Apps/Control/GateDetail.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610107 /* GateEvidenceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = GateEvidenceTests.swift; path = Tests/ControlServiceTests/GateEvidenceTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61010D /* RecoveryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RecoveryTests.swift; path = Tests/ControlServiceTests/RecoveryTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61010F /* LinkIdentity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkIdentity.swift; path = Services/ControlService/LinkIdentity.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610111 /* LinkIdentityTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkIdentityTests.swift; path = Tests/ControlServiceTests/LinkIdentityTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -175,6 +179,8 @@
 				5A1D0C0E1B2C3D4E5F610105 /* GateDetail.swift */,
 				5A1D0C0E1B2C3D4E5F610107 /* GateEvidenceTests.swift */,
 				5A1D0C0E1B2C3D4E5F61010D /* RecoveryTests.swift */,
+				5A1D0C0E1B2C3D4E5F61010F /* LinkIdentity.swift */,
+				5A1D0C0E1B2C3D4E5F610111 /* LinkIdentityTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
@@ -327,6 +333,7 @@
 				5A1D0C0E1B2C3D4E5F610104 /* GateReplay.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61010A /* AttemptJournal.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61010C /* Recovery.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610110 /* LinkIdentity.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610106 /* GateDetail.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -344,6 +351,7 @@
 				5A1D0C0E1B2C3D4E5F6100F8 /* DispatchTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610108 /* GateEvidenceTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61010E /* RecoveryTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610112 /* LinkIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

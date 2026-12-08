@@ -96,6 +96,8 @@ struct PreviewOptions: Equatable {
     /// Replays one gate through the real collector; `gateEvidence` is the owned directory holding its plan and raw evidence.
     var gateFixture: String? = nil
     var gateEvidence: URL? = nil
+    /// Creates, or reports, this Mac's own link identity; it prints the result and opens no window.
+    var linkIdentity: LinkIdentityAction? = nil
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
@@ -113,6 +115,7 @@ struct PreviewOptions: Equatable {
         var recoveryFixture: String?
         var gateFixture: String?
         var gateEvidence: URL?
+        var linkIdentity: LinkIdentityAction?
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -166,6 +169,9 @@ struct PreviewOptions: Equatable {
                 let url = try absolute(value)
                 guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
                 gateEvidence = url
+            case "--link-identity":
+                guard let parsed = LinkIdentityAction(rawValue: value) else { throw PreviewError.invalidArguments }
+                linkIdentity = parsed
             case "--transfer-scratch":
                 let url = try absolute(value)
                 guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
@@ -222,14 +228,19 @@ struct PreviewOptions: Equatable {
                                   || transferFixture != nil || partitionFixture != nil) {
             throw PreviewError.invalidArguments
         }
+        // This Mac's identity is real state, never a fixture, a replay or an observed source.
+        if linkIdentity != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil
+                                   || transferFixture != nil || partitionFixture != nil || recoveryFixture != nil || gateFixture != nil) {
+            throw PreviewError.invalidArguments
+        }
         if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil
-            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil {
+            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil {
             throw PreviewError.invalidArguments
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
-                    gateEvidence: gateEvidence, captureFormat: format)
+                    gateEvidence: gateEvidence, linkIdentity: linkIdentity, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

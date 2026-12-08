@@ -10960,6 +10960,720 @@
           }
         }
       }
+    },
+    "identity.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac’s link identity"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identidad de enlace de este Mac"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link-Identität dieses Mac"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identité de liaison de ce Mac"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacのリンク用ID"
+          }
+        }
+      }
+    },
+    "identity.state.ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lista"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bereit"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prête"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "準備完了"
+          }
+        }
+      }
+    },
+    "identity.state.setup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup needed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requiere configuración"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einrichtung nötig"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configuration requise"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定が必要"
+          }
+        }
+      }
+    },
+    "identity.fingerprint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public key fingerprint"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Huella de la clave pública"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fingerabdruck des öffentlichen Schlüssels"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empreinte de la clé publique"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "公開鍵のフィンガープリント"
+          }
+        }
+      }
+    },
+    "identity.installation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instalación"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストール"
+          }
+        }
+      }
+    },
+    "identity.instance": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instance"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instancia"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instanz"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instance"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インスタンス"
+          }
+        }
+      }
+    },
+    "identity.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The private key stays in this Mac’s Keychain. It is never shown, exported or copied."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clave privada permanece en el Llavero de este Mac. Nunca se muestra, exporta ni copia."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der private Schlüssel bleibt im Schlüsselbund dieses Mac. Er wird nie angezeigt, exportiert oder kopiert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La clé privée reste dans le Trousseau de ce Mac. Elle n’est jamais affichée, exportée ni copiée."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "秘密鍵はこのMacのキーチェーンに残ります。表示、書き出し、コピーされることはありません。"
+          }
+        }
+      }
+    },
+    "identity.overview": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac’s own identity for the Worker link. An identity alone pairs nothing."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La identidad propia de este Mac para el enlace con Workers. Una identidad por sí sola no empareja nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die eigene Identität dieses Mac für die Worker-Verbindung. Eine Identität allein koppelt nichts."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’identité propre de ce Mac pour la liaison avec les Workers. Une identité seule n’appaire rien."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workerとのリンクに使う、このMac自身のIDです。IDだけでは何もペアリングされません。"
+          }
+        }
+      }
+    },
+    "identity.footer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A link identity is not gate or landing evidence."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Una identidad de enlace no es evidencia de gate ni de integración."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Link-Identität ist kein Nachweis für Gate oder Landung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Une identité de liaison n’est pas une preuve de gate ni d’intégration."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク用IDは、ゲートや反映の証拠ではありません。"
+          }
+        }
+      }
+    },
+    "identity.setup.notCreated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No link identity has been created on this Mac. Workers cannot pair until one is created."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha creado ninguna identidad de enlace en este Mac. Los Workers no pueden emparejarse hasta que se cree una."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Mac wurde noch keine Link-Identität erstellt. Worker können erst koppeln, wenn eine erstellt ist."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune identité de liaison n’a été créée sur ce Mac. Les Workers ne peuvent pas s’appairer tant qu’il n’y en a pas."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacにはリンク用IDがまだ作成されていません。作成されるまでWorkerはペアリングできません。"
+          }
+        }
+      }
+    },
+    "identity.setup.incomplete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link identity is only partly created. Creating it again finishes it and replaces nothing."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La identidad de enlace solo está creada en parte. Crearla de nuevo la completa y no reemplaza nada."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Link-Identität ist nur teilweise erstellt. Erneutes Erstellen vervollständigt sie und ersetzt nichts."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’identité de liaison n’est que partiellement créée. La créer de nouveau la termine sans rien remplacer."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク用IDは一部しか作成されていません。もう一度作成すると完成し、既存のものは置き換えられません。"
+          }
+        }
+      }
+    },
+    "identity.setup.recordUnreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The identity record cannot be read. It is not replaced, because paired Workers would stop trusting this Mac."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se puede leer el registro de identidad. No se reemplaza, porque los Workers emparejados dejarían de confiar en este Mac."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Identitätsdatensatz kann nicht gelesen werden. Er wird nicht ersetzt, weil gekoppelte Worker diesem Mac sonst nicht mehr vertrauen würden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’enregistrement d’identité est illisible. Il n’est pas remplacé, car les Workers appairés ne feraient plus confiance à ce Mac."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "IDの記録を読み込めません。ペアリング済みのWorkerがこのMacを信頼しなくなるため、置き換えは行いません。"
+          }
+        }
+      }
+    },
+    "identity.setup.keychainUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The login Keychain could not be read without a person present."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer el Llavero de inicio de sesión sin una persona presente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anmelde-Schlüsselbund konnte ohne anwesende Person nicht gelesen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Trousseau de session n’a pas pu être lu sans la présence d’une personne."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "人の操作なしではログインキーチェーンを読み込めませんでした。"
+          }
+        }
+      }
+    },
+    "identity.setup.certificateUnusable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The certificate stored for this identity cannot be used. It is not replaced."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El certificado guardado para esta identidad no se puede usar. No se reemplaza."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das für diese Identität gespeicherte Zertifikat kann nicht verwendet werden. Es wird nicht ersetzt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le certificat enregistré pour cette identité est inutilisable. Il n’est pas remplacé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このID用に保存された証明書は使用できません。置き換えは行いません。"
+          }
+        }
+      }
+    },
+    "identity.error.recordUnreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was created: the identity record cannot be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se creó nada: no se puede leer el registro de identidad."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts wurde erstellt: Der Identitätsdatensatz kann nicht gelesen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’a été créé : l’enregistrement d’identité est illisible."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も作成されませんでした。IDの記録を読み込めません。"
+          }
+        }
+      }
+    },
+    "identity.error.recordNotWritten": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was created: the identity record could not be saved."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se creó nada: no se pudo guardar el registro de identidad."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts wurde erstellt: Der Identitätsdatensatz konnte nicht gespeichert werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’a été créé : l’enregistrement d’identité n’a pas pu être enregistré."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も作成されませんでした。IDの記録を保存できませんでした。"
+          }
+        }
+      }
+    },
+    "identity.error.keychainUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was created: the login Keychain could not be read without a person present."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se creó nada: no se pudo leer el Llavero de inicio de sesión sin una persona presente."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts wurde erstellt: Der Anmelde-Schlüsselbund konnte ohne anwesende Person nicht gelesen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’a été créé : le Trousseau de session n’a pas pu être lu sans la présence d’une personne."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も作成されませんでした。人の操作なしではログインキーチェーンを読み込めませんでした。"
+          }
+        }
+      }
+    },
+    "identity.error.keychainRefused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The login Keychain refused the request. It may need a person to unlock or approve it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Llavero de inicio de sesión rechazó la solicitud. Puede que una persona deba desbloquearlo o aprobarla."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Anmelde-Schlüsselbund hat die Anfrage abgelehnt. Möglicherweise muss eine Person ihn entsperren oder zustimmen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Trousseau de session a refusé la demande. Une personne doit peut-être le déverrouiller ou l’approuver."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ログインキーチェーンが要求を拒否しました。人によるロック解除または承認が必要な可能性があります。"
+          }
+        }
+      }
+    },
+    "identity.error.certificateUnusable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was replaced: the stored certificate cannot be used."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se reemplazó nada: el certificado guardado no se puede usar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nichts wurde ersetzt: Das gespeicherte Zertifikat kann nicht verwendet werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien n’a été remplacé : le certificat enregistré est inutilisable."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "何も置き換えられませんでした。保存された証明書は使用できません。"
+          }
+        }
+      }
+    },
+    "identity.error.notReady": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The start was not counted: the link identity is not ready."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se contó el inicio: la identidad de enlace no está lista."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Start wurde nicht gezählt: Die Link-Identität ist nicht bereit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le démarrage n’a pas été compté : l’identité de liaison n’est pas prête."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動はカウントされませんでした。リンク用IDの準備ができていません。"
+          }
+        }
+      }
+    },
+    "identity.error.counterExhausted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The start was not counted: the start counter cannot rise any further."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se contó el inicio: el contador de inicios no puede subir más."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Start wurde nicht gezählt: Der Startzähler kann nicht weiter steigen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le démarrage n’a pas été compté : le compteur de démarrages ne peut plus augmenter."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "起動はカウントされませんでした。起動カウンタはこれ以上増やせません。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -16,6 +16,7 @@ import SwiftUI
         do { options = try PreviewOptions.parse(args) }
         catch { fputs("Invalid preview arguments\n", stderr); exit(2) }
         _ = options.isolatedDefaults()
+        if let action = options.linkIdentity { Self.linkIdentity(action, options: options) }
         pairing = Self.replay(options)
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
@@ -52,6 +53,21 @@ import SwiftUI
             }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
+    }
+    /// `--link-identity create|status` creates or reports this Mac's own identity, prints it and exits; with
+    /// `--capture` it also renders the pairing panel that shows it. Nobody is there to answer a Keychain
+    /// window, so one is refused rather than shown, and a refusal is a failed request.
+    private static func linkIdentity(_ action: LinkIdentityAction, options: PreviewOptions) -> Never {
+        SystemLinkKeychain.refusePrompts()
+        let result = LinkIdentityCommand.run(action, manager: .system())
+        do {
+            // A capture sent to standard output owns it; the printed report then goes to standard error.
+            let report = try result.content.json() + Data("\n".utf8)
+            try (options.capture?.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: report)
+            try NativeCapture.write(options, pairing: PairingContent(identity: result.content))
+        } catch { fputs("Link identity report failed: \(error)\n", stderr); exit(1) }
+        if let key = result.content.errorKey { fputs(PreviewStrings.text(key) + "\n", stderr) }
+        exit(result.succeeded ? 0 : 1)
     }
     /// `--pairing-replay <scenario>` runs fake Worker peers through an in-process endpoint.
     private static func replay(_ options: PreviewOptions) -> PairingContent? {
