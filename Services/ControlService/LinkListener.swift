@@ -244,6 +244,14 @@ final class LinkListener: @unchecked Sendable {
         let fingerprint: PublicKeyFingerprint
         let credential: SecIdentity
     }
+    /// Which of this Mac's addresses a listener answers on.
+    enum Bind: Equatable, Sendable {
+        /// This Mac only: every replay and every test.
+        case loopback
+        /// Every address this Mac has, IPv4 and IPv6, so another Mac on the same network can dial it.
+        /// Only the live link (S-23) asks for it. Mutual TLS is still the only thing answered there.
+        case network
+    }
     private struct Session {
         let controller: ControllerIdentity
         let fingerprint: PublicKeyFingerprint
@@ -260,6 +268,7 @@ final class LinkListener: @unchecked Sendable {
     private let endpoint: PairingEndpoint
     private let clock: any PresentationClock
     private let port: UInt16
+    private let bind: Bind
     private let limits: Limits
     /// The approved Workers' open lanes, when this listener answers them.
     private let sessions: LinkSessions?
@@ -268,13 +277,13 @@ final class LinkListener: @unchecked Sendable {
     private var listener: NWListener?
     private var callers: [ObjectIdentifier: Caller] = [:]
 
-    /// `port` 0 asks the system for a free one. The listener binds this Mac's loopback address only;
-    /// reaching another Mac is the live link's business (S-23), not this slice's. `sessions` must be
-    /// built on the same `endpoint`; without it the working lanes are refused for every peer.
+    /// `port` 0 asks the system for a free one. The listener binds this Mac's loopback address only,
+    /// unless the live link (S-23) asks for `.network` so that another Mac can reach it. `sessions` must
+    /// be built on the same `endpoint`; without it the working lanes are refused for every peer.
     init(manager: LinkIdentityManager, credentials: any LinkCredentialSource, endpoint: PairingEndpoint,
-         clock: any PresentationClock, port: UInt16 = 0, limits: Limits = Limits(), sessions: LinkSessions? = nil) {
+         clock: any PresentationClock, port: UInt16 = 0, bind: Bind = .loopback, limits: Limits = Limits(), sessions: LinkSessions? = nil) {
         self.manager = manager; self.credentials = credentials; self.endpoint = endpoint
-        self.clock = clock; self.port = port; self.limits = limits; self.sessions = sessions
+        self.clock = clock; self.port = port; self.bind = bind; self.limits = limits; self.sessions = sessions
     }
     deinit { listener?.cancel() }
 
@@ -289,11 +298,20 @@ final class LinkListener: @unchecked Sendable {
         }, queue)
         return tls
     }
-    /// TLS over TCP, bound to loopback. There is no parameter set without TLS.
-    static func parameters(tls: NWProtocolTLS.Options, port: UInt16) -> NWParameters {
+    /// TLS over TCP, bound to loopback unless `.network` is asked for, which names no local address
+    /// and so answers on all of them. There is no parameter set without TLS.
+    static func parameters(tls: NWProtocolTLS.Options, port: UInt16, bind: Bind = .loopback) -> NWParameters {
         let parameters = NWParameters(tls: tls, tcp: .init())
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? .any)
+        if bind == .loopback {
+            parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port) ?? .any)
+        }
         return parameters
+    }
+    /// The listener for those parameters. A loopback bind carries its port in its local endpoint.
+    static func listener(tls: NWProtocolTLS.Options, port: UInt16, bind: Bind) -> NWListener? {
+        let parameters = Self.parameters(tls: tls, port: port, bind: bind)
+        if bind == .loopback { return try? NWListener(using: parameters) }
+        return try? NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port) ?? .any)
     }
 
     /// Opens the port, or says why not. Nothing is opened without S-19's identity and its own key,
@@ -315,7 +333,7 @@ final class LinkListener: @unchecked Sendable {
 
         let clock = self.clock
         let tls = Self.tls(local: local, queue: queue) { LinkPeer.fingerprint($0, at: clock.now()) != nil }
-        guard let listener = try? NWListener(using: Self.parameters(tls: tls, port: port)) else { throw StartFailure.notListening }
+        guard let listener = Self.listener(tls: tls, port: port, bind: bind) else { throw StartFailure.notListening }
         let session = Session(controller: controller, fingerprint: identity.fingerprint)
         let sessions = self.sessions, queue = self.queue
         return try await withCheckedThrowingContinuation { continuation in

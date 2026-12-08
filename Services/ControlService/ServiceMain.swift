@@ -1,5 +1,7 @@
 import Foundation
 import Darwin
+import Security
+import SignalboxCore
 // The persistent service: it owns the observation supervisor and any admitted work, and it
 // outlives every UI client. Closing or quitting the app is a `detach`, never a cancel.
 // Everything effectful (observer, pause, lock directory, listener) is injected, so lifecycle
@@ -53,6 +55,8 @@ struct ServiceSnapshot: Codable, Equatable {
     var clients: Int
     var work: [OwnedWorkRecord]
     var studio: StudioWire
+    /// The Worker link, when this service runs one (S-23). Absent otherwise, and from an older service.
+    var link: LinkSnapshot? = nil
 }
 
 struct ServiceAttachment: Codable, Equatable { let client: UUID; let snapshot: ServiceSnapshot }
@@ -86,6 +90,14 @@ actor ControlServiceHost: ServiceEndpoint {
     nonisolated let epoch = UUID()
     private let observer: any StudioObserving
     private let pause: @Sendable () async -> Void
+    private let link: (any LinkSource)?
+    private let linkPause: @Sendable () async -> Void
+    private let linkFile: LinkStateFile?
+    private let linkClock: any PresentationClock
+    private var lastLink: LinkSnapshot?
+    private var publisher: Task<Void, Never>?
+    /// False after a link state write failed, so the next success and the next failure are each said once.
+    private(set) var linkFileWritten: Bool?
     private var studio = StudioWire.notObserved
     private var revision: UInt64 = 0
     private var admission = AdmissionState.open
@@ -96,9 +108,15 @@ actor ControlServiceHost: ServiceEndpoint {
     private var firstRead: Task<Void, Never>?
     private(set) var supervisorStarts = 0
 
+    /// `link` is read on every snapshot and at every `linkPause`; `linkFile` is where each reading is
+    /// also written for a second process, and nothing is written without one.
     init(observer: any StudioObserving,
-         pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) }) {
+         pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
+         link: (any LinkSource)? = nil,
+         linkPause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) },
+         linkFile: LinkStateFile? = nil, linkClock: any PresentationClock = SystemPresentationClock()) {
         self.observer = observer; self.pause = pause
+        self.link = link; self.linkPause = linkPause; self.linkFile = linkFile; self.linkClock = linkClock
     }
 
     /// Idempotent: a second client, or a reconnect, never starts a second supervisor.
@@ -115,17 +133,38 @@ actor ControlServiceHost: ServiceEndpoint {
                 await self.refresh()
             }
         }
+        guard link != nil else { return }
+        publisher = Task {
+            while !Task.isCancelled {
+                await self.publishLink()
+                await self.linkPause()
+            }
+        }
     }
     /// Ends observation only. Admitted work is untouched; this exists for service teardown and tests.
-    func stopObserving() { supervisor?.cancel(); supervisor = nil }
+    func stopObserving() { supervisor?.cancel(); supervisor = nil; publisher?.cancel(); publisher = nil }
+    /// One reading of the link, counted as a new revision when it differs from the last, and written
+    /// to the state file when there is one. The file is rewritten at every reading, changed or not,
+    /// so its own age says whether this service is still running.
+    func publishLink() {
+        let snapshot = current()
+        guard let link = snapshot.link, let linkFile else { return }
+        let written = linkFile.write(LinkExport(writtenAt: linkClock.now(), processID: getpid(), epoch: epoch, revision: snapshot.revision, studio: snapshot.studio, link: link))
+        if written != linkFileWritten, !written { fputs("Link state file could not be written\n", stderr) }
+        linkFileWritten = written
+    }
     private func refresh() async {
         let state = await observer.observe()
         studio = StudioWire(state); revision += 1
     }
     private func current() -> ServiceSnapshot {
-        ServiceSnapshot(epoch: epoch, revision: revision, admission: admission, clients: clients.count,
-                        work: order.compactMap { id in work[id].map { OwnedWorkRecord(id: id, finished: $0.isFinished) } },
-                        studio: studio)
+        // The link is read now, never remembered: a request, an approval made by another process and
+        // a Worker's report are each a new revision for every client, whichever of them looks first.
+        let reading = link?.snapshot()
+        if reading != lastLink { revision += 1; lastLink = reading }
+        return ServiceSnapshot(epoch: epoch, revision: revision, admission: admission, clients: clients.count,
+                               work: order.compactMap { id in work[id].map { OwnedWorkRecord(id: id, finished: $0.isFinished) } },
+                               studio: studio, link: reading)
     }
     /// Attached UI count; a refused peer never adds to it.
     func snapshotClientCount() -> Int { clients.count }
@@ -190,12 +229,14 @@ enum ServiceMain {
     static let machServiceName = "com.signalbox.control.service"
     static let launchAgentPlist = "com.signalbox.control.service.plist"
     /// Composition for the service process (and for isolated fixtures): lock, host, listener.
-    /// `listener` is a mach-service listener in production and an anonymous one in tests.
+    /// `listener` is a mach-service listener in production and an anonymous one in tests. `link` is
+    /// the Worker link this service runs, already started by its owner, when it runs one.
     static func run(lockDirectory: URL, observer: any StudioObserving, validator: any PeerValidating,
                     requirement: String?, listener: NSXPCListener,
-                    pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) }) async throws -> RunningService {
+                    pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
+                    link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil) async throws -> RunningService {
         let lock = try InstanceLock(directory: lockDirectory)
-        let host = ControlServiceHost(observer: observer, pause: pause)
+        let host = ControlServiceHost(observer: observer, pause: pause, link: link, linkFile: linkFile)
         await host.start()
         let delegate = ServiceListenerDelegate(host: host, validator: validator, requirement: requirement)
         listener.delegate = delegate
@@ -207,7 +248,226 @@ enum ServiceMain {
 extension ObserveOptions {
     /// An isolated in-process service over the configured source, for fixtures and captures.
     /// It is the same host the service process runs; it is not the production route.
-    func isolatedService() -> ControlServiceHost {
-        ControlServiceHost(observer: ObservationClientObserver(ObservationClient(config: configuration(), executor: executor())))
+    func isolatedService(link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil) -> ControlServiceHost {
+        ControlServiceHost(observer: ObservationClientObserver(ObservationClient(config: configuration(), executor: executor())),
+                           link: link, linkFile: linkFile)
+    }
+}
+
+// MARK: - The live link (S-23)
+
+// The Worker link composed into the service: S-19's identity, S-20's listener, S-21's records file
+// and S-22's lanes and registry, started once and read as one value. It runs in the app's
+// in-process service host for now, so it ends when Control quits; the installed background service
+// is S-18's. It sends no readiness requirements (none exist before the S-12 pilot), so no Worker
+// it shows can read ready. Nothing here approves anyone: that is the owner's typed code, in a
+// second process, against the same records file.
+
+/// The link as the service holds it: whether this Mac is listening, its own identity, every pairing
+/// request and decided record, and one card per paired Worker. Public values only: no code, key,
+/// credential or path. The window, the XPC snapshot and the state file all carry exactly this.
+struct LinkSnapshot: Codable, Equatable {
+    /// `starting`, `listening`, `setup` when no port was opened, or `stopped`. A reader that finds
+    /// the state file old shows `stale` instead of whatever was written.
+    var state: String
+    /// The port asked for, which is the one open while `state` is `listening`.
+    var port: Int
+    /// The controller start this listener presents. Absent until a start was counted.
+    var startCounter: UInt64?
+    /// A `LinkListener.StartFailure` code, present exactly when `state` is `setup`.
+    var error: String?
+    var identity: LinkIdentityContent
+    /// Requests and records as the pairing store reads now, with every code left out: a code is
+    /// read from the Worker's own screen and typed, never copied from this Mac.
+    var pairing: PairingContent
+    /// One card per approved Worker: its last report, or `notConnected` when it has not linked
+    /// since this start. A Worker that is not approved has a pairing row and no card.
+    var workers: WorkerContent
+}
+
+protocol LinkSource: Sendable {
+    /// The link as it is now, read again on every call.
+    func snapshot() -> LinkSnapshot
+}
+
+/// What the state file holds: one reading of the link and when it was taken.
+struct LinkExport: Codable, Equatable {
+    static let currentVersion = 1
+    var version = LinkExport.currentVersion
+    /// A whole second on the writing Mac's clock. A reader works out the file's age from it.
+    var writtenAt: Date
+    /// The process that wrote it, so its launcher can stop that process and no other.
+    var processID: Int32
+    /// The service life and revision this reading belongs to.
+    var epoch: UUID
+    var revision: UInt64
+    /// The Studio row of the same reading, so the file is the whole overview: this Mac, then its Workers.
+    var studio: StudioWire
+    var link: LinkSnapshot
+}
+
+enum LinkStateFailure: Error, Equatable { case unreadable, version }
+
+/// The link state as a file, for a second process: nobody watches this Mac's screen. Replaced whole
+/// and atomically at every reading, so a reader never sees half of one.
+struct LinkStateFile: Sendable {
+    let url: URL
+    func write(_ export: LinkExport) -> Bool {
+        guard let data = try? JSONEncoder.pairing.encode(export) else { return false }
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+    func read() throws -> LinkExport {
+        guard let data = try? Data(contentsOf: url), let export = try? JSONDecoder.pairing.decode(LinkExport.self, from: data) else {
+            throw LinkStateFailure.unreadable
+        }
+        guard export.version == LinkExport.currentVersion else { throw LinkStateFailure.version }
+        return export
+    }
+}
+
+final class LiveLink: LinkSource, @unchecked Sendable {
+    static let defaultPort: UInt16 = 4433
+    /// The live link's pairing records: `pairing-records.json` beside this Mac's identity record, in
+    /// this user's Application Support. The owner's approve command must name this same file.
+    static var records: URL {
+        FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent().appendingPathComponent("pairing-records.json")
+    }
+    private let manager: LinkIdentityManager
+    private let endpoint: PairingEndpoint
+    private let registry: WorkerRegistry
+    private let listener: LinkListener
+    private let port: UInt16
+    private let lock = NSLock()
+    private var began = false
+    private var stopped = false
+    private var started: LinkListener.Started?
+    private var failure: LinkListener.StartFailure?
+    private var identity: LinkIdentityContent?
+
+    /// `bind` is `.network` for the live link, so another Mac can dial it; a test passes `.loopback`.
+    /// The registry holds no requirements: Core forbids an invented environment and no real
+    /// product's exists before the S-12 pilot, so every card here is short of ready.
+    init(manager: LinkIdentityManager, credentials: any LinkCredentialSource, store: any PairingStore,
+         clock: any PresentationClock = SystemPresentationClock(), monotonic: any MonotonicClock = SystemMonotonicClock(),
+         port: UInt16 = LiveLink.defaultPort, bind: LinkListener.Bind = .network, ticker: any LinkTicker = TimerTicker()) {
+        self.manager = manager; self.port = port
+        endpoint = PairingEndpoint(store: store, clock: clock)
+        registry = WorkerRegistry(clock: monotonic, requirements: nil)
+        let sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic, ticker: ticker)
+        listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock, port: port, bind: bind, sessions: sessions)
+    }
+
+    /// Opens the port once, or records why not: without S-19's identity and its key nothing is
+    /// opened, and a port already in use is a state to show, never a crash. A second call changes nothing.
+    @discardableResult func start() async -> LinkListener.Started? {
+        lock.lock(); let again = began; began = true; let before = started; lock.unlock()
+        if again { return before }
+        var opened: LinkListener.Started?, refused: LinkListener.StartFailure?
+        do { opened = try await listener.start() }
+        catch { refused = error as? LinkListener.StartFailure ?? .notListening }
+        let identity = LinkIdentityContent(manager.status())
+        lock.lock(); started = opened; failure = refused; self.identity = identity; lock.unlock()
+        return opened
+    }
+    /// Closes the port and every Worker's lanes. Each card keeps its last report and reads link lost.
+    func stop() {
+        listener.stop()
+        lock.lock(); stopped = true; lock.unlock()
+    }
+
+    func snapshot() -> LinkSnapshot {
+        lock.lock(); let started = self.started, failure = self.failure, stopped = self.stopped, known = self.identity; lock.unlock()
+        var pairing = endpoint.content()
+        pairing.workers = pairing.workers.map { var row = $0; row.code = nil; return row }
+        let cards = registry.content().workers
+        let paired = pairing.workers.filter { $0.state == PairingState.approved.rawValue }.map { row in
+            // Approved and not heard from since this start: a card that claims nothing but the pairing.
+            cards.first { $0.host == row.host } ?? WorkerCardRow(host: row.host, state: WorkerEligibility.unknown.rawValue, acceptsNewWork: false,
+                blockers: [], lease: nil, requirementsMismatched: false, lastKnownState: nil, ageSeconds: nil, power: "unknown", places: [],
+                link: "notConnected", requirementsSent: false)
+        }
+        let state = stopped ? "stopped" : started != nil ? "listening" : failure != nil ? "setup" : "starting"
+        return LinkSnapshot(state: state, port: Int(started?.port ?? port), startCounter: started?.controller.epoch,
+                            error: stopped ? nil : failure?.code, identity: known ?? LinkIdentityContent(manager.status()), pairing: pairing,
+                            workers: WorkerContent(workers: paired, capacity: CapacityGrouping(studioPlaces: nil, rows: paired)))
+    }
+}
+
+/// `--link-standin loopback`: this Mac's own stand-in Worker, kept linked to the live listener over
+/// loopback so the whole path can be watched on one Mac. It asks to pair and says the code a
+/// Worker's screen would show; it is approved only when the owner's command types that code against
+/// the same records file; then it holds both lanes and reports as a Worker does. Its reports are
+/// examples, and it is never given the real records file (the launch arguments refuse that).
+enum LiveStandIn {
+    struct Pace: Equatable, Sendable {
+        /// How long between tries while the listener will not answer its lanes yet.
+        var retry: Duration = .seconds(3)
+        /// How often it reports once linked. A Worker reports at least every 10 seconds.
+        var report: Duration = .seconds(5)
+        /// Tries before it gives up waiting for approval: longer than a request lives.
+        var attempts = 60
+    }
+    /// Sends reports in order: a reply to a snapshot request and the next interval's report never cross.
+    private actor Reporter {
+        private var sequence: UInt64
+        init(from sequence: UInt64) { self.sequence = sequence }
+        var sent: UInt64 { sequence }
+        func send(on lane: LinkStandIn.Lane, inReplyTo: UUID? = nil) async throws {
+            sequence += 1
+            try await lane.send(LinkReplay.frame(LinkReplay.report(externalPower: true), sequence: sequence, inReplyTo: inReplyTo))
+        }
+    }
+    private struct Refused: Codable { let error: String }
+
+    /// Runs until cancelled, or until it was never approved. `announce` is given one JSON object:
+    /// what a Worker's own screen would show for the request, or the step that did not happen.
+    static func run(port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint, clock: any PresentationClock = SystemPresentationClock(),
+                    pace: Pace = Pace(), announce: @escaping @Sendable (Data) -> Void) async {
+        let worker = LinkReplay.standIn
+        guard let proposal = try? await LinkStandIn.request(worker: worker, port: port, credential: credential, pin: pin, clock: clock) else {
+            announce((try? JSONEncoder.pairing.encode(Refused(error: "standIn"))) ?? Data())
+            return
+        }
+        let name = String(worker.machine.installationID.uuidString.lowercased().prefix(8))
+        announce((try? JSONEncoder.pairing.encode(LinkReplay.Report(worker: name, code: proposal.code, controllerFingerprint: proposal.fingerprint.sha256,
+                                                                    startCounter: proposal.controller.epoch, port: Int(port)))) ?? Data())
+        var sequence: UInt64 = 0
+        var waited = 0
+        while !Task.isCancelled {
+            // Refused until the owner's code approves it, then answered: `control` first, as a Worker dials.
+            guard let control = try? await LinkStandIn.Lane.open(LinkWire.control, worker: worker, port: port, credential: credential, pin: pin, clock: clock),
+                  let bulk = try? await LinkStandIn.Lane.open(LinkWire.bulk, worker: worker, port: port, credential: credential, pin: pin, clock: clock) else {
+                waited += 1
+                if waited >= pace.attempts {
+                    announce((try? JSONEncoder.pairing.encode(Refused(error: "standIn.notLinked"))) ?? Data())
+                    return
+                }
+                try? await Task.sleep(for: pace.retry)
+                continue
+            }
+            waited = 0
+            let reporter = Reporter(from: sequence)
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    while !Task.isCancelled {
+                        guard (try? await reporter.send(on: control)) != nil else { return }
+                        try? await Task.sleep(for: pace.report)
+                    }
+                }
+                group.addTask {
+                    // Heartbeats are read and dropped; a snapshot request for this source is answered in full.
+                    while let frame = try? await control.frame(within: 86_400) {
+                        guard case .requestSnapshot(let named) = frame.operation, named == LinkReplay.source else { continue }
+                        guard (try? await reporter.send(on: control, inReplyTo: frame.requestID)) != nil else { return }
+                    }
+                }
+                // Either ending is the link ending: closing the lanes ends the other.
+                await group.next()
+                control.close(); bulk.close()
+                group.cancelAll()
+            }
+            sequence = await reporter.sent
+            try? await Task.sleep(for: pace.retry)
+        }
     }
 }

@@ -85,6 +85,8 @@ struct CardContent: Equatable {
     var partition: PartitionContent? = nil
     /// Gate evidence concluded by the real collector over a replayed plan (replay only).
     var gate: GateContent? = nil
+    /// The Worker link as the service holds it, or as a state file said it was (S-23).
+    var link: LinkPanelContent? = nil
 
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String

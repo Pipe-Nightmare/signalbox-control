@@ -13510,6 +13510,550 @@
           }
         }
       }
+    },
+    "link.live.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace de Workers"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Worker-Link"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaison des Workers"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workerリンク"
+          }
+        }
+      }
+    },
+    "link.live.listening": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening for Workers on this Mac’s network addresses, port %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuchando a los Workers en las direcciones de red de este Mac, puerto %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lauscht auf Worker an den Netzwerkadressen dieses Mac, Port %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "À l’écoute des Workers sur les adresses réseau de ce Mac, port %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacのネットワークアドレスでWorkerを待ち受け中、ポート%@"
+          }
+        }
+      }
+    },
+    "link.live.starting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Worker link is starting on port %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El enlace de Workers se está iniciando en el puerto %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Worker-Link startet auf Port %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La liaison des Workers démarre sur le port %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workerリンクをポート%@で開始しています。"
+          }
+        }
+      }
+    },
+    "link.live.stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Worker link has stopped. Port %@ is closed."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El enlace de Workers se ha detenido. El puerto %@ está cerrado."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Worker-Link wurde beendet. Port %@ ist geschlossen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La liaison des Workers est arrêtée. Le port %@ est fermé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workerリンクは停止しました。ポート%@は閉じています。"
+          }
+        }
+      }
+    },
+    "link.live.setup": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not listening. Port %@ was not opened."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se está escuchando. El puerto %@ no se abrió."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Listener aktiv. Port %@ wurde nicht geöffnet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune écoute. Le port %@ n’a pas été ouvert."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "待ち受けていません。ポート%@は開かれませんでした。"
+          }
+        }
+      }
+    },
+    "link.live.error.notListening": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port %@ could not be opened. Another process is most likely using it, so no Worker can connect."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo abrir el puerto %@. Lo más probable es que otro proceso lo esté usando, así que ningún Worker puede conectarse."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port %@ konnte nicht geöffnet werden. Höchstwahrscheinlich nutzt ihn ein anderer Prozess, daher kann sich kein Worker verbinden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le port %@ n’a pas pu être ouvert. Un autre processus l’utilise très probablement, donc aucun Worker ne peut se connecter."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポート%@を開けませんでした。ほかのプロセスが使用している可能性が高く、Workerは接続できません。"
+          }
+        }
+      }
+    },
+    "link.live.quit.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Worker link runs inside this app for now. It ends when Signalbox Control quits."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Por ahora, el enlace de Workers funciona dentro de esta app. Termina cuando se cierra Signalbox Control."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Worker-Link läuft vorerst in dieser App. Er endet, wenn Signalbox Control beendet wird."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour l’instant, la liaison des Workers fonctionne dans cette app. Elle prend fin lorsque Signalbox Control est quitté."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workerリンクは今のところこのアプリ内で動作します。Signalbox Control を終了するとリンクも終了します。"
+          }
+        }
+      }
+    },
+    "link.live.workers.empty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Worker is paired."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay ningún Worker emparejado."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Worker ist gekoppelt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun Worker n’est appairé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング済みのWorkerはありません。"
+          }
+        }
+      }
+    },
+    "link.live.requests": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing requests"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solicitudes de emparejamiento"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopplungsanfragen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demandes d’appairage"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ペアリング要求"
+          }
+        }
+      }
+    },
+    "link.live.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live link. A Worker is approved only with the code read from its own screen; no code is shown here. A linked Worker is not a ready one, and nothing here starts work."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace en vivo. Un Worker solo se aprueba con el código leído en su propia pantalla; aquí no se muestra ningún código. Un Worker enlazado no es un Worker listo, y nada de esto inicia trabajo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Link. Ein Worker wird nur mit dem Code genehmigt, der von seinem eigenen Bildschirm abgelesen wurde; hier wird kein Code angezeigt. Ein verbundener Worker ist kein bereiter Worker, und nichts hier startet Arbeit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaison en direct. Un Worker n’est approuvé qu’avec le code lu sur son propre écran ; aucun code n’est affiché ici. Un Worker relié n’est pas un Worker prêt, et rien ici ne lance de travail."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ライブリンクです。WorkerはそのWorker自身の画面で読み取ったコードでのみ承認され、ここにコードは表示されません。リンク中のWorkerが準備完了とは限らず、ここから作業が始まることはありません。"
+          }
+        }
+      }
+    },
+    "worker.link.notConnected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not connected"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No conectado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verbunden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non connecté"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未接続"
+          }
+        }
+      }
+    },
+    "worker.link.stale": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link not confirmed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace sin confirmar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung unbestätigt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaison non confirmée"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク未確認"
+          }
+        }
+      }
+    },
+    "link.export.header": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link state file"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Archivo de estado del enlace"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link-Statusdatei"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fichier d’état de la liaison"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク状態ファイル"
+          }
+        }
+      }
+    },
+    "link.export.age": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link state written %lld s ago"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado del enlace escrito hace %lld s"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link-Status vor %lld s geschrieben"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État de la liaison écrit il y a %lld s"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク状態は%lld秒前に書き込まれました"
+          }
+        }
+      }
+    },
+    "link.export.stale": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This link state is old, so nothing here is live. Signalbox Control may no longer be running. Port in the file: %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este estado del enlace es antiguo, así que nada de lo que se muestra está en vivo. Puede que Signalbox Control ya no esté en ejecución. Puerto en el archivo: %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Link-Status ist alt, daher ist hier nichts live. Signalbox Control läuft möglicherweise nicht mehr. Port in der Datei: %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet état de la liaison est ancien : rien ici n’est en direct. Signalbox Control ne fonctionne peut-être plus. Port dans le fichier : %@."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このリンク状態は古いため、ここに表示されている内容はライブではありません。Signalbox Control はすでに動作していない可能性があります。ファイル内のポート：%@。"
+          }
+        }
+      }
+    },
+    "link.export.unreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The link state file could not be read."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo leer el archivo de estado del enlace."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Link-Statusdatei konnte nicht gelesen werden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le fichier d’état de la liaison n’a pas pu être lu."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク状態ファイルを読み取れませんでした。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

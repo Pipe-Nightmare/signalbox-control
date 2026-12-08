@@ -371,7 +371,7 @@ Control pairing endpoint", at `e6d0da1`. A message is a 4-byte big-endian byte c
   is a typed `LinkRefusal` (`noCertificate`, `tlsVersion`, `certificate`, `handshake`, `timedOut`, `busy`, `oversized`, `malformed`,
   `version`, `unknownLane`, `unnamedWorker`, `laneNotServed`) logged as a `PairingEvent` with a catalog key in en/es/de/fr/ja and no
   host until a Worker has named itself. Nothing a caller sent is copied into an event, a row or an export.
-- The listener binds this Mac's loopback address only. Listening for another Mac, the fixed port and the live app are S-23.
+- The listener binds this Mac's loopback address only, unless it is built with `bind: .network`, which only `--link live` does (S-23).
 - `PairingContent` rows gain `code` and `codeLapsesInSeconds`, and the panel a `link` entry naming the listener the rows came through;
   all three are absent from a panel that has none, so earlier exports are unchanged.
 Launcher: `--link-replay loopback` starts the real listener on a free loopback port with this Mac's own identity, dials it as a
@@ -455,3 +455,61 @@ Not done here: readiness requirements, admission, work and artifacts (owed with 
 listening for another Mac (S-23). ISSUES.md B-03 is open and is now reachable: a Worker linked for about half a day has its reports
 refused. `TimerTicker` is exercised with a short real interval; `ControlApp`'s print-and-exit glue runs through the launcher and in
 no test. Real Studio/MacBook linking and Greg's first look remain pending.
+# The live overview shows a linked Worker — S-23
+`--link live` runs the Worker link inside the running app: S-20's listener with this Mac's own identity, S-22's lanes and a pairing
+records file on disk, held by the app's in-process service host (`LiveLink` in `Services/ControlService/ServiceMain.swift`).
+- The service snapshot gains `link` (`LinkSnapshot`): the listener's state (`starting`, `listening`, `setup`, `stopped`), its port and
+  start counter, a start failure's code, the identity row, the pairing rows and events, and the Worker cards. A service that runs no
+  link sends none, and a snapshot without it still decodes. The link is read at every snapshot and never remembered, so a request, an
+  approval made by another process and a Worker's report each raise the revision for a client that attached earlier.
+- A paired Worker is an approved record, and each has a card: the registry's own once it has linked, and until then one that reads
+  `notConnected` with the state `unknown`. That is what a stored pairing reads after a restart until the Worker dials again. Requests
+  that are not approved are listed under the cards.
+- No row carries a pairing code, in the snapshot, the window or the file. The code is read from the Worker's screen and typed into the
+  owner's command (S-21); this departs from S-20's panel, which showed it.
+- The live bind. `LinkListener.Bind.network` names no local address, so the listener answers on every address this Mac has, IPv4 and
+  IPv6, on `--link-port` (1 to 65535; 4433 when not given). Only `--link live` asks for it. Every replay and every test keeps
+  `.loopback`, the default; one test builds a `.network` listener and never starts it. The link is still mutual TLS 1.3 and nothing
+  else, and a caller without a certificate is refused and logged. No firewall or system setting is read or changed, and nothing is
+  advertised: a Worker is told the address and port by its owner.
+- Nothing is opened without S-19's identity. A missing identity, a withheld key, a mismatched pair or a start that could not be
+  counted is the state `setup` with that failure's own message; a port that cannot be opened is `setup` with `notListening` and a line
+  naming the port. The Keychain is asked to show no window, so a withheld key is a card state and never a prompt.
+- The records file is `pairing-records.json` beside `link-identity.json`, in this user's Application Support folder for
+  `com.signalbox.control` (`LiveLink.records`), unless `--pairing-store <abs file>` names another. It is the file the owner's command
+  must be given: an approval or a revocation made there by a second process takes effect in the running listener without a restart.
+- `--link-state <abs file>` is the overview as a file, because nobody watches this Mac's screen. `LinkExport` holds `version` 1,
+  `writtenAt` (a whole second), `processID`, the service's `epoch` and `revision`, the Studio row (`studio`) and `link`. It is replaced
+  whole at every reading, once a second, changed or not, so its age says whether the service is still there.
+- The window. With a link, the right-hand column is the link panel (the listener line, the identity row, each paired Worker's card,
+  the open requests and the last three events) in place of the job inspector, and the service note says the link runs inside this
+  app and ends when Signalbox Control quits. S-18 removes that note with the installed service.
+Launcher:
+`scripts/run-link.sh [--built] --link-state <abs file> [--link-port <n>] [--pairing-store <abs file>] [--link-standin loopback] [-- <app arguments>]`
+builds through the shared verifier, inside the build lease and given back when the build ends, then starts the app on its own, in
+its own process group, holding neither the UI gate nor a lease slot. Once the app has written its first reading it prints the
+process id, the state file, the log (`<state file>.log`), the records file and how to stop it. `--stop --link-state <abs file>`
+ends the one process that file names, after checking it is a link writing that file; a second launch on a state file in use is
+refused. The Studio row in the window and the file is S-02's live observation, which invents no identity: without
+`-- --machine-id <this Mac's installation id>` it reads Unknown, identity not supplied. `scripts/run-link.sh --pairing approve <worker name> --code <code> [--pairing-store <abs file>]` (or `revoke <worker name>`)
+runs S-21's command in the built app with no gate and no lease, because it opens no window and a request lives 120 seconds, and
+exits with that command's status (2 also when no app is built); without `--pairing-store` it names the fixed records file.
+`scripts/run-control.sh --built --pairing ...` with the same file does the same after its wait for the UI gate.
+A render stays with `scripts/run-control.sh`: `--link-state <abs file> --capture <out>` without `--link live` opens no port and no
+window, reads the file and renders the link panel beside this process's own one read of the Studio source, with the file's age.
+A file 10 seconds old, or dated more than 2 seconds ahead, reads stale: the listener line says so, each card reads unavailable with
+its last state, and no request is shown as open. `--capture-format inspector-json` writes the panel's view model instead. A file
+that is not one whole reading of version 1 is refused with exit 1.
+`--link-standin loopback` adds this Mac's own stand-in Worker to a live link, for a demonstration on one Mac. It needs
+`--pairing-store` naming a file other than the fixed one. It asks to pair and prints what a Worker's screen would show, its name and
+its code, on standard output (the launcher's log); it tries its lanes every 3 seconds for 3 minutes until the owner's command
+approves it, then reports every 5 seconds on external power, answers a request for a full report and dials again after a lost link.
+Its reports carry no requirements, so its card reads setup blocked with `leaseUnavailable` and `requirementsUnknown`.
+`--link live` combines with `--observe` and `--observe-snapshot` and refuses a fixture, `--service`, every replay, `--link-identity`,
+`--capture` and a pairing command. Each launch that opens the port raises this Mac's start counter by one.
+Not done here: the installed background service, its signing check and surviving logout (S-18); readiness requirements, so no card
+reads ready (owed with the S-12 pilot); discovery; a field in the window to type a code into. ISSUES.md B-03 is open: a Worker
+linked for about half a day has its reports refused. So is B-05: the launched window can come to the front on a Mac nobody is using. The launch glue that composes the live link (`ControlApp.liveLink`)
+runs through the launcher and in no test; what it composes is tested. The reader's glue (`ControlApp.linkState`) has run in neither
+yet: the UI gate was held by another session throughout S-23's demonstration, so no second process rendered a state file there
+(ISSUES.md H-02); the rendering it calls is tested. Real Studio/MacBook linking and Greg's first look remain pending.

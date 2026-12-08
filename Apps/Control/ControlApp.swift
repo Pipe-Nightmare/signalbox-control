@@ -24,6 +24,7 @@ import SwiftUI
         if let action = options.pairing, let store = options.pairingStore { Self.pairing(action, store: store, options: options) }
         if let action = options.linkIdentity { Self.linkIdentity(action, options: options) }
         if options.linkReplay { Self.linkReplay(options) }
+        if let file = options.linkState, !options.linkLive { Self.linkState(file, options: options) }
         pairing = Self.replay(options)
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
@@ -122,6 +123,43 @@ import SwiftUI
         exit(result.succeeded ? 0 : 1)
     }
     private final class ReportsBox: @unchecked Sendable { var result: LinkReplayCommand.ReportsResult? }
+    /// `--link-state <file> --capture <out>` without `--link live`: reads the state file a running link
+    /// writes and renders it beside this process's own one read of the Studio source, saying how old
+    /// the file is. An old file is rendered as stale, never as live. It opens no port and no window.
+    private static func linkState(_ file: URL, options: PreviewOptions) -> Never {
+        let export: LinkExport
+        do { export = try LinkStateFile(url: file).read() }
+        catch { fputs(PreviewStrings.text("link.export.unreadable") + "\n", stderr); exit(1) }
+        let studio = ServiceCapture.fetchOnce(ServiceConnection(endpoint: (options.observe ?? ObserveOptions()).isolatedService()))
+        do { try NativeCapture.write(options, link: export.presented(at: Date()), studio: studio); exit(0) }
+        catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+    }
+    /// `--link live` runs the Worker link in this app's own service host until the app quits: the
+    /// real listener with this Mac's identity, on `--link-port` (4433 when not given), where another
+    /// Mac on the same network can dial it; the records file at `--pairing-store`, or
+    /// `LiveLink.records`; and the link state written to `--link-state` at every reading. The
+    /// identity's key is used in place, so a Keychain window is refused rather than shown: a withheld
+    /// key is a setup state on the card, never a prompt. `--link-standin loopback` adds this Mac's own
+    /// stand-in Worker, which prints what a Worker's screen would show and then waits to be approved.
+    private static func liveLink(_ options: PreviewOptions) -> ServiceConnection {
+        SystemLinkKeychain.refusePrompts()
+        let records = options.pairingStore ?? LiveLink.records
+        try? FileManager.default.createDirectory(at: records.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let live = LiveLink(manager: .system(), credentials: SystemLinkKeychain(), store: FilePairingStore(url: records),
+                            port: options.linkPort ?? LiveLink.defaultPort)
+        let host = (options.observe ?? ObserveOptions()).isolatedService(link: live, linkFile: options.linkState.map { LinkStateFile(url: $0) })
+        let standIn = options.linkStandIn
+        Task.detached {
+            // The port is opened, or refused, before the first reading is written, so the file never says "starting" for long.
+            let started = await live.start()
+            await host.start()
+            guard standIn, let started else { return }
+            await LiveStandIn.run(port: started.port, credential: started.credential, pin: started.fingerprint) { line in
+                FileHandle.standardOutput.write(line + Data("\n".utf8))
+            }
+        }
+        return ServiceConnection(endpoint: host)
+    }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`, with `--pairing-store`:
     /// changes that one Worker in the store file, prints what happened as JSON and exits 0 when it was done and
     /// 1 when it was refused; with `--capture` it also renders the pairing panel as the store then reads. The
@@ -176,6 +214,7 @@ import SwiftUI
     /// isolated in-process service for fixtures and captures; the window still only talks to it
     /// through the same connection.
     private static func connection(for options: PreviewOptions) -> ServiceConnection? {
+        if options.linkLive { return liveLink(options) }
         if let observe = options.observe { return ServiceConnection(endpoint: observe.isolatedService()) }
         guard options.service else { return nil }
         let requirement = PeerRequirement.string(identifier: ServiceMain.machServiceName, team: nil)

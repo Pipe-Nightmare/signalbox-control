@@ -26,7 +26,12 @@ struct StudioCard: View {
                 Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(.secondary)
             }
             Text(text("Overview")).font(.headline)
-            if let pairing = content.pairing {
+            if let link = content.link {
+                HStack(alignment: .top, spacing: 24) {
+                    overview.frame(width: 440, alignment: .top)
+                    LinkPanel(content: link, language: language)
+                }
+            } else if let pairing = content.pairing {
                 HStack(alignment: .top, spacing: 24) {
                     overview.frame(width: 440, alignment: .top)
                     PairingView(content: pairing, language: language)
@@ -106,6 +111,85 @@ struct StudioCard: View {
     }
 }
 
+// The Worker link beside the Studio card (S-23): whether this Mac is listening and on which port,
+// its own identity, one machine card per paired Worker and one row per pairing request. It renders
+// `LinkPanelContent`, which is also what a state-file capture exports, so a picture and its JSON
+// cannot disagree. Read from a state file, it says how old the file is and never shows an old one as live.
+struct LinkPanel: View {
+    let content: LinkPanelContent
+    var language = "en"
+    static let renderedRowLimit = 3
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    private var link: LinkSnapshot { content.link }
+    /// Requests and refusals: every pairing row that is not an approved Worker, which has a card instead.
+    var requests: [PairingContent.Row] { link.pairing.workers.filter { $0.state != "approved" } }
+
+    static func listenerKey(_ link: LinkSnapshot) -> String {
+        switch link.state {
+        case "listening": "link.live.listening"
+        case "starting": "link.live.starting"
+        case "stopped": "link.live.stopped"
+        case "stale": "link.export.stale"
+        default: link.error == "notListening" ? "link.live.error.notListening" : "link.live.setup"
+        }
+    }
+    /// Where the listener is, or that there is none. A port is a name, not a quantity: its digits are never grouped.
+    static func listener(_ link: LinkSnapshot, language: String = "en") -> String {
+        String(format: PreviewStrings.text(listenerKey(link), language: language), String(link.port))
+    }
+    /// Why no port is open, when the listener line does not already say: the start failure's own message.
+    static func errorKey(_ link: LinkSnapshot) -> String? {
+        guard link.state == "setup", let error = link.error, error != "notListening" else { return nil }
+        return "link.error." + error
+    }
+    static func age(_ seconds: Int, language: String = "en") -> String {
+        String(format: PreviewStrings.text("link.export.age", language: language), locale: Locale(identifier: language), seconds)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(text("link.live.title")).font(.headline)
+            Label(Self.listener(link, language: language),
+                  systemImage: link.state == "listening" ? "antenna.radiowaves.left.and.right" : "exclamationmark.triangle")
+                .font(.caption).monospacedDigit().foregroundStyle(link.state == "listening" ? Color.secondary : Color.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            if let key = Self.errorKey(link) {
+                Text(text(key)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
+            if let age = content.exportAgeSeconds {
+                Text(Self.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            }
+            LinkIdentityRow(identity: link.identity, language: language)
+            if link.pairing.storeUnreadable {
+                Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+            }
+            Text(text("worker.title")).font(.subheadline.weight(.semibold))
+            if link.workers.workers.isEmpty { Text(text("link.live.workers.empty")).font(.caption).foregroundStyle(.secondary) }
+            ForEach(Array(link.workers.workers.prefix(Self.renderedRowLimit))) { row in
+                WorkerCard(row: row, language: language)
+            }
+            if !requests.isEmpty {
+                Text(text("link.live.requests")).font(.subheadline.weight(.semibold))
+                ForEach(Array(requests.prefix(Self.renderedRowLimit))) { worker in
+                    WorkerPairingRow(worker: worker, language: language)
+                }
+            }
+            ForEach(Array(link.pairing.events.suffix(Self.renderedRowLimit).enumerated()), id: \.offset) { _, event in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: event.outcome == "accepted" ? "checkmark.circle" : "xmark.octagon")
+                        .foregroundStyle(event.outcome == "accepted" ? .green : .red).accessibilityHidden(true)
+                    // A caller refused before it named a Worker has no name to show.
+                    if !event.host.isEmpty { Text(verbatim: event.host).monospaced() }
+                    Text(text(event.messageKey)).lineLimit(1)
+                }.font(.caption2).accessibilityElement(children: .combine)
+            }
+            Text(text("link.live.note")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text("link.live.title"))
+    }
+}
+
 @MainActor enum NativeCapture {
     static func png(_ presentation: FixturePresentation, language: String = "en") throws -> Data {
         try png(presentation.content, language: language)
@@ -144,6 +228,14 @@ struct StudioCard: View {
         } else {
             try data.write(to: destination, options: .atomic)
         }
+    }
+    /// A capture of a link state file: the Studio card this process read beside the link panel the
+    /// file backs, or that panel's JSON with the file's age and whether it is too old to be live.
+    static func write(_ options: PreviewOptions, link panel: LinkPanelContent, studio: ConnectionState) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try panel.json() : try png(CardContent.linkState(panel, studio: studio))
+        try emit(data, to: destination)
     }
     /// A capture of a pairing replay: the card with the pairing panel, or the panel's JSON.
     static func write(_ options: PreviewOptions, pairing: PairingContent) throws {

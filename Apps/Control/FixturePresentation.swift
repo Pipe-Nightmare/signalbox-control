@@ -119,6 +119,18 @@ struct PreviewOptions: Equatable {
     var pairingStore: URL? = nil
     /// `--pairing help` prints the command's usage and does nothing else.
     var pairingHelp = false
+    /// `--link live`: runs the Worker link in this app's own service host, listening where another Mac
+    /// on the same network can dial it, until the app quits. Its records are `--pairing-store`, or
+    /// `LiveLink.records` when none is named.
+    var linkLive = false
+    /// The port the live link listens on; 4433 when not given.
+    var linkPort: UInt16? = nil
+    /// With `--link live`, the file the link state is written to at every reading. Without it, a
+    /// state file to read and render with `--capture`, beside this process's own read of the Studio.
+    var linkState: URL? = nil
+    /// `--link-standin loopback`: this Mac's own stand-in Worker dials the live link over loopback.
+    /// It needs a records file of its own, never the real one.
+    var linkStandIn = false
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
@@ -141,6 +153,10 @@ struct PreviewOptions: Equatable {
         var pairingCode: String?
         var pairingStore: URL?
         var pairingHelp = false
+        var linkLive = false
+        var linkPort: UInt16?
+        var linkState: URL?
+        var linkStandIn = false
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -203,6 +219,21 @@ struct PreviewOptions: Equatable {
                 // Loopback is the only place a replay may listen or dial. The longer replay says how far it goes.
                 guard value == "loopback" || value == "loopback-reports" else { throw PreviewError.invalidArguments }
                 linkReplay = true; linkReports = value == "loopback-reports"
+            case "--link":
+                // The one live link there is. A replay is `--link-replay`.
+                guard value == "live" else { throw PreviewError.invalidArguments }
+                linkLive = true
+            case "--link-port":
+                guard let parsed = UInt16(value), parsed > 0 else { throw PreviewError.invalidArguments }
+                linkPort = parsed
+            case "--link-state":
+                let url = try absolute(value)
+                guard url.standardizedFileURL.path == url.path, url.path != "/" else { throw PreviewError.invalidArguments }
+                linkState = url
+            case "--link-standin":
+                // The stand-in dials this Mac's loopback address and nowhere else.
+                guard value == "loopback" else { throw PreviewError.invalidArguments }
+                linkStandIn = true
             case "--pairing":
                 guard pairingVerb == nil, !pairingHelp else { throw PreviewError.invalidPairingCommand }
                 if value == "help" { pairingHelp = true; break }
@@ -297,21 +328,33 @@ struct PreviewOptions: Equatable {
         // The command changes real records: its own source, never a fixture, a replay or an observed one.
         let otherSource = observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil || transferFixture != nil
             || partitionFixture != nil || recoveryFixture != nil || gateFixture != nil || linkIdentity != nil
-        if (pairing != nil || pairingHelp) && (otherSource || linkReplay) { throw PreviewError.invalidPairingCommand }
+        if (pairing != nil || pairingHelp) && (otherSource || linkReplay || linkLive || linkState != nil) { throw PreviewError.invalidPairingCommand }
         if pairingHelp && (pairingStore != nil || capture != nil) { throw PreviewError.invalidPairingCommand }
-        // A store file is named only for the command that changes it or the link replay that records into it.
-        if pairingStore != nil && pairing == nil && !linkReplay { throw PreviewError.invalidArguments }
+        // A store file is named only for the command that changes it, the link replay that records into it or the live link that owns it.
+        if pairingStore != nil && pairing == nil && !linkReplay && !linkLive { throw PreviewError.invalidArguments }
+        // The live link is real state on this Mac. An observed Studio source may sit beside it; a fixture,
+        // a replay or the registered service may not, and it is never a one-shot capture.
+        let staged = fixtureGiven || service || pairingReplay != nil || readinessReplay != nil || transferFixture != nil || partitionFixture != nil
+            || recoveryFixture != nil || gateFixture != nil || linkIdentity != nil || linkReplay
+        if linkLive && (staged || capture != nil || format != .png) { throw PreviewError.invalidArguments }
+        if (linkPort != nil || linkStandIn) && !linkLive { throw PreviewError.invalidArguments }
+        // The stand-in is approved the way a Worker is, so it is never given the real records file.
+        if linkStandIn && (pairingStore == nil || pairingStore == LiveLink.records) { throw PreviewError.invalidArguments }
+        // Without `--link live` a state file is one to read and render, and nothing else is a source beside it.
+        if linkState != nil && !linkLive && (capture == nil || staged) { throw PreviewError.invalidArguments }
         // The longer replay approves its stand-in, so it keeps its records in memory: never in a file a real link could read.
         if linkReports && pairingStore != nil { throw PreviewError.invalidArguments }
         if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil
-            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay && pairing == nil {
+            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay && pairing == nil
+            && linkState == nil {
             throw PreviewError.invalidArguments
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
-                    pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp)
+                    pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
+                    linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

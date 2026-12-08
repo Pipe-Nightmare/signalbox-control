@@ -1,0 +1,768 @@
+import AppKit
+import Foundation
+import Network
+import Security
+import SignalboxCore
+import Testing
+@testable import SignalboxControl
+
+// MARK: - Helpers
+
+// The live link composed and read through the service, on this Mac's loopback address only: every
+// listener here is built with `.loopback` on a port the system picks, and no test starts one that
+// another Mac could reach. The identities are the throwaway fixtures of the test bundle
+// (`Tests/Fixtures/link-test-*.p12`, password `fixture-only`), imported into this process's memory
+// and never into a Keychain; their private keys are public knowledge. No test builds
+// `LinkIdentityManager.system()` or `SystemLinkKeychain`. Records and state files live in a scratch
+// folder that each test removes.
+
+private let start = Date(timeIntervalSince1970: 1_800_000_000)
+private final class BundleAnchor {}
+
+private func der(_ identity: SecIdentity) throws -> Data {
+    var certificate: SecCertificate?
+    #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
+    return SecCertificateCopyData(try #require(certificate)) as Data
+}
+private func caller(_ n: Int = 1) -> WorkerIntroduction.Worker {
+    WorkerIntroduction.Worker(machine: MachineIdentity(installationID: UUID(uuidString: String(format: "A0000%03d-0000-4000-8000-000000000001", n))!),
+                              instanceID: UUID(uuidString: String(format: "B0000%03d-0000-4000-8000-000000000001", n))!)
+}
+private let generation = UUID(uuidString: "77777777-7777-4777-8777-777777777777")!
+/// One report as a Worker frames it: a full snapshot, protocol 1.1.
+private func frame(_ report: ReadinessReport, from worker: WorkerIntroduction.Worker = caller(), sequence: UInt64 = 1) -> ControlFrame {
+    let named = SourceIdentity(machine: worker.machine, localSourceID: "worker-readiness")
+    let event = SnapshotEvent(source: named, generation: generation, sequence: sequence, receivedAtNanoseconds: 0, kind: .full)
+    return ControlFrame(version: ProtocolVersion(major: 1, minor: 1), requestID: UUID(),
+                        operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report, inReplyTo: nil)))
+}
+
+private final class StoredCertificate: LinkKeychain, @unchecked Sendable {
+    let stored: Data?
+    init(_ certificate: Data?) { stored = certificate }
+    func certificate(label: String) throws -> Data? { stored }
+    func publicKey(label: String) throws -> Data? { nil }
+    func createKey(label: String) throws -> Data { throw LinkKeychainFailure.status(errSecInteractionNotAllowed) }
+    func sign(_ message: Data, label: String) throws -> Data { throw LinkKeychainFailure.status(errSecInteractionNotAllowed) }
+    func addCertificate(_ certificate: Data, label: String) throws { throw LinkKeychainFailure.status(errSecInteractionNotAllowed) }
+}
+private final class MemoryRecords: LinkIdentityRecordStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: LinkIdentityRecord?
+    init(_ record: LinkIdentityRecord?) { stored = record }
+    var record: LinkIdentityRecord? { lock.lock(); defer { lock.unlock() }; return stored }
+    func load() throws -> LinkIdentityRecord? { record }
+    func save(_ record: LinkIdentityRecord) throws { lock.lock(); stored = record; lock.unlock() }
+}
+private struct Credentials: LinkCredentialSource, @unchecked Sendable {
+    var identity: SecIdentity?
+    func identity(label: String) throws -> SecIdentity? { identity }
+}
+/// An interval a test runs by hand, on the listener's own queue.
+private final class ManualTicker: LinkTicker, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tick: (@Sendable () -> Void)?
+    private var queue: DispatchQueue?
+    func start(every seconds: TimeInterval, on queue: DispatchQueue, _ tick: @escaping @Sendable () -> Void) {
+        lock.lock(); self.queue = queue; self.tick = tick; lock.unlock()
+    }
+    func cancel() { lock.lock(); tick = nil; lock.unlock() }
+    func fire() {
+        lock.lock(); let tick = self.tick, queue = self.queue; lock.unlock()
+        if let tick, let queue { queue.sync(execute: tick) }
+    }
+}
+private struct IdleStudio: StudioObserving {
+    func observe() async -> StudioState {
+        StudioState(status: .idle, jobLabels: [], ageSeconds: 1, lastKnownJobCount: 0, availableCapacity: 2, degraded: nil)
+    }
+}
+/// A pause that never ends by itself, so a host here reads and writes only when a test asks it to.
+private actor Gate {
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async { await withCheckedContinuation { waiters.append($0) } }
+    func release() { let all = waiters; waiters = []; all.forEach { $0.resume() } }
+}
+private struct Accepting: PeerValidating { func validate(_ peer: PeerCredentials) -> PeerDecision { .accepted } }
+/// What the stand-in said, as a Worker's screen would show it.
+private final class Announcements: @unchecked Sendable {
+    private let lock = NSLock()
+    private var lines: [Data] = []
+    func add(_ line: Data) { lock.lock(); lines.append(line); lock.unlock() }
+    var all: [Data] { lock.lock(); defer { lock.unlock() }; return lines }
+}
+private struct Refused: Decodable { let error: String }
+
+@available(macOS 15.0, *)
+private func bundled(_ name: String) throws -> SecIdentity {
+    let url = try #require(Bundle(for: BundleAnchor.self).url(forResource: "link-test-" + name, withExtension: "p12"))
+    var items: CFArray?
+    let options = [kSecImportExportPassphrase as String: "fixture-only", kSecImportToMemoryOnly as String: true] as CFDictionary
+    #expect(SecPKCS12Import(try Data(contentsOf: url) as CFData, options, &items) == errSecSuccess)
+    let value = try #require((items as? [[String: Any]])?.first?[kSecImportItemIdentity as String])
+    #expect(CFGetTypeID(value as CFTypeRef) == SecIdentityGetTypeID())
+    return value as! SecIdentity
+}
+
+/// One controller identity, one Worker key, and a scratch folder for the records and state files.
+@MainActor private struct Rig {
+    let clock = SteppedClock(start)
+    let mono = SteppedMonotonicClock()
+    let ticker = ManualTicker()
+    let gate = Gate()
+    let records = MemoryRecords(LinkIdentityRecord(installationID: UUID(uuidString: "C0000001-0000-4000-8000-000000000001")!,
+                                                   instanceID: UUID(uuidString: "C0000001-0000-4000-8000-000000000002")!, startCounter: 4))
+    let certificate: Data
+    let controller: SecIdentity, worker: SecIdentity
+    let directory: URL
+    var store: URL { directory.appendingPathComponent("pairing-records.json") }
+    var state: URL { directory.appendingPathComponent("link-state.json") }
+    var manager: LinkIdentityManager { LinkIdentityManager(keychain: StoredCertificate(certificate), records: records) }
+
+    /// nil where the system cannot import an identity into memory only (before macOS 15).
+    static func make() throws -> Rig? {
+        guard #available(macOS 15.0, *) else { return nil }
+        let controller = try bundled("controller")
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s23-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return Rig(certificate: try der(controller), controller: controller, worker: try bundled("worker"), directory: directory)
+    }
+    func remove() { try? FileManager.default.removeItem(at: directory) }
+    /// The live composition, on loopback. Its records are the scratch file unless a manager or store says otherwise.
+    func link(port: UInt16 = 0, manager: LinkIdentityManager? = nil, credentials: Credentials? = nil) -> LiveLink {
+        LiveLink(manager: manager ?? self.manager, credentials: credentials ?? Credentials(identity: controller), store: FilePairingStore(url: store),
+                 clock: clock, monotonic: mono, port: port, bind: .loopback, ticker: ticker)
+    }
+    func host(_ link: LiveLink?, file: URL? = nil) -> ControlServiceHost {
+        let gate = self.gate
+        return ControlServiceHost(observer: IdleStudio(), pause: { await gate.wait() }, link: link, linkPause: { await gate.wait() },
+                                  linkFile: file.map { LinkStateFile(url: $0) }, linkClock: clock)
+    }
+    /// The owner's command, as its own process runs it: a second endpoint on the same records file.
+    func approve(_ name: String, code: String) -> PairingCommandReport {
+        PairingCommand.run(.approve(worker: name, code: code), store: FilePairingStore(url: store), clock: clock).report
+    }
+    func request(_ port: UInt16, _ who: WorkerIntroduction.Worker = caller()) async throws -> LinkStandIn.Proposal {
+        try await LinkStandIn.request(worker: who, port: port, credential: worker, clock: clock)
+    }
+    /// Both lanes, `control` first, as a Worker opens them.
+    func lanes(_ port: UInt16, _ who: WorkerIntroduction.Worker = caller()) async throws -> (control: LinkStandIn.Lane, bulk: LinkStandIn.Lane) {
+        let control = try await LinkStandIn.Lane.open(LinkWire.control, worker: who, port: port, credential: worker, clock: clock)
+        return (control, try await LinkStandIn.Lane.open(LinkWire.bulk, worker: who, port: port, credential: worker, clock: clock))
+    }
+}
+
+/// What another queue does shows a moment later. Real time, because the lanes are real connections.
+@MainActor private func eventually(_ what: String, within seconds: TimeInterval = 10, _ condition: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+    #expect(condition(), Comment(rawValue: what))
+}
+
+/// A link as a file might say it was: listening, one linked Worker with its reasons, one open request.
+private func written(port: Int = 4433) -> LinkSnapshot {
+    let card = WorkerCardRow(host: "a0000001", state: "setupBlocked", acceptsNewWork: false, blockers: ["leaseUnavailable", "requirementsUnknown"],
+                             lease: nil, requirementsMismatched: false, lastKnownState: nil, ageSeconds: 2, power: "external",
+                             places: [.init(pool: "simulator", count: 1)],
+                             capabilities: .init(architecture: "arm64", operatingSystem: "27.2 (24C101)", xcode: "27.2 (18C99)"),
+                             link: "linked", requirementsSent: false)
+    var pairing = PairingContent(records: [], events: [PairingEvent(host: "a0000002", outcome: "pending", operation: nil, messageKey: "pairing.reject.pendingApproval")],
+                                 now: start)
+    pairing.workers = [PairingContent.Row(host: "a0000001", state: "approved", hasCredentialReference: false, fingerprint: "0123456789ab"),
+                       PairingContent.Row(host: "a0000002", state: "pending", hasCredentialReference: false, fingerprint: "ba9876543210",
+                                          codeLapsesInSeconds: 100, codeAttemptsLeft: 3)]
+    let identity = LinkIdentityContent(.ready(LinkIdentity(fingerprint: try! PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32)),
+                                                           machine: MachineIdentity(installationID: UUID(uuidString: "C0000001-0000-4000-8000-000000000001")!),
+                                                           instanceID: UUID(uuidString: "C0000001-0000-4000-8000-000000000002")!, startCounter: 12,
+                                                           certificate: Data())))
+    return LinkSnapshot(state: "listening", port: port, startCounter: 12, error: nil, identity: identity, pairing: pairing,
+                        workers: WorkerContent(workers: [card], capacity: CapacityGrouping(studioPlaces: nil, rows: [card])))
+}
+private func connected(_ link: LinkSnapshot? = nil, draining: Bool = false) -> ConnectionState {
+    .connected(ServiceSnapshot(epoch: UUID(), revision: 3, admission: draining ? .draining : .open, clients: 1, work: [],
+                               studio: StudioWire(StudioState(status: .idle, jobLabels: [], ageSeconds: 2, lastKnownJobCount: 0, availableCapacity: 2, degraded: nil)),
+                               link: link))
+}
+
+/// Runs a launcher script to its end and returns what it printed and how it exited.
+private func run(_ script: URL, _ arguments: [String], environment: [String: String] = [:]) throws -> (status: Int32, output: String) {
+    let process = Process(), pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = [script.path] + arguments
+    process.environment = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+    process.standardOutput = pipe; process.standardError = pipe; process.standardInput = FileHandle.nullDevice
+    try process.run()
+    let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    return (process.terminationStatus, output)
+}
+private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
+
+// MARK: - Tests
+
+@Suite(.serialized) @MainActor struct LinkCompositionTests {
+    // MARK: The snapshot
+
+    @Test func aRequestAnApprovalFromAnotherStoreAndAReportEachEnterTheSnapshotAndRaiseItsRevision() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let live = rig.link()
+        let host = rig.host(live)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        // A client that attached before anything happened.
+        let attached = try await host.attach()
+        let first = try #require(attached.snapshot.link)
+        #expect(first.state == "listening" && first.port == Int(started.port) && first.startCounter == 5 && first.error == nil)
+        #expect(first.identity.isReady && first.identity.startCounter == 5 && first.pairing.workers.isEmpty && first.workers.workers.isEmpty)
+        // Nothing changed, so the same client reads the same revision again.
+        let unchanged = try await host.snapshot(attached.client)
+        #expect(unchanged.revision == attached.snapshot.revision && unchanged.link == first)
+
+        // A Worker asks to pair: a pending row, with no code to copy, and no card yet.
+        let proposal = try await rig.request(started.port)
+        let pending = try await host.snapshot(attached.client)
+        #expect(pending.revision > attached.snapshot.revision)
+        let row = try #require(pending.link?.pairing.workers.first)
+        #expect(row.host == "a0000001" && row.state == "pending" && row.code == nil && row.codeLapsesInSeconds == 120 && row.codeAttemptsLeft == 3)
+        #expect(pending.link?.workers.workers.isEmpty == true)
+        // The lanes are refused until the owner types the code.
+        let early = try? await rig.lanes(started.port)
+        #expect(early == nil)
+
+        // The owner's command runs in another process: a second endpoint over the same file. The
+        // running listener is not told and not restarted.
+        let report = rig.approve("a0000001", code: proposal.code)
+        #expect(report.succeeded && report.outcome == "approved")
+        let paired = try await host.snapshot(attached.client)
+        #expect(paired.revision > pending.revision)
+        #expect(paired.link?.pairing.workers.map(\.state) == ["approved"])
+        let idle = try #require(paired.link?.workers.workers.first)
+        #expect(idle.host == "a0000001" && idle.link == "notConnected" && idle.state == "unknown" && !idle.acceptsNewWork && idle.requirementsSent == false)
+        #expect(idle.ageSeconds == nil && idle.blockers.isEmpty && idle.capabilities == nil)
+
+        // The approval took effect in the listener that was already running: both lanes are answered now.
+        let lanes = try await rig.lanes(started.port)
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: false)))
+        await eventually("report") { live.snapshot().workers.workers.first?.power == "battery" }
+        let linked = try await host.snapshot(attached.client)
+        #expect(linked.revision > paired.revision)
+        let card = try #require(linked.link?.workers.workers.first)
+        #expect(card.state == "setupBlocked" && card.link == "linked" && !card.acceptsNewWork && card.requirementsSent == false)
+        #expect(card.blockers == ["externalPowerRequired", "leaseUnavailable", "requirementsUnknown"])
+        #expect(card.capabilities == .init(architecture: "arm64", operatingSystem: "27.2 (24C101)", xcode: "27.2 (18C99)"))
+        #expect(linked.link?.workers.capacity.workerPlaces == 1 && linked.link?.workers.workers.count == 1)
+
+        // The card the window draws from that snapshot: the Studio row, the Worker beside it, and the quit note.
+        let content = CardContent.service(.connected(linked))
+        #expect(content.link == LinkPanelContent(link: try #require(linked.link)) && content.statusKey == "Idle")
+        #expect(content.serviceNotes == ["link.live.quit.note"])
+        #expect(try NativeCapture.png(content) != NativeCapture.png(CardContent.service(connected())))
+        lanes.control.close(); lanes.bulk.close()
+    }
+
+    @Test func aServiceWithoutALinkCarriesNoneAndCountsNoRevisionForIt() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let host = rig.host(nil, file: rig.state)
+        let attached = try await host.attach()
+        #expect(attached.snapshot.link == nil && attached.snapshot.revision == 1)
+        await host.publishLink()
+        let again = try await host.snapshot(attached.client)
+        #expect(again.revision == 1 && !FileManager.default.fileExists(atPath: rig.state.path))
+        let content = CardContent.service(.connected(again))
+        #expect(content.link == nil && content.serviceNotes == ["service.quit.note"])
+        await host.stopObserving()
+    }
+
+    @Test func theWireRoundTripsTheLinkAndStillReadsASnapshotWithoutOne() async throws {
+        let with = ServiceSnapshot(epoch: UUID(), revision: 9, admission: .open, clients: 2, work: [], studio: .notObserved, link: written())
+        let coded = try JSONEncoder().encode(with)
+        #expect(try JSONDecoder().decode(ServiceSnapshot.self, from: coded) == with)
+        // What a service built before this slice sends: every field but the link.
+        var older = try #require(JSONSerialization.jsonObject(with: coded) as? [String: Any])
+        older["link"] = nil
+        let decoded = try JSONDecoder().decode(ServiceSnapshot.self, from: JSONSerialization.data(withJSONObject: older))
+        #expect(decoded.link == nil && decoded.revision == 9 && decoded.epoch == with.epoch && decoded.clients == 2)
+        let attachment = ServiceAttachment(client: UUID(), snapshot: with)
+        #expect(try JSONDecoder().decode(ServiceAttachment.self, from: JSONEncoder().encode(attachment)) == attachment)
+
+        // And through the real connection: the client reads the link the service holds.
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let live = rig.link()
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        let gate = rig.gate
+        let service = try await ServiceMain.run(lockDirectory: rig.directory, observer: IdleStudio(), validator: Accepting(), requirement: nil,
+                                                listener: .anonymous(), pause: { await gate.wait() }, link: live)
+        let client = XPCEndpoint(endpoint: service.listener.endpoint)
+        let attached = try await client.attach()
+        #expect(attached.snapshot.link == live.snapshot() && attached.snapshot.link?.port == Int(started.port))
+        _ = try await rig.request(started.port)
+        let next = try await client.snapshot(attached.client)
+        #expect(next.link?.pairing.workers.map(\.state) == ["pending"] && next.revision > attached.snapshot.revision)
+        client.close()
+        await service.stop()
+    }
+
+    // MARK: The state file
+
+    @Test func theStateFileEqualsTheSnapshotsLinkHoldsPublicValuesOnlyAndIsAbsentWithoutOne() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let live = rig.link()
+        let host = rig.host(live, file: rig.state)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        let proposal = try await rig.request(started.port)
+        let attached = try await host.attach()
+        await host.publishLink()
+        let file = LinkStateFile(url: rig.state)
+        let export = try file.read()
+        let snapshot = try await host.snapshot(attached.client)
+        #expect(export.link == snapshot.link && export.revision == snapshot.revision && export.epoch == host.epoch)
+        // The Studio row of the same reading sits beside the link, so the file is the whole overview.
+        #expect(export.studio == snapshot.studio && export.studio.status == "idle" && export.studio.availableCapacity == 2)
+        #expect(export.version == 1 && export.writtenAt == start && export.processID == getpid())
+        #expect(export.link.state == "listening" && export.link.pairing.workers.map(\.state) == ["pending"])
+        // Public values only: not the request's code, not a path, not a key or a credential.
+        let text = String(decoding: try Data(contentsOf: rig.state), as: UTF8.self)
+        let stored = String(decoding: try Data(contentsOf: rig.store), as: UTF8.self)
+        #expect(stored.contains(proposal.code) && !text.contains(proposal.code) && !text.contains("\"code\""))
+        #expect(!text.contains(rig.directory.path) && !text.contains(NSHomeDirectory()) && !text.contains("PRIVATE") && !text.contains("credential\""))
+        // It is written again at every reading, so its age says whether the service is still there.
+        rig.clock.set(start.addingTimeInterval(3))
+        await host.publishLink()
+        let later = try file.read()
+        #expect(later.writtenAt == start.addingTimeInterval(3) && later.revision > export.revision)
+        #expect(later.link.pairing.workers.first?.codeLapsesInSeconds == 117)
+        #expect(await host.linkFileWritten == true)
+        await host.stopObserving()
+
+        // Without a state file nothing is written, and a file that cannot be written is noticed, not fatal.
+        let quiet = rig.host(live)
+        _ = try await quiet.attach()
+        await quiet.publishLink()
+        #expect(await quiet.linkFileWritten == nil)
+        let nowhere = rig.directory.appendingPathComponent("missing/link-state.json")
+        let failing = rig.host(live, file: nowhere)
+        _ = try await failing.attach()
+        await failing.publishLink()
+        #expect(await failing.linkFileWritten == false && !FileManager.default.fileExists(atPath: nowhere.path))
+        await quiet.stopObserving(); await failing.stopObserving()
+
+        // A file that is not one whole reading, or is another version's, is unreadable: never an empty link.
+        try Data("{".utf8).write(to: rig.state)
+        #expect(throws: LinkStateFailure.unreadable) { try file.read() }
+        #expect(throws: LinkStateFailure.unreadable) { try LinkStateFile(url: nowhere).read() }
+        var other = export; other.version = 2
+        #expect(file.write(other))
+        #expect(throws: LinkStateFailure.version) { try file.read() }
+    }
+
+    @Test func aCaptureOfAnOldStateFileReadsStaleAndNeverLive() async throws {
+        let export = LinkExport(writtenAt: start, processID: 4242, epoch: UUID(), revision: 7, studio: .notObserved, link: written())
+        // Three seconds old: as written, with the open request's time brought up to date.
+        let fresh = export.presented(at: start.addingTimeInterval(3.9))
+        #expect(!fresh.stale && fresh.exportAgeSeconds == 3 && fresh.link.state == "listening")
+        #expect(fresh.link.workers.workers.first?.link == "linked" && fresh.link.workers.workers.first?.state == "setupBlocked")
+        #expect(fresh.link.pairing.workers.last?.codeLapsesInSeconds == 97 && fresh.link.pairing.workers.last?.codeAttemptsLeft == 3)
+        #expect(fresh.link.pairing.workers.first == export.link.pairing.workers.first)
+        // Ten seconds old: Control rewrites the file every second, so this one was left behind.
+        let old = export.presented(at: start.addingTimeInterval(10))
+        #expect(old.stale && old.exportAgeSeconds == 10 && old.link.state == "stale" && old.link.port == 4433)
+        let card = try #require(old.link.workers.workers.first)
+        #expect(card.state == "unavailable" && card.lastKnownState == "setupBlocked" && card.link == "stale" && !card.acceptsNewWork && card.ageSeconds == 12)
+        #expect(card.blockers == ["leaseUnavailable", "requirementsUnknown"] && card.power == "external" && card.capabilities != nil)
+        // No request is said to be open: no time left and no attempts to use.
+        #expect(old.link.pairing.workers.last == PairingContent.Row(host: "a0000002", state: "pending", hasCredentialReference: false, fingerprint: "ba9876543210"))
+        #expect(export.presented(at: start.addingTimeInterval(500)).link.pairing.workers.last?.state == "lapsed")
+        #expect(export.presented(at: start.addingTimeInterval(500)).link.workers.workers.first?.ageSeconds == 502)
+        // A request whose time ran out since a fresh file was written reads lapsed, not open.
+        var closing = export; closing.link.pairing.workers[1].codeLapsesInSeconds = 4
+        #expect(closing.presented(at: start.addingTimeInterval(5)).link.pairing.workers.last?.state == "lapsed")
+        #expect(!closing.presented(at: start.addingTimeInterval(5)).stale)
+        // A file from the future is not fresher than an old one.
+        let ahead = export.presented(at: start.addingTimeInterval(-60))
+        #expect(ahead.stale && ahead.exportAgeSeconds == 0 && ahead.link.state == "stale")
+        #expect(!export.presented(at: start.addingTimeInterval(-1)).stale)
+
+        // What is drawn: the stale line with the file's age, the card as last known, nothing green.
+        #expect(LinkPanel.listenerKey(old.link) == "link.export.stale" && LinkPanel.listenerKey(fresh.link) == "link.live.listening")
+        #expect(LinkPanel.listener(old.link).contains("old") && LinkPanel.listener(old.link).contains("4433"))
+        #expect(LinkPanel.age(10) == "Link state written 10 s ago")
+        #expect(WorkerCard(row: card, language: "en").linkKey == "worker.link.stale")
+        #expect(WorkerCard(row: card, language: "en").accessibilityText.contains("Link not confirmed"))
+        let studio = connected()
+        let drawn = CardContent.linkState(old, studio: studio)
+        #expect(drawn.link == old && drawn.headerKey == "link.export.header" && drawn.statusKey == "Idle" && drawn.serviceNotes == ["link.live.quit.note"])
+        #expect(try NativeCapture.png(drawn) != NativeCapture.png(CardContent.linkState(fresh, studio: studio)))
+
+        // The second process's capture writes exactly that card, or the panel's own JSON.
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s23-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let picture = root.appendingPathComponent("link.png"), json = root.appendingPathComponent("link.json")
+        try NativeCapture.write(try PreviewOptions.parse(["--link-state", "/state.json", "--capture", picture.path]), link: old, studio: studio)
+        #expect(try Data(contentsOf: picture) == NativeCapture.png(drawn))
+        try NativeCapture.write(try PreviewOptions.parse(["--link-state", "/state.json", "--capture", json.path, "--capture-format", "inspector-json"]),
+                                link: old, studio: studio)
+        #expect(try JSONDecoder().decode(LinkPanelContent.self, from: Data(contentsOf: json)) == old)
+        try NativeCapture.write(try PreviewOptions.parse(["--link", "live"]), link: old, studio: studio) // no capture asked for, nothing written
+    }
+
+    // MARK: Setup states
+
+    @Test func noIdentityIsASetupStateWithNoOpenPortAndAPortInUseIsACardState() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        // Before anything was tried the link says so.
+        #expect(rig.link().snapshot().state == "starting" && LinkPanel.listenerKey(rig.link().snapshot()) == "link.live.starting")
+
+        // No identity: nothing is opened and no start is counted.
+        let empty = MemoryRecords(nil)
+        let none = rig.link(manager: LinkIdentityManager(keychain: StoredCertificate(nil), records: empty))
+        #expect(await none.start() == nil)
+        let setup = none.snapshot()
+        #expect(setup.state == "setup" && setup.error == "identityNotReady" && setup.startCounter == nil && setup.port == 0)
+        #expect(!setup.identity.isReady && setup.identity.state == "notCreated" && empty.record == nil)
+        #expect(LinkPanel.listenerKey(setup) == "link.live.setup" && LinkPanel.errorKey(setup) == "link.error.identityNotReady")
+        #expect(try NativeCapture.png(CardContent.service(connected(setup))).count > 10_000)
+
+        // The key withheld: the same, by its own name.
+        let withheld = rig.link(credentials: Credentials(identity: nil))
+        #expect(await withheld.start() == nil)
+        #expect(withheld.snapshot().error == "credentialUnavailable" && rig.records.record?.startCounter == 4)
+
+        // A port already in use: a state the card names with the port, never a crash.
+        let holder = rig.link()
+        let started = try #require(await holder.start())
+        defer { holder.stop() }
+        #expect(await holder.start()?.port == started.port && rig.records.record?.startCounter == 5) // a second call opens nothing more
+        let second = rig.link(port: started.port)
+        #expect(await second.start() == nil)
+        let busy = second.snapshot()
+        #expect(busy.state == "setup" && busy.error == "notListening" && busy.port == Int(started.port) && busy.identity.isReady)
+        #expect(LinkPanel.listenerKey(busy) == "link.live.error.notListening" && LinkPanel.errorKey(busy) == nil)
+        #expect(LinkPanel.listener(busy).contains(String(started.port)) && LinkPanel.listener(busy).contains("could not be opened"))
+        #expect(try NativeCapture.png(CardContent.service(connected(busy))) != NativeCapture.png(CardContent.service(connected(setup))))
+        // The first listener is untouched by the second's failure, and still answers.
+        #expect(holder.snapshot().state == "listening")
+        _ = try await rig.request(started.port)
+
+        // Stopped is said too.
+        second.stop()
+        #expect(second.snapshot().state == "stopped" && second.snapshot().error == nil && LinkPanel.listenerKey(second.snapshot()) == "link.live.stopped")
+    }
+
+    @Test func afterARestartAStoredPairingReadsNotConnectedUntilTheWorkerDialsAgain() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        // The first life: paired with the typed code, linked and heard.
+        let first = rig.link()
+        var started = try #require(await first.start())
+        let proposal = try await rig.request(started.port)
+        #expect(rig.approve("A0000001", code: proposal.code).succeeded)
+        var lanes = try await rig.lanes(started.port)
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true)))
+        await eventually("linked") { first.snapshot().workers.workers.first?.link == "linked" && first.snapshot().workers.workers.first?.power == "external" }
+        // Control quits: the lanes close and that life's card says the link is lost, keeping its report.
+        first.stop()
+        await eventually("lost") { first.snapshot().workers.workers.first?.link == "lost" }
+        #expect(first.snapshot().workers.workers.first?.state == "setupBlocked" && first.snapshot().state == "stopped")
+        lanes.control.close(); lanes.bulk.close()
+
+        // The next life reads the same records file. The pairing is still there; nothing is linked.
+        let second = rig.link()
+        started = try #require(await second.start())
+        defer { second.stop() }
+        let after = second.snapshot()
+        #expect(after.startCounter == 6 && after.pairing.workers.map(\.state) == ["approved"])
+        let card = try #require(after.workers.workers.first)
+        #expect(after.workers.workers.count == 1 && card.host == "a0000001" && card.link == "notConnected" && card.state == "unknown")
+        #expect(card.ageSeconds == nil && card.blockers.isEmpty && card.power == "unknown" && !card.acceptsNewWork)
+        #expect(WorkerCard(row: card, language: "en").linkKey == "worker.link.notConnected")
+        #expect(WorkerCard(row: card, language: "en").reasons == ["readiness.noreport"])
+        // The Worker dials again with its pinned key: linked without being approved a second time.
+        lanes = try await rig.lanes(started.port)
+        await eventually("linked again") { second.snapshot().workers.workers.first?.link == "linked" }
+        #expect(second.snapshot().workers.workers.first?.state == "unknown")
+        lanes.control.close(); lanes.bulk.close()
+    }
+
+    // MARK: The stand-in
+
+    @Test func theStandInIsLinkedOnlyAfterItsOwnCodeIsTypedAndLinksAgainAfterALostLink() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let live = rig.link()
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        let said = Announcements()
+        let pace = LiveStandIn.Pace(retry: .milliseconds(40), report: .milliseconds(40), attempts: 2_000)
+        let credential = started.credential, pin = started.fingerprint, clock = rig.clock
+        let standIn = Task.detached {
+            await LiveStandIn.run(port: started.port, credential: credential, pin: pin, clock: clock, pace: pace) { said.add($0) }
+        }
+        defer { standIn.cancel() }
+        // What a Worker's screen would show: its name and the code it worked out itself.
+        await eventually("announced") { !said.all.isEmpty }
+        let shown = try JSONDecoder().decode(LinkReplay.Report.self, from: try #require(said.all.first))
+        #expect(shown.worker == "5a1d0c0e" && shown.code.count == 8 && shown.port == Int(started.port) && shown.startCounter == 5)
+        // Asked and refused, again and again: a pending row and no card.
+        await eventually("refused") { live.snapshot().pairing.events.contains { $0.outcome == "pending" } }
+        #expect(live.snapshot().pairing.workers.map(\.state) == ["pending"] && live.snapshot().workers.workers.isEmpty)
+        // A wrong code from the owner's command approves nothing.
+        #expect(rig.approve("5a1d0c0e", code: shown.code == "00000000" ? "11111111" : "00000000").outcome == "codeMismatch")
+        #expect(live.snapshot().workers.workers.isEmpty)
+        // The code the stand-in showed, typed in the other process's store: the running link takes it.
+        #expect(rig.approve("5a1d0c0e", code: shown.code).succeeded)
+        await eventually("linked") { live.snapshot().workers.workers.first?.link == "linked" && live.snapshot().workers.workers.first?.power == "external" }
+        let card = try #require(live.snapshot().workers.workers.first)
+        #expect(card.host == "5a1d0c0e" && card.state == "setupBlocked" && card.blockers == ["leaseUnavailable", "requirementsUnknown"] && !card.acceptsNewWork)
+        #expect(said.all.count == 1)
+
+        // The link is let go as a silent one would be. The stand-in dials again, as a Worker does.
+        let accepted = { live.snapshot().pairing.events.filter { $0.outcome == "accepted" }.count }
+        var seconds = 100.0
+        for _ in 0..<40 where !live.snapshot().pairing.events.contains(where: { $0.outcome == "link.silent" }) {
+            seconds += 100
+            rig.mono.set(seconds: seconds)
+            rig.ticker.fire()
+        }
+        #expect(live.snapshot().pairing.events.contains { $0.outcome == "link.silent" })
+        let before = accepted()
+        await eventually("linked again") { live.snapshot().workers.workers.first?.link == "linked" && accepted() > before }
+        #expect(live.snapshot().workers.workers.first?.state != "unknown")
+    }
+
+    @Test func aStandInNobodyApprovesGivesUpAndOneWithNoListenerSaysSo() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let live = rig.link()
+        let started = try #require(await live.start())
+        let said = Announcements()
+        await LiveStandIn.run(port: started.port, credential: started.credential, pin: started.fingerprint, clock: rig.clock,
+                              pace: .init(retry: .milliseconds(10), report: .milliseconds(10), attempts: 3)) { said.add($0) }
+        #expect(said.all.count == 2)
+        #expect(try JSONDecoder().decode(Refused.self, from: try #require(said.all.last)).error == "standIn.notLinked")
+        #expect(live.snapshot().pairing.workers.map(\.state) == ["pending"] && live.snapshot().workers.workers.isEmpty)
+        // Nothing listening: the request is unanswered and that is all it says.
+        live.stop()
+        var answered = true
+        for _ in 0..<200 where answered {
+            answered = (try? await rig.request(started.port)) != nil
+            if answered { try await Task.sleep(for: .milliseconds(20)) }
+        }
+        #expect(!answered)
+        let silent = Announcements()
+        await LiveStandIn.run(port: started.port, credential: started.credential, pin: started.fingerprint, clock: rig.clock) { silent.add($0) }
+        #expect(silent.all.count == 1)
+        #expect(try JSONDecoder().decode(Refused.self, from: try #require(silent.all.first)).error == "standIn")
+        #expect(LiveStandIn.Pace() == .init(retry: .seconds(3), report: .seconds(5), attempts: 60))
+    }
+
+    // MARK: The bind
+
+    @Test func onlyTheLiveBindNamesNoLocalAddressAndItIsStillTLSOnly() throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let local = try #require(sec_identity_create(rig.controller))
+        let tls = LinkListener.tls(local: local, queue: .main) { _ in false }
+        // Every replay and every test: this Mac's loopback address, whatever the port.
+        #expect(LinkListener.parameters(tls: tls, port: 4433).requiredLocalEndpoint == .hostPort(host: .ipv4(.loopback), port: 4433))
+        #expect(LinkListener.parameters(tls: tls, port: 4433, bind: .loopback).requiredLocalEndpoint == .hostPort(host: .ipv4(.loopback), port: 4433))
+        // The live link: no local address is named, so every address of this Mac answers on the port.
+        let network = LinkListener.parameters(tls: tls, port: 4433, bind: .network)
+        #expect(network.requiredLocalEndpoint == nil)
+        #expect(network.defaultProtocolStack.applicationProtocols.first is NWProtocolTLS.Options && network.defaultProtocolStack.applicationProtocols.count == 1)
+        // Built, never started: no test opens a port another Mac could reach.
+        let reachable = try #require(LinkListener.listener(tls: tls, port: 0, bind: .network))
+        #expect(reachable.parameters.requiredLocalEndpoint == nil && reachable.state == .setup)
+        reachable.cancel()
+        let loopback = try #require(LinkListener.listener(tls: tls, port: 0, bind: .loopback))
+        #expect(loopback.parameters.requiredLocalEndpoint == .hostPort(host: .ipv4(.loopback), port: .any))
+        loopback.cancel()
+        #expect(LiveLink.defaultPort == 4433)
+    }
+
+    // MARK: Launch arguments
+
+    @Test func launchArgumentsKeepTheLiveLinkApartFromEveryStagedSource() throws {
+        let plain = try PreviewOptions.parse(["--link", "live"])
+        #expect(plain.linkLive && plain.linkPort == nil && plain.linkState == nil && !plain.linkStandIn && plain.pairingStore == nil && plain.observe == nil)
+        let full = try PreviewOptions.parse(["--link", "live", "--link-port", "4433", "--link-state", "/scratch/link-state.json",
+                                             "--pairing-store", "/scratch/pairing.json", "--link-standin", "loopback", "--observe-snapshot", "/s.json"])
+        #expect(full.linkLive && full.linkPort == 4433 && full.linkState?.path == "/scratch/link-state.json" && full.linkStandIn)
+        #expect(full.pairingStore?.path == "/scratch/pairing.json" && full.observe?.snapshot?.path == "/s.json")
+        // The records file of the live link sits beside this Mac's identity record, under one fixed name.
+        #expect(LiveLink.records.lastPathComponent == "pairing-records.json")
+        #expect(LiveLink.records.deletingLastPathComponent() == FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent())
+        let real = LiveLink.records.path
+        for arguments in [["--link", "dead"], ["--link", "live", "--fixture", "active"], ["--link", "live", "--service", "live"],
+                          ["--link", "live", "--capture", "/out.png"], ["--link", "live", "--capture-format", "inspector-json"],
+                          ["--link", "live", "--link-replay", "loopback"], ["--link", "live", "--link-identity", "status"],
+                          ["--link", "live", "--pairing-replay", "/p.json"], ["--link", "live", "--readiness-replay", "/r.json"],
+                          ["--link-port", "4433"], ["--link", "live", "--link-port", "0"], ["--link", "live", "--link-port", "70000"],
+                          ["--link", "live", "--link-port", "ssh"], ["--link-standin", "loopback"],
+                          // The stand-in is approved like a Worker, so it needs a records file of its own and never the real one.
+                          ["--link", "live", "--link-standin", "loopback"], ["--link", "live", "--link-standin", "loopback", "--pairing-store", real],
+                          ["--link", "live", "--link-standin", "lan", "--pairing-store", "/scratch/pairing.json"],
+                          ["--link", "live", "--link-state", "relative.json"], ["--link", "live", "--link-state", "/a/../b.json"],
+                          // A state file alone is one to render: it needs somewhere to render to, and nothing staged beside it.
+                          ["--link-state", "/scratch/link-state.json"], ["--link-state", "/scratch/link-state.json", "--capture", "/o.png", "--fixture", "idle"],
+                          ["--link-state", "/scratch/link-state.json", "--capture", "/o.png", "--pairing-store", "/scratch/pairing.json"],
+                          ["--link-state", "/scratch/link-state.json", "--capture", "/o.png", "--link-replay", "loopback"]] {
+            #expect(throws: (any Error).self, Comment(rawValue: arguments.joined(separator: " "))) { try PreviewOptions.parse(arguments) }
+        }
+        // The owner's command is its own process: it never rides on the link's.
+        for arguments in [["--link", "live", "--pairing", "approve", "a0000001", "--code", "AB12CD34", "--pairing-store", "/scratch/pairing.json"],
+                          ["--link-state", "/s.json", "--capture", "/o.png", "--pairing", "revoke", "a0000001", "--pairing-store", "/scratch/pairing.json"]] {
+            #expect(throws: PreviewError.invalidPairingCommand, Comment(rawValue: arguments.joined(separator: " "))) { try PreviewOptions.parse(arguments) }
+        }
+        let reader = try PreviewOptions.parse(["--link-state", "/scratch/link-state.json", "--capture", "/o.png"])
+        #expect(!reader.linkLive && reader.linkState?.path == "/scratch/link-state.json" && reader.captureFormat == .png)
+        let exported = try PreviewOptions.parse(["--link-state", "/scratch/link-state.json", "--capture", "/o.json", "--capture-format", "inspector-json",
+                                                 "--observe-snapshot", "/s.json"])
+        #expect(exported.captureFormat == .inspectorJSON && exported.observe?.snapshot?.path == "/s.json" && !exported.linkLive)
+        // Without the flag there is no link in the launch, so no host is given one and no file is named.
+        #expect(try !PreviewOptions.parse(["--observe", "live"]).linkLive)
+        #expect(try PreviewOptions.parse(["--observe", "live"]).linkState == nil)
+    }
+
+    // MARK: The launcher
+
+    @Test func runLinkLeavesItsProcessRunningHoldsNoGateOrLeaseAndStopsOnlyThatProcess() async throws {
+        let script = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("scripts/run-link.sh")
+        try #require(FileManager.default.isExecutableFile(atPath: script.path))
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s23-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // A stand-in for the built app: it says what it was given, writes a first reading naming itself and stays up.
+        let app = root.appendingPathComponent("stub-app")
+        try Data("""
+        #!/bin/bash
+        echo "$@"
+        [[ "$1" == --pairing ]] && exit 1
+        state=""
+        while [[ $# -gt 0 ]]; do [[ "$1" == --link-state ]] && state="$2"; shift; done
+        printf '{\\n  "link" : {\\n    "port" : 45999,\\n    "state" : "listening"\\n  },\\n  "processID" : %d\\n}\\n' "$$" > "$state"
+        while :; do sleep 1; done
+
+        """.utf8).write(to: app)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: app.path)
+        let state = root.appendingPathComponent("out/link-state.json").path, store = root.appendingPathComponent("records/pairing.json").path
+        let environment = ["SIGNALBOX_LINK_APP": app.path]
+
+        let launched = try run(script, ["--built", "--link-state", state, "--link-port", "45999", "--pairing-store", store], environment: environment)
+        #expect(launched.status == 0, Comment(rawValue: launched.output))
+        let line = try #require(launched.output.split(separator: "\n").first { $0.hasPrefix("run-link: process ") })
+        let pid = try #require(Int32(line.dropFirst("run-link: process ".count)))
+        defer { kill(pid, SIGKILL) }
+        // The launcher has returned and its process is still up, as nobody's child: nothing holds it open.
+        #expect(alive(pid) && pid != getpid())
+        let ps = Process(), pipe = Pipe()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps"); ps.arguments = ["-o", "ppid=", "-p", String(pid)]; ps.standardOutput = pipe
+        try ps.run(); ps.waitUntilExit()
+        #expect(String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) == "1")
+        // It printed the process, the state file, the log, the records file and how to stop it.
+        for expected in ["run-link: state " + state, "run-link: log " + state + ".log", "run-link: pairing store " + store,
+                         "run-link: link listening, port 45999", "--stop --link-state " + state] {
+            #expect(launched.output.contains(expected), Comment(rawValue: expected))
+        }
+        // The app was given the live link, that state file, that port and that records file, and nothing else.
+        let log = String(decoding: try Data(contentsOf: URL(fileURLWithPath: state + ".log")), as: UTF8.self)
+        #expect(log.hasPrefix("--link live --link-state \(state) --link-port 45999 --pairing-store \(store)\n"))
+        // Launching takes neither the UI gate nor a build-lease slot: with `--built` the script runs no
+        // shared tool at all, and it names neither of those two anywhere.
+        let text = String(decoding: try Data(contentsOf: script), as: UTF8.self)
+        #expect(!text.contains("ui-test-gate") && !text.contains("ui_gate_acquire") && !text.contains("build-lease.sh"))
+        #expect(text.components(separatedBy: ".claude/scripts/").count == 2 && text.contains(".claude/scripts/verify-app.sh\" --repo \"$repo\" --platform macos --arena \"$arena\" --build-only"))
+
+        // A second launch on the same state file is refused while the first is up.
+        let again = try run(script, ["--built", "--link-state", state], environment: environment)
+        #expect(again.status == 1 && again.output.contains("already running as process \(pid)") && alive(pid))
+        // Stopping ends that process and no other.
+        let stopped = try run(script, ["--stop", "--link-state", state], environment: environment)
+        #expect(stopped.status == 0 && stopped.output.contains("stopped process \(pid)"))
+        for _ in 0..<100 where alive(pid) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(!alive(pid) && alive(getpid()))
+        let twice = try run(script, ["--stop", "--link-state", state], environment: environment)
+        #expect(twice.status == 0 && twice.output.contains("no running link"))
+        // A state file that names some other live process stops nothing: this test process is not a link.
+        try Data("{\n  \"processID\" : \(getpid())\n}\n".utf8).write(to: URL(fileURLWithPath: state))
+        let other = try run(script, ["--stop", "--link-state", state], environment: environment)
+        #expect(other.status == 0 && other.output.contains("no running link") && alive(getpid()))
+        // The owner's command goes straight to the built app as a second process, with the app's own
+        // exit status (here the stub's refusal) and the fixed records file when none is named.
+        let typed = try run(script, ["--pairing", "approve", "5a1d0c0e", "--code", "AB12CD34", "--pairing-store", store], environment: environment)
+        #expect(typed.status == 1 && typed.output == "--pairing approve 5a1d0c0e --code AB12CD34 --pairing-store \(store)\n")
+        let fixed = try run(script, ["--pairing", "revoke", "5a1d0c0e"], environment: ["SIGNALBOX_LINK_APP": app.path, "HOME": root.path])
+        #expect(fixed.status == 1, Comment(rawValue: fixed.output))
+        #expect(fixed.output == "--pairing revoke 5a1d0c0e --pairing-store \(root.path)/Library/Application Support/com.signalbox.control/pairing-records.json\n")
+        // A capture is a render and is not this script's; no built app means nothing was run.
+        #expect(try run(script, ["--pairing", "approve", "5a1d0c0e", "--code", "AB12CD34", "--capture", "/o.png"], environment: environment).status == 2)
+        let unbuilt = try run(script, ["--pairing", "revoke", "5a1d0c0e"], environment: ["SIGNALBOX_LINK_APP": root.appendingPathComponent("absent").path])
+        #expect(unbuilt.status == 2 && unbuilt.output.contains("Nothing was run"))
+        // Arguments it cannot read are refused before anything is built or started.
+        #expect(try run(script, ["--built"], environment: environment).status == 2)
+        #expect(try run(script, ["--built", "--link-state", "relative.json"], environment: environment).status == 2)
+        #expect(try run(script, ["--built", "--link-state", state, "--link-port", "ssh"], environment: environment).status == 2)
+        #expect(try run(script, ["--built", "--link-state", state, "--loud"], environment: environment).status == 2)
+        // An app that ends before it writes a reading is a failed launch, said with its log.
+        let dying = root.appendingPathComponent("dying-app")
+        try Data("#!/bin/bash\necho no identity today\nexit 3\n".utf8).write(to: dying)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dying.path)
+        let failed = try run(script, ["--built", "--link-state", root.appendingPathComponent("dead/link-state.json").path], environment: ["SIGNALBOX_LINK_APP": dying.path])
+        #expect(failed.status == 1 && failed.output.contains("exited before it wrote") && failed.output.contains("no identity today"))
+        let missing = try run(script, ["--built", "--link-state", state], environment: ["SIGNALBOX_LINK_APP": root.appendingPathComponent("absent").path])
+        #expect(missing.status == 1 && missing.output.contains("no built app"))
+    }
+
+    // MARK: Copy
+
+    @Test func everyLanguageCoversTheLinkPanelTheQuitNoteAndThePortAndSetupErrors() throws {
+        var keys: Set<String> = ["link.live.title", "link.live.listening", "link.live.starting", "link.live.stopped", "link.live.setup",
+                                 "link.live.error.notListening", "link.live.quit.note", "link.live.workers.empty", "link.live.requests", "link.live.note",
+                                 "worker.link.notConnected", "worker.link.stale", "worker.link.linked", "worker.link.lost",
+                                 "link.export.header", "link.export.age", "link.export.stale", "link.export.unreadable"]
+        let failures: [LinkListener.StartFailure] = [.identityNotReady(.notCreated), .credentialUnavailable, .credentialMismatch, .notCounted(.notReady), .notListening]
+        failures.forEach { keys.insert($0.messageKey) }
+        var listening = written(port: 52002)
+        listening.pairing.storeUnreadable = true
+        var empty = written(); empty.workers.workers = []; empty.pairing.workers = []; empty.pairing.events = []
+        var states: [LinkPanelContent] = [LinkPanelContent(link: listening), LinkPanelContent(link: empty),
+                                          LinkExport(writtenAt: start, processID: 1, epoch: UUID(), revision: 1, studio: .notObserved, link: listening).presented(at: start.addingTimeInterval(90))]
+        for failure in failures {
+            var setup = empty; setup.state = "setup"; setup.error = failure.code; setup.startCounter = nil
+            states.append(LinkPanelContent(link: setup))
+            // Every start failure has a line of its own on the card: the port line, or the failure's message.
+            #expect(LinkPanel.errorKey(setup) == (failure == .notListening ? nil : failure.messageKey))
+            #expect(LinkPanel.listenerKey(setup) == (failure == .notListening ? "link.live.error.notListening" : "link.live.setup"))
+        }
+        var renders: Set<Data> = []
+        for language in ["en", "es", "de", "fr", "ja"] {
+            for key in keys {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+            // A port is a name: its digits are never grouped, in any language.
+            #expect(LinkPanel.listener(listening, language: language).contains("52002"))
+            #expect(LinkPanel.age(1_234, language: language).contains("234"))
+            for state in states {
+                let picture = try NativeCapture.png(CardContent.linkState(state, studio: connected()), language: language)
+                #expect(picture.count > 10_000)
+                renders.insert(picture)
+            }
+        }
+        #expect(renders.count == states.count * 5)
+        #expect(PreviewStrings.text("link.live.quit.note") == "The Worker link runs inside this app for now. It ends when Signalbox Control quits.")
+        #expect(PreviewStrings.text("link.live.error.notListening").contains("Another process is most likely using it"))
+        // The panel lists approved Workers as cards and everything else as requests, never both.
+        let panel = LinkPanel(content: LinkPanelContent(link: listening))
+        #expect(panel.requests.map(\.host) == ["a0000002"] && listening.workers.workers.map(\.host) == ["a0000001"])
+        // A draining service still says the link ends with the app.
+        #expect(CardContent.service(connected(listening, draining: true)).serviceNotes == ["link.live.quit.note", "service.draining"])
+    }
+}

@@ -103,7 +103,66 @@ extension CardContent {
             content.accessibilityKey = "Studio service overview"
             content.inspector = snapshot.studio.inspector
             content.serviceNotes = [quit] + (snapshot.admission == .draining ? ["service.draining"] : [])
+            if let link = snapshot.link {
+                // A service that runs the link is this app's own for now (S-18 installs the real one),
+                // so quitting ends it: the card says that instead of promising a service that stays.
+                content.link = LinkPanelContent(link: link)
+                content.serviceNotes = ["link.live.quit.note"] + (snapshot.admission == .draining ? ["service.draining"] : [])
+            }
             return content
         }
+    }
+    /// The Studio card as this process read it once, beside the link as a state file said it was.
+    static func linkState(_ panel: LinkPanelContent, studio: ConnectionState) -> CardContent {
+        var content = CardContent.service(studio)
+        content.headerKey = "link.export.header"; content.headerSymbol = "doc.text"
+        content.link = panel
+        content.serviceNotes = ["link.live.quit.note"]
+        return content
+    }
+}
+
+/// What the link panel renders and what a state-file capture exports as JSON. Public values only.
+struct LinkPanelContent: Codable, Equatable {
+    var link: LinkSnapshot
+    /// How old the state file was when it was read. Absent in the running app, which reads no file.
+    var exportAgeSeconds: Int? = nil
+    /// True when the file is too old to have come from a running link: nothing in it is shown as live.
+    var stale = false
+    func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
+}
+
+extension LinkExport {
+    /// Control rewrites the file every second while it runs. One this old was left by a link that ended.
+    static let staleAfterSeconds = 10
+    /// What a reader may show at `now`. A fresh file reads as written, with each open request's
+    /// remaining time brought up to date. An old one reads stale: the listener is no longer said to
+    /// be listening, no Worker is said to be linked, each card keeps its last state only as last
+    /// known, and no request is said to be open.
+    func presented(at now: Date) -> LinkPanelContent {
+        let age = Int(now.timeIntervalSince(writtenAt).rounded(.down))
+        // A file from the future is no fresher than an old one: this clock and the writer's disagree.
+        let stale = age >= Self.staleAfterSeconds || age < -2
+        let elapsed = max(0, age)
+        var link = self.link
+        link.pairing.workers = link.pairing.workers.map { row in
+            guard let left = row.codeLapsesInSeconds else { return row }
+            guard !stale, left > elapsed else {
+                return PairingContent.Row(host: row.host, state: row.state == "pending" && left <= elapsed ? "lapsed" : row.state,
+                                          hasCredentialReference: row.hasCredentialReference, fingerprint: row.fingerprint)
+            }
+            var open = row
+            open.codeLapsesInSeconds = left - elapsed
+            return open
+        }
+        guard stale else { return LinkPanelContent(link: link, exportAgeSeconds: elapsed, stale: false) }
+        link.state = "stale"
+        link.workers.workers = link.workers.workers.map { row in
+            WorkerCardRow(host: row.host, state: WorkerEligibility.unavailable.rawValue, acceptsNewWork: false, blockers: row.blockers,
+                          lease: row.lease, requirementsMismatched: row.requirementsMismatched, lastKnownState: row.lastKnownState ?? row.state,
+                          ageSeconds: row.ageSeconds.map { $0 + elapsed }, power: row.power, places: row.places, capabilities: row.capabilities,
+                          link: "stale", requirementsSent: row.requirementsSent)
+        }
+        return LinkPanelContent(link: link, exportAgeSeconds: elapsed, stale: true)
     }
 }
