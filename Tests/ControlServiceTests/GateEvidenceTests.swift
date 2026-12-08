@@ -20,7 +20,7 @@ private func sha(_ text: String) -> String { ResultCollector.sha256(Data(text.ut
 /// Stands in for the Studio verifier's completeness adapter. It reads the request file Control wrote and answers
 /// in the adapter's report schema, from the raw results it is told exist. Unless told otherwise, the raw result
 /// of a partition is exactly its expected tests, all passed. A Worker's `claimed` values are never looked at.
-private final class VerifierDouble: GateAggregating, @unchecked Sendable {
+final class VerifierDouble: GateAggregating, @unchecked Sendable {
     enum Raw { case cases([String: [String: String]]), unparseable, missing }
     var raw: [String: Raw] = [:]
     var tamper: ((inout [String: Any]) -> Void)?

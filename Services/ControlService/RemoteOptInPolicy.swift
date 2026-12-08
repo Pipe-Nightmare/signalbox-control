@@ -1,0 +1,395 @@
+import Foundation
+import SignalboxCore
+// Decides whether remote unit work may be switched on for one repository, one Worker and one work kind.
+//
+// Remote work starts switched off and this file is the only thing that turns it on. It reads trusted Studio
+// state and recorded results; it runs nothing, contacts nobody and writes nothing. Two bases exist:
+//   - a pilot: one named candidate on the one selected queue, authorised on the Studio, so the first real run
+//     can happen at all. It needs no earlier evidence and covers no other candidate;
+//   - accepted evidence: a recorded real unit run and a recorded complete local-plus-remote gate, each
+//     accepted by a person, both for this repository and Worker and both recorded against the pinned
+//     revisions.
+// Either way the queue must be the one selected shared-verifier queue, the active peers and adapters must be
+// exactly the pinned ones, the work must be simulator unit work, and the Worker must offer exactly one
+// simulator place. A custom gate is never switched on from here.
+//
+// What a decision proves: the inputs it was given satisfy these rules. It is not a test result, a gate pass,
+// a landing or an acceptance, and nothing here creates any of those. The shipped source holds no selected
+// queue, no observed revisions, no pilot and no evidence, so today every request is refused.
+
+// MARK: - Pinned revisions
+/// The exact landed peers and adapters this build of Control was resolved against (S-12, 2026-12-08).
+struct PilotRevisions: Equatable, Codable, Sendable {
+    /// `signalbox-core` commit; also the package revision in the project file.
+    var core: String
+    /// `signalbox-worker` commit.
+    var worker: String
+    /// Shared verifier tooling commit.
+    var tooling: String
+    /// SHA-256 of the pinned unit-execution front (`worker-unit-executor.py`, `verifier-unit-executor-v1`).
+    var unitExecutor: String
+    /// SHA-256 of the lease script the Worker pins.
+    var simulatorLease: String
+    /// The Studio verifier's completeness report contract.
+    var aggregate: String
+    static let resolved = PilotRevisions(
+        core: "d56f1ca8e8930656581c3bac222c9e1b3608d4fd",
+        worker: "735fe2c26477784a58a7a8b067d9aa635704fdee",
+        tooling: "5fd2ca133acfbc5854bb5f401dbd68424ea11bfd",
+        unitExecutor: "705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2",
+        simulatorLease: "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2",
+        aggregate: VerifierReport.api)
+    /// The names of the revisions that differ, in declaration order.
+    func differences(from other: PilotRevisions) -> [String] {
+        var names: [String] = []
+        if core != other.core { names.append("core") }
+        if worker != other.worker { names.append("worker") }
+        if tooling != other.tooling { names.append("tooling") }
+        if unitExecutor != other.unitExecutor { names.append("unitExecutor") }
+        if simulatorLease != other.simulatorLease { names.append("simulatorLease") }
+        if aggregate != other.aggregate { names.append("aggregate") }
+        return names
+    }
+}
+
+// MARK: - Trusted Studio state
+enum QueueVerifier: String, Codable, Sendable { case shared, custom }
+/// The one queue remote work may be switched on for. Choosing it is a ruling, never a default.
+struct PilotQueue: Equatable, Codable, Sendable {
+    let repositoryKey: String
+    let verifier: QueueVerifier
+}
+/// One candidate the Studio authorised for the first real run. It covers nothing else.
+struct PilotAuthorization: Equatable, Codable, Sendable {
+    let repositoryKey: String
+    let worker: UUID
+    let candidateTree: String
+}
+/// A person's acceptance of one exact evidence record. Editing the record afterwards voids it.
+struct PilotAcceptance: Equatable, Codable, Sendable {
+    enum Subject: String, Codable, Sendable { case realUnit, fullGate }
+    let subject: Subject
+    /// `RemoteOptInPolicy.digest` of the record that was accepted.
+    let evidenceDigest: String
+    let acceptedBy: String
+    let acceptedOn: String
+}
+/// Everything a decision reads. Peers never supply any of it.
+struct RemoteOptInInputs: Equatable, Sendable {
+    var pinned = PilotRevisions.resolved
+    var queue: PilotQueue? = nil
+    /// Queues whose gate is their own verifier. They stay local whatever else is configured.
+    var customGates: Set<String> = RemoteOptInInputs.knownCustomGates
+    /// What is actually active on the Studio and reported by the Worker. Nil means nobody has read it.
+    var observed: PilotRevisions? = nil
+    var pilot: PilotAuthorization? = nil
+    var unit: UnitRunEvidence? = nil
+    var gate: GateRunEvidence? = nil
+    var acceptances: [PilotAcceptance] = []
+    /// SPEC, pure observation: YIELD retains its custom gate.
+    static let knownCustomGates: Set<String> = ["yield"]
+}
+/// Where the trusted state comes from. Control never writes evidence or an acceptance.
+protocol RemoteOptInSource: Sendable {
+    func inputs() throws -> RemoteOptInInputs
+}
+/// The only source that exists today. No queue is selected, nothing has been observed, no pilot is
+/// authorised and no evidence has been recorded or accepted anywhere, so it holds none of them.
+struct ShippedOptInSource: RemoteOptInSource {
+    func inputs() throws -> RemoteOptInInputs { RemoteOptInInputs() }
+}
+
+// MARK: - Recorded results
+/// One host's own record of one unit run.
+struct HostRunRecord: Equatable, Codable, Sendable {
+    let machine: UUID
+    let manifestDigest: String
+    let candidateTree: String
+    let environment: ArtifactEnvironment
+    /// This host compiled for the run.
+    let compiled: Bool
+    /// This host resolved packages for the run.
+    let resolvedPackages: Bool
+}
+/// A real unit partition as both hosts recorded it.
+struct UnitRunEvidence: Equatable, Codable, Sendable {
+    let repositoryKey: String
+    let partition: String
+    let studio: HostRunRecord
+    let worker: HostRunRecord
+    let executed: Int
+    let failed: Int
+    let skipped: Int
+    /// SHA-256 of the raw result the Studio verifier read.
+    let rawDigest: String
+    /// The peers and adapters the run was made with.
+    let revisions: PilotRevisions
+}
+enum UnitFinding: String, Codable, Sendable, CaseIterable {
+    /// Both records name one machine, so nothing ran remotely.
+    case notRemote
+    case manifestDiffers, candidateDiffers, xcodeDiffers, environmentDiffers
+    case remoteCompiled, remoteResolvedPackages
+    case zeroTests, testFailure, malformed
+}
+/// One reading of the Worker's own lease during a run.
+struct OccupancySample: Equatable, Codable, Sendable {
+    /// Simulators running for a gate, under the Worker's lease.
+    let managed: Int
+    /// Simulators running that no gate asked for.
+    let unmanaged: Int
+    /// Gate requests holding a ticket and not running.
+    let waiting: Int
+}
+enum OccupancyFinding: String, Codable, Sendable, CaseIterable {
+    case notOneSlot, noSamples, malformed, exceeded
+    /// No reading shows a second gate waiting behind a running one.
+    case competitionNotObserved
+    /// No reading shows a gate waiting behind a simulator nobody leased.
+    case unmanagedUseNotObserved
+}
+struct GatePartitionRecord: Equatable, Codable, Sendable {
+    let partition: String
+    let location: ArtifactExecutionLocation
+    let machine: UUID
+    let manifestDigest: String
+}
+/// The queue runner's own proof that the candidate reached the remote.
+struct LandingRecord: Equatable, Codable, Sendable {
+    let candidateTree: String
+    /// Commits the candidate is ahead of the remote branch after the runner's fetch. Zero means landed.
+    let ahead: Int
+}
+/// A real whole gate with local and remote partitions, as recorded on the Studio.
+struct GateRunEvidence: Equatable, Codable, Sendable {
+    let repositoryKey: String
+    let candidateTree: String
+    /// The Studio verifier's verdict, unchanged: 0 complete, 1 an actual failure, 2 unable to verify.
+    let verdictCode: Int
+    let partitions: [GatePartitionRecord]
+    let requestDigest: String?
+    let reportDigest: String?
+    /// The Studio installation that owns the gate.
+    let verifier: UUID
+    /// Every machine that wrote a whole-run proof for this candidate.
+    let proofWriters: [UUID]
+    let landing: LandingRecord?
+    /// The simulator places the Worker declared for the run.
+    let workerPlaces: Int
+    let occupancy: [OccupancySample]
+    let revisions: PilotRevisions
+}
+extension GateRunEvidence {
+    /// The record of one gate the collector judged. Who wrote proof, the landing and the Worker's lease
+    /// readings are supplied by their owners; nothing here infers them.
+    init(_ evidence: GateEvidence, gate: GateDescription, partitions: [GatePartitionRecord], proofWriters: [UUID],
+         landing: LandingRecord?, workerPlaces: Int, occupancy: [OccupancySample], revisions: PilotRevisions) {
+        self.init(repositoryKey: gate.repositoryKey, candidateTree: gate.candidateTree, verdictCode: evidence.verdict.rawValue,
+                  partitions: partitions, requestDigest: evidence.receipt?.requestDigest, reportDigest: evidence.receipt?.reportDigest,
+                  verifier: gate.verifier.installationID, proofWriters: proofWriters, landing: landing, workerPlaces: workerPlaces,
+                  occupancy: occupancy, revisions: revisions)
+    }
+}
+enum GateFinding: Equatable, Sendable {
+    /// A genuine test failure. It stays a failure; nothing recorded later turns it into a pass.
+    case failed
+    case unableToVerify, unknownVerdict
+    case receiptAbsent, notLocalPlusRemote
+    case proofAbsent, proofNotStudioOnly
+    case landingAbsent, landingNotVerified
+    case candidateChanged, productNotBound
+    case occupancy([OccupancyFinding])
+}
+
+// MARK: - The decision
+struct RemoteOptInRequest: Equatable, Sendable {
+    let repositoryKey: String
+    let worker: MachineIdentity
+    let workKind: WorkKind
+    /// The candidate about to be assigned.
+    let candidateTree: String
+    /// What the Worker itself reported. Nil means it has not.
+    let capabilities: WorkerCapabilities?
+}
+enum RemoteOptInRefusal: Equatable, Sendable {
+    case recordsUnreadable
+    case queueNotSelected, otherQueue, customGate
+    case workKind(WorkKind)
+    case revisionsUnknown
+    case revisionMismatch([String])
+    case workerUnknown, workerKindNotAllowed
+    case workerNotOneSlot(Int)
+    case pilotForAnotherCandidate
+    case unitEvidenceAbsent, unitEvidenceForAnother, unitNotAccepted
+    case unitEvidence([UnitFinding])
+    case gateEvidenceAbsent, gateEvidenceForAnother, gateNotAccepted
+    case gateEvidence([GateFinding])
+    case evidenceRevision(PilotAcceptance.Subject, [String])
+    /// True for the reasons a pilot is meant to settle: evidence and its acceptance.
+    var concernsEvidence: Bool {
+        switch self {
+        case .unitEvidenceAbsent, .unitEvidenceForAnother, .unitNotAccepted, .unitEvidence, .gateEvidenceAbsent,
+             .gateEvidenceForAnother, .gateNotAccepted, .gateEvidence, .evidenceRevision, .pilotForAnotherCandidate: true
+        default: false
+        }
+    }
+}
+struct RemoteOptInDecision: Equatable, Sendable {
+    enum Basis: String, Sendable { case refused, pilot, accepted }
+    let repositoryKey: String
+    let basis: Basis
+    let refusals: [RemoteOptInRefusal]
+    /// For a pilot, the only candidate that may be assigned.
+    let candidateTree: String?
+    var optedIn: Bool { basis != .refused }
+    /// What the dispatcher is given. `proven` says the queue, revisions, work kind and Worker are in order;
+    /// `enabled` also needs a pilot or accepted evidence.
+    var enrollment: RepositoryEnrollment {
+        RepositoryEnrollment(key: repositoryKey, enabled: optedIn, proven: optedIn || refusals.allSatisfy(\.concernsEvidence))
+    }
+}
+
+enum RemoteOptInPolicy {
+    /// The initial Worker contributes one simulator, globally.
+    static let workerSimulatorPlaces = 1
+    /// SHA-256 of a record's canonical JSON; what an acceptance names.
+    static func digest<Record: Encodable>(_ record: Record) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return ResultCollector.sha256((try? encoder.encode(record)) ?? Data())
+    }
+    static func evaluate(_ request: RemoteOptInRequest, source: any RemoteOptInSource = ShippedOptInSource()) -> RemoteOptInDecision {
+        guard let inputs = try? source.inputs() else {
+            return RemoteOptInDecision(repositoryKey: request.repositoryKey, basis: .refused, refusals: [.recordsUnreadable], candidateTree: nil)
+        }
+        return evaluate(request, inputs: inputs)
+    }
+    static func evaluate(_ request: RemoteOptInRequest, inputs: RemoteOptInInputs) -> RemoteOptInDecision {
+        var ground: [RemoteOptInRefusal] = []
+        // The one selected shared-verifier queue. A custom gate is refused even if someone selects it.
+        if inputs.customGates.contains(request.repositoryKey) { ground.append(.customGate) }
+        else if let queue = inputs.queue {
+            if queue.repositoryKey != request.repositoryKey { ground.append(.otherQueue) }
+            else if queue.verifier == .custom { ground.append(.customGate) }
+        } else { ground.append(.queueNotSelected) }
+        if request.workKind != .simulatorUnit { ground.append(.workKind(request.workKind)) }
+        if let observed = inputs.observed {
+            let names = inputs.pinned.differences(from: observed)
+            if !names.isEmpty { ground.append(.revisionMismatch(names)) }
+        } else { ground.append(.revisionsUnknown) }
+        if let capabilities = request.capabilities {
+            let places = capabilities.capacities.filter { $0.poolKind == "simulator" }.reduce(0) { $0 + Int($1.count) }
+            if places != workerSimulatorPlaces { ground.append(.workerNotOneSlot(places)) }
+            if !capabilities.allowedWorkKinds.contains(.simulatorUnit) { ground.append(.workerKindNotAllowed) }
+        } else { ground.append(.workerUnknown) }
+
+        var owed: [RemoteOptInRefusal] = []
+        let worker = request.worker.installationID
+        if let unit = inputs.unit {
+            if unit.repositoryKey != request.repositoryKey || unit.worker.machine != worker { owed.append(.unitEvidenceForAnother) }
+            let findings = assess(unit)
+            if !findings.isEmpty { owed.append(.unitEvidence(findings)) }
+            let names = inputs.pinned.differences(from: unit.revisions)
+            if !names.isEmpty { owed.append(.evidenceRevision(.realUnit, names)) }
+            if !accepted(.realUnit, digest(unit), inputs.acceptances) { owed.append(.unitNotAccepted) }
+        } else { owed.append(.unitEvidenceAbsent) }
+        if let gate = inputs.gate {
+            if gate.repositoryKey != request.repositoryKey || !gate.partitions.contains(where: { $0.location == .remote && $0.machine == worker }) {
+                owed.append(.gateEvidenceForAnother)
+            }
+            let findings = assess(gate, unit: inputs.unit)
+            if !findings.isEmpty { owed.append(.gateEvidence(findings)) }
+            let names = inputs.pinned.differences(from: gate.revisions)
+            if !names.isEmpty { owed.append(.evidenceRevision(.fullGate, names)) }
+            if !accepted(.fullGate, digest(gate), inputs.acceptances) { owed.append(.gateNotAccepted) }
+        } else { owed.append(.gateEvidenceAbsent) }
+
+        func decision(_ basis: RemoteOptInDecision.Basis, _ refusals: [RemoteOptInRefusal], tree: String? = nil) -> RemoteOptInDecision {
+            RemoteOptInDecision(repositoryKey: request.repositoryKey, basis: basis, refusals: refusals, candidateTree: tree)
+        }
+        if ground.isEmpty && owed.isEmpty { return decision(.accepted, []) }
+        // A pilot stands in for the evidence it exists to produce, and for nothing else.
+        if let pilot = inputs.pilot, pilot.repositoryKey == request.repositoryKey, pilot.worker == worker {
+            if pilot.candidateTree != request.candidateTree { owed.append(.pilotForAnotherCandidate) }
+            else if ground.isEmpty { return decision(.pilot, [], tree: pilot.candidateTree) }
+        }
+        return decision(.refused, ground + owed)
+    }
+    private static func accepted(_ subject: PilotAcceptance.Subject, _ digest: String, _ acceptances: [PilotAcceptance]) -> Bool {
+        acceptances.contains {
+            $0.subject == subject && $0.evidenceDigest == digest
+                && !$0.acceptedBy.trimmingCharacters(in: .whitespaces).isEmpty && !$0.acceptedOn.trimmingCharacters(in: .whitespaces).isEmpty
+        }
+    }
+    private static func isDigest(_ text: String) -> Bool {
+        text.utf8.count == 64 && text.utf8.allSatisfy { ($0 >= 48 && $0 <= 57) || ($0 >= 97 && $0 <= 102) }
+    }
+    /// Whether both hosts ran one built product for one candidate, and only the Studio built it.
+    static func assess(_ unit: UnitRunEvidence) -> [UnitFinding] {
+        var findings: [UnitFinding] = []
+        let studio = unit.studio, worker = unit.worker
+        if studio.machine == worker.machine { findings.append(.notRemote) }
+        if studio.manifestDigest != worker.manifestDigest { findings.append(.manifestDiffers) }
+        if studio.candidateTree != worker.candidateTree { findings.append(.candidateDiffers) }
+        if studio.environment.xcodeBuild != worker.environment.xcodeBuild || studio.environment.xcodeVersion != worker.environment.xcodeVersion {
+            findings.append(.xcodeDiffers)
+        } else if studio.environment != worker.environment { findings.append(.environmentDiffers) }
+        if worker.compiled { findings.append(.remoteCompiled) }
+        if worker.resolvedPackages { findings.append(.remoteResolvedPackages) }
+        if unit.failed > 0 { findings.append(.testFailure) }
+        else if unit.executed <= 0 { findings.append(.zeroTests) }
+        if unit.executed < 0 || unit.failed < 0 || unit.skipped < 0 || unit.failed > unit.executed
+            || !isDigest(studio.manifestDigest) || !isDigest(unit.rawDigest) || studio.candidateTree.isEmpty {
+            findings.append(.malformed)
+        }
+        return findings
+    }
+    /// Whether the Worker's own readings stayed within its one place while gates competed for it and while
+    /// a simulator nobody leased was running.
+    static func assess(occupancy samples: [OccupancySample], places: Int) -> [OccupancyFinding] {
+        var findings: [OccupancyFinding] = []
+        if places != workerSimulatorPlaces { findings.append(.notOneSlot) }
+        guard !samples.isEmpty else { return findings + [.noSamples] }
+        if samples.contains(where: { $0.managed < 0 || $0.unmanaged < 0 || $0.waiting < 0 }) { return findings + [.malformed] }
+        if samples.contains(where: { $0.managed + $0.unmanaged > workerSimulatorPlaces }) { findings.append(.exceeded) }
+        if !samples.contains(where: { $0.managed == 1 && $0.unmanaged == 0 && $0.waiting >= 1 }) { findings.append(.competitionNotObserved) }
+        if !samples.contains(where: { $0.managed == 0 && $0.unmanaged >= 1 && $0.waiting >= 1 }) { findings.append(.unmanagedUseNotObserved) }
+        return findings
+    }
+    /// Whether a recorded gate is a complete local-plus-remote gate of one unchanged candidate that only the
+    /// Studio proved and the queue's own runner landed, binding the same product as the unit run.
+    static func assess(_ gate: GateRunEvidence, unit: UnitRunEvidence?) -> [GateFinding] {
+        var findings: [GateFinding] = []
+        switch gate.verdictCode {
+        case GateVerdict.complete.rawValue:
+            if gate.requestDigest.map(isDigest) != true || gate.reportDigest.map(isDigest) != true { findings.append(.receiptAbsent) }
+        case GateVerdict.failed.rawValue: findings.append(.failed)
+        case GateVerdict.unableToVerify.rawValue: findings.append(.unableToVerify)
+        default: findings.append(.unknownVerdict)
+        }
+        let local = gate.partitions.contains { $0.location == .local && $0.machine == gate.verifier }
+        let remote = gate.partitions.contains { $0.location == .remote && $0.machine != gate.verifier }
+        let misplaced = gate.partitions.contains { ($0.location == .local) != ($0.machine == gate.verifier) }
+        if !local || !remote || misplaced || Set(gate.partitions.map(\.partition)).count != gate.partitions.count {
+            findings.append(.notLocalPlusRemote)
+        }
+        // Only the Studio verifier writes proof. A candidate receipt is evidence for it, never the proof itself.
+        if gate.proofWriters.isEmpty { findings.append(.proofAbsent) }
+        else if gate.proofWriters.contains(where: { $0 != gate.verifier }) { findings.append(.proofNotStudioOnly) }
+        if let landing = gate.landing {
+            if landing.candidateTree != gate.candidateTree { findings.append(.candidateChanged) }
+            else if landing.ahead != 0 { findings.append(.landingNotVerified) }
+        } else { findings.append(.landingAbsent) }
+        if let unit {
+            if unit.studio.candidateTree != gate.candidateTree, !findings.contains(.candidateChanged) { findings.append(.candidateChanged) }
+            let bound = gate.partitions.contains {
+                $0.location == .remote && $0.partition == unit.partition && $0.machine == unit.worker.machine
+                    && $0.manifestDigest == unit.worker.manifestDigest && $0.manifestDigest == unit.studio.manifestDigest
+            }
+            if !bound { findings.append(.productNotBound) }
+        }
+        let occupancy = assess(occupancy: gate.occupancy, places: gate.workerPlaces)
+        if !occupancy.isEmpty { findings.append(.occupancy(occupancy)) }
+        return findings
+    }
+}

@@ -2,7 +2,7 @@
 
 This records product direction supplied in the 2026-12-05 Signalbox request and retained
 in the canonical architecture. These are summaries of that direction, not invented quotes,
-new rulings or evidence of implementation. No open ruling blocks this cut; D-05 gates slices on adapters that are still being built.
+new rulings or evidence of implementation. D-06 is open and blocks S-12; D-05 gates slices on adapters that are still being built.
 
 ## D-01 · Where does control live? — RESOLVED
 
@@ -51,3 +51,17 @@ Options:
 - Leave Control parked and finish only Worker.
 
 Context: the 2026-12-08 run was scoped by Greg to the three Signalbox repositories, so it did not widen itself into the tooling repository. What is missing, as established by the 2026-12-07 run and re-checked on 2026-12-08: (1) the queue and lease snapshot contract `S-04` reads, where the Studio snapshot still reports `all_queues: false`, and which needs a read-only current-state seam in each of LVLA, Exodrive, Moon Cola, Matter and YIELD first; (2) the physical-device snapshot contract `S-05` reads (`physical_devices: false`); (3) the authoritative aggregate adapter contract `S-11` reads, which has no source and no roadmap row. The first is the tooling roadmap's "Configured pools and authoritative current queue observation", authorised on 2026-12-06 as a prerequisite and not yet built. The earlier Signalbox runs built four such adapters the same way. No Control code was written for these three slices and no branch exists for them.
+
+## D-06 · Which project's merge queue is the first to have unit tests run on the MacBook?
+
+**What it blocks:** `S-12` — the first real remote unit run and whole gate cannot be set up until one queue is named, and `S-14` and `S-18` wait on that evidence.
+
+Remote unit testing may be switched on for only one project's merge queue at first, and nothing written says which; whichever is chosen has its real landing gate carry the first trial, so a fault in the trial delays that project's merges and no other's.
+
+Options:
+- **(Recommended — the loop's proposal, not a ruling)** Moon Cola. It is the only queue whose real verifier run the whole-gate completeness reader has already read end to end (31 unit tests, the same count the verifier recorded), and a small suite keeps a first trial short.
+- LVLA.
+- Exodrive.
+- Matter.
+
+Context: the architecture says to observe all five queues and "initially opt only one proven shared-verifier queue" into remote execution; SPEC.md keeps YIELD on its own custom gate, so it is not a candidate. The other four are iOS projects and the architecture names no verifier of their own for them; that each one's gate goes wholly through the shared verifier was not re-checked here and is part of setting the pilot up. None has run a partition remotely. S-12's rule (`Services/ControlService/RemoteOptInPolicy.swift`, 2026-12-08) is landed with no queue selected, so every repository is refused; the answer is one configuration value and needs no other code. Choosing a queue starts nothing by itself: the pilot also needs the items listed as not in place in `docs/ACCEPTANCE.md`.

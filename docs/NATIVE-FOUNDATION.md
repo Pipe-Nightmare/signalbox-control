@@ -657,3 +657,33 @@ Not done here: a Worker card's own 30 and 60 second rule and the three card rule
 is journalled as a change and has no age of its own in the strip; navigation (S-16); any timing figure. The ages are behaviour
 under an injected clock, not a measurement. Real source-to-render timing on real hosts is S-18's, and Greg's first look remains
 pending.
+
+# Remote unit work stays off until it is proven — S-12
+`Services/ControlService/RemoteOptInPolicy.swift` is the one rule that switches remote unit work on for a repository, a Worker
+and a work kind. It reads trusted Studio state and recorded results; it runs nothing, contacts nobody and writes nothing. Source
+and tests only: no actual run occurred, no queue is selected ([D-06](../DECISIONS.md)), and the pending real checks are in
+[ACCEPTANCE.md](ACCEPTANCE.md).
+- Always required: the repository is the one selected shared-verifier queue (`PilotQueue`); the active peers and adapters are
+  exactly the pinned ones (`PilotRevisions.resolved`: Core, Worker and tooling commits, the unit-execution front's and the lease
+  script's SHA-256, the completeness report contract); the work is simulator unit work; the Worker reports exactly one simulator
+  place and allows unit work. A custom gate is refused even when it is selected; YIELD is listed as one, as SPEC.md says.
+- Then one of two bases. A pilot (`PilotAuthorization`) is one named candidate for one repository and Worker, authorised on the
+  Studio so that a first real run can happen; it needs no earlier evidence and covers no other candidate. Accepted evidence is a
+  recorded real unit run and a recorded complete local-plus-remote gate, each accepted by a person against that exact record
+  (`PilotAcceptance` names the record's digest, so an edited record is no longer accepted), both for this repository and Worker
+  and both made with the pinned revisions.
+- A unit record (`UnitRunEvidence`) counts only if both hosts name one manifest digest, one candidate tree and one Xcode and
+  environment, the Worker neither compiled nor resolved packages, and tests ran without a failure.
+- A gate record (`GateRunEvidence`) counts only if the Studio verifier's verdict is complete with its receipt named, it has a
+  partition on the Studio and one on another Mac, only the Studio wrote whole-run proof, the queue's own runner landed the same
+  candidate, the remote partition is the unit run's product for the same candidate, and the Worker's own lease readings never
+  showed more than one simulator while a second gate waited and while a simulator nobody leased was running. A verdict of 1 is
+  reported as a failure and nothing recorded or accepted later changes it.
+- The decision gives the dispatcher its `RepositoryEnrollment`: `proven` when the queue, revisions, work kind and Worker are in
+  order, `enabled` only with a pilot or accepted evidence as well. Every reason is listed, not only the first.
+- `RemoteOptInSource` is where the trusted state comes from. The only one that exists, `ShippedOptInSource`, holds no selected
+  queue, no observed revisions, no pilot and no evidence, so every request is refused today.
+No launcher option and no view were added: nothing shows the decision yet.
+Not done here: choosing the queue (D-06); a source that reads observed revisions, a pilot authorisation and recorded evidence
+from the Studio; a service run that asks the rule before it assigns; the real unit run, the real gate, their acceptance, any
+paired-host or MacBook use, and Greg's review. No timing was measured.

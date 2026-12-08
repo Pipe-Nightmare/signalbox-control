@@ -10,6 +10,7 @@ A native macOS dashboard for your verification fleet.
 | [Development guide](DEVELOPMENT.md) | Setup requirements, commands and current implementation. |
 | [Native foundation](NATIVE-FOUNDATION.md) | Fixture previews, test seams and headless captures. |
 | [Integration map](INTEGRATION.md) | Component ownership and dependencies. |
+| [Acceptance](ACCEPTANCE.md) | Real-host checks still pending, and the revisions they must be run against. |
 | [Contributing](CONTRIBUTING.md) | Reports, focused changes and verification evidence. |
 | [Security](SECURITY.md) | Private vulnerability reporting. |
 
