@@ -91,6 +91,8 @@ struct PreviewOptions: Equatable {
     var transferScratch: URL? = nil
     /// Runs the real dispatcher over a synthetic plan and fake Worker; nothing is written or contacted.
     var partitionFixture: String? = nil
+    /// Restarts a synthetic run's controller through the real journal and recovery; nothing is written or contacted.
+    var recoveryFixture: String? = nil
     /// Replays one gate through the real collector; `gateEvidence` is the owned directory holding its plan and raw evidence.
     var gateFixture: String? = nil
     var gateEvidence: URL? = nil
@@ -108,6 +110,7 @@ struct PreviewOptions: Equatable {
         var transferFixture: String?
         var transferScratch: URL?
         var partitionFixture: String?
+        var recoveryFixture: String?
         var gateFixture: String?
         var gateEvidence: URL?
         var format = CaptureFormat.png
@@ -153,6 +156,9 @@ struct PreviewOptions: Equatable {
             case "--partition-fixture":
                 guard PartitionReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
                 partitionFixture = value
+            case "--recovery-fixture":
+                guard RecoveryReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
+                recoveryFixture = value
             case "--gate-fixture":
                 guard GateReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
                 gateFixture = value
@@ -205,6 +211,11 @@ struct PreviewOptions: Equatable {
         if partitionFixture != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil || transferFixture != nil) {
             throw PreviewError.invalidArguments
         }
+        // A recovery replay is its own source as well.
+        if recoveryFixture != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil
+                                      || transferFixture != nil || partitionFixture != nil || gateFixture != nil) {
+            throw PreviewError.invalidArguments
+        }
         // A gate replay is its own source too, and needs the evidence directory it reads (and only that).
         if (gateFixture == nil) != (gateEvidence == nil) { throw PreviewError.invalidArguments }
         if gateFixture != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil
@@ -212,12 +223,12 @@ struct PreviewOptions: Equatable {
             throw PreviewError.invalidArguments
         }
         if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil
-            && partitionFixture == nil && gateFixture == nil {
+            && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil {
             throw PreviewError.invalidArguments
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
-                    transferScratch: transferScratch, partitionFixture: partitionFixture, gateFixture: gateFixture,
+                    transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
                     gateEvidence: gateEvidence, captureFormat: format)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.

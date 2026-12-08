@@ -268,3 +268,45 @@ Not done here: the Studio verifier has no intake for the receipt yet (claude-con
 service does not yet own a collector for a real run; storing a Worker's raw result on the Studio; the expected test set of a real
 plan (the replay takes it from its plan file). A replay's manifests, attempts and receipts are synthetic. A real local-plus-remote
 gate (S-12), recovery (S-13), real Studio/MacBook acceptance and Greg's first look remain pending.
+
+# Fenced recovery — S-13
+`Services/ControlService/AttemptJournal.swift` is the controller's own record of its attempts and `Services/ControlService/Recovery.swift`
+is what a restarted controller does before it assigns anything again; `RecoveryReplay` (same file) is the permanent replay and
+`Apps/Control/PartitionRows.swift` renders the account above the partition rows. Core (pinned `d56f1ca`, its S-05) still owns
+generations, fencing, expiry and quarantine through `AttemptAuthority`; nothing here re-decides them.
+- Journal before it counts. `PartitionDispatcher` now applies every authority event to a copy, appends it to the journal, and only
+  then commits it. An assignment is journaled with the product it names before the endpoint is asked to deliver it; a completion is
+  journaled with its outcome and receipt. If the journal cannot be written the assignment, result or observation is refused and
+  nothing changes (`journalFailed`, shown as `journal` or `unrecorded`). Refused events and idle ticks are not journaled; the moment
+  time alone ended an attempt is.
+- The journal is one line per record (`JournalRecord`, version 1): a sequence number and the SHA-256 of the line before it. A torn
+  last line (no newline) was never acknowledged, is dropped on read and cut off before the next write. Anything else wrong anywhere
+  (malformed, unsupported version, out of sequence, broken chain, missing or repeated header, over 16 MiB or 65 536 records,
+  unreadable) refuses the whole journal. `FileJournalStore` opens one private regular file it owns without following a link and
+  fsyncs every append; `MemoryJournalStore` is the test and replay store. A journal holds one run and is never started over.
+- A restart is a new controller epoch (`Recovery.restart`, same machine, higher epoch). The journal is replayed through Core; a
+  journal Core does not accept, an assignment with no product or a result with no receipt is refused as inconsistent. Then Core is
+  told the controller changed (every active attempt ends inconclusive and its owner is quarantined) and every known machine is
+  disconnected, each journaled first. Nothing is delivered. A refused restart builds no dispatcher.
+- Before new work: the run's candidate must be supplied (unknown assigns nothing; a different tree assigns nothing more and marks
+  the journaled attempts as not carried over), the machine must be heard from under the new epoch, and Core must find none of its
+  attempts with unconfirmed cleanup. A lost machine blocks only itself.
+- Unknown cleanup stays unavailable. Only the attempt's own owner confirming cleanup releases its claim and its machine; Control
+  stops no process, cancels no ticket and frees no claim.
+- Only a partition whose last attempt was inconclusive or never started gets a new generation, under the new epoch. A genuine test
+  failure and a completed result keep their outcome, receipt and evidence identity across the restart and are never assigned again.
+  A late or duplicate result from a replaced generation is refused (`staleAttempt`), and from an ended one too (`alreadyFinished`).
+- Pausing or draining (`setAdmission`) closes admission only, is journaled, and still holds after a restart. Running attempts are
+  never cancelled by it; a finished drain frees no uncertain claim.
+- `ResumedClock` continues from the last journaled instant when the process clock started over, so Core never sees time regress.
+  Down time is then not counted; nothing relies on it, because the restart itself ends what was active.
+Launcher: `--recovery-fixture restarted|recovered|drained|damaged` runs a synthetic first epoch through the real dispatcher into an
+in-memory journal, restarts it through the real recovery with a clock that starts over, and shows the account (`RecoveryContent`,
+carried as `PartitionContent.recovery`), with `--capture` and optionally `--capture-format inspector-json`. It never combines with
+other sources and writes nothing.
+Not done here: no service run owns a dispatcher, a journal file or a restart yet (the journal's location and the epoch counter are the
+service's to supply); the Worker's side of fencing and owned cleanup (Worker S-09); the runner's candidate and the owner's cleanup
+report are injected, not read from a real runner or process; transfer progress and admission of an ended attempt are not journaled.
+Core's completeness policy requires a partition's current attempt to belong to the gate's own run identity, which includes the
+controller epoch, so a result kept from before a restart is retained here but is not by itself a complete gate for the new epoch.
+Real disconnect, sleep, restart and owned cleanup on real hosts are S-18's; Greg's first look remains pending.

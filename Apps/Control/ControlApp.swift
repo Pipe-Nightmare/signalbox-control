@@ -19,7 +19,7 @@ import SwiftUI
         pairing = Self.replay(options)
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
-        partition = Self.partitions(options)
+        partition = Self.partitions(options) ?? Self.recovery(options)
         gate = Self.gateEvidence(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
@@ -76,6 +76,12 @@ import SwiftUI
         guard let name = options.partitionFixture else { return nil }
         do { return try PartitionReplay.run(name) }
         catch { fputs("Partition fixture failed: \(error)\n", stderr); exit(1) }
+    }
+    /// `--recovery-fixture <scenario>` restarts a synthetic run's controller through the real journal and recovery.
+    private static func recovery(_ options: PreviewOptions) -> PartitionContent? {
+        guard let name = options.recoveryFixture else { return nil }
+        do { return try RecoveryReplay.run(name) }
+        catch { fputs("Recovery fixture failed: \(error)\n", stderr); exit(1) }
     }
     /// `--gate-fixture <scenario> --gate-evidence <dir>` replays one gate through the real collector and the
     /// Studio verifier's own read-only completeness adapter, over the raw evidence in that directory.

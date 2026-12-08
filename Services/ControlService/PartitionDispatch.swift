@@ -56,6 +56,8 @@ enum DispatchRefusal: Error, Equatable, Sendable {
     case artifact(ArtifactRejection)
     case authority(AttemptRejection)
     case journalFailed, deliveryFailed
+    /// After a controller restart nothing is assigned until recovery has reconciled the run's candidate (S-13).
+    case recovering(RecoveryBlocker)
     /// The localizable family a person reads (`partition.refusal.<family>`).
     var family: String {
         switch self {
@@ -74,6 +76,7 @@ enum DispatchRefusal: Error, Equatable, Sendable {
             }
         case .journalFailed: "journal"
         case .deliveryFailed: "delivery"
+        case .recovering(let blocker): blocker == .candidateChanged ? "candidate" : "recovering"
         }
     }
     /// Raw detail for the exact reason, shown beside the localized family.
@@ -83,6 +86,7 @@ enum DispatchRefusal: Error, Equatable, Sendable {
         case .workerNotReady(let state): state.rawValue
         case .artifact(let rejection): rejection.rawValue
         case .authority(let rejection): rejection.rawValue
+        case .recovering(let blocker): blocker.rawValue
         default: family
         }
     }
@@ -94,8 +98,11 @@ enum CollectionRefusal: Error, Equatable, Sendable {
     case alreadyFinished, notRunning, wrongOwner
     case manifestMismatch, candidateMismatch, planMismatch, configurationMismatch, environmentMismatch
     case authority(AttemptRejection)
+    /// The result could not be written to the attempt journal, so it was not accepted (S-13).
+    case journalFailed
     var family: String {
         switch self {
+        case .journalFailed: "unrecorded"
         case .staleAttempt: "stale"
         case .wrongOwner: "owner"
         case .alreadyFinished, .notRunning, .unknownAttempt: "finished"
@@ -113,6 +120,8 @@ enum EventRefusal: Error, Equatable, Sendable {
     case unknownAttempt, notCurrent, wrongOwner, notActive, notAssigned
     case notRemote, transferInvalid, transferIncomplete, malformedAdmission, notAdmitted
     case authority(AttemptRejection)
+    /// The observation could not be written to the attempt journal, so it was not applied (S-13).
+    case journalFailed
 }
 /// The Studio's own lease admission, or a Worker's local admission, as last observed. Read only.
 struct PartitionAdmission: Equatable, Codable, Sendable {
@@ -232,6 +241,8 @@ struct PartitionContent: Codable, Equatable {
     var studioSimulatorsHeld: Int
     var fullGateProof = false
     var remoteExecutionProven = false
+    /// Present only for a dispatcher restored after a controller restart (S-13).
+    var recovery: RecoveryContent? = nil
     func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
 }
 // MARK: - Planning
@@ -285,6 +296,27 @@ enum PartitionPlanner {
         return .success(PartitionSelection(carved: carved, residual: residual))
     }
 }
+// MARK: - Recovery seams (S-13)
+/// What a journaled attempt was assigned and what it returned, as `Recovery` read it back.
+struct RestoredAttempt: Equatable, Sendable {
+    let assignment: AttemptAssignment
+    let partition: PlannedPartition
+    let location: ArtifactExecutionLocation
+    var outcome: CollectedOutcome?
+    var receipt: ResultReceipt?
+}
+/// One attempt with Core's own record of it.
+struct AttemptAccount: Equatable, Sendable {
+    let assignment: AttemptAssignment
+    let location: ArtifactExecutionLocation
+    let host: String
+    let candidateTree: String
+    let record: AttemptRecord
+    let stage: PartitionStage
+    let outcome: CollectedOutcome?
+    /// No later generation of the same partition exists.
+    let isCurrent: Bool
+}
 // MARK: - Dispatcher
 /// One run's partitions. Core's `AttemptAuthority` owns generations, fencing and expiry; this class only
 /// adds the controller's own rules (what may be assigned) and keeps what each attempt reported.
@@ -310,16 +342,80 @@ final class PartitionDispatcher: @unchecked Sendable {
     private var entries: [Entry] = []
     private var notices: [String: Recorded] = [:]
     private var partitions: [String: PlannedPartition] = [:]
+    /// Where every accepted authority event is written before it counts (S-13). Nil keeps everything in memory.
+    private let journal: AttemptJournal?
+    private var hold: RecoveryHold?
+    /// A new run. With a journal, the run is opened in it first; a journal that already holds a run is refused,
+    /// because that run is recovered (`Recovery.restart`), never started over.
     init(run: RunIdentity, enrollment: RepositoryEnrollment, clock: any MonotonicClock, endpoint: any PartitionEndpoint,
-         policy: AttemptPolicy = AttemptPolicy()) throws {
-        self.run = run; self.enrollment = enrollment; self.clock = clock; self.endpoint = endpoint
+         policy: AttemptPolicy = AttemptPolicy(), journal: AttemptJournal? = nil) throws {
+        self.run = run; self.enrollment = enrollment; self.clock = clock; self.endpoint = endpoint; self.journal = journal
         authority = try AttemptAuthority(controller: run.controller, policy: policy)
+        try journal?.open(JournalHeader(controller: run.controller, runID: run.runID, policy: policy))
+    }
+    /// The same run after a controller restart: Core's authority as the journal replays it, what each journaled
+    /// attempt was assigned and returned, and a hold that assigns nothing until the candidate is reconciled.
+    init(restoring run: RunIdentity, authority: AttemptAuthority, attempts: [RestoredAttempt], enrollment: RepositoryEnrollment,
+         clock: any MonotonicClock, endpoint: any PartitionEndpoint, journal: AttemptJournal) {
+        self.run = run; self.enrollment = enrollment; self.clock = clock; self.endpoint = endpoint; self.journal = journal
+        self.authority = authority
+        hold = .candidateUnknown
+        for attempt in attempts {
+            entries.append(Entry(assignment: attempt.assignment, partition: attempt.partition, location: attempt.location,
+                                 host: Self.host(attempt.assignment.owner.machine), outcome: attempt.outcome, receipt: attempt.receipt))
+            partitions[attempt.partition.identifier] = attempt.partition
+        }
+    }
+    private static func host(_ machine: MachineIdentity) -> String { String(machine.installationID.uuidString.lowercased().prefix(8)) }
+    private enum Step { case applied, rejected(AttemptRejection), unrecorded }
+    /// Decides on a copy, journals, then commits: nothing Core accepted is ever held only in memory, and an event
+    /// that could not be journaled did not happen. A refused event and a tick are not journaled, except that a
+    /// moment at which time alone ended an attempt is kept, so the journal replays to the same ending.
+    private func step(_ action: AttemptAction, entry: ((AttemptEvent) -> JournalEntry)? = nil) -> Step {
+        let event = AttemptEvent(atNanoseconds: clock.nowNanoseconds(), action: action)
+        var trial = authority
+        let rejection = trial.apply(event).rejection
+        if let journal {
+            if rejection == nil, action != .tick {
+                do { try journal.append(entry?(event) ?? .event(event)) } catch { return .unrecorded }
+            } else if trial.snapshot.attempts != authority.snapshot.attempts {
+                // If this cannot be written the attempt is still ended at recovery, by the restart itself.
+                try? journal.append(.event(AttemptEvent(atNanoseconds: event.atNanoseconds, action: .tick)))
+            }
+        }
+        authority = trial
+        return rejection.map(Step.rejected) ?? .applied
+    }
+    private func settle(_ step: Step) -> Result<Void, EventRefusal> {
+        switch step {
+        case .applied: .success(())
+        case .rejected(let rejection): .failure(.authority(rejection))
+        case .unrecorded: .failure(.journalFailed)
+        }
     }
     func setEnrollment(_ value: RepositoryEnrollment) { lock.lock(); enrollment = value; lock.unlock() }
+    /// Set by `Recovery`: nothing is assigned until the run's candidate is reconciled, and then only for it.
+    func setHold(_ value: RecoveryHold?) { lock.lock(); hold = value; lock.unlock() }
     /// A Worker (or the Studio's own execution identity) was heard from; Core needs this before an assignment.
     func contact(_ machine: MachineIdentity) {
         lock.lock(); defer { lock.unlock() }
-        _ = authority.apply(.heartbeat(machine), clock: clock)
+        _ = step(.heartbeat(machine))
+    }
+    /// The transport lost a Worker. Core ends its active attempts as inconclusive and quarantines it.
+    @discardableResult func lost(_ machine: MachineIdentity) -> Result<Void, EventRefusal> {
+        lock.lock(); defer { lock.unlock() }
+        return settle(step(.disconnect(machine)))
+    }
+    /// Asks Core to release a quarantined Worker. Core refuses unless it was heard from recently and none of
+    /// its attempts still has unconfirmed cleanup; nothing here stops a process or frees a claim.
+    func reconcile(_ machine: MachineIdentity) -> Result<Void, EventRefusal> {
+        lock.lock(); defer { lock.unlock() }
+        return settle(step(.reconcile(machine)))
+    }
+    /// Pausing or draining closes admission only. Running attempts are not cancelled, and it survives a restart.
+    @discardableResult func setAdmission(_ mode: AttemptAdmission) -> Result<Void, EventRefusal> {
+        lock.lock(); defer { lock.unlock() }
+        return settle(step(.admission(mode)))
     }
     // MARK: Assigning
     func dispatch(_ planned: PlannedPartition, to target: WorkerTarget) -> Result<PartitionAssignment, DispatchRefusal> {
@@ -329,6 +425,12 @@ final class PartitionDispatcher: @unchecked Sendable {
             notices[id] = Recorded(notice: .init(family: reason.family, detail: reason.detail), entriesAtTheTime: count(id))
             partitions[id] = partitions[id] ?? planned
             return .failure(reason)
+        }
+        switch hold {
+        case .candidateUnknown?: return refuse(.recovering(.candidateUnknown))
+        case .candidateChanged?: return refuse(.recovering(.candidateChanged))
+        case .candidate(let tree)? where planned.manifest.candidateTree != tree: return refuse(.recovering(.candidateChanged))
+        default: break
         }
         guard enrollment.enabled else { return refuse(.repositoryDisabled) }
         guard enrollment.proven else { return refuse(.repositoryUnproven) }
@@ -349,39 +451,43 @@ final class PartitionDispatcher: @unchecked Sendable {
             $0.assignment.identity.run.runID == run.runID && $0.assignment.identity.partitionID == id
         }.map(\.assignment.identity.generation).max() ?? 0) + 1
         let assignment = AttemptAssignment(identity: AttemptIdentity(run: run, partitionID: id, generation: generation), owner: target.owner)
-        if let rejection = authority.apply(.assign(assignment), clock: clock).rejection { return refuse(.authority(rejection)) }
-        entries.append(Entry(assignment: assignment, partition: planned, location: target.location,
-                             host: String(target.machine.installationID.uuidString.lowercased().prefix(8))))
+        let placement = JournaledPlacement(manifest: manifest, manifestDigest: planned.manifestDigest, location: target.location)
+        switch step(.assign(assignment), entry: { .assigned($0, placement) }) {
+        case .rejected(let rejection): return refuse(.authority(rejection))
+        case .unrecorded: return refuse(.journalFailed)
+        case .applied: break
+        }
+        entries.append(Entry(assignment: assignment, partition: planned, location: target.location, host: Self.host(target.machine)))
         partitions[id] = planned
         notices[id] = nil
-        // Core has the assignment; journal before anything leaves. A failure ends it as never started.
+        // Core has the assignment and the attempt journal holds it; the endpoint journals before anything leaves.
+        // A failure ends it as never started.
         do { try endpoint.journal(assignment) } catch { return abandon(assignment, .journalFailed, id) }
         do { try endpoint.deliver(assignment, partition: planned, location: target.location) }
         catch { return abandon(assignment, .deliveryFailed, id) }
         return .success(PartitionAssignment(assignment: assignment, location: target.location))
     }
     private func abandon(_ assignment: AttemptAssignment, _ reason: DispatchRefusal, _ id: String) -> Result<PartitionAssignment, DispatchRefusal> {
-        _ = authority.apply(.complete(assignment.identity, .neverStarted), clock: clock)
+        _ = step(.complete(assignment.identity, .neverStarted))
         notices[id] = Recorded(notice: .init(family: reason.family, detail: reason.detail), entriesAtTheTime: count(id))
         return .failure(reason)
     }
     // MARK: Observing the attempt
     func observe(_ event: PartitionEvent, attempt identity: AttemptIdentity, from owner: QualifiedProcessIdentity) -> Result<Void, EventRefusal> {
         lock.lock(); defer { lock.unlock() }
-        _ = authority.apply(.tick, clock: clock)
+        _ = step(.tick)
         guard let index = entries.firstIndex(where: { $0.assignment.identity == identity }) else { return .failure(.unknownAttempt) }
         guard entries[index].assignment.owner == owner else { return .failure(.wrongOwner) }
         if case .cleanup(let confirmed) = event {
             // Cleanup of an old generation is welcome; it can never regain result authority.
             let action: AttemptAction = confirmed ? .cleanupConfirmed(identity, owner) : .cleanupUnconfirmed(identity)
-            if let rejection = authority.apply(action, clock: clock).rejection { return .failure(.authority(rejection)) }
-            return .success(())
+            return settle(step(action))
         }
         guard isCurrent(identity) else { return .failure(.notCurrent) }
         guard let record = record(identity), record.isActive else { return .failure(.notActive) }
         switch event {
         case .renewed:
-            if let rejection = authority.apply(.renew(identity), clock: clock).rejection { return .failure(.authority(rejection)) }
+            if case .failure(let refusal) = settle(step(.renew(identity))) { return .failure(refusal) }
         case .transfer(let sent, let total):
             guard entries[index].location == .remote else { return .failure(.notRemote) }
             guard record.phase == .assigned else { return .failure(.notAssigned) }
@@ -398,8 +504,8 @@ final class PartitionDispatcher: @unchecked Sendable {
             entries[index].admission = admission
             // A refused or cancelled reservation means it never started; a quarantined place fences the attempt.
             switch admission.state {
-            case .refused, .cancelled: _ = authority.apply(.complete(identity, .neverStarted), clock: clock)
-            case .quarantined: _ = authority.apply(.invalidate(identity), clock: clock)
+            case .refused, .cancelled: if case .unrecorded = step(.complete(identity, .neverStarted)) { return .failure(.journalFailed) }
+            case .quarantined: if case .unrecorded = step(.invalidate(identity)) { return .failure(.journalFailed) }
             default: break
             }
         case .started:
@@ -408,7 +514,7 @@ final class PartitionDispatcher: @unchecked Sendable {
             if entries[index].location == .remote {
                 guard let sent = entries[index].transferSent, sent == entries[index].transferTotal else { return .failure(.transferIncomplete) }
             }
-            if let rejection = authority.apply(.start(identity), clock: clock).rejection { return .failure(.authority(rejection)) }
+            if case .failure(let refusal) = settle(step(.start(identity))) { return .failure(refusal) }
         case .cleanup: break
         }
         return .success(())
@@ -417,7 +523,7 @@ final class PartitionDispatcher: @unchecked Sendable {
     /// Binds a receipt to the one attempt it names. The classification is this attempt's, never a gate verdict.
     func collect(_ receipt: ResultReceipt) -> Result<CollectedOutcome, CollectionRefusal> {
         lock.lock(); defer { lock.unlock() }
-        _ = authority.apply(.tick, clock: clock)
+        _ = step(.tick)
         let id = receipt.attempt.partitionID
         func refuse(_ reason: CollectionRefusal) -> Result<CollectedOutcome, CollectionRefusal> {
             if entries.contains(where: { $0.assignment.identity.partitionID == id }) {
@@ -450,12 +556,17 @@ final class PartitionDispatcher: @unchecked Sendable {
             else if passed == 0 { kind = .allSkipped }
             else { kind = .executed }
         }
-        if let rejection = authority.apply(.complete(receipt.attempt, kind.authority), clock: clock).rejection { return refuse(.authority(rejection)) }
         let outcome = CollectedOutcome(kind: kind, passed: passed, failed: failed, skipped: skipped, evidence: EvidenceIdentity(
             run: receipt.attempt.run.runID.uuidString.lowercased(), partition: id, generation: receipt.attempt.generation,
             owner: "\(receipt.owner.processID)@\(receipt.owner.startNanoseconds)",
             manifestDigest: String(receipt.manifestDigest.sha256.prefix(12)), candidateTree: receipt.candidateTree,
             plan: receipt.plan, configuration: receipt.configuration, bundlePaths: receipt.bundlePaths))
+        // The outcome and its receipt are journaled with the completion, so a failure is never forgotten by a restart.
+        switch step(.complete(receipt.attempt, kind.authority), entry: { .collected($0, outcome, receipt) }) {
+        case .rejected(let rejection): return refuse(.authority(rejection))
+        case .unrecorded: return refuse(.journalFailed)
+        case .applied: break
+        }
         entries[index].outcome = outcome; entries[index].receipt = receipt
         notices[id] = nil
         return .success(outcome)
@@ -468,8 +579,21 @@ final class PartitionDispatcher: @unchecked Sendable {
     /// Core's own reading of the attempts, for consumers that must validate against the same authority.
     func snapshot() -> AttemptSnapshot {
         lock.lock(); defer { lock.unlock() }
-        _ = authority.apply(.tick, clock: clock)
+        _ = step(.tick)
         return authority.snapshot
+    }
+    /// Every attempt this run ever assigned, oldest first, with Core's record of it. Recovery reads this to say
+    /// which results are kept, which partitions need a new attempt and which claims are still uncertain.
+    func accounts() -> [AttemptAccount] {
+        lock.lock(); defer { lock.unlock() }
+        _ = step(.tick)
+        return entries.compactMap { entry in
+            record(entry.assignment.identity).map {
+                AttemptAccount(assignment: entry.assignment, location: entry.location, host: entry.host,
+                               candidateTree: entry.partition.manifest.candidateTree, record: $0, stage: stage(entry, $0),
+                               outcome: entry.outcome, isCurrent: isCurrent(entry.assignment.identity))
+            }
+        }
     }
     func currentAttempt(of partition: String) -> AttemptIdentity? {
         lock.lock(); defer { lock.unlock() }
@@ -492,7 +616,7 @@ final class PartitionDispatcher: @unchecked Sendable {
     }
     func content() -> PartitionContent {
         lock.lock(); defer { lock.unlock() }
-        _ = authority.apply(.tick, clock: clock)
+        _ = step(.tick)
         var rows: [PartitionRow] = []
         for id in Set(entries.map(\.assignment.identity.partitionID)).union(notices.keys).sorted() {
             let own = entries.filter { $0.assignment.identity.partitionID == id }
