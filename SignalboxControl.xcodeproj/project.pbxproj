@@ -68,6 +68,9 @@
 		5A1D0C0E1B2C3D4E5F61012C /* QueuesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610136 /* EventJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */; };
+		5A1D0C0E1B2C3D4E5F610138 /* Reconciliation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */; };
+		5A1D0C0E1B2C3D4E5F61013A /* FreshnessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610139 /* FreshnessTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -142,6 +145,9 @@
 		5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueuesView.swift; path = Apps/Control/QueuesView.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueueProjectionTests.swift; path = Tests/SignalboxControlTests/QueueProjectionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceTests.swift; path = Tests/SignalboxControlTests/PhysicalDeviceTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EventJournal.swift; path = Services/ControlService/EventJournal.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Reconciliation.swift; path = Services/ControlService/Reconciliation.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610139 /* FreshnessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FreshnessTests.swift; path = Tests/SignalboxControlTests/FreshnessTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -232,6 +238,9 @@
 				5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */,
 				5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */,
 				5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */,
+				5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */,
+				5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */,
+				5A1D0C0E1B2C3D4E5F610139 /* FreshnessTests.swift */,
 				5A1D0C0E1B2C3D4E5F6100C5 /* PairingView.swift */,
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
@@ -396,6 +405,8 @@
 				5A1D0C0E1B2C3D4E5F61012A /* ResourceRows.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610130 /* DeviceInventory.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610132 /* PhysicalDeviceRows.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610136 /* EventJournal.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610138 /* Reconciliation.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012C /* QueuesView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -420,6 +431,7 @@
 				5A1D0C0E1B2C3D4E5F610126 /* LinkCompositionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61013A /* FreshnessTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

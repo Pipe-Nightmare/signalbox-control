@@ -90,6 +90,7 @@ struct CodeSignaturePeerValidator: PeerValidating {
 @objc protocol ControlServiceXPC {
     func attach(reply: @escaping (Data?, String?) -> Void)
     func snapshot(client: String, reply: @escaping (Data?, String?) -> Void)
+    func changes(client: String, after: UInt64, reply: @escaping (Data?, String?) -> Void)
     func detach(client: String, reply: @escaping () -> Void)
     func drain(client: String, reply: @escaping (Data?, String?) -> Void)
 }
@@ -111,6 +112,12 @@ final class XPCServiceAdapter: NSObject, ControlServiceXPC, @unchecked Sendable 
         Task {
             guard let id = UUID(uuidString: client) else { return reply(nil, "unknownClient") }
             do { encode(try await host.snapshot(id), reply) } catch { reply(nil, failure(error)) }
+        }
+    }
+    func changes(client: String, after: UInt64, reply: @escaping (Data?, String?) -> Void) {
+        Task {
+            guard let id = UUID(uuidString: client) else { return reply(nil, "unknownClient") }
+            do { encode(try await host.changes(id, after: after), reply) } catch { reply(nil, failure(error)) }
         }
     }
     func detach(client: String, reply: @escaping () -> Void) {
@@ -198,6 +205,9 @@ final class XPCEndpoint: ServiceEndpoint, @unchecked Sendable {
     }
     func snapshot(_ client: UUID) async throws -> ServiceSnapshot {
         try await call(ServiceSnapshot.self) { $0.snapshot(client: client.uuidString, reply: $1) }
+    }
+    func changes(_ client: UUID, after cursor: UInt64) async throws -> ServiceChanges {
+        try await call(ServiceChanges.self) { $0.changes(client: client.uuidString, after: cursor, reply: $1) }
     }
     func drain(_ client: UUID) async throws -> ServiceSnapshot {
         try await call(ServiceSnapshot.self) { $0.drain(client: client.uuidString, reply: $1) }

@@ -9,6 +9,7 @@ import SwiftUI
     private let transfer: TransferContent?
     private let partition: PartitionContent?
     private let gate: GateContent?
+    private let freshness: FreshnessReplay.Result?
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -30,6 +31,7 @@ import SwiftUI
         transfer = Self.productTransfer(options)
         partition = Self.partitions(options) ?? Self.recovery(options)
         gate = Self.gateEvidence(options)
+        freshness = Self.freshness(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
         if options.capture != nil, let pairing {
@@ -50,6 +52,10 @@ import SwiftUI
         }
         if options.capture != nil, let gate {
             do { try NativeCapture.write(options, gate: gate); exit(0) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
+        if options.capture != nil, let freshness {
+            do { try NativeCapture.write(options, freshness: freshness); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         if options.capture != nil {
@@ -210,6 +216,13 @@ import SwiftUI
         do { return try GateReplay.run(name, evidence: evidence, aggregator: ProcessAggregator(script: ObservationConfig.defaultAdapter)) }
         catch { fputs("Gate fixture failed: \(error)\n", stderr); exit(1) }
     }
+    /// `--freshness-replay <journal file>` reads a recorded journal through the real tail reader and reconciler,
+    /// at the clock the file names. Nothing is run, observed or contacted.
+    private static func freshness(_ options: PreviewOptions) -> FreshnessReplay.Result? {
+        guard let url = options.freshnessReplay else { return nil }
+        do { return try FreshnessReplay.run(url) }
+        catch { fputs("Freshness replay failed: \(error)\n", stderr); exit(1) }
+    }
     /// `--service live` is the production route (registered service over XPC). `--observe*` builds an
     /// isolated in-process service for fixtures and captures; the window still only talks to it
     /// through the same connection.
@@ -228,6 +241,7 @@ import SwiftUI
             else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
             else if let partition { StudioCard(content: CardContent.partition(partition)) }
             else if let gate { StudioCard(content: CardContent.gate(gate)) }
+            else if let freshness { StudioCard(content: CardContent.freshnessReplay(freshness).showing(options.destination), scrolling: true) }
             else if let model { ServiceStudioView(model: model, requested: options.destination) }
             else { StudioCard(presentation: FixturePresentation(options.fixture)) }
         }.defaultSize(width: 1100, height: 760)

@@ -155,6 +155,8 @@ struct ResourceRows: View {
 
     /// Why nothing current is shown, or nil when the pools are current.
     static func statusLine(_ content: ResourceRowsContent, language: String = "en") -> String? {
+        // Last known with no age: the read cannot be dated, and no age is made up for it.
+        if content.lastKnown, content.ageSeconds == nil, content.reason == "clockBeforeReceipt" { return PreviewStrings.text("freshness.lastKnown.undated", language: language) }
         if content.lastKnown { return ResourceText.named("pools.lastKnown", ResourceText.age(content.ageSeconds ?? 0, language: language), language: language) }
         guard content.state != "observed" else { return nil }
         return PreviewStrings.text("pools.reason." + (content.reason ?? "adapterFailed"), language: language)

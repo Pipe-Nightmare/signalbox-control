@@ -603,3 +603,57 @@ timed lock probe, which needs a ruling before it is added; per-source freshness 
 directly with Core's words, not through `PresentationPolicy.project`, for the reason given under S-04. The devices appear in the
 overview destination only; the rows have been rendered by tests and captured through the launcher, and clicked by nobody.
 Real paired-host use, a device that is attached and held while Control watches, and Greg's first look remain pending.
+
+# Each source retains its own live age — S-15
+The service now says, with every snapshot, how old each observed source's last good read is, and the window shows a source that has
+gone unread as last known instead of as current. Four sources have an age of their own: the Studio lease, the pools, the queues
+and the devices. Age is counted on the service's monotonic clock from the moment a read came back. No wall clock, and no clock a
+source wrote into its own report, is used.
+- The limits (`FreshnessContract`, `Services/ControlService/Reconciliation.swift`) are SPEC.md → Freshness, word for word: stale
+  after 30 seconds without a successful observation, unavailable after 60, a whole snapshot reconciled every 15 seconds. Core's
+  `SourceSnapshotReducer.snapshot` has the same two age limits as its defaults. The contract states them for every observed source,
+  so no source here is without a limit and none borrows another's. The adapters' own limits stay the adapters' verdicts and are
+  not recomputed: a queue owner's publication is `expired` when its owner says so, and a device list is `stale` when the device
+  report says so.
+- States (`SourceAge`): `current`, `stale`, `unavailable`, `unknown`. Only `current` is current. A read that failed is `unknown`
+  at once, with the read's own reason, and still ages from the last good read; 30 seconds is `stale` and 60 `unavailable`. A source
+  never read well has no age. A clock that reads before a receipt cannot say how old the read is: the source is `unknown` with
+  reason `clockBeforeReceipt` and no age is shown.
+- Last values are kept (`ServiceSnapshot.presented`). The service clears nothing. A stale, unavailable or undatable source is shown
+  in its last-known form: the Studio row reads unknown, never idle, offers no capacity and keeps every job it last held; the pools
+  keep every claim and offer no free place; the merge queues keep every branch and no owner's row is current; the devices keep
+  every device and none is counted as attached, ready or free. A device row keeps the state word its source last gave it, and the
+  list's own "read … ago" line from the device report stays, both under a line saying nothing shown there is current. That form is
+  the one a failed read of the same report already produced, and a test holds the two equal. Every other source is untouched.
+- One source never holds back another (`ControlServiceHost`). The Studio lease, the pools and queues, and the devices are each
+  read by their own task. A read that has not come back is not started again beside itself; one more read is owed and made when
+  it returns. The first reading is still whole: an attach waits for every source's first read, each bounded by its executor's own
+  timeout.
+- The journal (`Services/ControlService/EventJournal.swift`). Every read of a source is one event in a bounded in-memory journal,
+  512 events by default, counted from 1 within one service life (the generation). An event carries what the source now reads when
+  that changed, and nothing but the fact of the read when it did not. `changes(client, after:)` returns every event after a cursor,
+  or says a whole snapshot is required when the journal no longer holds them all.
+- Reconciliation (`SnapshotReconciler`). The window's connection applies changes in order and once. A gap, a reply out of order, a
+  trimmed journal or a new generation means only a whole snapshot is taken from then on; an older snapshot arriving late is
+  dropped, and a retired generation is never applied again. So a source never goes backwards and no job is counted twice. A whole
+  snapshot is taken every 15 seconds whatever happened. A service that keeps no journal answers `unavailable` and its client takes
+  whole snapshots, as before.
+- Reading a journal file (`JournalTail`). One line is one record: a whole snapshot as received, one event, or the clock a replay
+  renders at. A half-written last line is left for the next read. A file rotated away, cut back, or cut back and rewritten is read
+  again from its start, and whoever applies the lines drops what it already applied. A line over 4 MiB is skipped. Nothing in the
+  running app writes such a file yet; the reader's one consumer is the replay below.
+- The window: a strip beside the headline names each source, its state and how long ago it was last read, in five languages. The
+  Studio lease is called by the card's own word for what it holds, jobs, so the strip fits beside the headline in every language;
+  VoiceOver hears the longer form, "last read … ago", as one sentence. The host row's own "observed … ago" now shows the same
+  receipt age as the strip, so the card never says two ages for one read. A snapshot from a service built before this slice carries
+  no ages and shows no strip.
+Launcher: `--freshness-replay <abs journal file>` reads a recorded journal through the same reader and reconciler and shows the
+card at the clock the file names; it runs nothing and reads no lease. `--destination` picks the part shown, and
+`--capture-format inspector-json` writes each source's state and age and what became of every line. It combines with no other
+source. `Tests/Fixtures/freshness-stale.jsonl`, `freshness-dropped-event.jsonl`, `freshness-clock-skew.jsonl` and
+`freshness-reconnect.jsonl` are written by the test scenarios from the existing invented fixtures, and a test holds the committed
+files equal to what the scenarios write.
+Not done here: a Worker card's own 30 and 60 second rule and the three card rules S-22 set, which are unchanged; the link, which
+is journalled as a change and has no age of its own in the strip; navigation (S-16); any timing figure. The ages are behaviour
+under an injected clock, not a measurement. Real source-to-render timing on real hosts is S-18's, and Greg's first look remains
+pending.

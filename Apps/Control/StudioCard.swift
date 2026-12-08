@@ -25,7 +25,12 @@ struct StudioCard: View {
                 Spacer()
                 Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(.secondary)
             }
-            Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).font(.headline)
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).font(.headline)
+                Spacer()
+                // Each source's own state and age, beside the headline so the card below keeps all its room.
+                if let ages = content.freshness, !ages.isEmpty { FreshnessStrip(ages: ages, language: language) }
+            }
             if content.destination == .queues, let queues = content.queues {
                 QueuesView(content: queues, language: language, scrolling: scrolling)
             } else if content.destination == .overview, let resources = content.resources {
@@ -129,6 +134,58 @@ struct StudioCard: View {
             .padding(20)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator, lineWidth: 0.5))
+    }
+}
+
+// Each observed source's own state and age (S-15): one short label a source, in the service's own
+// order. Only `current` reads as current; a source gone unread says so and says for how long, and
+// one whose age cannot be told shows no age rather than a made-up one.
+struct FreshnessStrip: View {
+    let ages: [SourceAge]
+    var language = "en"
+    static let sources: Set<String> = [SourceAge.studio, SourceAge.pools, SourceAge.queues, SourceAge.devices]
+    static let states: Set<String> = [SourceAge.current, SourceAge.stale, SourceAge.unavailable, SourceAge.unknown]
+
+    /// A source or state this app has a word for reads by that word; any other is shown as itself.
+    static func label(_ age: SourceAge, language: String = "en") -> String {
+        let text = { PreviewStrings.text($0, language: language) }
+        let source = sources.contains(age.source) ? text("freshness.source." + age.source) : age.source
+        let state = states.contains(age.state) ? text("freshness.state." + age.state) : age.state
+        guard let seconds = age.ageSeconds else {
+            return String(format: text("freshness.label"), locale: Locale(identifier: language), source, state)
+        }
+        return String(format: text("freshness.label.aged"), locale: Locale(identifier: language), source, state, ResourceText.age(seconds, language: language))
+    }
+    /// The same label in full, as it is spoken: "last read 40 s ago" where the strip has room only for "40 s ago".
+    static func spoken(_ age: SourceAge, language: String = "en") -> String {
+        guard let seconds = age.ageSeconds, sources.contains(age.source), states.contains(age.state) else { return label(age, language: language) }
+        return String(format: PreviewStrings.text("freshness.label.spoken", language: language), locale: Locale(identifier: language),
+                      PreviewStrings.text("freshness.source." + age.source, language: language),
+                      PreviewStrings.text("freshness.state." + age.state, language: language), ResourceText.age(seconds, language: language))
+    }
+    /// The whole strip in words: how many sources, then each one in full.
+    static func summary(_ ages: [SourceAge], language: String = "en") -> String {
+        ([ResourceText.count("freshness.sources", ages.count, language: language)] + ages.map { spoken($0, language: language) }).joined(separator: ", ")
+    }
+    static func symbol(_ state: String) -> String {
+        switch state {
+        case SourceAge.current: "checkmark.circle"
+        case SourceAge.stale: "clock.badge.exclamationmark"
+        case SourceAge.unavailable: "exclamationmark.triangle"
+        default: "questionmark.circle"
+        }
+    }
+    var body: some View {
+        HStack(spacing: 14) {
+            ForEach(ages) { age in
+                Label(Self.label(age, language: language), systemImage: Self.symbol(age.state))
+                    // A long language shrinks a little before any age is cut short.
+                    .font(.caption2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    .foregroundStyle(age.state == SourceAge.current ? Color.secondary : Color.orange)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.summary(ages, language: language))
     }
 }
 
@@ -266,6 +323,14 @@ struct LinkPanel: View {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
             ? try panel.json() : try png(CardContent.linkState(panel, studio: studio))
+        try emit(data, to: destination)
+    }
+    /// A capture of a freshness replay: the service card as the journal's own clock finds it, or the
+    /// replay's report with each source's state and age and what became of every line.
+    static func write(_ options: PreviewOptions, freshness: FreshnessReplay.Result) throws {
+        guard let destination = options.capture else { return }
+        let data = options.captureFormat == .inspectorJSON
+            ? try freshness.report.json() : try png(CardContent.freshnessReplay(freshness).showing(options.destination))
         try emit(data, to: destination)
     }
     /// A capture of a pairing replay: the card with the pairing panel, or the panel's JSON.

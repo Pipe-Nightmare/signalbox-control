@@ -93,6 +93,8 @@ struct CardContent: Equatable {
     var queues: QueuesContent? = nil
     /// This Mac's physical devices, shown beneath its card in the overview, when the source observes them (S-05).
     var devices: PhysicalDeviceContent? = nil
+    /// Each observed source's own state and age, when the service says them (S-15).
+    var freshness: [SourceAge]? = nil
     /// Which part of the window the card shows. `automatic` is the card as it was before S-04.
     var destination: Destination = .automatic
 

@@ -37,7 +37,8 @@ struct QueuesContent: Codable, Equatable {
     static let notConfigured = "not_configured"
     static let reasons: Set<String> = ["not_configured", "publication_missing", "publication_unreadable", "malformed", "unsupported_format",
                                        "identity_mismatch", "unsupported_code_revision", "expired", "from_future", "partial",
-                                       "adapterFailed", "schemaUnsupported", "notReported", "notObserved"]
+                                       "adapterFailed", "schemaUnsupported", "notReported", "notObserved",
+                                       "stale", "unavailable", "clockBeforeReceipt"]
     static let lanes: Set<String> = ["q-short", "q-front", "q", "q-gate"]
 
     struct MergeItem: Codable, Equatable {

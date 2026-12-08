@@ -203,7 +203,10 @@ struct PhysicalDeviceRows: View {
             return [Line(text: text("devices.reason." + (reasons.contains(content.reason ?? "") ? content.reason ?? "" : "adapterFailed")), warning: true)]
         }
         var lines: [Line] = []
-        if content.lastKnown {
+        if content.lastKnown, content.ageSeconds == nil, content.reason == "clockBeforeReceipt" {
+            // Last known with no age: the read cannot be dated, and no age is made up for it.
+            lines.append(Line(text: text("freshness.lastKnown.undated"), warning: true))
+        } else if content.lastKnown {
             lines.append(Line(text: ResourceText.named("pools.lastKnown", ResourceText.age(content.ageSeconds ?? 0, language: language), language: language), warning: true))
         }
         let age = ResourceText.age(content.inventoryAgeSeconds ?? 0, language: language)

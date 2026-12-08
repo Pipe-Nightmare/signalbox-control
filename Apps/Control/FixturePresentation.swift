@@ -142,6 +142,9 @@ struct PreviewOptions: Equatable {
     /// `--link-standin loopback`: this Mac's own stand-in Worker dials the live link over loopback.
     /// It needs a records file of its own, never the real one.
     var linkStandIn = false
+    /// Replays a recorded journal through the tail reader and the reconciler, at the clock the file
+    /// names. It reads that one file and nothing else.
+    var freshnessReplay: URL? = nil
     /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
     /// and which a capture renders or exports. Without it a capture is the card as it was before S-04.
     var destination: Destination? = nil
@@ -172,6 +175,7 @@ struct PreviewOptions: Equatable {
         var linkState: URL?
         var linkStandIn = false
         var destination: Destination?
+        var freshnessReplay: URL?
         var format = CaptureFormat.png
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
@@ -211,6 +215,8 @@ struct PreviewOptions: Equatable {
                 pairingReplay = try absolute(value)
             case "--readiness-replay":
                 readinessReplay = try absolute(value)
+            case "--freshness-replay":
+                freshnessReplay = try absolute(value)
             case "--transfer-fixture":
                 guard TransferReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
                 transferFixture = value
@@ -309,8 +315,15 @@ struct PreviewOptions: Equatable {
         }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
-        // A destination is a part of the live window: it needs an observed source or the service.
-        if destination != nil && observe == nil && !service { throw PreviewError.invalidArguments }
+        // A destination is a part of the live window: it needs an observed source, the service or a replayed journal.
+        if destination != nil && observe == nil && !service && freshnessReplay == nil { throw PreviewError.invalidArguments }
+        // A replayed journal is its own source, with its own clock: nothing else is read beside it.
+        if freshnessReplay != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil
+                                      || transferFixture != nil || partitionFixture != nil || recoveryFixture != nil || gateFixture != nil
+                                      || linkIdentity != nil || linkReplay || linkLive || linkState != nil || pairingVerb != nil || pairingHelp
+                                      || pairingStore != nil || format == .devicesJSON) {
+            throw PreviewError.invalidArguments
+        }
         // An injected queue report stands in for the queue report: descriptors beside it would never be read.
         if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
         // An injected device report stands in for the device report: a lease root beside it would never be read.
@@ -384,7 +397,7 @@ struct PreviewOptions: Equatable {
         if linkReports && pairingStore != nil { throw PreviewError.invalidArguments }
         if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil
             && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay && pairing == nil
-            && linkState == nil {
+            && linkState == nil && freshnessReplay == nil {
             throw PreviewError.invalidArguments
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
@@ -392,7 +405,8 @@ struct PreviewOptions: Equatable {
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
-                    linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn, destination: destination)
+                    linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
+                    freshnessReplay: freshnessReplay, destination: destination)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

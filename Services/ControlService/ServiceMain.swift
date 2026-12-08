@@ -63,6 +63,10 @@ struct ServiceSnapshot: Codable, Equatable {
     /// This Mac's physical devices, when this service observes them (S-05). Absent otherwise, and
     /// from an older service.
     var devices: PhysicalDeviceContent? = nil
+    /// Each observed source's own state and age when this snapshot was made (S-15). Absent from an older service.
+    var freshness: [SourceAge]? = nil
+    /// The newest journal event this snapshot includes, for a client that then asks only for changes.
+    var cursor: UInt64? = nil
 }
 
 struct ServiceAttachment: Codable, Equatable { let client: UUID; let snapshot: ServiceSnapshot }
@@ -71,8 +75,15 @@ struct ServiceAttachment: Codable, Equatable { let client: UUID; let snapshot: S
 protocol ServiceEndpoint: Sendable {
     func attach() async throws -> ServiceAttachment
     func snapshot(_ client: UUID) async throws -> ServiceSnapshot
+    /// What changed since the event `cursor`, or that only a whole snapshot will do.
+    func changes(_ client: UUID, after cursor: UInt64) async throws -> ServiceChanges
     func detach(_ client: UUID) async
     func drain(_ client: UUID) async throws -> ServiceSnapshot
+}
+
+extension ServiceEndpoint {
+    /// A service that keeps no journal has no changes to give: its client takes whole snapshots.
+    func changes(_ client: UUID, after cursor: UInt64) async throws -> ServiceChanges { throw ServiceError.unavailable }
 }
 
 protocol StudioObserving: Sendable { func observe() async -> StudioState }
@@ -93,7 +104,7 @@ protocol OwnedWork: Sendable {
 }
 
 actor ControlServiceHost: ServiceEndpoint {
-    nonisolated let epoch = UUID()
+    nonisolated let epoch: UUID
     private let observer: any StudioObserving
     private let pause: @Sendable () async -> Void
     private let link: (any LinkSource)?
@@ -117,6 +128,15 @@ actor ControlServiceHost: ServiceEndpoint {
     private var supervisor: Task<Void, Never>?
     private var firstRead: Task<Void, Never>?
     private(set) var supervisorStarts = 0
+    /// The three sources this host reads itself. Each is read on its own, so a slow one holds back no other.
+    private enum Collector: CaseIterable { case studio, resources, devices }
+    private let monotonic: any MonotonicClock
+    private var ledger: SourceLedger
+    private var journal: EventJournal
+    private var observing = false
+    /// Reads still out, and reads asked for while one was out: a source is never read beside itself.
+    private var reading: Set<Collector> = []
+    private var owed: Set<Collector> = []
 
     /// `link` is read on every snapshot and at every `linkPause`; `linkFile` is where each reading is
     /// also written for a second process, and nothing is written without one.
@@ -125,17 +145,23 @@ actor ControlServiceHost: ServiceEndpoint {
          link: (any LinkSource)? = nil,
          linkPause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) },
          linkFile: LinkStateFile? = nil, linkClock: any PresentationClock = SystemPresentationClock(),
-         resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil) {
+         resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil,
+         monotonic: any MonotonicClock = SystemMonotonicClock(), journalCapacity: Int = EventJournal.defaultCapacity) {
         self.observer = observer; self.pause = pause
         self.link = link; self.linkPause = linkPause; self.linkFile = linkFile; self.linkClock = linkClock
-        self.resources = resources; self.devices = devices
+        self.resources = resources; self.devices = devices; self.monotonic = monotonic
+        let life = UUID()
+        epoch = life; ledger = SourceLedger(generation: life); journal = EventJournal(generation: life, capacity: journalCapacity)
     }
 
     /// Idempotent: a second client, or a reconnect, never starts a second supervisor.
     func start() {
         guard supervisor == nil else { return }
         supervisorStarts += 1
-        let first = Task { await self.refresh() }
+        observing = true
+        // The first reading is whole: every source is read, side by side, before anyone is answered.
+        let reads = Collector.allCases.compactMap { launch($0) }
+        let first = Task { for read in reads { await read.value } }
         firstRead = first
         supervisor = Task {
             await first.value
@@ -154,37 +180,85 @@ actor ControlServiceHost: ServiceEndpoint {
         }
     }
     /// Ends observation only. Admitted work is untouched; this exists for service teardown and tests.
-    func stopObserving() { supervisor?.cancel(); supervisor = nil; publisher?.cancel(); publisher = nil }
+    func stopObserving() { observing = false; supervisor?.cancel(); supervisor = nil; publisher?.cancel(); publisher = nil }
     /// One reading of the link, counted as a new revision when it differs from the last, and written
     /// to the state file when there is one. The file is rewritten at every reading, changed or not,
     /// so its own age says whether this service is still running.
     func publishLink() {
         let snapshot = current()
         guard let link = snapshot.link, let linkFile else { return }
-        let written = linkFile.write(LinkExport(writtenAt: linkClock.now(), processID: getpid(), epoch: epoch, revision: snapshot.revision, studio: snapshot.studio, link: link))
+        let written = linkFile.write(LinkExport(writtenAt: linkClock.now(), processID: getpid(), epoch: epoch, revision: snapshot.revision,
+                                                studio: snapshot.presented.studio, link: link))
         if written != linkFileWritten, !written { fputs("Link state file could not be written\n", stderr) }
         linkFileWritten = written
     }
-    private func refresh() async {
-        let state = await observer.observe()
-        // The pools and queues are read beside the Studio source, at the same pace, and only read.
-        let pools = await resources?.observe()
-        studio = StudioWire(state); resourceReading = pools; revision += 1
-        // The devices are read after that is published, so listing them, which can take seconds, never
-        // holds back a refresh of the Studio source or the pools. The first reading still waits for
-        // them, so a first snapshot is whole. The reader keeps its own schedule for the device list.
-        guard let devices else { return }
-        let reading = await devices.observe()
-        if reading != deviceReading { deviceReading = reading; revision += 1 }
+    /// Asks for one more read of every source. No read waits for another: a source whose read is
+    /// still out is read again when that one returns, and the rest carry on at their own pace.
+    private func refresh() { for which in Collector.allCases { launch(which) } }
+    @discardableResult private func launch(_ which: Collector) -> Task<Void, Never>? {
+        if which == .resources && resources == nil || which == .devices && devices == nil { return nil }
+        if reading.contains(which) { owed.insert(which); return nil }
+        reading.insert(which)
+        return Task { await self.collect(which) }
+    }
+    private func collect(_ which: Collector) async {
+        repeat {
+            owed.remove(which)
+            switch which {
+            case .studio: publish(StudioWire(await observer.observe()))
+            case .resources: if let pools = await resources?.observe() { publish(pools) }
+            case .devices: if let content = await devices?.observe() { publish(content) }
+            }
+        } while observing && owed.contains(which)
+        reading.remove(which)
+    }
+    /// Every Studio read is a published observation, changed or not, as it was before S-15.
+    private func publish(_ wire: StudioWire) {
+        let changed = wire != studio
+        studio = wire; revision += 1
+        note(SourceEvent.studio, change: changed ? .studio(wire) : nil)
+    }
+    /// The first reading of the pools and queues arrives with the first Studio read; after that a change is its own revision.
+    private func publish(_ reading: ResourceReading) {
+        let changed = reading != resourceReading
+        if changed, resourceReading != nil { revision += 1 }
+        resourceReading = reading
+        note(SourceEvent.resources, change: changed ? .resources(reading) : nil)
+    }
+    private func publish(_ content: PhysicalDeviceContent) {
+        let changed = content != deviceReading
+        if changed { deviceReading = content; revision += 1 }
+        note(SourceEvent.devices, change: changed ? .devices(content) : nil)
+    }
+    /// One read came back now: its source's age starts again if it was a good one, and the journal says what changed.
+    private func note(_ source: String, change: SourceEvent.Change?) {
+        let received = monotonic.nowNanoseconds()
+        ledger.record(read: source, studio: studio, resources: resourceReading, devices: deviceReading, receivedAt: received)
+        journal.append(source: source, change: change, receivedAt: received)
     }
     private func current() -> ServiceSnapshot {
         // The link is read now, never remembered: a request, an approval made by another process and
         // a Worker's report are each a new revision for every client, whichever of them looks first.
         let reading = link?.snapshot()
-        if reading != lastLink { revision += 1; lastLink = reading }
+        let now = monotonic.nowNanoseconds()
+        if reading != lastLink {
+            revision += 1; lastLink = reading
+            journal.append(source: SourceEvent.link, change: .link(reading), receivedAt: now)
+        }
+        // Each source's age is worked out now, from when its own last good read came back: a source
+        // whose read has not returned grows older here whatever its collector is doing.
         return ServiceSnapshot(epoch: epoch, revision: revision, admission: admission, clients: clients.count,
                                work: order.compactMap { id in work[id].map { OwnedWorkRecord(id: id, finished: $0.isFinished) } },
-                               studio: studio, link: reading, resources: resourceReading, devices: deviceReading)
+                               studio: studio, link: reading, resources: resourceReading, devices: deviceReading,
+                               freshness: ledger.ages(now: now), cursor: journal.head)
+    }
+    func changes(_ client: UUID, after cursor: UInt64) async throws -> ServiceChanges {
+        guard clients.contains(client) else { throw ServiceError.unknownClient }
+        let now = current()
+        let events = journal.events(after: cursor)
+        return ServiceChanges(epoch: epoch, after: cursor, head: journal.head, events: events ?? [], snapshotRequired: events == nil,
+                              revision: now.revision, admission: now.admission, clients: now.clients, work: now.work,
+                              freshness: now.freshness ?? [])
     }
     /// Attached UI count; a refused peer never adds to it.
     func snapshotClientCount() -> Int { clients.count }

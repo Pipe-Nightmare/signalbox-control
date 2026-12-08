@@ -690,7 +690,8 @@ private func write(_ text: String, to url: URL) throws {
             + ResourceText.poolNames.map { "pools.name." + $0 } + ResourceText.poolClasses.map { "pools.class." + $0 }
             + ResourceText.origins.map { "pools.origin." + $0 } + QueuesContent.reasons.map { "queues.reason." + $0 }
             + QueuesContent.lanes.map { "queues.lane." + $0 }
-        #expect(keys.count == 90 && Set(keys).count == 90)
+        // 93 since S-15: a queue report gone unread is `stale`, `unavailable` or undatable, each with its own words.
+        #expect(keys.count == 93 && Set(keys).count == 93)
         let free = ["en": ["1 free", "2 free"], "es": ["1 libre", "2 libres"], "de": ["1 frei", "2 frei"],
                     "fr": ["1 libre", "2 libres"], "ja": ["空き 1", "空き 2"]]
         let report = try pools()

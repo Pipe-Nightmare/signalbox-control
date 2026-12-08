@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import SignalboxCore
 // The app's only route to live observations: a client of the per-user service. The window owns
 // nothing that matters. Closing it detaches; the service keeps its model, supervisor and work.
 
@@ -16,8 +17,36 @@ final class ServiceConnection: @unchecked Sendable {
     private let lock = NSLock()
     private var client: UUID?
     private var wasEnabled = false
-    init(endpoint: any ServiceEndpoint, registration: (any ServiceRegistration)? = nil) {
-        self.endpoint = endpoint; self.registration = registration
+    private let monotonic: any MonotonicClock
+    /// This UI's copy of the service: changes are applied in order, and anything lost is healed by a whole snapshot.
+    private var reconciler = SnapshotReconciler()
+    init(endpoint: any ServiceEndpoint, registration: (any ServiceRegistration)? = nil, monotonic: any MonotonicClock = SystemMonotonicClock()) {
+        self.endpoint = endpoint; self.registration = registration; self.monotonic = monotonic
+    }
+    private func reconciled<T>(_ body: (inout SnapshotReconciler) -> T) -> T { lock.lock(); defer { lock.unlock() }; return body(&reconciler) }
+    /// A whole snapshot, taken unless it is older than what this UI already holds: the model never goes backwards.
+    private func accept(_ whole: ServiceSnapshot) -> ServiceSnapshot {
+        let now = monotonic.nowNanoseconds()
+        return reconciled { _ = $0.apply(whole, receivedAt: now); return $0.snapshot ?? whole }
+    }
+    /// The service as this UI now holds it: only what changed since the last fetch while nothing
+    /// was lost, and a whole snapshot when something was, or every 15 seconds.
+    private func latest(_ id: UUID) async throws -> ServiceSnapshot {
+        let now = monotonic.nowNanoseconds()
+        let (due, cursor) = reconciled { ($0.reconcileDue(now: now), $0.cursor) }
+        if !due {
+            do {
+                let changes = try await endpoint.changes(id, after: cursor)
+                let held: ServiceSnapshot? = reconciled { model in
+                    if case .snapshotRequired = model.apply(changes) { return nil }
+                    return model.snapshot
+                }
+                if let held { return held }
+            } catch ServiceError.unknownClient {
+                throw ServiceError.unknownClient
+            } catch {}
+        }
+        return accept(try await endpoint.snapshot(id))
     }
     private var currentClient: UUID? {
         get { lock.lock(); defer { lock.unlock() }; return client }
@@ -31,12 +60,12 @@ final class ServiceConnection: @unchecked Sendable {
         }
         do {
             if let id = currentClient {
-                do { return .connected(try await endpoint.snapshot(id)) }
+                do { return .connected(try await latest(id)) }
                 catch ServiceError.unknownClient { currentClient = nil }
             }
             let attached = try await endpoint.attach()
             currentClient = attached.client
-            return .connected(attached.snapshot)
+            return .connected(accept(attached.snapshot))
         } catch {
             currentClient = nil
             return .setup(.unreachable)
@@ -97,8 +126,15 @@ extension CardContent {
                                footerKey: "Live observation is not gate or landing evidence.",
                                accessibilityKey: "Studio service overview", symbol: "exclamationmark.triangle",
                                jobCount: nil, serviceNotes: [quit])
-        case .connected(let snapshot):
+        case .connected(let read):
+            // Each source is shown as its own age finds it: one gone unread keeps its last values as last known.
+            let snapshot = read.presented
             var content = CardContent.live(snapshot.studio.studioState)
+            content.freshness = snapshot.freshness
+            // The card's own "observed … ago" is the lease's receipt age: the card and the strip say one age.
+            if content.ageSeconds != nil, let age = snapshot.freshness?.first(where: { $0.source == SourceAge.studio })?.ageSeconds {
+                content.ageSeconds = age
+            }
             content.headerKey = "Background service"; content.headerSymbol = "gearshape.2"
             content.accessibilityKey = "Studio service overview"
             content.inspector = snapshot.studio.inspector
