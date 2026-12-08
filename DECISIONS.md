@@ -2,7 +2,7 @@
 
 This records product direction supplied in the 2026-12-05 Signalbox request and retained
 in the canonical architecture. These are summaries of that direction, not invented quotes,
-new rulings or evidence of implementation. D-05 is open and blocks every remaining slice.
+new rulings or evidence of implementation. No open ruling blocks this cut; D-05 gates slices on adapters that are still being built.
 
 ## D-01 · Where does control live? — RESOLVED
 
@@ -35,7 +35,11 @@ repositories remain recovery copies. Local Git operations use the authorised SSH
 This supersedes the earlier private-hosting direction without changing construction,
 verification, installation or product-acceptance requirements.
 
-## D-05 · May the Signalbox run build the three shared-tooling adapters that every remaining Control slice waits on?
+## D-05 · May the Signalbox run build the three shared-tooling adapters that every remaining Control slice waits on? — RESOLVED
+
+> **RESOLVED 2026-12-08 by Greg: "Build them. Do whatever you need to do to get this finished." — the recommended option, given in the run's tracking session in answer to the D-05 digest. The run may build the three adapters as their own gated items in the tooling repository, the gate-completeness adapter first, then resume Control.**
+>
+> **What was rejected and why.** Building only the gate-completeness adapter and narrowing S-04 and S-05 to unknown sources was not chosen: it leaves pools, queues and devices unread. Leaving Control parked was not chosen: it leaves Signalbox unfinished.
 
 **What it blocks:** `S-04`, `S-05`, `S-11` directly, and through them `S-12` to `S-18` — all ten open Control slices.
 
