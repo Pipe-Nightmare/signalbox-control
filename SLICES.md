@@ -534,22 +534,23 @@ first four bytes of SHA-256 over workerNonce, controllerNonce, then the UTF-8 lo
 fingerprint, as eight uppercase hex characters. Check the peer certificate as its own anchor and fingerprint it
 by S-19's rule. Only `enrollment` is answered here: it records a pending request, grants nothing, and lapses
 with the Worker's 120-second window. Trap: `requestApproval` returns an existing record unchanged — replace a
-stale pending record, never an approved or revoked one. Listener shape: `signalbox-worker` `PairingTests.swift`
-`LoopbackTLSFixture`. The shipping app carries no test key: tests import a throwaway identity into memory; the
-replay uses the Studio's own S-19 identity for both ends on loopback.
+stale pending record, never an approved or revoked one, but still answer an approved Worker's same-key request
+and show its new code, because the Worker's own window may lapse after the Studio approved. Listener shape:
+`signalbox-worker` `PairingTests.swift` `LoopbackTLSFixture`. No test key ships: tests import a throwaway
+identity into memory; the replay uses the Studio's own S-19 identity for both ends on loopback.
 
 **Tests** Swift Testing through S-01’s genuine harness, over loopback TLS on an ephemeral port:
 - a valid enrollment hello gets the reply and a pending row whose code equals one the test computes itself;
 - no client certificate, TLS 1.2, wrong version, unknown lane, unnamed Worker or oversized hello: typed reason, no row;
 - `control` and `bulk` hellos are refused for every peer; the reply's start counter exceeds the previous start;
-- a repeat request replaces the pending record; one from an approved or revoked Worker changes nothing; the
-  pending row lapses by the injected clock; en/es/de/fr/ja cover the row, code label, lapse and refusals.
+- a repeat request replaces a pending record; an approved Worker's same-key request shows a new code and
+  leaves its record unchanged; a revoked Worker or a changed key is refused and shown;
+- the pending row lapses by the injected clock; en/es/de/fr/ja cover the row, code label, lapse and refusals.
 
 **Demonstrate** `--link-replay`, a permanent seam beside `--pairing-replay`, starts the listener on loopback,
 dials it as a stand-in Worker and captures a pending row carrying the code the stand-in logs, labelled a replay.
 
-**Out of scope** Approval is S-21; the other lanes and readiness S-22; the long-running listener in the live app
-S-23. No discovery, no listener without TLS, and no port opened unless asked.
+**Out of scope** Approval is S-21; the other lanes S-22; the live app S-23. No discovery, no plain listener.
 
 ### S-21 — Only the Worker's code approves it
 
@@ -642,23 +643,25 @@ removes that note. `--link live` opens no port without S-19's identity; the port
 when the flag is given. `scripts/run-control.sh` holds the UI gate and a build-lease slot for the life of the
 process, which would block every other session while a link is up: add `scripts/run-link.sh`, which builds
 inside the lease, releases it, then launches holding neither. Nobody watches the Studio's screen, so write the
-link state as JSON to `--link-state <absolute path>`, replaced atomically on every change, and render captures
-from it. The real pairing store file and controller record are first composed here.
+link state as JSON to `--link-state <absolute path>`, replaced atomically on every change; a second process
+given that file and `--capture` renders it beside the live Studio card and shows the file's age. The real
+pairing store and controller record are first composed here.
 
 **Tests** Swift Testing through S-01’s genuine harness; use its injected seams:
 - a pending request and a paired Worker each enter the service snapshot and raise its revision for a client
   attached earlier; the XPC coding round-trips the new fields and still decodes a snapshot without them;
 - the export equals the snapshot's link content, holds public values only, and is absent without the flag;
+- a capture rendered from an old export reads stale, never live;
 - no identity means a setup state and no open port; a port in use is a concrete card state, not a crash;
 - after a restart a stored pairing reads not connected; `run-link.sh` holds no UI gate or lease after launch;
 - en/es/de/fr/ja cover the link row, the ends-when-Control-quits note and port/setup errors.
 
 **Demonstrate** Run `scripts/run-link.sh` with `--link-standin` and a scratch pairing store: the export and a
 capture list the Studio and a paired stand-in with its reasons, while the lease and UI gate stay free. The
-attended MacBook attempt uses the same launcher with the real store and is F-03 acceptance evidence, not this slice.
+attended MacBook attempt uses the same launcher with the real store; it is F-03 acceptance evidence, not this slice.
 
-**Out of scope** The installed background service, its signing check and logout survival are S-18; readiness
-requirements S-12. No discovery, and no firewall or system setting is changed.
+**Out of scope** Installed background service, signing check and logout survival: S-18. Readiness requirements:
+S-12. No discovery; no firewall or system setting is changed.
 
 ---
 
