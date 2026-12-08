@@ -1,0 +1,243 @@
+import Foundation
+import Network
+import SignalboxCore
+
+// The working lanes of an approved Worker (S-22). After mutual TLS and its introduction, a Worker the
+// owner approved opens `control` and then `bulk`; the listener answers both with one controller
+// identity and hands the connections here. `control` carries the Worker's frames in and this Mac's
+// heartbeats and snapshot requests out. `bulk` is held open and idle: nothing reads it yet. Every
+// inbound frame goes through `PairingEndpoint.receive` and only then to the `WorkerRegistry`, so trust
+// is read again for each one. The two lanes live and end together. This Mac sends `heartbeat` and
+// `requestSnapshot` and nothing else: no readiness requirements (Core forbids an invented environment
+// and no real product's exists before S-12), no admission, no work. Nothing here runs a command.
+
+/// When heartbeats leave and trust is read again. The service uses a repeating timer; a test fires by hand.
+protocol LinkTicker: AnyObject, Sendable {
+    /// Calls `tick` on `queue` every `seconds`, the first time after `seconds`, until `cancel`.
+    func start(every seconds: TimeInterval, on queue: DispatchQueue, _ tick: @escaping @Sendable () -> Void)
+    func cancel()
+}
+
+final class TimerTicker: LinkTicker, @unchecked Sendable {
+    private let lock = NSLock()
+    private var timer: DispatchSourceTimer?
+    func start(every seconds: TimeInterval, on queue: DispatchQueue, _ tick: @escaping @Sendable () -> Void) {
+        let next = DispatchSource.makeTimerSource(queue: queue)
+        next.schedule(deadline: .now() + seconds, repeating: seconds)
+        next.setEventHandler(handler: tick)
+        lock.lock(); let old = timer; timer = next; lock.unlock()
+        old?.cancel()
+        next.resume()
+    }
+    func cancel() {
+        lock.lock(); let old = timer; timer = nil; lock.unlock()
+        old?.cancel()
+    }
+    deinit { timer?.cancel() }
+}
+
+final class LinkSessions: @unchecked Sendable {
+    struct Limits: Equatable, Sendable {
+        /// A Worker drops its link when nothing arrives on `control` for 30 seconds. A heartbeat leaves this often.
+        var heartbeatSeconds: TimeInterval = 10
+        /// A Worker reports at least every 10 seconds. One heard nothing from for this long is treated
+        /// as gone and its lanes are closed, so a sleeping Mac's card never goes on reading linked.
+        var silenceSeconds: TimeInterval = 30
+    }
+    /// Whether a working lane's introduction is answered.
+    enum Admission: Equatable {
+        case served
+        /// Not an approved Worker with this key and this name. The endpoint has logged the reason.
+        case unapproved(PairingRejection)
+        case refused(LinkRefusal)
+    }
+    private final class Link {
+        let peer: PresentedWorker
+        let control: NWConnection
+        var bulk: NWConnection?
+        var heartbeats: UInt64 = 0
+        /// When the last whole frame arrived, on the injected monotonic clock.
+        var heardAt: UInt64
+        init(peer: PresentedWorker, control: NWConnection, heardAt: UInt64) { self.peer = peer; self.control = control; self.heardAt = heardAt }
+    }
+
+    private let endpoint: PairingEndpoint
+    let registry: WorkerRegistry
+    private let clock: any MonotonicClock
+    let limits: Limits
+    private let ticker: any LinkTicker
+    // Touched only on the listener's queue, which every connection here was started on.
+    private var links: [String: Link] = [:]
+
+    init(endpoint: PairingEndpoint, registry: WorkerRegistry, clock: any MonotonicClock, limits: Limits = Limits(),
+         ticker: any LinkTicker = TimerTicker()) {
+        self.endpoint = endpoint; self.registry = registry; self.clock = clock; self.limits = limits; self.ticker = ticker
+    }
+    deinit { ticker.cancel() }
+    private static func key(_ peer: PresentedWorker) -> String { peer.machine.installationID.uuidString.lowercased() }
+    private func holds(_ link: Link) -> Bool { links[Self.key(link.peer)] === link }
+
+    /// Starts the interval at which heartbeats leave and every linked Worker's approval is read again.
+    func begin(on queue: DispatchQueue) {
+        ticker.start(every: limits.heartbeatSeconds, on: queue) { [weak self] in self?.beat() }
+    }
+    /// Closes every lane. Each Worker's card keeps its last report and reads link lost.
+    func end() {
+        ticker.cancel()
+        Array(links.values).forEach(drop)
+    }
+
+    // MARK: Opening
+
+    /// Decides a `control` or `bulk` introduction before anything is sent back. Only an approved Worker
+    /// whose certificate key and named identity match its record is answered, and `bulk` only beside
+    /// that Worker's open `control`, which a Worker always opens first.
+    func admit(_ lane: String, _ peer: PresentedWorker) -> Admission {
+        if let reason = endpoint.establish(peer) { return .unapproved(reason) }
+        if lane != LinkWire.control, links[Self.key(peer)] == nil { return .refused(.laneOrder) }
+        return .served
+    }
+
+    /// Takes over a connection whose introduction was just answered.
+    func open(_ lane: String, _ connection: NWConnection, for peer: PresentedWorker) {
+        let key = Self.key(peer)
+        if lane == LinkWire.control {
+            // The Worker dialled again, as it does five seconds after an interruption: the new lanes replace the old.
+            let old = links[key]
+            let link = Link(peer: peer, control: connection, heardAt: clock.nowNanoseconds())
+            links[key] = link
+            if let old { close(old) }
+            registry.linked(peer.machine, true)
+            watch(connection, link)
+            read(link)
+            // A Worker this Mac has heard before is asked for a full report at once, not at its next interval.
+            ask(link)
+        } else {
+            guard let link = links[key] else { connection.cancel(); return }
+            let old = link.bulk
+            link.bulk = connection
+            old?.cancel()
+            watch(connection, link)
+            hold(connection, link)
+        }
+    }
+
+    private func watch(_ connection: NWConnection, _ link: Link) {
+        connection.stateUpdateHandler = { [weak self, weak link] state in
+            switch state {
+            case .failed, .cancelled:
+                guard let self, let link, link.control === connection || link.bulk === connection else { return }
+                self.drop(link)
+            default: break
+            }
+        }
+    }
+
+    // MARK: Closing
+
+    /// Ends both of a Worker's lanes, once. Its card keeps the last report and says the link is lost.
+    private func drop(_ link: Link) {
+        guard holds(link) else { return }
+        links[Self.key(link.peer)] = nil
+        close(link)
+        registry.linked(link.peer.machine, false)
+    }
+    private func close(_ link: Link) {
+        link.control.cancel()
+        link.bulk?.cancel()
+    }
+
+    // MARK: Inbound
+
+    /// Reads one frame: the header first, so an oversized one is refused before any of it is read.
+    private func read(_ link: Link) {
+        let connection = link.control
+        connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] header, _, _, _ in
+            guard let self, self.holds(link) else { return }
+            guard let header, header.count == 4 else { self.drop(link); return }
+            let count: Int
+            do { count = try ControlFrameCodec.payloadLength(header: header) }
+            catch {
+                // Without the frame's bytes the lane cannot find the next one, so it ends here.
+                let reason = PairingRejection.frame(error as? FrameRejection ?? .malformed)
+                self.endpoint.note(PairingEvent(host: link.peer.host, outcome: reason.code, operation: nil, messageKey: reason.messageKey))
+                self.drop(link)
+                return
+            }
+            connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] payload, _, _, _ in
+                guard let self, self.holds(link) else { return }
+                guard let payload, payload.count == count else { self.drop(link); return }
+                self.take(header + payload, from: link)
+                if self.holds(link) { self.read(link) }
+            }
+        }
+    }
+
+    private func take(_ bytes: Data, from link: Link) {
+        link.heardAt = clock.nowNanoseconds()
+        var outcome = registry.ingest(bytes, from: link.peer, through: endpoint)
+        if case .failure(.noSession) = outcome, endpoint.establish(link.peer) == nil {
+            // A refused caller that named this Worker took the endpoint's pin with it. This lane is
+            // still the approved key's, so it is pinned again and the frame is judged once more.
+            outcome = registry.ingest(bytes, from: link.peer, through: endpoint)
+        }
+        switch outcome {
+        case .failure(let reason):
+            switch reason {
+            // The Worker is no longer one this Mac answers: both lanes close.
+            case .unpaired, .pendingApproval, .revoked, .identityMismatch, .pinMismatch, .noSession: drop(link)
+            // The frame is refused and logged by the endpoint; the lane goes on.
+            default: break
+            }
+        case .success(.rejected(let reason)):
+            endpoint.note(reason.event(host: link.peer.host))
+            // Core's remedy for a report out of order is a full one. One request is out at a time.
+            if reason == .eventRejected, !registry.awaitsSnapshot(from: link.peer.machine) { ask(link) }
+        case .success: break
+        }
+    }
+
+    /// Nothing reads `bulk` yet. Bytes on it are refused by closing the link, so a Worker never takes them as delivered.
+    private func hold(_ connection: NWConnection, _ link: Link) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] data, _, _, _ in
+            guard let self, self.holds(link), link.bulk === connection else { return }
+            if let data, !data.isEmpty { self.endpoint.note(LinkRefusal.bulkNotServed.event(host: link.peer.host)) }
+            self.drop(link)
+        }
+    }
+
+    // MARK: Outbound
+
+    /// One interval: each linked Worker's approval is read again from the store, a silent one is let go,
+    /// and the rest are sent the next heartbeat.
+    func beat() {
+        let quiet = UInt64(limits.silenceSeconds * 1_000_000_000)
+        for link in Array(links.values) {
+            // Revoked here or by another process: the endpoint logs why and both lanes close.
+            if endpoint.establish(link.peer) != nil { drop(link); continue }
+            let now = clock.nowNanoseconds()
+            if now >= link.heardAt, now - link.heardAt >= quiet {
+                endpoint.note(LinkRefusal.silent.event(host: link.peer.host))
+                drop(link)
+                continue
+            }
+            link.heartbeats += 1
+            send(.heartbeat(sequence: link.heartbeats), on: link)
+        }
+    }
+
+    /// Asks for a full report, naming the source the Worker's own reports named. Before its first
+    /// report there is no source to name and nothing is asked.
+    private func ask(_ link: Link) {
+        let id = UUID()
+        guard let source = registry.snapshotRequest(to: link.peer.machine, requestID: id) else { return }
+        send(.requestSnapshot(source), id: id, on: link)
+    }
+
+    private func send(_ operation: ControlOperation, id: UUID = UUID(), on link: Link) {
+        guard let bytes = try? ControlFrameCodec.encode(ControlFrame(requestID: id, operation: operation)) else { return }
+        link.control.send(content: bytes, completion: .contentProcessed { [weak self] error in
+            if error != nil { self?.drop(link) }
+        })
+    }
+}

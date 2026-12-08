@@ -9,6 +9,9 @@ import SignalboxCore
 // listener. The Worker speaks first; only its pairing request (`enrollment`) is answered, with this
 // Mac's S-19 identity and a fresh nonce. The request becomes a pending row carrying the code the
 // Worker shows for the same exchange. It approves nothing. No message here can run a command.
+// A listener given `LinkSessions` (S-22) also answers `control` and `bulk`, for an approved Worker
+// only, with the same identity on both, and hands the open lanes to it. Without one it answers
+// pairing requests and nothing else.
 // The Worker's half is the contract: signalbox-worker `docs/INSTALLATION.md`, endpoint contract.
 
 // MARK: - Wire
@@ -35,7 +38,8 @@ struct ControllerHello: Codable, Equatable, Sendable {
     let controllerNonce: Data
 }
 
-/// Why the listener answered nobody. Typed; copy is looked up by `messageKey` in every shipped language.
+/// Why the listener answered nobody, or closed a lane it had answered. Typed; copy is looked up by
+/// `messageKey` in every shipped language.
 enum LinkRefusal: String, Error, Equatable, Sendable, CaseIterable {
     /// The secure connection was never made.
     case noCertificate, tlsVersion, certificate, handshake
@@ -43,8 +47,13 @@ enum LinkRefusal: String, Error, Equatable, Sendable, CaseIterable {
     case timedOut, busy
     /// The introduction itself.
     case oversized, malformed, version, unknownLane, unnamedWorker
-    /// A well-formed introduction for a lane nothing answers yet.
+    /// A well-formed introduction for a lane this listener does not answer.
     case laneNotServed
+    /// `bulk` from a Worker with no open `control`.
+    case laneOrder
+    /// An open link closed from this side: bytes arrived on `bulk`, which nothing reads yet, or the
+    /// Worker sent nothing for too long.
+    case bulkNotServed, silent
 
     var code: String { "link." + rawValue }
     var messageKey: String { "link.refused." + rawValue }
@@ -69,7 +78,9 @@ enum LinkWire {
     static let helloLimit = 4096
     static let nonceBytes = 32
     static let enrollment = "enrollment"
-    static let lanes: Set<String> = [enrollment, "control", "bulk"]
+    static let control = "control"
+    static let bulk = "bulk"
+    static let lanes: Set<String> = [enrollment, control, bulk]
 
     /// A message as sent: a 4-byte big-endian byte count, then that many bytes.
     static func framed(_ payload: Data) -> Data {
@@ -250,17 +261,20 @@ final class LinkListener: @unchecked Sendable {
     private let clock: any PresentationClock
     private let port: UInt16
     private let limits: Limits
+    /// The approved Workers' open lanes, when this listener answers them.
+    private let sessions: LinkSessions?
     private let queue = DispatchQueue(label: "com.signalbox.control.link", qos: .userInitiated)
     // Touched only on `queue`.
     private var listener: NWListener?
     private var callers: [ObjectIdentifier: Caller] = [:]
 
     /// `port` 0 asks the system for a free one. The listener binds this Mac's loopback address only;
-    /// reaching another Mac is the live link's business (S-23), not this slice's.
+    /// reaching another Mac is the live link's business (S-23), not this slice's. `sessions` must be
+    /// built on the same `endpoint`; without it the working lanes are refused for every peer.
     init(manager: LinkIdentityManager, credentials: any LinkCredentialSource, endpoint: PairingEndpoint,
-         clock: any PresentationClock, port: UInt16 = 0, limits: Limits = Limits()) {
+         clock: any PresentationClock, port: UInt16 = 0, limits: Limits = Limits(), sessions: LinkSessions? = nil) {
         self.manager = manager; self.credentials = credentials; self.endpoint = endpoint
-        self.clock = clock; self.port = port; self.limits = limits
+        self.clock = clock; self.port = port; self.limits = limits; self.sessions = sessions
     }
     deinit { listener?.cancel() }
 
@@ -303,12 +317,14 @@ final class LinkListener: @unchecked Sendable {
         let tls = Self.tls(local: local, queue: queue) { LinkPeer.fingerprint($0, at: clock.now()) != nil }
         guard let listener = try? NWListener(using: Self.parameters(tls: tls, port: port)) else { throw StartFailure.notListening }
         let session = Session(controller: controller, fingerprint: identity.fingerprint)
+        let sessions = self.sessions, queue = self.queue
         return try await withCheckedThrowingContinuation { continuation in
             let once = LinkOnce(continuation)
             listener.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
                     let port = listener.port?.rawValue ?? 0
+                    sessions?.begin(on: queue)
                     once.finish(.success(Started(port: port, controller: controller, fingerprint: identity.fingerprint, credential: credential)))
                 case .failed, .waiting:
                     // A port already in use, most likely. Nothing stays half-open.
@@ -328,10 +344,11 @@ final class LinkListener: @unchecked Sendable {
         }
     }
 
-    /// Closes the port and every caller still being heard.
+    /// Closes the port, every caller still being heard and every Worker's open lanes.
     func stop() {
         queue.async {
             self.listener?.cancel(); self.listener = nil
+            self.sessions?.end()
             let open = self.callers.values.map(\.connection)
             self.callers = [:]
             open.forEach { $0.cancel() }
@@ -395,8 +412,7 @@ final class LinkListener: @unchecked Sendable {
         case .success(let value): hello = value
         }
         let worker = PresentedWorker(machine: hello.worker.machine, instanceID: hello.worker.instanceID, fingerprint: peer)
-        // Only a pairing request is answered. The working lanes are refused for every peer, paired or not.
-        guard hello.lane == LinkWire.enrollment else { end(connection, .laneNotServed, host: worker.host); return }
+        guard hello.lane == LinkWire.enrollment else { serve(connection, session, worker: worker, hello: hello); return }
         let nonce = LinkWire.nonce()
         let code = LinkCode.derive(workerNonce: hello.nonce, controllerNonce: nonce, controller: session.fingerprint)
         let reply = ControllerHello(version: 1, controller: session.controller, workerNonce: hello.nonce, controllerNonce: nonce)
@@ -406,5 +422,28 @@ final class LinkListener: @unchecked Sendable {
             return
         }
         connection.send(content: LinkWire.framed(bytes), completion: .contentProcessed { [weak self] _ in self?.end(connection, nil) })
+    }
+
+    /// A working lane. A refused caller is closed without a reply, so none of its frames is ever read.
+    /// An answered one gets the same controller identity on `control` and on `bulk`, start counter
+    /// included, which is what the Worker requires before it uses either.
+    private func serve(_ connection: NWConnection, _ session: Session, worker: PresentedWorker, hello: WorkerIntroduction) {
+        // Without sessions only pairing requests are answered, for every peer, paired or not.
+        guard let sessions else { end(connection, .laneNotServed, host: worker.host); return }
+        switch sessions.admit(hello.lane, worker) {
+        case .served: break
+        // The endpoint decided, and logged its own refusal.
+        case .unapproved: end(connection, nil); return
+        case .refused(let refusal): end(connection, refusal, host: worker.host); return
+        }
+        let reply = ControllerHello(version: 1, controller: session.controller, workerNonce: hello.nonce, controllerNonce: LinkWire.nonce())
+        guard let bytes = try? JSONEncoder().encode(reply) else { end(connection, nil); return }
+        connection.send(content: LinkWire.framed(bytes), completion: .contentProcessed { [weak self] error in
+            guard let self else { return }
+            if error != nil { self.end(connection, nil); return }
+            // No longer a caller being heard: the lane is the sessions' to hold. One closed meanwhile stays closed.
+            guard self.callers.removeValue(forKey: ObjectIdentifier(connection)) != nil else { return }
+            sessions.open(hello.lane, connection, for: worker)
+        })
     }
 }

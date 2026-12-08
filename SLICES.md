@@ -97,7 +97,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-19~~ | ~~The Studio holds its own link identity~~ | A second create request reports the same public-key fingerprint as the first | S-07 | 2026-12-08 | CONTROL-COORDINATION |
 | ~~S-20~~ | ~~A pairing request shows the Worker's code~~ | A Worker's pairing request appears as a pending row carrying the same eight-character code the Worker displays | S-19; signalbox-worker:S-15 | 2026-12-08 | CONTROL-COORDINATION |
 | ~~S-21~~ | ~~Only the Worker's code approves it~~ | A pending request becomes approved only when the code typed at the Studio equals its own | S-20 | 2026-12-08 | CONTROL-COORDINATION |
-| S-22 | A paired Worker's own report backs its card | A readiness report an approved Worker sends over the link appears as its card with its own blockers and age | S-08; S-21 | | CONTROL-COORDINATION |
+| ~~S-22~~ | ~~A paired Worker's own report backs its card~~ | A readiness report an approved Worker sends over the link appears as its card with its own blockers and age | S-08; S-21 | 2026-12-08 | CONTROL-COORDINATION |
 | S-23 | The live overview shows a linked Worker | The running overview's export file lists each paired Worker beside the Studio row | S-06; S-22 | | CONTROL-INTEGRATION |
 
 ### S-02 — A live Studio observation stays read only

@@ -703,8 +703,8 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
                     "link.replay.listening", "link.replay.overview", "link.replay.note", "link.replay.footer", "link.error.standIn"]
         keys += LinkRefusal.allCases.map(\.messageKey)
         keys += [LinkListener.StartFailure.identityNotReady(.notCreated), .credentialUnavailable, .credentialMismatch, .notCounted(.notReady), .notListening].map(\.messageKey)
-        #expect(keys.count == 27 && Set(keys).count == 27 && LinkRefusal.allCases.count == 12)
-        #expect(Set(LinkRefusal.allCases.map(\.code)).count == 12 && LinkRefusal.oversized.event(host: "h") ==
+        #expect(keys.count == 30 && Set(keys).count == 30 && LinkRefusal.allCases.count == 15)
+        #expect(Set(LinkRefusal.allCases.map(\.code)).count == 15 && LinkRefusal.oversized.event(host: "h") ==
                 PairingEvent(host: "h", outcome: "link.oversized", operation: nil, messageKey: "link.refused.oversized"))
         var renders: [Data] = []
         for language in ["en", "es", "de", "fr", "ja"] {

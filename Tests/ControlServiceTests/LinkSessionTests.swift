@@ -1,0 +1,770 @@
+import AppKit
+import CryptoKit
+import Foundation
+import Network
+import Security
+import SignalboxCore
+import Testing
+@testable import SignalboxControl
+
+// MARK: - Helpers
+
+// Every listener here binds this Mac's loopback address on a port the system picks, and every caller
+// is the stand-in over real mutual TLS 1.3. The identities are the throwaway fixtures of the test
+// bundle (`Tests/Fixtures/link-test-*.p12`, password `fixture-only`), imported into this process's
+// memory and never into a Keychain; their private keys are public knowledge. Never pair a real Mac
+// with one. Time is the two injected clocks; an interval runs when the test fires it.
+
+private let start = Date(timeIntervalSince1970: 1_800_000_000)
+private final class BundleAnchor {}
+
+private func fingerprint(_ identity: SecIdentity) throws -> PublicKeyFingerprint {
+    var certificate: SecCertificate?
+    #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
+    let leaf = try #require(certificate)
+    let key = try #require(SecCertificateCopyKey(leaf))
+    let bytes = try #require(SecKeyCopyExternalRepresentation(key, nil) as Data?)
+    return try PublicKeyFingerprint(sha256: SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined())
+}
+private func der(_ identity: SecIdentity) throws -> Data {
+    var certificate: SecCertificate?
+    #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
+    return SecCertificateCopyData(try #require(certificate)) as Data
+}
+private func caller(_ n: Int = 1, instance: Int? = nil) -> WorkerIntroduction.Worker {
+    WorkerIntroduction.Worker(machine: MachineIdentity(installationID: UUID(uuidString: String(format: "A0000%03d-0000-4000-8000-000000000001", n))!),
+                              instanceID: UUID(uuidString: String(format: "B0000%03d-0000-4000-8000-000000000001", instance ?? n))!)
+}
+private func name(_ worker: WorkerIntroduction.Worker) -> String { String(worker.machine.installationID.uuidString.lowercased().prefix(8)) }
+private func source(_ worker: WorkerIntroduction.Worker) -> SourceIdentity { SourceIdentity(machine: worker.machine, localSourceID: "worker-readiness") }
+private let generation = UUID(uuidString: "77777777-7777-4777-8777-777777777777")!
+
+/// One report as a Worker frames it: a full snapshot, protocol 1.1. `machine` is who the report says it is from.
+private func frame(_ report: ReadinessReport = LinkReplay.report(externalPower: false), from worker: WorkerIntroduction.Worker = caller(),
+                   sequence: UInt64 = 1, request: UUID = UUID(), inReplyTo: UUID? = nil, machine: MachineIdentity? = nil) -> ControlFrame {
+    let named = SourceIdentity(machine: machine ?? worker.machine, localSourceID: "worker-readiness")
+    let event = SnapshotEvent(source: named, generation: generation, sequence: sequence, receivedAtNanoseconds: 0, kind: .full)
+    return ControlFrame(version: ProtocolVersion(major: 1, minor: 1), requestID: request,
+                        operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report, inReplyTo: inReplyTo)))
+}
+private func heartbeat(_ sequence: UInt64 = 1) -> ControlFrame { ControlFrame(requestID: UUID(), operation: .heartbeat(sequence: sequence)) }
+
+private final class StoredCertificate: LinkKeychain, @unchecked Sendable {
+    let stored: Data
+    init(_ certificate: Data) { stored = certificate }
+    func certificate(label: String) throws -> Data? { stored }
+    func publicKey(label: String) throws -> Data? { nil }
+    func createKey(label: String) throws -> Data { throw LinkKeychainFailure.status(errSecInteractionNotAllowed) }
+    func sign(_ message: Data, label: String) throws -> Data { throw LinkKeychainFailure.status(errSecInteractionNotAllowed) }
+    func addCertificate(_ certificate: Data, label: String) throws { throw LinkKeychainFailure.status(errSecInteractionNotAllowed) }
+}
+private final class MemoryRecords: LinkIdentityRecordStore, @unchecked Sendable {
+    var record: LinkIdentityRecord?
+    func load() throws -> LinkIdentityRecord? { record }
+    func save(_ record: LinkIdentityRecord) throws { self.record = record }
+}
+private struct Credentials: LinkCredentialSource, @unchecked Sendable {
+    var identity: SecIdentity?
+    func identity(label: String) throws -> SecIdentity? { identity }
+}
+
+/// An interval a test runs by hand, on the listener's own queue, and waits for.
+private final class ManualTicker: LinkTicker, @unchecked Sendable {
+    private let lock = NSLock()
+    private var tick: (@Sendable () -> Void)?
+    private var queue: DispatchQueue?
+    private var seconds: TimeInterval?
+    private var stopped = false
+    var interval: TimeInterval? { lock.lock(); defer { lock.unlock() }; return seconds }
+    var cancelled: Bool { lock.lock(); defer { lock.unlock() }; return stopped }
+    func start(every seconds: TimeInterval, on queue: DispatchQueue, _ tick: @escaping @Sendable () -> Void) {
+        lock.lock(); self.seconds = seconds; self.queue = queue; self.tick = tick; stopped = false; lock.unlock()
+    }
+    func cancel() { lock.lock(); tick = nil; stopped = true; lock.unlock() }
+    func fire() {
+        lock.lock(); let tick = self.tick, queue = self.queue; lock.unlock()
+        if let tick, let queue { queue.sync(execute: tick) }
+    }
+}
+
+@available(macOS 15.0, *)
+private func bundled(_ name: String) throws -> SecIdentity {
+    let url = try #require(Bundle(for: BundleAnchor.self).url(forResource: "link-test-" + name, withExtension: "p12"))
+    var items: CFArray?
+    let options = [kSecImportExportPassphrase as String: "fixture-only", kSecImportToMemoryOnly as String: true] as CFDictionary
+    #expect(SecPKCS12Import(try Data(contentsOf: url) as CFData, options, &items) == errSecSuccess)
+    let value = try #require((items as? [[String: Any]])?.first?[kSecImportItemIdentity as String])
+    #expect(CFGetTypeID(value as CFTypeRef) == SecIdentityGetTypeID())
+    return value as! SecIdentity
+}
+
+/// One controller listening with sessions, a registry that holds no requirements, and two Worker keys.
+@MainActor private struct Rig {
+    let clock = SteppedClock(start)
+    let mono = SteppedMonotonicClock()
+    let store: MemoryPairingStore
+    let endpoint: PairingEndpoint
+    let registry: WorkerRegistry
+    let ticker = ManualTicker()
+    let sessions: LinkSessions
+    let records = MemoryRecords()
+    let keychain: StoredCertificate
+    let controller: SecIdentity, worker: SecIdentity, rekeyed: SecIdentity
+    var manager: LinkIdentityManager { LinkIdentityManager(keychain: keychain, records: records) }
+
+    /// nil where the system cannot import an identity into memory only (before macOS 15).
+    static func make(_ seeded: [PairingRecord] = [], limits: LinkSessions.Limits = .init(), realTimer: Bool = false) throws -> Rig? {
+        guard #available(macOS 15.0, *) else { return nil }
+        let controller = try bundled("controller")
+        return Rig(seeded, controller: controller, worker: try bundled("worker"), rekeyed: try bundled("worker-rekeyed"),
+                   certificate: try der(controller), limits: limits, realTimer: realTimer)
+    }
+    private init(_ seeded: [PairingRecord], controller: SecIdentity, worker: SecIdentity, rekeyed: SecIdentity, certificate: Data,
+                 limits: LinkSessions.Limits, realTimer: Bool) {
+        self.controller = controller; self.worker = worker; self.rekeyed = rekeyed
+        store = MemoryPairingStore(seeded)
+        endpoint = PairingEndpoint(store: store, clock: clock)
+        registry = WorkerRegistry(clock: mono, requirements: nil)
+        sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: mono, limits: limits, ticker: realTimer ? TimerTicker() : ticker)
+        keychain = StoredCertificate(certificate)
+        records.record = LinkIdentityRecord(installationID: UUID(uuidString: "C0000001-0000-4000-8000-000000000001")!,
+                                            instanceID: UUID(uuidString: "C0000001-0000-4000-8000-000000000002")!, startCounter: 4)
+    }
+    func listener() -> LinkListener {
+        LinkListener(manager: manager, credentials: Credentials(identity: controller), endpoint: endpoint, clock: clock, sessions: sessions)
+    }
+    /// The whole pairing: the Worker asks over the link and the owner types the code the Worker derived.
+    func pair(_ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async throws {
+        let proposal = try await LinkStandIn.request(worker: who, port: port, credential: credential ?? worker, clock: clock)
+        _ = try endpoint.approve(who.machine, code: proposal.code).get()
+    }
+    func lane(_ lane: String, _ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async throws -> LinkStandIn.Lane {
+        try await LinkStandIn.Lane.open(lane, worker: who, port: port, credential: credential ?? worker, clock: clock)
+    }
+    /// Both lanes, `control` first, as a Worker opens them.
+    func link(_ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async throws
+        -> (control: LinkStandIn.Lane, bulk: LinkStandIn.Lane) {
+        let control = try await lane(LinkWire.control, port, who, with: credential)
+        return (control, try await lane(LinkWire.bulk, port, who, with: credential))
+    }
+    /// The refusal a lane's introduction met: the listener closed without a reply.
+    func refused(_ lane: String, _ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async -> Bool {
+        do { _ = try await self.lane(lane, port, who, with: credential); return false }
+        catch { return error as? LinkStandIn.Failure == .unanswered }
+    }
+    func card(_ who: WorkerIntroduction.Worker = caller()) -> WorkerCardRow? { registry.content().workers.first { $0.host == name(who) } }
+    func outcomes() -> [String] { endpoint.events.map(\.outcome) }
+    func accepted() -> [String] { endpoint.events.compactMap(\.operation) }
+    func record(_ who: WorkerIntroduction.Worker, _ identity: SecIdentity, _ state: PairingState) throws -> PairingRecord {
+        PairingRecord(machine: who.machine, instanceID: who.instanceID, fingerprint: try fingerprint(identity), state: state)
+    }
+}
+
+/// What another queue does shows a moment later. Real time, because the lanes are real connections.
+@MainActor private func eventually(_ what: String, _ condition: () -> Bool) async {
+    let deadline = Date().addingTimeInterval(10)
+    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+    #expect(condition(), Comment(rawValue: what))
+}
+
+@Suite(.serialized) @MainActor struct LinkSessionTests {
+    // MARK: A report becomes the card
+
+    @Test func anApprovedWorkersReportAppearsAsItsCardWithWhatItSent() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        // Approved and not yet linked: nothing shows a card for it.
+        #expect(rig.registry.content().workers.isEmpty)
+        let lanes = try await rig.link(started.port)
+        // Linked is not ready: the card says no report has come.
+        await eventually("linked") { rig.card()?.link == "linked" }
+        let silent = try #require(rig.card())
+        #expect(silent.state == "unknown" && !silent.acceptsNewWork && silent.blockers.isEmpty && silent.ageSeconds == nil && silent.capabilities == nil)
+        #expect(WorkerCard(row: silent, language: "en").reasons == ["readiness.noreport"])
+
+        rig.mono.set(seconds: 100)
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: false)))
+        await eventually("first report") { rig.card()?.power == "battery" }
+        rig.mono.set(seconds: 107)
+        let first = try #require(rig.card())
+        #expect(first.host == "a0000001" && first.state == "setupBlocked" && !first.acceptsNewWork && first.link == "linked")
+        // Its own reasons, in its own order, the unavailable lease observation among them.
+        #expect(first.blockers == ["externalPowerRequired", "leaseUnavailable", "requirementsUnknown"])
+        #expect(first.power == "battery" && first.ageSeconds == 7 && first.places == [.init(pool: "simulator", count: 1)])
+        #expect(first.capabilities == .init(architecture: "arm64", operatingSystem: "27.2 (24C101)", xcode: "27.2 (18C99)"))
+        // This Mac holds no requirements, so it sent none, and the card says so.
+        #expect(first.requirementsSent == false && first.lastKnownState == nil && !first.requirementsMismatched)
+        #expect(rig.registry.content().capacity.workerPlaces == 1)
+
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true), sequence: 2))
+        await eventually("second report") { rig.card()?.power == "external" }
+        let second = try #require(rig.card())
+        #expect(second.state == "setupBlocked" && second.blockers == ["leaseUnavailable", "requirementsUnknown"] && second.ageSeconds == 0)
+        #expect(rig.accepted() == ["readinessSnapshot", "readinessSnapshot"] && rig.outcomes() == ["accepted", "accepted"])
+        // Nothing this Mac sent made it ready, and nothing it holds could: no requirements exist to send.
+        #expect(rig.registry.readiness(of: caller().machine).state == .setupBlocked)
+    }
+
+    @Test func bothLaneRepliesCarryOneIdenticalControllerIdentity() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        // What the Worker requires before it uses either lane: one controller, start counter included, one key.
+        #expect(lanes.control.controller == lanes.bulk.controller && lanes.control.controller == started.controller)
+        #expect(started.controller.epoch == 5 && rig.records.record?.startCounter == 5)
+        #expect(lanes.control.fingerprint == started.fingerprint && lanes.bulk.fingerprint == started.fingerprint)
+        #expect(try lanes.control.fingerprint == fingerprint(rig.controller))
+    }
+
+    // MARK: Who gets a lane
+
+    @Test func anUnknownPendingRevokedOrWrongKeyPeerGetsNoLaneAndNoFrameOfItsIsRead() async throws {
+        guard let seeding = try Rig.make() else { return }
+        // Worker 3 is revoked; Worker 4 is approved with the other key; Worker 5 is approved with this key.
+        let seeded = [try seeding.record(caller(3), seeding.worker, .revoked), try seeding.record(caller(4), seeding.rekeyed, .approved),
+                      try seeding.record(caller(5), seeding.worker, .approved)]
+        guard let rig = try Rig.make(seeded) else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        var expected: [String] = []
+        for lane in [LinkWire.control, LinkWire.bulk] {
+            // Unknown: never asked to pair.
+            #expect(await rig.refused(lane, started.port, caller(1)))
+            // Revoked.
+            #expect(await rig.refused(lane, started.port, caller(3)))
+            // An approved Worker's name with a key that is not its record's.
+            #expect(await rig.refused(lane, started.port, caller(5), with: rig.rekeyed))
+            // An approved key naming a Worker other than its own record: one unknown, one approved with another key.
+            #expect(await rig.refused(lane, started.port, caller(6)))
+            #expect(await rig.refused(lane, started.port, caller(4)))
+            // The approved Worker's machine and key, but not the installation instance that was approved.
+            #expect(await rig.refused(lane, started.port, caller(5, instance: 9)))
+            expected += ["unpaired", "revoked", "pinMismatch", "unpaired", "pinMismatch", "identityMismatch"]
+        }
+        // Pending: asked, and not yet approved.
+        _ = try await LinkStandIn.request(worker: caller(2), port: started.port, credential: rig.worker, clock: rig.clock)
+        for lane in [LinkWire.control, LinkWire.bulk] { #expect(await rig.refused(lane, started.port, caller(2))) }
+        #expect(rig.outcomes() == expected + ["pending", "pending"])
+        // Nothing was read from any of them: no frame was judged and no card exists.
+        #expect(rig.accepted().isEmpty && rig.registry.content().workers.isEmpty)
+        #expect(rig.endpoint.events.allSatisfy { $0.messageKey.hasPrefix("pairing.reject.") })
+        // The approved Worker is answered on `bulk` only beside its open `control`, which it always opens first.
+        #expect(await rig.refused(LinkWire.bulk, started.port, caller(5)))
+        #expect(rig.outcomes().last == "link.laneOrder" && rig.endpoint.events.last?.host == "a0000005" && rig.registry.content().workers.isEmpty)
+        let lanes = try await rig.link(started.port, caller(5))
+        await eventually("linked") { rig.card(caller(5))?.link == "linked" }
+        #expect(lanes.control.controller == lanes.bulk.controller)
+    }
+
+    @Test func aRefusedCallerNamingALinkedWorkerDoesNotEndItsLink() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        // Another key claims to be the linked Worker. It is refused, and the endpoint forgets its pin for that name.
+        #expect(await rig.refused(LinkWire.control, started.port, caller(), with: rig.rekeyed))
+        #expect(rig.outcomes() == ["pinMismatch"])
+        // The real Worker's next frame is still judged from its own lane, and counts.
+        try await lanes.control.send(frame())
+        await eventually("report after the impostor") { rig.card()?.power == "battery" }
+        #expect(rig.outcomes() == ["pinMismatch", "noSession", "accepted"] && rig.card()?.link == "linked")
+    }
+
+    // MARK: Frames that are refused
+
+    @Test func aReportNamingAnotherMachineChangesNoCard() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        await eventually("linked") { rig.card()?.link == "linked" }
+        let before = rig.registry.content()
+        try await lanes.control.send(frame(machine: caller(7).machine))
+        try await lanes.control.send(heartbeat())
+        await eventually("the frame after it") { rig.accepted().last == "heartbeat" }
+        // The frame is a valid Worker frame, so the endpoint took it; the registry refused what it claims.
+        #expect(rig.outcomes() == ["accepted", "report.sourceMismatch", "accepted"])
+        #expect(rig.endpoint.events[1] == PairingEvent(host: "a0000001", outcome: "report.sourceMismatch", operation: nil, messageKey: "worker.reject.sourceMismatch"))
+        #expect(rig.registry.content() == before && rig.card()?.state == "unknown" && rig.card(caller(7)) == nil)
+        // The lane goes on: its own report is still its card.
+        try await lanes.control.send(frame(sequence: 2))
+        await eventually("own report") { rig.card()?.state == "setupBlocked" }
+    }
+
+    @Test func aReplayedRequestAndAControllerOnlyOperationAreRefusedAndTheLaneGoesOn() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        let once = frame(LinkReplay.report(externalPower: false), request: UUID(uuidString: "30000000-0000-4000-8000-000000000001")!)
+        try await lanes.control.send(once)
+        // The same request again, here carrying a different report: it is refused before it is read as one.
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true), sequence: 2, request: once.requestID))
+        // Operations only a controller may send.
+        try await lanes.control.send(ControlFrame(requestID: UUID(), operation: .pause))
+        try await lanes.control.send(ControlFrame(requestID: UUID(), operation: .requestSnapshot(source(caller()))))
+        // Bytes that are a whole frame and not a Signalbox message.
+        try await lanes.control.send(LinkWire.framed(Data("{\"version\":1}".utf8)))
+        try await lanes.control.send(heartbeat())
+        await eventually("the frame after them") { rig.accepted().last == "heartbeat" }
+        #expect(rig.outcomes() == ["accepted", "replayed", "operation", "operation", "frame.malformed", "accepted"])
+        let row = try #require(rig.card())
+        #expect(row.power == "battery" && row.blockers == ["externalPowerRequired", "leaseUnavailable", "requirementsUnknown"] && row.link == "linked")
+
+        // A frame larger than Core allows is refused from its header, before any of it is read, and the lanes close.
+        try await lanes.control.send(Data([0, 1, 0, 1]))
+        #expect(await lanes.control.closed())
+        #expect(await lanes.bulk.closed())
+        await eventually("link lost") { rig.card()?.link == "lost" }
+        #expect(rig.outcomes().last == "frame.oversized" && rig.endpoint.events.last?.messageKey == "pairing.reject.oversized")
+        #expect(rig.card()?.blockers == row.blockers)
+    }
+
+    // MARK: Heartbeats and snapshot requests
+
+    @Test func aHeartbeatLeavesAtEachIntervalAndNothingElseIsSentBeforeAFirstReport() async throws {
+        guard let rig = try Rig.make() else { return }
+        #expect(LinkSessions.Limits() == .init(heartbeatSeconds: 10, silenceSeconds: 30))
+        #expect(rig.ticker.interval == nil)
+        let listener = rig.listener()
+        let started = try await listener.start()
+        // The interval the Worker's 30-second wait is answered at.
+        await eventually("interval started") { rig.ticker.interval == 10 }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        await eventually("linked") { rig.card()?.link == "linked" }
+        // One per interval, counted from one, and no snapshot request before the Worker has named its source.
+        for sequence in UInt64(1)...3 {
+            rig.ticker.fire()
+            let next = try await lanes.control.frame()
+            #expect(next.operation == .heartbeat(sequence: sequence) && next.version == ProtocolVersion(major: 1, minor: 0))
+        }
+        // A Worker that dials again starts a new count.
+        let again = try await rig.link(started.port)
+        #expect(await lanes.control.closed())
+        rig.ticker.fire()
+        #expect(try await again.control.frame().operation == .heartbeat(sequence: 1))
+        listener.stop()
+        await eventually("interval stopped") { rig.ticker.cancelled }
+    }
+
+    @Test func theRealIntervalSendsHeartbeatsNoSoonerThanItsLength() async throws {
+        guard let rig = try Rig.make(limits: .init(heartbeatSeconds: 0.2, silenceSeconds: 30), realTimer: true) else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let begun = Date()
+        let lanes = try await rig.link(started.port)
+        let first = try await lanes.control.frame(), second = try await lanes.control.frame(), third = try await lanes.control.frame()
+        #expect(first.operation == .heartbeat(sequence: 1) && second.operation == .heartbeat(sequence: 2) && third.operation == .heartbeat(sequence: 3))
+        // A timer is never early: the third heartbeat cannot come within one interval of the link. How late
+        // it is depends on the Mac, so only that floor is checked.
+        #expect(Date().timeIntervalSince(begun) >= 0.2)
+    }
+
+    @Test func aStoppedIntervalFiresNoMore() async throws {
+        let ticker = TimerTicker()
+        let count = Counter()
+        let queue = DispatchQueue(label: "signalbox.test.ticker")
+        ticker.start(every: 0.02, on: queue) { count.add() }
+        await eventually("ticking") { count.value >= 2 }
+        // Starting again replaces the interval; cancelling ends it.
+        ticker.start(every: 0.02, on: queue) { count.add() }
+        await eventually("still ticking") { count.value >= 4 }
+        ticker.cancel()
+        queue.sync {}
+        let stopped = count.value
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(count.value == stopped)
+        ticker.cancel()
+    }
+
+    @Test func aWorkerThatDialsAgainIsAskedForAFullReportAndOneRequestIsOutAtATime() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let first = try await rig.link(started.port)
+        try await first.control.send(frame(LinkReplay.report(externalPower: false), sequence: 5))
+        await eventually("first report") { rig.card()?.power == "battery" }
+        #expect(!rig.registry.awaitsSnapshot(from: caller().machine))
+
+        // The Worker dials again. Its new lanes replace the old, and it is asked at once, by the source it named.
+        let lanes = try await rig.link(started.port)
+        #expect(await first.control.closed())
+        #expect(await first.bulk.closed())
+        let asked = try await lanes.control.frame()
+        #expect(asked.operation == .requestSnapshot(source(caller())) && rig.registry.awaitsSnapshot(from: caller().machine))
+        #expect(rig.card()?.link == "linked")
+        // A reply that echoes some other request is not the answer and changes nothing.
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true), sequence: 6, inReplyTo: UUID()))
+        // Nor is a report older than the one held.
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true), sequence: 4))
+        try await lanes.control.send(heartbeat())
+        await eventually("both refused") { rig.accepted().last == "heartbeat" }
+        #expect(rig.outcomes().suffix(5) == ["accepted", "report.eventRejected", "accepted", "report.eventRejected", "accepted"])
+        #expect(rig.card()?.power == "battery" && rig.registry.awaitsSnapshot(from: caller().machine))
+        // The answer: a full report echoing the request.
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true), sequence: 7, inReplyTo: asked.requestID))
+        await eventually("the answer") { rig.card()?.power == "external" }
+        #expect(!rig.registry.awaitsSnapshot(from: caller().machine))
+        // While that request was out, the refused reports asked for nothing more: the next frame is the interval's heartbeat.
+        rig.ticker.fire()
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+
+        // With no request out, a report out of order is answered by asking for a full one, once.
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: false), sequence: 2))
+        let healing = try await lanes.control.frame()
+        #expect(healing.operation == .requestSnapshot(source(caller())) && healing.requestID != asked.requestID)
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: false), sequence: 3))
+        rig.ticker.fire()
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: false), sequence: 8, inReplyTo: healing.requestID))
+        await eventually("healed") { rig.card()?.power == "battery" }
+        #expect(rig.card()?.state == "setupBlocked" && rig.card()?.link == "linked")
+    }
+
+    // MARK: Losing the link
+
+    @Test func aDroppedLinkTurnsTheCardStaleThenUnavailableWithItsLastReportAndAge() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        rig.mono.set(seconds: 50)
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true)))
+        await eventually("report") { rig.card()?.power == "external" }
+        // The Worker goes away. The card says so at once and still shows what it last reported.
+        lanes.control.close(); lanes.bulk.close()
+        await eventually("link lost") { rig.card()?.link == "lost" }
+        let reasons = ["leaseUnavailable", "requirementsUnknown"]
+        for (seconds, state, age) in [(50.0, "setupBlocked", 0), (79.9, "setupBlocked", 29), (80.0, "stale", 30), (109.9, "stale", 59),
+                                      (110.0, "unavailable", 60), (4_000.0, "unavailable", 3_950)] {
+            rig.mono.set(seconds: seconds)
+            let row = try #require(rig.card())
+            #expect(row.state == state && row.ageSeconds == age && row.link == "lost", Comment(rawValue: "\(seconds)"))
+            #expect(row.blockers == reasons && row.power == "external" && !row.acceptsNewWork && row.capabilities != nil)
+            #expect(row.lastKnownState == (state == "setupBlocked" ? nil : "setupBlocked"))
+        }
+        #expect(rig.registry.readiness(of: caller().machine).state == .unavailable)
+        // The Worker comes back: linked again at once, and current again only when it reports.
+        let again = try await rig.link(started.port)
+        await eventually("linked again") { rig.card()?.link == "linked" }
+        #expect(rig.card()?.state == "unavailable")
+        let asked = try await again.control.frame()
+        try await again.control.send(frame(LinkReplay.report(externalPower: true), sequence: 2, inReplyTo: asked.requestID))
+        await eventually("current again") { rig.card()?.state == "setupBlocked" }
+        #expect(rig.card()?.ageSeconds == 0 && rig.card()?.lastKnownState == nil)
+    }
+
+    @Test func revokingClosesBothLanes() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        try await rig.pair(started.port, caller(2), with: rig.rekeyed)
+        let one = try await rig.link(started.port), two = try await rig.link(started.port, caller(2), with: rig.rekeyed)
+        try await one.control.send(frame())
+        await eventually("report") { rig.card()?.power == "battery" }
+
+        // Revoked by the owner: the next interval reads the store again and both lanes close.
+        _ = try rig.endpoint.revoke(caller().machine).get()
+        rig.ticker.fire()
+        #expect(await one.control.closed())
+        #expect(await one.bulk.closed())
+        #expect(rig.card()?.link == "lost" && rig.card()?.blockers == ["externalPowerRequired", "leaseUnavailable", "requirementsUnknown"])
+        #expect(rig.outcomes() == ["accepted", "revoked"])
+        // The other Worker is untouched by it and got that interval's heartbeat.
+        #expect(try await two.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(rig.card(caller(2))?.link == "linked")
+        // A revoked Worker gets no lane back.
+        #expect(await rig.refused(LinkWire.control, started.port))
+
+        // Revoked by another process, which changes the same records: this time the Worker's own next frame meets it.
+        _ = try PairingEndpoint(store: rig.store, clock: rig.clock).revoke(caller(2).machine).get()
+        try await two.control.send(frame(from: caller(2)))
+        #expect(await two.control.closed())
+        #expect(await two.bulk.closed())
+        await eventually("second link lost") { rig.card(caller(2))?.link == "lost" }
+        #expect(rig.outcomes().suffix(2) == ["revoked", "revoked"] && rig.card(caller(2))?.state == "unknown")
+    }
+
+    @Test func aWorkerHeardNothingFromForThirtySecondsIsLetGo() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        rig.mono.set(seconds: 10)
+        let lanes = try await rig.link(started.port)
+        try await lanes.control.send(frame())
+        await eventually("report") { rig.card()?.power == "battery" }
+        // Any whole frame is a sign of life, a refused one included.
+        rig.mono.set(seconds: 30)
+        try await lanes.control.send(ControlFrame(requestID: UUID(), operation: .drain))
+        await eventually("refused frame") { rig.outcomes().last == "operation" }
+        rig.mono.set(seconds: 59.9)
+        rig.ticker.fire()
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(rig.card()?.link == "linked")
+        // Thirty seconds of nothing: a Mac that went to sleep. Its lanes are closed here, not left reading linked.
+        rig.mono.set(seconds: 60)
+        rig.ticker.fire()
+        #expect(await lanes.control.closed())
+        #expect(await lanes.bulk.closed())
+        // Its last report is 50 seconds old by now, and still shown.
+        #expect(rig.card()?.link == "lost" && rig.card()?.state == "stale" && rig.card()?.lastKnownState == "setupBlocked" && rig.card()?.ageSeconds == 50)
+        #expect(rig.endpoint.events.last == PairingEvent(host: "a0000001", outcome: "link.silent", operation: nil, messageKey: "link.refused.silent"))
+    }
+
+    @Test func theBulkLaneIsHeldIdleAndEitherLaneClosingEndsBoth() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        try await rig.pair(started.port)
+        // Nothing reads `bulk` yet: bytes on it end the link, so a Worker never takes them as delivered.
+        let lanes = try await rig.link(started.port)
+        try await lanes.bulk.send(Data([1, 2, 3]))
+        #expect(await lanes.control.closed())
+        await eventually("link lost") { rig.card()?.link == "lost" }
+        #expect(rig.endpoint.events.last == PairingEvent(host: "a0000001", outcome: "link.bulkNotServed", operation: nil, messageKey: "link.refused.bulkNotServed"))
+        // A Worker closing `bulk` has closed its link.
+        let again = try await rig.link(started.port)
+        await eventually("linked again") { rig.card()?.link == "linked" }
+        again.bulk.close()
+        #expect(await again.control.closed())
+        await eventually("lost again") { rig.card()?.link == "lost" }
+        #expect(rig.outcomes() == ["link.bulkNotServed"])
+        // A second `bulk` beside one `control` replaces the first and leaves the link up.
+        let third = try await rig.link(started.port)
+        let spare = try await rig.lane(LinkWire.bulk, started.port)
+        #expect(await third.bulk.closed())
+        try await third.control.send(frame())
+        await eventually("still linked") { rig.card()?.power == "battery" && rig.card()?.link == "linked" }
+        // Stopping the listener closes every lane.
+        listener.stop()
+        #expect(await third.control.closed())
+        #expect(await spare.closed())
+        await eventually("stopped") { rig.card()?.link == "lost" }
+    }
+
+    // MARK: The registry's part
+
+    @Test func theRegistryKeepsALinkBesideAReportAndNeverReadsOneAsReadiness() throws {
+        let clock = SteppedMonotonicClock()
+        let registry = WorkerRegistry(clock: clock, requirements: nil)
+        let worker = caller(), peer = PresentedWorker(machine: worker.machine, instanceID: worker.instanceID,
+                                                      fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "a", count: 64)))
+        // A link closing for a Worker nobody has heard of makes no card. One opening does.
+        registry.linked(worker.machine, false)
+        #expect(registry.content().workers.isEmpty)
+        #expect(registry.snapshotRequest(to: worker.machine, requestID: UUID()) == nil && !registry.awaitsSnapshot(from: worker.machine))
+        registry.linked(worker.machine, true)
+        #expect(registry.content().workers.map(\.link) == ["linked"] && registry.readiness(of: worker.machine).state == .unknown)
+        // Linked, and still nothing to ask by: the Worker has not said what its source is.
+        #expect(registry.snapshotRequest(to: worker.machine, requestID: UUID()) == nil)
+        #expect(registry.receive(frame(), from: peer) == .recorded)
+        let asked = UUID()
+        #expect(registry.snapshotRequest(to: worker.machine, requestID: asked) == source(worker) && registry.awaitsSnapshot(from: worker.machine))
+        // A report nobody asked for is welcome and is not the answer.
+        #expect(registry.receive(frame(sequence: 2), from: peer) == .recorded && registry.awaitsSnapshot(from: worker.machine))
+        #expect(registry.receive(frame(sequence: 3, inReplyTo: UUID()), from: peer) == .rejected(.eventRejected))
+        #expect(registry.receive(frame(sequence: 4, inReplyTo: asked), from: peer) == .recorded && !registry.awaitsSnapshot(from: worker.machine))
+        // A fixture's Worker, which no listener answered, claims no link and no word about requirements.
+        let other = caller(2), fixture = PresentedWorker(machine: other.machine, instanceID: other.instanceID, fingerprint: peer.fingerprint)
+        #expect(registry.receive(frame(from: other), from: fixture) == .recorded)
+        let rows = registry.content().workers
+        #expect(rows.map(\.link) == ["linked", nil] && rows.map(\.requirementsSent) == [false, nil] && rows[1].capabilities != nil)
+        #expect(try !String(decoding: WorkerContent(workers: [rows[1]], capacity: registry.content().capacity).json(), as: UTF8.self).contains("link"))
+        // A registry that holds requirements says so on a linked card.
+        let environment = ArtifactEnvironment(sdk: "iphonesimulator", architecture: "arm64", xcodeVersion: "27.2", xcodeBuild: "18C99",
+                                              runtimeIdentifier: "iOS-27-2", runtimeBuild: "24C101", modelIdentifier: "iPhone-17", verifierVersion: "v")
+        let holding = WorkerRegistry(clock: clock, requirements: ReadinessRequirements(identifier: UUID(), environment: environment,
+                                                                                       workKind: .simulatorUnit, minimumStorageBytes: 1))
+        holding.linked(worker.machine, true)
+        #expect(holding.content().workers.first?.requirementsSent == true)
+        // The registry is bounded: a link beyond its limit makes no card.
+        let full = WorkerRegistry(clock: clock, requirements: nil)
+        for n in 0..<WorkerRegistry.workerLimit { full.linked(caller(100 + n).machine, true) }
+        full.linked(worker.machine, true)
+        #expect(full.content().workers.count == WorkerRegistry.workerLimit && !full.content().workers.contains { $0.host == "a0000001" })
+        for reason in [WorkerRejection.sourceMismatch, .eventRejected, .registryFull] {
+            #expect(reason.event(host: "h") == PairingEvent(host: "h", outcome: reason.code, operation: nil, messageKey: reason.messageKey))
+        }
+        #expect(Set([WorkerRejection.sourceMismatch, .eventRejected, .registryFull].map(\.code)) == ["report.sourceMismatch", "report.eventRejected", "report.registryFull"])
+    }
+
+    // MARK: The replay
+
+    @Test func theReportsReplayTakesItsStandInFromARequestToACardThatReadsSetupBlocked() async throws {
+        guard let rig = try Rig.make() else { return }
+        let outcome = try await LinkReplay.runReports(manager: rig.manager, credentials: Credentials(identity: rig.controller),
+                                                      clock: rig.clock, monotonic: rig.mono)
+        let row = try #require(outcome.content.workers.first)
+        #expect(outcome.content.workers.count == 1 && row.host == "5a1d0c0e" && row.state == "setupBlocked" && !row.acceptsNewWork)
+        // The second report, sent when the controller asked for it: on external power, with the reasons a real one gives.
+        #expect(row.blockers == ["leaseUnavailable", "requirementsUnknown"] && row.power == "external" && row.ageSeconds == 0)
+        #expect(row.link == "linked" && row.requirementsSent == false && row.places == [.init(pool: "simulator", count: 1)])
+        #expect(row.capabilities == .init(architecture: "arm64", operatingSystem: "27.2 (24C101)", xcode: "27.2 (18C99)"))
+        #expect(outcome.content.link == LinkContent(source: "replay", port: outcome.report.port, startCounter: 5) && outcome.report.port > 0)
+        let lanes = ["control", "bulk", "control", "bulk"]
+        #expect(outcome.report.linked == LinkReplay.Linked(approved: true, lanes: lanes, oneController: true, reportsSent: 2, snapshotRequestsAnswered: 1,
+                                                          card: "setupBlocked", reasons: ["leaseUnavailable", "requirementsUnknown"]))
+        #expect(try outcome.report.worker == "5a1d0c0e" && outcome.report.startCounter == 5 && outcome.report.controllerFingerprint == fingerprint(rig.controller).sha256)
+        // A real start of this controller, counted; the stand-in's approval lived in the replay's own memory and is gone.
+        #expect(try rig.records.record?.startCounter == 5 && rig.store.load().isEmpty)
+        // The card says it is a replay, and whose Worker this is.
+        let card = CardContent.workers(outcome.content)
+        #expect(card.detailKey == "link.replay.overview" && card.noteKey == "link.replay.reports.note" && card.footerKey == "link.replay.footer")
+        #expect(WorkersPanel.noteKey(outcome.content) == "link.replay.reports.note")
+
+        // The launch-argument request prints the stand-in's account, or the typed reason there is none.
+        let ran = await LinkReplayCommand.runReports(manager: rig.manager, credentials: Credentials(identity: rig.controller), clock: rig.clock, monotonic: rig.mono)
+        let printed = try JSONDecoder.pairing.decode(LinkReplay.Report.self, from: ran.report)
+        #expect(ran.succeeded && ran.errorKey == nil && printed.linked?.card == "setupBlocked" && printed.startCounter == 6)
+        #expect(ran.content?.workers.first?.state == "setupBlocked" && ran.content?.link?.startCounter == 6)
+        let withheld = await LinkReplayCommand.runReports(manager: rig.manager, credentials: Credentials(identity: nil), clock: rig.clock, monotonic: rig.mono)
+        #expect(!withheld.succeeded && withheld.content == nil && withheld.errorKey == "link.error.credentialUnavailable")
+        #expect(String(decoding: withheld.report, as: UTF8.self).contains("\"credentialUnavailable\""))
+        // The stand-in refusing the listener's certificate (here, by date) fails at the request, as in the shorter replay.
+        let late = await LinkReplayCommand.runReports(manager: rig.manager, credentials: Credentials(identity: rig.controller),
+                                                      clock: SteppedClock(Date(timeIntervalSince1970: 7_300_000_000)), monotonic: rig.mono)
+        #expect(!late.succeeded && late.errorKey == "link.error.standIn" && String(decoding: late.report, as: UTF8.self).contains("\"standIn\""))
+        // A later step that does not happen names itself.
+        #expect(LinkReplayCommand.refusal(LinkStandIn.Failure.unanswered) == .init(code: "standIn", key: "link.error.standIn"))
+        #expect(LinkReplayCommand.refusal(LinkListener.StartFailure.notListening) == .init(code: "notListening", key: "link.error.notListening"))
+        for step in [LinkReplay.ReportsFailure.notApproved, .notLinked, .lanesDisagree, .notAsked, .notShown] {
+            #expect(LinkReplayCommand.refusal(step) == .init(code: "standIn." + step.rawValue, key: "link.error.standInLinked"))
+        }
+        // The shorter replay is unchanged: its report has no account of a link, and prints none.
+        let short = try await LinkReplay.run(manager: rig.manager, credentials: Credentials(identity: rig.controller), clock: rig.clock)
+        #expect(try short.report.linked == nil && !String(decoding: JSONEncoder.pairing.encode(short.report), as: UTF8.self).contains("linked"))
+    }
+
+    @Test func theLauncherTakesTheReportsReplayOnLoopbackInMemoryOnly() throws {
+        let reports = try PreviewOptions.parse(["--link-replay", "loopback-reports", "--capture", "/o.json", "--capture-format", "inspector-json"])
+        #expect(reports.linkReplay && reports.linkReports && reports.captureFormat == .inspectorJSON)
+        #expect(try !PreviewOptions.parse(["--link-replay", "loopback"]).linkReports && !PreviewOptions.parse([]).linkReports)
+        // It approves its stand-in, so it never takes a records file; nor does it ride on another source.
+        for extra in [["--pairing-store", "/tmp/p.json"], ["--fixture", "active"], ["--readiness-replay", "/s.json"], ["--service", "live"],
+                      ["--pairing", "approve", "5a1d0c0e", "--code", "00000000", "--pairing-store", "/tmp/p.json"]] {
+            #expect(throws: (any Error).self, Comment(rawValue: extra.joined(separator: " "))) {
+                try PreviewOptions.parse(["--link-replay", "loopback-reports"] + extra)
+            }
+        }
+        for value in ["reports", "loopback-live", "loopback-reports-4433"] {
+            #expect(throws: (any Error).self, Comment(rawValue: value)) { try PreviewOptions.parse(["--link-replay", value]) }
+        }
+    }
+
+    // MARK: Wording and capture
+
+    private func rows() -> (linked: WorkerCardRow, lost: WorkerCardRow, fixture: WorkerCardRow) {
+        let reasons = ["leaseUnavailable", "requirementsUnknown"]
+        let machine = WorkerCardRow.Capabilities(architecture: "arm64", operatingSystem: "27.2 (24C101)", xcode: "27.2 (18C99)")
+        let linked = WorkerCardRow(host: "5a1d0c0e", state: "setupBlocked", acceptsNewWork: false, blockers: reasons, lease: nil,
+                                   requirementsMismatched: false, lastKnownState: nil, ageSeconds: 3, power: "external",
+                                   places: [.init(pool: "simulator", count: 1)], capabilities: machine, link: "linked", requirementsSent: false)
+        let lost = WorkerCardRow(host: "a0000001", state: "unavailable", acceptsNewWork: false, blockers: reasons, lease: nil,
+                             requirementsMismatched: false, lastKnownState: "setupBlocked", ageSeconds: 75, power: "battery",
+                                 places: linked.places, capabilities: machine, link: "lost", requirementsSent: false)
+        let fixture = WorkerCardRow(host: "10000001", state: "setupBlocked", acceptsNewWork: false, blockers: reasons, lease: nil,
+                                    requirementsMismatched: false, lastKnownState: nil, ageSeconds: 3, power: "external",
+                                    places: linked.places, capabilities: machine)
+        return (linked, lost, fixture)
+    }
+
+    @Test func linkedLinkLostAndRequirementsNotSentReadInEveryLanguage() throws {
+        let (linked, lost, fixture) = rows()
+        let card = WorkerCard(row: linked, language: "en")
+        #expect(card.linkKey == "worker.link.linked" && card.requirementsKey == "worker.requirements.notSent")
+        #expect(card.machine == "arm64 · macOS 27.2 (24C101) · Xcode 27.2 (18C99)")
+        #expect(card.reasons == ["readiness.blocker.leaseUnavailable", "readiness.blocker.requirementsUnknown"])
+        #expect(card.accessibilityText == "Setup blocked, 5a1d0c0e, Linked, Simulator place unavailable, Studio requirements unknown, "
+                + "This Mac has not sent this Worker its requirements, so the Worker cannot be ready yet.")
+        let gone = WorkerCard(row: lost, language: "en")
+        #expect(gone.linkKey == "worker.link.lost" && gone.accessibilityText.hasPrefix("Unavailable, a0000001, Link lost, Simulator place unavailable"))
+        // A fixture's Worker claims no link, and a linked one that was sent requirements is not told otherwise.
+        let plain = WorkerCard(row: fixture, language: "en")
+        #expect(plain.linkKey == nil && plain.requirementsKey == nil && plain.machine == nil)
+        #expect(plain.accessibilityText == "Setup blocked, 10000001, Simulator place unavailable, Studio requirements unknown")
+        var sent = linked; sent.requirementsSent = true
+        #expect(WorkerCard(row: sent, language: "en").requirementsKey == nil)
+
+        let keys = ["worker.link.linked", "worker.link.lost", "worker.requirements.notSent", "worker.state.unavailable",
+                    "worker.reject.sourceMismatch", "worker.reject.eventRejected", "worker.reject.registryFull",
+                    "link.refused.laneOrder", "link.refused.bulkNotServed", "link.refused.silent", "link.replay.reports.note", "link.error.standInLinked"]
+        let both = WorkerContent(workers: [linked, lost], capacity: CapacityGrouping(studioPlaces: nil, rows: [linked, lost]),
+                                 link: LinkContent(source: "replay", port: 52002, startCounter: 7))
+        var renders: [Data] = []
+        var wording: [String: Set<String>] = [:]
+        for language in ["en", "es", "de", "fr", "ja"] {
+            for key in keys {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
+                wording[key, default: []].insert(value)
+            }
+            #expect(WorkerCard(row: linked, language: language).accessibilityText.contains(PreviewStrings.text("worker.link.linked", language: language)))
+            #expect(WorkerCard(row: lost, language: language).accessibilityText.contains(PreviewStrings.text("worker.link.lost", language: language)))
+            #expect(WorkerCard(row: linked, language: language).accessibilityText.hasSuffix(PreviewStrings.text("worker.requirements.notSent", language: language)))
+            let png = try NativeCapture.png(CardContent.workers(both), language: language)
+            #expect(png.count > 10_000)
+            renders.append(png)
+        }
+        #expect(Set(renders).count == 5)
+        // Each is a sentence of its own in each language, not the English carried over.
+        for key in keys { #expect(wording[key]?.count == 5, Comment(rawValue: key)) }
+        // Linked, link lost and a fixture's Worker are each a different picture.
+        var states: Set<Data> = []
+        for row in [linked, lost, fixture, sent] {
+            states.insert(try NativeCapture.png(CardContent.workers(WorkerContent(workers: [row], capacity: CapacityGrouping(studioPlaces: nil, rows: [row])))))
+        }
+        states.insert(renders[0])
+        #expect(states.count == 5)
+    }
+
+    @Test func aCaptureOfLinkedWorkersWritesTheCardOrTheJSONItIsBuiltFrom() throws {
+        let (linked, lost, _) = rows()
+        let content = WorkerContent(workers: [linked, lost], capacity: CapacityGrouping(studioPlaces: nil, rows: [linked, lost]),
+                                    link: LinkContent(source: "replay", port: 52002, startCounter: 7))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("link-reports-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let png = directory.appendingPathComponent("workers.png"), json = directory.appendingPathComponent("workers.json")
+        try NativeCapture.write(PreviewOptions.parse(["--link-replay", "loopback-reports", "--capture", png.path]), workers: content)
+        try NativeCapture.write(PreviewOptions.parse(["--link-replay", "loopback-reports", "--capture", json.path, "--capture-format", "inspector-json"]),
+                                workers: content)
+        #expect(try Data(contentsOf: png).count > 10_000)
+        let exported = try Data(contentsOf: json)
+        #expect(try JSONDecoder.pairing.decode(WorkerContent.self, from: exported) == content)
+        let text = String(decoding: exported, as: UTF8.self)
+        for expected in ["\"linked\"", "\"lost\"", "\"replay\"", "\"unavailable\"", "\"requirementsSent\" : false", "\"27.2 (18C99)\"", "\"leaseUnavailable\""] {
+            #expect(text.contains(expected), Comment(rawValue: expected))
+        }
+    }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func add() { lock.lock(); count += 1; lock.unlock() }
+}

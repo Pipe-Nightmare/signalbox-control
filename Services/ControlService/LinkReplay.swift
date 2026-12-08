@@ -10,9 +10,17 @@ import SignalboxCore
 // beside the code the stand-in worked out for itself. It contacts no other Mac and approves nothing:
 // it proves the two halves agree, not that any Worker is paired. Its rows live in memory unless a
 // pairing store file is named (S-21), where the request then waits for the owner's typed code.
+// `--link-replay loopback-reports` (S-22) goes on: the stand-in is approved with the code it derived
+// itself, opens `control` and `bulk` as a Worker does, and sends two reports shaped like a MacBook's
+// before the Studio has told it what the work needs. The replay shows the card those reports back.
+// All of it is in memory and gone at exit: a stand-in is never approved into a records file.
 
 enum LinkStandIn {
-    enum Failure: Error, Equatable, Sendable { case notConnected, unanswered, invalidReply }
+    enum Failure: Error, Equatable, Sendable {
+        case notConnected, unanswered, invalidReply
+        /// A held lane: the listener closed it, or nothing arrived in time.
+        case closed, timedOut
+    }
     /// What a Worker would hold after its introduction was answered.
     struct Proposal: Equatable, Sendable {
         let controller: ControllerIdentity
@@ -46,19 +54,9 @@ enum LinkStandIn {
     /// clock's time and, when `pin` is given, carry exactly that key.
     static func send(_ bytes: Data, port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint? = nil,
                      clock: any PresentationClock, timeout: TimeInterval = 10) async throws -> Answer {
-        guard let local = sec_identity_create(credential), let port = NWEndpoint.Port(rawValue: port) else { throw Failure.notConnected }
         let queue = DispatchQueue(label: "com.signalbox.control.link.standin", qos: .userInitiated)
         let seen = Seen()
-        let tls = NWProtocolTLS.Options()
-        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
-        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, local)
-        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
-            let fingerprint = LinkPeer.fingerprint(sec_trust_copy_ref(trust).takeRetainedValue(), at: clock.now())
-            let accepted = fingerprint != nil && (pin == nil || fingerprint == pin)
-            seen.set(accepted ? fingerprint : nil)
-            complete(accepted)
-        }, queue)
-        let connection = NWConnection(host: .ipv4(.loopback), port: port, using: NWParameters(tls: tls, tcp: .init()))
+        guard let connection = dial(port: port, credential: credential, pin: pin, clock: clock, queue: queue, seen: seen) else { throw Failure.notConnected }
         defer { connection.cancel() }
         return try await withCheckedThrowingContinuation { continuation in
             let once = LinkOnce(continuation)
@@ -100,6 +98,109 @@ enum LinkStandIn {
                         code: LinkCode.derive(workerNonce: nonce, controllerNonce: hello.controllerNonce, controller: answer.controller))
     }
 
+    /// A TLS 1.3 connection to this Mac's loopback address, not yet started. `seen` holds the
+    /// listener's key once its certificate was accepted.
+    private static func dial(port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint?, clock: any PresentationClock,
+                             queue: DispatchQueue, seen: Seen) -> NWConnection? {
+        guard let local = sec_identity_create(credential), let port = NWEndpoint.Port(rawValue: port) else { return nil }
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
+        sec_protocol_options_set_local_identity(tls.securityProtocolOptions, local)
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, complete in
+            let fingerprint = LinkPeer.fingerprint(sec_trust_copy_ref(trust).takeRetainedValue(), at: clock.now())
+            let accepted = fingerprint != nil && (pin == nil || fingerprint == pin)
+            seen.set(accepted ? fingerprint : nil)
+            complete(accepted)
+        }, queue)
+        return NWConnection(host: .ipv4(.loopback), port: port, using: NWParameters(tls: tls, tcp: .init()))
+    }
+
+    /// A working lane held open the way a Worker holds one: introduced, answered, then frames either way.
+    final class Lane: @unchecked Sendable {
+        /// The controller the reply named, and the key seen in this lane's own handshake.
+        let controller: ControllerIdentity
+        let fingerprint: PublicKeyFingerprint
+        private let connection: NWConnection
+        private let queue: DispatchQueue
+        private init(connection: NWConnection, queue: DispatchQueue, controller: ControllerIdentity, fingerprint: PublicKeyFingerprint) {
+            self.connection = connection; self.queue = queue; self.controller = controller; self.fingerprint = fingerprint
+        }
+        deinit { connection.cancel() }
+
+        /// Dials, introduces `worker` on `lane` and checks the reply as a Worker does. `unanswered` is
+        /// a listener that closed without replying, which is how it refuses.
+        static func open(_ lane: String, worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity,
+                         pin: PublicKeyFingerprint? = nil, clock: any PresentationClock, timeout: TimeInterval = 10) async throws -> Lane {
+            let queue = DispatchQueue(label: "com.signalbox.control.link.standin.lane", qos: .userInitiated)
+            let seen = Seen()
+            guard let connection = LinkStandIn.dial(port: port, credential: credential, pin: pin, clock: clock, queue: queue, seen: seen) else { throw Failure.notConnected }
+            do {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    let once = LinkOnce(continuation)
+                    connection.stateUpdateHandler = { state in
+                        switch state {
+                        case .ready: once.finish(.success(()))
+                        case .failed, .waiting, .cancelled: once.finish(.failure(Failure.notConnected))
+                        default: break
+                        }
+                    }
+                    queue.asyncAfter(deadline: .now() + timeout) { once.finish(.failure(Failure.notConnected)) }
+                    connection.start(queue: queue)
+                }
+                guard let fingerprint = seen.get() else { throw Failure.notConnected }
+                let nonce = LinkWire.nonce()
+                try await write(LinkStandIn.introduction(lane: lane, nonce: nonce, worker: worker), to: connection)
+                let reply: Data
+                do {
+                    let count = LinkWire.count(header: try await read(4, from: connection, on: queue, within: timeout))
+                    guard count > 0, count <= LinkWire.helloLimit else { throw Failure.unanswered }
+                    reply = try await read(count, from: connection, on: queue, within: timeout)
+                } catch { throw Failure.unanswered }
+                let hello = try LinkStandIn.accept(reply, nonce: nonce)
+                return Lane(connection: connection, queue: queue, controller: hello.controller, fingerprint: fingerprint)
+            } catch {
+                connection.cancel()
+                throw error
+            }
+        }
+
+        func send(_ frame: ControlFrame) async throws { try await send(ControlFrameCodec.encode(frame)) }
+        /// Bytes exactly as given, so a test can send what a Worker never would.
+        func send(_ bytes: Data) async throws { try await Lane.write(bytes, to: connection) }
+        /// The next frame from the controller. A lane that timed out reading must not be read again:
+        /// the read that gave up is still waiting and would swallow what comes next.
+        func frame(within timeout: TimeInterval = 10) async throws -> ControlFrame {
+            let header = try await Lane.read(4, from: connection, on: queue, within: timeout)
+            let payload = try await Lane.read(ControlFrameCodec.payloadLength(header: header), from: connection, on: queue, within: timeout)
+            return try ControlFrameCodec.decode(header + payload)
+        }
+        /// True once the listener has closed this lane. False when it sent something, or left it open for `timeout`.
+        func closed(within timeout: TimeInterval = 10) async -> Bool {
+            do { _ = try await Lane.read(1, from: connection, on: queue, within: timeout); return false }
+            catch { return error as? Failure == .closed }
+        }
+        func close() { connection.cancel() }
+
+        private static func write(_ bytes: Data, to connection: NWConnection) async throws {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                let once = LinkOnce(continuation)
+                connection.send(content: bytes, completion: .contentProcessed { error in
+                    once.finish(error == nil ? .success(()) : .failure(Failure.closed))
+                })
+            }
+        }
+        private static func read(_ count: Int, from connection: NWConnection, on queue: DispatchQueue, within timeout: TimeInterval) async throws -> Data {
+            try await withCheckedThrowingContinuation { continuation in
+                let once = LinkOnce(continuation)
+                connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
+                    guard let data, data.count == count else { once.finish(.failure(Failure.closed)); return }
+                    once.finish(.success(data))
+                }
+                queue.asyncAfter(deadline: .now() + timeout) { once.finish(.failure(Failure.timedOut)) }
+            }
+        }
+    }
+
     private final class Seen: @unchecked Sendable {
         private let lock = NSLock()
         private var fingerprint: PublicKeyFingerprint?
@@ -121,11 +222,34 @@ enum LinkReplay {
         let controllerFingerprint: String
         let startCounter: UInt64
         let port: Int
+        /// What followed the request, when the replay went on to reports (S-22).
+        var linked: Linked? = nil
+    }
+    /// The stand-in's account of being approved, linked and heard. Public values only.
+    struct Linked: Codable, Equatable {
+        /// Approved with the code the stand-in derived itself, in memory only.
+        let approved: Bool
+        /// The lanes answered, in the order a Worker opens them, each time it dialled.
+        let lanes: [String]
+        /// True when every lane's reply named one controller identity, start counter included.
+        let oneController: Bool
+        let reportsSent: Int
+        /// Snapshot requests from the controller that the stand-in answered with a full report.
+        let snapshotRequestsAnswered: Int
+        /// The card after the last report: its state and its reasons, as the capture shows them.
+        let card: String
+        let reasons: [String]
     }
     struct Outcome: Equatable {
         let content: PairingContent
         let report: Report
     }
+    struct ReportsOutcome: Equatable {
+        let content: WorkerContent
+        let report: Report
+    }
+    /// Which step of the longer replay did not happen. Each is the stand-in's own view.
+    enum ReportsFailure: String, Error, Equatable, Sendable { case notApproved, notLinked, lanesDisagree, notAsked, notShown }
 
     /// Starts the listener on a free loopback port, makes one pairing request as the stand-in with the
     /// same identity, and stops the listener. The request is recorded in `store`: in memory, and gone
@@ -144,6 +268,103 @@ enum LinkReplay {
         let name = String(standIn.machine.installationID.uuidString.lowercased().prefix(8))
         return Outcome(content: content, report: Report(worker: name, code: proposal.code, controllerFingerprint: proposal.fingerprint.sha256,
                                                         startCounter: proposal.controller.epoch, port: Int(started.port)))
+    }
+}
+
+// MARK: - Reports (S-22)
+
+extension LinkReplay {
+    /// The stand-in's readiness source and generation. A real Worker names its own.
+    static let source = SourceIdentity(machine: standIn.machine, localSourceID: "worker-readiness")
+    static let generation = UUID(uuidString: "5A1D0C0E-0000-4000-8000-000000000003")!
+
+    /// A report shaped like a MacBook Worker's before the Studio has sent it any requirements: it says
+    /// what the machine is, what power it is on, and why it cannot take work, in the order a Worker
+    /// lists its reasons. Its lease observation is unavailable, as it is on a Mac with no enrolment.
+    /// Example values: nothing here was observed on any Mac.
+    static func report(externalPower: Bool) -> ReadinessReport {
+        let capabilities = WorkerCapabilities(architecture: "arm64", operatingSystemVersion: "27.2", operatingSystemBuild: "24C101",
+            xcodeVersion: "27.2", xcodeBuild: "18C99",
+            simulators: [SimulatorCapability(runtimeIdentifier: "iOS-27-2", runtimeBuild: "24C101", modelIdentifiers: ["iPhone-17"])],
+            verifierVersion: "replay-verifier", protocolVersion: ProtocolVersion(major: 1, minor: 2), availableStorageBytes: 200_000_000_000,
+            capacities: [ResourceCapacity(poolKind: "simulator", count: 1)], allowedWorkKinds: [.simulatorUnit, .simulatorUI])
+        let blockers: [ReadinessBlocker] = (externalPower ? [] : [.externalPowerRequired]) + [.leaseUnavailable, .requirementsUnknown]
+        return ReadinessReport(requirements: nil, capabilities: capabilities, runtimeInventoryComplete: true, externalPower: externalPower,
+                               pressureNormal: true, awake: true, executionUserAvailable: true, batteryAllowed: false, lease: .unknown,
+                               advice: .blocked, blockers: blockers)
+    }
+    /// The frame a Worker sends for one report: a full snapshot, protocol 1.1, a request ID of its own.
+    static func frame(_ report: ReadinessReport, sequence: UInt64, inReplyTo: UUID? = nil, requestID: UUID = UUID()) -> ControlFrame {
+        let event = SnapshotEvent(source: source, generation: generation, sequence: sequence, receivedAtNanoseconds: 0, kind: .full)
+        return ControlFrame(version: ProtocolVersion(major: 1, minor: 1), requestID: requestID,
+                            operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report, inReplyTo: inReplyTo)))
+    }
+    /// Waits for something another queue does. Real time: the replay's lanes are real connections.
+    static func until(_ condition: () -> Bool, within seconds: TimeInterval = 10) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        return condition()
+    }
+
+    /// The whole path on loopback, in memory: the stand-in asks to pair, is approved with the code it
+    /// derived itself, opens both lanes and reports on battery; then, as a Worker does after an
+    /// interruption, dials again, is asked for a full report and answers on external power. Nothing
+    /// is sent to it but heartbeats and that request: no requirements, so its card reads setup blocked.
+    static func runReports(manager: LinkIdentityManager, credentials: any LinkCredentialSource,
+                           clock: any PresentationClock = SystemPresentationClock(),
+                           monotonic: any MonotonicClock = SystemMonotonicClock()) async throws -> ReportsOutcome {
+        let endpoint = PairingEndpoint(store: MemoryPairingStore(), clock: clock)
+        // No requirements: Core forbids inventing them, and no real product's exist before the S-12 pilot.
+        let registry = WorkerRegistry(clock: monotonic, requirements: nil)
+        let sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic)
+        let listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock, sessions: sessions)
+        let started = try await listener.start()
+        defer { listener.stop() }
+        let proposal = try await LinkStandIn.request(worker: standIn, port: started.port, credential: started.credential,
+                                                     pin: started.fingerprint, clock: clock)
+        // The code typed is the one the stand-in worked out, as a person reads it from the Worker's screen.
+        guard case .success = endpoint.approve(standIn.machine, code: proposal.code) else { throw ReportsFailure.notApproved }
+        /// Both lanes, `control` first, each reply checked the way a Worker checks it: one controller, start counter included.
+        func dial() async throws -> (control: LinkStandIn.Lane, bulk: LinkStandIn.Lane) {
+            var lanes: [LinkStandIn.Lane] = []
+            for lane in [LinkWire.control, LinkWire.bulk] {
+                guard let opened = try? await LinkStandIn.Lane.open(lane, worker: standIn, port: started.port, credential: started.credential,
+                                                                    pin: started.fingerprint, clock: clock) else { throw ReportsFailure.notLinked }
+                lanes.append(opened)
+            }
+            guard lanes.allSatisfy({ $0.controller == proposal.controller && $0.fingerprint == proposal.fingerprint }) else { throw ReportsFailure.lanesDisagree }
+            return (lanes[0], lanes[1])
+        }
+        func card() -> WorkerCardRow? { registry.content().workers.first }
+
+        var lanes = try await dial()
+        guard (try? await lanes.control.send(frame(report(externalPower: false), sequence: 1))) != nil,
+              await until({ card()?.power == "battery" }) else { throw ReportsFailure.notShown }
+
+        // A Worker dials again five seconds after an interruption. The stand-in does not wait.
+        lanes.control.close(); lanes.bulk.close()
+        lanes = try await dial()
+        // The controller knows this Worker's source now, so it asks for a full report. Heartbeats may come first.
+        var asked: UUID?
+        for _ in 0..<8 where asked == nil {
+            guard let next = try? await lanes.control.frame() else { break }
+            if case .requestSnapshot(let named) = next.operation, named == source { asked = next.requestID }
+        }
+        guard let asked else { throw ReportsFailure.notAsked }
+        guard (try? await lanes.control.send(frame(report(externalPower: true), sequence: 2, inReplyTo: asked))) != nil,
+              await until({ card()?.power == "external" && card()?.link == "linked" }), let shown = card() else { throw ReportsFailure.notShown }
+
+        var content = registry.content()
+        content.link = LinkContent(source: "replay", port: Int(started.port), startCounter: started.controller.epoch)
+        lanes.control.close(); lanes.bulk.close()
+        let name = String(standIn.machine.installationID.uuidString.lowercased().prefix(8))
+        let linked = Linked(approved: true, lanes: [LinkWire.control, LinkWire.bulk, LinkWire.control, LinkWire.bulk], oneController: true,
+                            reportsSent: 2, snapshotRequestsAnswered: 1, card: shown.state, reasons: shown.blockers)
+        return ReportsOutcome(content: content, report: Report(worker: name, code: proposal.code, controllerFingerprint: proposal.fingerprint.sha256,
+                                                              startCounter: proposal.controller.epoch, port: Int(started.port), linked: linked))
     }
 }
 
@@ -171,5 +392,39 @@ enum LinkReplayCommand {
                           content: PairingContent(identity: LinkIdentityContent(manager.status())), succeeded: false,
                           errorKey: failure?.messageKey ?? "link.error.standIn")
         }
+    }
+
+    struct ReportsResult {
+        let report: Data
+        /// The Worker cards, or nil when the replay did not reach one.
+        let content: WorkerContent?
+        let succeeded: Bool
+        let errorKey: String?
+    }
+    /// `--link-replay loopback-reports`: the stand-in's report with its `linked` account, and the card its reports back.
+    static func runReports(manager: LinkIdentityManager, credentials: any LinkCredentialSource,
+                           clock: any PresentationClock = SystemPresentationClock(),
+                           monotonic: any MonotonicClock = SystemMonotonicClock()) async -> ReportsResult {
+        do {
+            let outcome = try await LinkReplay.runReports(manager: manager, credentials: credentials, clock: clock, monotonic: monotonic)
+            return ReportsResult(report: (try? JSONEncoder.pairing.encode(outcome.report)) ?? Data(), content: outcome.content, succeeded: true, errorKey: nil)
+        } catch {
+            let refusal = refusal(error)
+            return ReportsResult(report: (try? JSONEncoder.pairing.encode(Refused(error: refusal.code))) ?? Data(), content: nil, succeeded: false,
+                                 errorKey: refusal.key)
+        }
+    }
+    struct Refusal: Equatable {
+        /// Printed as the report's `error`.
+        let code: String
+        /// The catalog message for it.
+        let key: String
+    }
+    /// Why the longer replay showed no card. No port, or the request itself failing, reads as it does
+    /// for the shorter replay; a later step that did not happen names itself.
+    static func refusal(_ error: any Error) -> Refusal {
+        if let start = error as? LinkListener.StartFailure { return Refusal(code: start.code, key: start.messageKey) }
+        if let step = error as? LinkReplay.ReportsFailure { return Refusal(code: "standIn." + step.rawValue, key: "link.error.standInLinked") }
+        return Refusal(code: "standIn", key: "link.error.standIn")
     }
 }

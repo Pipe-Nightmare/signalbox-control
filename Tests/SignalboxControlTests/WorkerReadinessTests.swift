@@ -124,8 +124,10 @@ private let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathCompone
         #expect(WorkerCard(row: unavailable, language: "en").reasons == ["readiness.blocker.leaseUnavailable", "readiness.lease.conflicting"])
     }
     @Test func aSetupProblemOutranksBusyBecauseBusyEndsAndSetupDoesNot() {
+        // The state is setup; every reason the Worker gave stays listed, in its order (S-22).
         let row = card(report(advice: .blocked, blockers: [.capacityOccupied, .storageLow]))
-        #expect(row.state == "setupBlocked" && row.blockers == ["storageLow"])
+        #expect(row.state == "setupBlocked" && row.blockers == ["capacityOccupied", "storageLow"])
+        #expect(card(report(power: false, advice: .blocked, blockers: [.leaseUnavailable])).blockers == ["leaseUnavailable", "externalPowerRequired"])
     }
     // MARK: Ready is never inferred
     @Test func contactAloneIsNotReadiness() {
@@ -168,12 +170,14 @@ private let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathCompone
         let registry = newRegistry(clock: clock)
         clock.set(seconds: 10)
         #expect(registry.receive(frame(report(advice: .blocked, blockers: [.paused])), from: peer()) == .recorded)
-        for (seconds, state, age) in [(10.0, "paused", 0), (39.9, "paused", 29), (40.0, "stale", 30), (69.0, "stale", 59), (200.0, "stale", 190)] {
+        // Thirty seconds old is stale; a minute old is unavailable (S-22). Either keeps what was last known.
+        for (seconds, state, age) in [(10.0, "paused", 0), (39.9, "paused", 29), (40.0, "stale", 30), (69.0, "stale", 59), (70.0, "unavailable", 60),
+                                      (200.0, "unavailable", 190)] {
             clock.set(seconds: seconds)
             let row = registry.content().workers[0]
             #expect(row.state == state && row.ageSeconds == age, Comment(rawValue: "\(seconds)"))
             #expect(row.acceptsNewWork == false)
-            if state == "stale" { #expect(row.lastKnownState == "paused" && row.blockers == ["paused"]) } else { #expect(row.lastKnownState == nil) }
+            if state != "paused" { #expect(row.lastKnownState == "paused" && row.blockers == ["paused"]) } else { #expect(row.lastKnownState == nil) }
         }
         // A fresh full snapshot heals it.
         clock.set(seconds: 201)

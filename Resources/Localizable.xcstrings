@@ -13102,6 +13102,414 @@
           }
         }
       }
+    },
+    "worker.state.unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No disponible"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht verfügbar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Indisponible"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "利用不可"
+          }
+        }
+      }
+    },
+    "worker.link.linked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlazado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relié"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク中"
+          }
+        }
+      }
+    },
+    "worker.link.lost": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link lost"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace perdido"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbindung verloren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaison perdue"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンク切断"
+          }
+        }
+      }
+    },
+    "worker.requirements.notSent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Mac has not sent this Worker its requirements, so the Worker cannot be ready yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Mac no ha enviado sus requisitos a este Worker, así que el Worker todavía no puede estar listo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Mac hat diesem Worker seine Anforderungen nicht gesendet, daher kann der Worker noch nicht bereit sein."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce Mac n’a pas envoyé ses exigences à ce Worker, qui ne peut donc pas encore être prêt."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このMacはこのWorkerに要件を送信していないため、Workerはまだ準備完了になりません。"
+          }
+        }
+      }
+    },
+    "worker.reject.sourceMismatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejected: the report names a different machine from the Worker that sent it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazado: el informe nombra una máquina distinta del Worker que lo envió."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgelehnt: Der Bericht nennt eine andere Maschine als den Worker, der ihn gesendet hat."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refusé : le rapport nomme une autre machine que le Worker qui l’a envoyé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒否: レポートが、送信したWorkerとは別のマシンを示しています。"
+          }
+        }
+      }
+    },
+    "worker.reject.eventRejected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejected: the report arrived out of order. A full report was requested."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazado: el informe llegó fuera de orden. Se solicitó un informe completo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgelehnt: Der Bericht kam außer der Reihe an. Ein vollständiger Bericht wurde angefordert."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refusé : le rapport est arrivé dans le désordre. Un rapport complet a été demandé."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒否: レポートの順序が正しくありません。完全なレポートを要求しました。"
+          }
+        }
+      }
+    },
+    "worker.reject.registryFull": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejected: too many Workers are already known."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazado: ya se conocen demasiados Workers."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgelehnt: Es sind bereits zu viele Worker bekannt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refusé : trop de Workers sont déjà connus."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒否: 既知のWorkerが多すぎます。"
+          }
+        }
+      }
+    },
+    "link.refused.laneOrder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejected: the bulk lane was opened before the control lane."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechazado: el canal de datos se abrió antes que el canal de control."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abgelehnt: Der Datenkanal wurde vor dem Steuerkanal geöffnet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refusé : le canal de données a été ouvert avant le canal de contrôle."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拒否: 制御レーンより先にバルクレーンが開かれました。"
+          }
+        }
+      }
+    },
+    "link.refused.bulkNotServed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link closed: nothing is accepted on the bulk lane yet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace cerrado: todavía no se acepta nada en el canal de datos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link geschlossen: Auf dem Datenkanal wird noch nichts angenommen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaison fermée : rien n’est encore accepté sur le canal de données."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクを閉じました: バルクレーンではまだ何も受け付けていません。"
+          }
+        }
+      }
+    },
+    "link.refused.silent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link closed: the Worker sent nothing for too long."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace cerrado: el Worker no envió nada durante demasiado tiempo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link geschlossen: Der Worker hat zu lange nichts gesendet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaison fermée : le Worker n’a rien envoyé pendant trop longtemps."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクを閉じました: Workerから長時間何も届きませんでした。"
+          }
+        }
+      }
+    },
+    "link.replay.reports.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link replay. No other Mac was contacted. The Worker shown is this Mac’s own stand-in, approved in memory only, and its reports are examples."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Repetición de enlace. No se contactó con ningún otro Mac. El Worker mostrado es el sustituto de este Mac, aprobado solo en memoria, y sus informes son ejemplos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link-Replay. Kein anderer Mac wurde kontaktiert. Der gezeigte Worker ist der Ersatz-Worker dieses Macs, nur im Speicher genehmigt, und seine Berichte sind Beispiele."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relecture de liaison. Aucun autre Mac n’a été contacté. Le Worker affiché est le Worker de substitution de ce Mac, approuvé en mémoire uniquement, et ses rapports sont des exemples."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクのリプレイです。他のMacには接続していません。表示中のWorkerはこのMac自身の代役で、メモリ内でのみ承認されており、レポートは例です。"
+          }
+        }
+      }
+    },
+    "link.error.standInLinked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stand-in Worker was not taken through to a card."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Worker sustituto no llegó a tener una tarjeta."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Ersatz-Worker hat es nicht bis zu einer Karte geschafft."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Worker de substitution n’est pas arrivé jusqu’à une carte."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "代役のWorkerはカードの表示まで到達しませんでした。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

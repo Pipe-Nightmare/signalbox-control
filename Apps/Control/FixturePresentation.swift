@@ -105,6 +105,9 @@ struct PreviewOptions: Equatable {
     /// Starts the real listener on loopback and dials it as a stand-in Worker; it prints the stand-in's
     /// code and opens no window.
     var linkReplay = false
+    /// `--link-replay loopback-reports`: the replay goes on to approve its stand-in with the stand-in's own
+    /// code, open both lanes and send two reports, all in memory, and shows the Worker card they back.
+    var linkReports = false
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json" }
@@ -132,6 +135,7 @@ struct PreviewOptions: Equatable {
         var gateEvidence: URL?
         var linkIdentity: LinkIdentityAction?
         var linkReplay = false
+        var linkReports = false
         var pairingVerb: String?
         var pairingWorker = ""
         var pairingCode: String?
@@ -196,9 +200,9 @@ struct PreviewOptions: Equatable {
                 guard let parsed = LinkIdentityAction(rawValue: value) else { throw PreviewError.invalidArguments }
                 linkIdentity = parsed
             case "--link-replay":
-                // Loopback is the only place a replay may listen or dial.
-                guard value == "loopback" else { throw PreviewError.invalidArguments }
-                linkReplay = true
+                // Loopback is the only place a replay may listen or dial. The longer replay says how far it goes.
+                guard value == "loopback" || value == "loopback-reports" else { throw PreviewError.invalidArguments }
+                linkReplay = true; linkReports = value == "loopback-reports"
             case "--pairing":
                 guard pairingVerb == nil, !pairingHelp else { throw PreviewError.invalidPairingCommand }
                 if value == "help" { pairingHelp = true; break }
@@ -297,6 +301,8 @@ struct PreviewOptions: Equatable {
         if pairingHelp && (pairingStore != nil || capture != nil) { throw PreviewError.invalidPairingCommand }
         // A store file is named only for the command that changes it or the link replay that records into it.
         if pairingStore != nil && pairing == nil && !linkReplay { throw PreviewError.invalidArguments }
+        // The longer replay approves its stand-in, so it keeps its records in memory: never in a file a real link could read.
+        if linkReports && pairingStore != nil { throw PreviewError.invalidArguments }
         if format == .inspectorJSON && observe == nil && !service && pairingReplay == nil && readinessReplay == nil && transferFixture == nil
             && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay && pairing == nil {
             throw PreviewError.invalidArguments
@@ -304,7 +310,7 @@ struct PreviewOptions: Equatable {
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
-                    gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, captureFormat: format,
+                    gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.

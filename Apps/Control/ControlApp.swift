@@ -80,8 +80,11 @@ import SwiftUI
     /// dials it as a stand-in Worker, prints the code the stand-in derived and exits; with `--capture` it also
     /// renders the pairing panel holding the pending row. The identity's key is used in place, so a Keychain
     /// window is refused rather than shown, and a refusal is a failed request.
+    /// `--link-replay loopback-reports` goes on, in memory: the stand-in is approved with its own code, opens both
+    /// lanes and reports twice; the stand-in's account is printed and `--capture` renders the Worker card.
     private static func linkReplay(_ options: PreviewOptions) -> Never {
         SystemLinkKeychain.refusePrompts()
+        if options.linkReports { linkReports(options) }
         let done = DispatchSemaphore(value: 0)
         let box = ReplayBox()
         Task.detached {
@@ -101,6 +104,24 @@ import SwiftUI
         exit(result.succeeded ? 0 : 1)
     }
     private final class ReplayBox: @unchecked Sendable { var result: LinkReplayCommand.Result? }
+    private static func linkReports(_ options: PreviewOptions) -> Never {
+        let done = DispatchSemaphore(value: 0)
+        let box = ReportsBox()
+        Task.detached {
+            box.result = await LinkReplayCommand.runReports(manager: .system(), credentials: SystemLinkKeychain())
+            done.signal()
+        }
+        done.wait()
+        guard let result = box.result else { exit(1) }
+        do {
+            // A capture sent to standard output owns it; the printed report then goes to standard error.
+            try (options.capture?.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: result.report + Data("\n".utf8))
+            if let content = result.content { try NativeCapture.write(options, workers: content) }
+        } catch { fputs("Link replay report failed: \(error)\n", stderr); exit(1) }
+        if let key = result.errorKey { fputs(PreviewStrings.text(key) + "\n", stderr) }
+        exit(result.succeeded ? 0 : 1)
+    }
+    private final class ReportsBox: @unchecked Sendable { var result: LinkReplayCommand.ReportsResult? }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`, with `--pairing-store`:
     /// changes that one Worker in the store file, prints what happened as JSON and exits 0 when it was done and
     /// 1 when it was refused; with `--capture` it also renders the pairing panel as the store then reads. The

@@ -420,3 +420,38 @@ Not done here: a typed field in the window (the panel says where the code comes 
 listener in the live app and the store's fixed place (S-23); the `control` and `bulk` lanes (S-22). The launch glue that prints and
 exits (`ControlApp`) runs through the launcher and in no test; what it prints and decides (`PairingCommand`) is tested. Real
 Studio/MacBook pairing and Greg's first look remain pending.
+# A paired Worker's own report backs its card — S-22
+`Services/ControlService/LinkSession.swift` holds the working lanes of an approved Worker. A listener given `sessions:` answers
+`control` and `bulk`; one without still refuses both (`laneNotServed`), so nothing serves a lane by accident.
+- A lane is answered only for a Worker whose record is approved and whose certificate key and named identity are that record's
+  (`PairingEndpoint.establish`), and `bulk` only beside that Worker's open `control` (`laneOrder` otherwise). Everyone else is closed
+  without a reply and before any frame of theirs is read; the endpoint logs why. Both replies carry one controller identity, start
+  counter included, each with its own fresh nonce. A new `control` from the same Worker replaces its old lanes.
+- Each frame on `control` is sized from its 4-byte header first, then goes through `PairingEndpoint.receive` and only then to
+  `WorkerRegistry.ingest`, so trust is read again for every frame. A frame refused for itself (a replayed request, an operation only
+  a controller may send, an unsupported version) is logged and the lane goes on. A Worker that is no longer approved loses both lanes.
+- A report naming another machine, one Core refuses in order, or one over the registry's 32 Workers changes no card and is logged
+  (`report.sourceMismatch`, `report.eventRejected`, `report.registryFull`, each with a catalog message).
+- This Mac sends two things. A Core `heartbeat` leaves every 10 seconds, counted per link from 1. A `requestSnapshot` naming the
+  Worker's own source leaves when a Worker this Mac has heard before opens `control` again and when Core refuses a report in order;
+  one is outstanding at a time and the reply naming it clears it. Before a first report there is no source to name, so nothing is
+  asked. It sends no readiness requirements: Core forbids an invented environment and no real product's exists before S-12.
+- Every interval also reads each linked Worker's approval again, so revoking here or from another process closes both lanes within
+  10 seconds, and lets go of a Worker nothing was heard from for 30 seconds (`silent`).
+- `bulk` is held open and idle. Bytes on it end the link (`bulkNotServed`); either lane closing ends both.
+- The card. `WorkerCardRow` gains `capabilities` (architecture, operating system, Xcode), `link` (`linked` or `lost`, absent for a
+  Worker that never linked) and `requirementsSent`; a linked card whose Worker has no requirements from this Mac says so in words. A
+  card that reads setup blocked now lists every reason the Worker gave, a busy one included, before any this Mac derived. A report
+  30 seconds old reads stale and one 60 seconds old reads `unavailable`, a new state; both keep the last report's state and age.
+  The link is never read as readiness: a linked Worker with an old report is stale, and a lost link with a fresh one is not.
+Launcher: `--link-replay loopback-reports` runs the whole first link on this Mac alone. It starts the real listener on a free
+loopback port, and a stand-in Worker using this Mac's own identity asks to pair, is approved with the code it derived itself, opens
+both lanes, sends a report on battery, drops the link, dials again, is asked for a full report and answers on external power. It
+prints one JSON object (`linked`: approved, lanes, one controller, reports sent, requests answered, the card's state and reasons) and
+exits without a window; with `--capture` it also renders the Workers panel holding that card, labelled a link replay. The stand-in's
+reports have the shape a real Worker's first ones have: no requirements, so `requirementsUnknown` and `leaseUnavailable`, and the
+card reads setup blocked. Its records live in memory only, so it refuses `--pairing-store`; it raises the start counter by one.
+Not done here: readiness requirements, admission, work and artifacts (owed with the S-12 pilot); the live app, its fixed port and
+listening for another Mac (S-23). ISSUES.md B-03 is open and is now reachable: a Worker linked for about half a day has its reports
+refused. `TimerTicker` is exercised with a short real interval; `ControlApp`'s print-and-exit glue runs through the launcher and in
+no test. Real Studio/MacBook linking and Greg's first look remain pending.

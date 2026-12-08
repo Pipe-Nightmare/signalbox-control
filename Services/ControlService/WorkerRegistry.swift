@@ -5,10 +5,14 @@ import SignalboxCore
 // why the Worker may not take new work; it dispatches nothing and changes no Studio capacity. A Worker's
 // local admission stays authoritative, so `ready` here means only "reported ready, with nothing in the
 // observations contradicting it". Connection alone never produces `ready`.
+// A Worker whose reports arrive over the link listener (S-22) also carries its link's state: `linked`
+// while its lanes are open and `lost` once they closed. The link says nothing about readiness; a card
+// whose link is lost keeps its last report and its age, turns stale, then unavailable.
 
 /// Why a Worker card reads the way it does. `ready` is the only state that accepts new work.
 enum WorkerEligibility: String, Codable, Equatable, Sendable, CaseIterable {
-    case ready, busy, paused, draining, stale, setupBlocked, unknown
+    /// `stale` is a last report 30 seconds old; `unavailable` one a minute old or a source that could not be read.
+    case ready, busy, paused, draining, stale, unavailable, setupBlocked, unknown
     var acceptsNewWork: Bool { self == .ready }
 }
 
@@ -18,6 +22,18 @@ enum WorkerRejection: Error, Equatable, Sendable {
     /// Core's receiver refused the event (out of order, wrong generation, partial, unsolicited reply).
     case eventRejected
     case registryFull
+
+    private var name: String {
+        switch self {
+        case .sourceMismatch: "sourceMismatch"
+        case .eventRejected: "eventRejected"
+        case .registryFull: "registryFull"
+        }
+    }
+    var code: String { "report." + name }
+    var messageKey: String { "worker.reject." + name }
+    /// The log entry for a report the registry refused after the pairing endpoint accepted its frame.
+    func event(host: String) -> PairingEvent { PairingEvent(host: host, outcome: code, operation: nil, messageKey: messageKey) }
 }
 
 enum WorkerIngest: Equatable, Sendable {
@@ -86,8 +102,8 @@ enum WorkerReadinessRule {
         switch contact.source.status {
         case .current, .empty: return live
         case .stale, .unavailable:
-            // The last reported blockers stay visible; the label says they are old.
-            return Verdict(state: .stale, blockers: live.blockers, lease: live.lease,
+            // The last reported blockers stay visible; the label says how old they are.
+            return Verdict(state: contact.source.status == .stale ? .stale : .unavailable, blockers: live.blockers, lease: live.lease,
                            requirementsMismatched: live.requirementsMismatched)
         case .partial, .unknown: return Verdict(state: .unknown, blockers: live.blockers)
         }
@@ -98,12 +114,13 @@ enum WorkerReadinessRule {
         let reported = report.blockers
         if reported.contains(.paused) { return Verdict(state: .paused, blockers: reported) }
         if reported.contains(.draining) { return Verdict(state: .draining, blockers: reported) }
-        var setup = reported.filter { !busyBlockers.contains($0) }
-        let derived = contradictions(report, requirements: requirements)
-        for blocker in derived where !setup.contains(blocker) { setup.append(blocker) }
+        let setup = reported.filter { !busyBlockers.contains($0) }
+        let derived = contradictions(report, requirements: requirements).filter { !reported.contains($0) }
         let mismatched = match == .mismatched
-        if !setup.isEmpty || mismatched {
-            return Verdict(state: .setupBlocked, blockers: setup, requirementsMismatched: mismatched)
+        if !setup.isEmpty || !derived.isEmpty || mismatched {
+            // Every reason the Worker gave, in its order, then what this Mac's own reading adds. An
+            // occupied or unavailable simulator place stays listed; the state says setup comes first.
+            return Verdict(state: .setupBlocked, blockers: reported + derived, requirementsMismatched: mismatched)
         }
         let busy = reported.filter { busyBlockers.contains($0) }
         if !busy.isEmpty { return Verdict(state: .busy, blockers: busy, lease: report.lease) }
@@ -147,6 +164,13 @@ struct CapacityGrouping: Codable, Equatable {
 /// One Worker machine card. Public values only.
 struct WorkerCardRow: Codable, Equatable, Identifiable {
     struct Place: Codable, Equatable { let pool: String; let count: Int }
+    /// What the Worker's last report says the machine is, as it sent it. Shown verbatim.
+    struct Capabilities: Codable, Equatable {
+        let architecture: String
+        /// Version and build, as `27.2 (24C101)`.
+        let operatingSystem: String
+        let xcode: String
+    }
     var id: String { host }
     let host: String
     /// A `WorkerEligibility` raw value.
@@ -164,18 +188,34 @@ struct WorkerCardRow: Codable, Equatable, Identifiable {
     let power: String
     /// Resource groups this host reports (one simulator place on the MacBook).
     let places: [Place]
+    /// Absent until a report carries capabilities.
+    var capabilities: Capabilities? = nil
+    /// `linked` while this Worker's lanes are open on the link listener, `lost` once they closed.
+    /// Absent for a Worker no listener has answered: a fixture's Worker claims no link.
+    var link: String? = nil
+    /// False when this Mac holds no requirements to send, so no Worker can have been told what the
+    /// work needs. Present only beside `link`.
+    var requirementsSent: Bool? = nil
 }
 
 /// What the readiness card renders and what `--capture-format inspector-json` exports.
 struct WorkerContent: Codable, Equatable {
     var workers: [WorkerCardRow]
     var capacity: CapacityGrouping
+    /// The listener these cards' reports came through, when there was one (S-22). A fixture replay has none.
+    var link: LinkContent? = nil
     func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
 }
 
 final class WorkerRegistry: @unchecked Sendable {
     static let workerLimit = 64
-    private struct Entry { var receiver: ReadinessReceiver? }
+    private struct Entry {
+        var receiver: ReadinessReceiver?
+        /// Whether the link listener holds this Worker's lanes open; nil when none ever answered it.
+        var link: Bool? = nil
+        /// The snapshot request this Mac last sent and has not seen answered.
+        var awaiting: UUID? = nil
+    }
     private let lock = NSLock()
     private let clock: any MonotonicClock
     private let requirements: ReadinessRequirements?
@@ -204,7 +244,10 @@ final class WorkerRegistry: @unchecked Sendable {
                 if entries[key] == nil { entries[key] = Entry(receiver: nil) }
                 return .rejected(.eventRejected)
             }
-            entries[key] = Entry(receiver: receiver)
+            var entry = entries[key] ?? Entry(receiver: nil)
+            entry.receiver = receiver
+            if let reply = snapshot.inReplyTo, reply == entry.awaiting { entry.awaiting = nil }
+            entries[key] = entry
             return .recorded
         default: return .ignored
         }
@@ -214,6 +257,36 @@ final class WorkerRegistry: @unchecked Sendable {
     /// registry see it. An unpaired or revoked peer never reaches the registry.
     func ingest(_ bytes: Data, from peer: PresentedWorker, through endpoint: PairingEndpoint) -> Result<WorkerIngest, PairingRejection> {
         endpoint.receive(bytes, from: peer).map { receive($0, from: peer) }
+    }
+
+    // MARK: The link (S-22)
+
+    /// The listener's word that `machine`'s lanes are open, or that they closed. It changes no report
+    /// and no readiness: a linked Worker with no report is still unknown.
+    func linked(_ machine: MachineIdentity, _ up: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let key = machine.installationID
+        guard entries[key] != nil || (up && entries.count < Self.workerLimit) else { return }
+        var entry = entries[key] ?? Entry(receiver: nil)
+        entry.link = up
+        entries[key] = entry
+    }
+    /// The source to name in a snapshot request to `machine`, once one of its reports has said what
+    /// that source is; nil before. The reply is accepted only if it echoes `requestID`, and only a
+    /// full snapshot can be one (Core's rule).
+    func snapshotRequest(to machine: MachineIdentity, requestID: UUID) -> SourceIdentity? {
+        lock.lock(); defer { lock.unlock() }
+        let key = machine.installationID
+        guard var entry = entries[key], var receiver = entry.receiver else { return nil }
+        receiver.expectSnapshotResponse(requestID: requestID)
+        entry.receiver = receiver; entry.awaiting = requestID
+        entries[key] = entry
+        return receiver.contact(clock: clock).source.source
+    }
+    /// True while a snapshot request to `machine` has had no accepted reply.
+    func awaitsSnapshot(from machine: MachineIdentity) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return entries[machine.installationID]?.awaiting != nil
     }
 
     /// What dispatch may ask about one Worker: its card state and the capabilities it last reported.
@@ -228,18 +301,26 @@ final class WorkerRegistry: @unchecked Sendable {
         let rows = entries.map { key, entry in row(key, entry) }.sorted { $0.host < $1.host }
         return WorkerContent(workers: rows, capacity: CapacityGrouping(studioPlaces: studioPlaces, rows: rows))
     }
+    /// A linked Worker's card says whether its lanes are open and whether this Mac had requirements to send it.
+    private func linked(_ row: WorkerCardRow, _ entry: Entry) -> WorkerCardRow {
+        guard let up = entry.link else { return row }
+        var row = row
+        row.link = up ? "linked" : "lost"
+        row.requirementsSent = requirements != nil
+        return row
+    }
 
     private func row(_ key: UUID, _ entry: Entry) -> WorkerCardRow {
         let host = String(key.uuidString.lowercased().prefix(8))
         guard let receiver = entry.receiver else {
-            return WorkerCardRow(host: host, state: WorkerEligibility.unknown.rawValue, acceptsNewWork: false, blockers: [],
-                                 lease: nil, requirementsMismatched: false, lastKnownState: nil, ageSeconds: nil,
-                                 power: "unknown", places: [])
+            return linked(WorkerCardRow(host: host, state: WorkerEligibility.unknown.rawValue, acceptsNewWork: false, blockers: [],
+                                        lease: nil, requirementsMismatched: false, lastKnownState: nil, ageSeconds: nil,
+                                        power: "unknown", places: []), entry)
         }
         let contact = receiver.contact(clock: clock, requirements: requirements)
         let verdict = WorkerReadinessRule.classify(contact, requirements: requirements)
         var lastKnown: WorkerEligibility?
-        if verdict.state == .stale, let report = contact.report {
+        if verdict.state == .stale || verdict.state == .unavailable, let report = contact.report {
             // Re-run the rule on the retained report, only to label what was last known.
             lastKnown = WorkerReadinessRule.classifyReport(report, match: contact.requirementsMatch, requirements: requirements).state
         }
@@ -249,10 +330,14 @@ final class WorkerRegistry: @unchecked Sendable {
         let places = (report?.capabilities?.capacities ?? [])
             .map { WorkerCardRow.Place(pool: $0.poolKind, count: Int($0.count)) }
             .sorted { ($0.pool, $0.count) < ($1.pool, $1.count) }
-        return WorkerCardRow(host: host, state: verdict.state.rawValue, acceptsNewWork: verdict.state.acceptsNewWork,
-                             blockers: verdict.blockers.map(\.rawValue), lease: verdict.lease?.rawValue,
-                             requirementsMismatched: verdict.requirementsMismatched, lastKnownState: lastKnown?.rawValue,
-                             ageSeconds: contact.source.ageNanoseconds.map { Int($0 / 1_000_000_000) },
-                             power: power, places: places)
+        let capabilities = report?.capabilities.map {
+            WorkerCardRow.Capabilities(architecture: $0.architecture, operatingSystem: $0.operatingSystemVersion + " (" + $0.operatingSystemBuild + ")",
+                                       xcode: $0.xcodeVersion + " (" + $0.xcodeBuild + ")")
+        }
+        return linked(WorkerCardRow(host: host, state: verdict.state.rawValue, acceptsNewWork: verdict.state.acceptsNewWork,
+                                    blockers: verdict.blockers.map(\.rawValue), lease: verdict.lease?.rawValue,
+                                    requirementsMismatched: verdict.requirementsMismatched, lastKnownState: lastKnown?.rawValue,
+                                    ageSeconds: contact.source.ageNanoseconds.map { Int($0 / 1_000_000_000) },
+                                    power: power, places: places, capabilities: capabilities), entry)
     }
 }
