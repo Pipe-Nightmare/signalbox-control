@@ -33,6 +33,10 @@ private func replay(_ pools: String = "pools-partial.json") -> [String] {
 }
 private let wide = CaptureSize.standard
 private let narrow = CaptureSize(width: 760, height: 900)
+/// The compact capture with the room under the replay's pools that 760×900 had before S-32: the ghosts behind the
+/// numbered row are one more line of tiles, a tile and its spacing, 40 points. At 760×900 the replay now runs off
+/// the bottom (ISSUES.md B-09).
+private let roomyNarrow = CaptureSize(width: 760, height: 900 + Int(SlotTile.height + SlotTile.spacing))
 
 /// A picture read a pixel at a time. Anything that is not the bare surface, as its top-left corner has it, is drawn.
 private struct Drawn {
@@ -133,8 +137,9 @@ private struct Drawn {
         let first = try #require(tiles.first)
         #expect(first.left == 496 && first.top == 171, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
-        // beneath it from row 325, and the bare gap before the pools column, which begins at 488.
-        #expect(picture.extent == Drawn.Box(left: 23, top: 24, right: 1076, bottom: 702), Comment(rawValue: "\(picture.extent)"))
+        // beneath it from row 325, and the bare gap before the pools column, which begins at 488. The pools column
+        // ends at 725 since S-32 stood the waiting work behind its pools (702 before).
+        #expect(picture.extent == Drawn.Box(left: 23, top: 24, right: 1076, bottom: 725), Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 475) == 465...486)
         let column = picture.bandStarts(columns: 24..<464)
         #expect(column.contains(119) && column.contains(325), Comment(rawValue: "\(column)"))
@@ -168,9 +173,13 @@ private struct Drawn {
         let margin = 760 - Int(CardLayout.margin)
         #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) })
         #expect(picture.extent.left == 23 && picture.extent.right == margin, Comment(rawValue: "\(picture.extent)"))
-        // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it.
+        // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it,
+        // where the height leaves the room under the pools it had before the ghosts.
         #expect(picture.titleStart == 66 && picture.extent.top == 24)
-        #expect(picture.extent.bottom < 900 - 12 && !(888..<900).contains { picture.drawn(row: $0, columns: 0..<760) }, Comment(rawValue: "\(picture.extent)"))
+        let roomy = try Drawn(NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark, size: roomyNarrow))
+        let bottom = roomyNarrow.size.height
+        #expect(roomy.extent.bottom < Int(bottom) - 12 && !(Int(bottom) - 12..<Int(bottom)).contains { roomy.drawn(row: $0, columns: 0..<760) },
+                Comment(rawValue: "\(roomy.extent)"))
         // The same content: every held tile of the default capture is in this one, each still wide enough to read.
         let held = try #require(Palette.held.value(in: .dark))
         let content = CardContent.service(state).showing(.overview)
@@ -319,16 +328,16 @@ private struct Drawn {
         #expect(high.top == standard.top && high.bottom > standard.bottom + 50, Comment(rawValue: "\(standard) \(high)"))
         // A compact capture too short for every row still draws the pools whole and the header where it is; the
         // devices get what is left, and say how many rows they left out.
-        let short = try NativeCapture.png(content, appearance: .dark, size: narrow)
+        let short = try NativeCapture.png(content, appearance: .dark, size: roomyNarrow)
         let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1400))
         let held = try #require(Palette.held.value(in: .dark))
         #expect(try Capture(short).tiles(held).count == Capture(all).tiles(held).count)
         #expect(try Drawn(short).extent.top == 24 && Drawn(short).titleStart == 66)
-        let fewer = try devices(narrow), every = try devices(CaptureSize(width: 760, height: 1400))
+        let fewer = try devices(roomyNarrow), every = try devices(CaptureSize(width: 760, height: 1400))
         #expect(fewer.top == every.top && fewer.bottom - fewer.top < every.bottom - every.top, Comment(rawValue: "\(fewer) \(every)"))
         // Here not one row fits under the pools, so the section is one line, its title and its count, and what moves
         // with it (that line, and the footer after it) ends above the bottom margin.
-        #expect(fewer.bottom < 900 - Int(CardLayout.margin) && fewer.bottom - fewer.top < 60, Comment(rawValue: "\(fewer)"))
+        #expect(fewer.bottom < Int(roomyNarrow.size.height) - Int(CardLayout.margin) && fewer.bottom - fewer.top < 60, Comment(rawValue: "\(fewer)"))
     }
 
     // MARK: The option

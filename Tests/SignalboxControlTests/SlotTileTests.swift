@@ -11,6 +11,9 @@ import Testing
 // A place taken since the reading before fills and one released drains (S-30): where a tile is in that
 // travel is a pure function of a progress, a capture draws it at any point, and at the end the tile is
 // the tile as it is always drawn.
+//
+// Work waiting for a pool stands behind its last place as ghost tiles (S-32), in the owner's order, folded
+// past the most drawn into one exact count, and never counted as a place.
 
 private typealias Pool = ResourceRowsContent.Pool
 private typealias Claim = ResourceRowsContent.Claim
@@ -41,10 +44,26 @@ private func allowance(_ id: String = "render", members: [String], capacity: Int
 private func shown(_ pools: [Pool]) -> ResourceRowsContent {
     ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: pools)
 }
-/// The overview as the service route draws it, with these pools and no device read.
-@MainActor private func overview(_ resources: ResourceRowsContent) -> CardContent {
+/// The overview as the service route draws it, with these pools and no device read, and the waits it is handed.
+@MainActor private func overview(_ resources: ResourceRowsContent, queues: QueuesContent = .notObserved) -> CardContent {
     CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
-                                                   resources: ResourceReading(resources: resources, queues: .notObserved)))).showing(.overview)
+                                                   resources: ResourceReading(resources: resources, queues: queues)))).showing(.overview)
+}
+/// A fixture's pool report, its pools and its tickets, as one read of the service gives them both.
+private func reading(_ name: String) throws -> (report: PoolReport, pools: ResourceRowsContent, queues: QueuesContent) {
+    let report = try PoolReport.decode(try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name)))
+    return (report, ResourceRowsContent(report, failure: nil, ageSeconds: nil),
+            QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
+}
+/// A ticket waiting for a pool, in the owner's words.
+private func wait(_ id: String, for pool: String = "numbered", age: Int? = 30, state: String = "waiting") -> QueuesContent.Wait {
+    QueuesContent.Wait(id: id, kind: "resource", lane: "q", pool: pool, lanePosition: 1, ahead: 0, ageSeconds: age, workload: "build", alsoNeeds: nil,
+                       admission: "slot", state: state, liveness: "live", reason: nil, reasonSource: "not_recorded", holders: [])
+}
+/// The ghosts drawn in a capture: patches of the surface colour a tile's size, set inside a row. The card's own
+/// surface is one patch far wider than any tile.
+private func ghostsDrawn(_ capture: Capture, _ appearance: CaptureAppearance) throws -> [Capture.Patch] {
+    try capture.tiles(try #require(Palette.surface.value(in: appearance))).filter { $0.wide <= 400 && $0.high <= Int(SlotTile.height) + 2 }
 }
 /// One view drawn by itself, in the light values, at the width it is given and the height it asks for.
 @MainActor private func drawn<Content: View>(_ view: Content, width: CGFloat) throws -> Capture {
@@ -674,6 +693,222 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             for name in ["fill", "drain", "travel"] {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
             }
+        }
+    }
+
+    // MARK: Ghost tiles (S-32)
+
+    @Test func fiveGhostsStandBehindTheNumberedRowInTheOwnersOrderAndOneBehindTheGates() throws {
+        let full = try reading("pools-full.json")
+        let waits = try #require(ResourceRows.waits(full.queues))
+        let numbered = ResourceRows.ghosts(full.pools.pools[0], waits: waits)
+        let tickets = ["1796760798-0086606", "1796760628-0086607", "1796759628-0086608", "1796760178-0086610", "1796760818-0999998"]
+        // One ghost per ticket waiting for the numbered pool, keyed by the ticket and labelled with its name, in the
+        // order the owner published them: the pool's own list of its waiters says the same.
+        #expect(numbered.map(\.id) == tickets && full.report.pools[0].waits.tickets == tickets)
+        #expect(numbered.allSatisfy { $0.kind == .ticket && $0.pool == "numbered" && $0.title == $0.id })
+        // Never the order they arrived in: the longest waiting ticket is third in the owner's order, and stays third.
+        let arrived = waits.filter { $0.pool == "numbered" }.sorted { ($0.ageSeconds ?? 0) > ($1.ageSeconds ?? 0) }.map(\.id)
+        #expect(arrived != tickets && arrived.first == tickets[2])
+        // The order handed is the order drawn, whatever it is.
+        #expect(ResourceRows.ghosts(full.pools.pools[0], waits: Array(waits.reversed())).map(\.id) == Array(tickets.reversed()))
+        // How long each has waited, neutral. A ticket its owner cannot vouch for keeps its place and says so.
+        #expect(numbered.map(\.status) == ["30 s", "3 min", "20 min", "10 min", "10 s"])
+        #expect(numbered.map(\.symbol) == ["hourglass", "hourglass", "hourglass", "hourglass", "questionmark.circle"])
+        #expect(numbered[0].spoken == "1796760798-0086606, " + QueuesView.place(waits[0]) + ", 30 s")
+        #expect(numbered[4].spoken.hasSuffix(", 10 s, ticket unreadable or its process is gone"))
+        // One ghost behind the landing gates; none behind the render allowance, whose ticket waits for the numbered pool.
+        #expect(ResourceRows.ghosts(full.pools.pools[1], waits: waits).map(\.id) == ["1796760778-0086611"])
+        #expect(full.pools.pools[4].poolClass == "allowance" && ResourceRows.ghosts(full.pools.pools[4], waits: waits).isEmpty)
+        // A ghost is keyed apart from a place, even one whose slot shares a ticket's name.
+        let same = SlotTileRows.entries([SlotTile.Content(id: "x", pool: "numbered", state: .free, title: nil, titleIsIdentifier: true, symbol: nil, status: nil, spoken: "")],
+                                        ResourceRows.ghosts(pool([]), waits: [wait("x")]))
+        #expect(same.map(\.id) == ["place x", "ghost x"])
+
+        // Drawn: the five stand in a line under the first five held tiles, column for column, and the gate's ghost
+        // follows its two places on their line, as wide as they are.
+        for appearance in [CaptureAppearance.dark, .light] {
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance)
+            Attachment.record(Attachment(png, named: "ghost-tiles-full-\(appearance.rawValue).png"))
+            let capture = try Capture(png)
+            let held = try capture.tiles(try #require(Palette.held.value(in: appearance)))
+            let ghosts = try ghostsDrawn(capture, appearance)
+            let note = Comment(rawValue: "\(appearance) \(ghosts)")
+            let tops = Set(held.map(\.top)).sorted()
+            let first = held.filter { $0.top == tops[0] }.sorted { $0.left < $1.left }
+            try #require(first.count == 6, note)
+            let behind = ghosts.filter { $0.top > first[0].bottom && $0.top < first[0].bottom + Int(SlotTile.height) }.sorted { $0.left < $1.left }
+            #expect(behind.count == 5, note)
+            for (ghost, tile) in zip(behind, first) {
+                #expect(abs(ghost.left - tile.left) <= 2 && abs(ghost.wide - tile.wide) <= 2, Comment(rawValue: "\(appearance) \(ghost) \(tile)"))
+            }
+            let gates = held.filter { $0.top == tops[1] }.sorted { $0.left < $1.left }
+            let gateGhost = ghosts.filter { abs($0.top - gates[0].top) <= 2 }
+            #expect(gates.count == 2 && gateGhost.count == 1, note)
+            if let ghost = gateGhost.first, gates.count == 2 {
+                #expect(ghost.left > gates[1].right && abs(ghost.wide - gates[0].wide) <= 2, Comment(rawValue: "\(appearance) \(ghost) \(gates)"))
+            }
+            // The outline is broken: along its top edge the dashes alternate with the surface showing through. The gaps
+            // are the surface, so the patch's first rows are the edge; a tile is not on whole pixels, so try two.
+            if let ghost = behind.first {
+                let surface = try #require(Palette.surface.value(in: appearance))
+                let rows = try [ghost.top, ghost.top + 1].map { row in try (ghost.left + 6...ghost.right - 6).map { try away(capture, $0, row, surface) } }
+                #expect(rows.contains { edge in edge.filter { $0 <= 2 }.count > 5 && edge.filter { $0 >= 30 }.count > 5 }, Comment(rawValue: "\(appearance) \(rows)"))
+            }
+        }
+    }
+
+    @Test func aTicketForTheGatePoolNeverStandsBehindTheNumberedRow() throws {
+        let full = try reading("pools-full.json")
+        let numbered = full.pools.pools[0], gates = full.pools.pools[1]
+        // Handed first, the gate's ticket still stands behind the gates and only there; a ticket for a pool nobody
+        // draws stands nowhere.
+        let waits = [wait("gate-ticket", for: "gate"), wait("a"), wait("elsewhere", for: "somewhere-else"), wait("b")]
+        #expect(ResourceRows.ghosts(numbered, waits: waits).map(\.id) == ["a", "b"])
+        #expect(ResourceRows.ghosts(gates, waits: waits).map(\.id) == ["gate-ticket"])
+        #expect(full.pools.pools.flatMap { ResourceRows.ghosts($0, waits: waits) }.filter { $0.id == "elsewhere" }.isEmpty)
+        // In the fixture the gate's one ticket is behind no pool but its own.
+        let fixture = try #require(ResourceRows.waits(full.queues))
+        for pool in full.pools.pools where pool.id != "gate" {
+            #expect(!ResourceRows.ghosts(pool, waits: fixture).contains { $0.id == "1796760778-0086611" }, Comment(rawValue: pool.id))
+        }
+        // An allowance has no place to stand behind, even for a ticket naming it.
+        #expect(ResourceRows.ghosts(full.pools.pools[4], waits: [wait("r", for: "render")]).isEmpty)
+    }
+
+    @Test func waitsNotRecordedSaysSoAndAPoolThatWasNotReadDrawsNeitherGhostsNorNone() throws {
+        let full = try reading("pools-full.json")
+        let waits = try #require(ResourceRows.waits(full.queues))
+        // A pool whose owner records no waiters says so where its ghosts would stand, and its drawn sentence no longer says it twice.
+        let ui = full.pools.pools[2]
+        #expect(!ui.waitsRecorded && ResourceRows.ghosts(ui, waits: waits)
+                == [SlotTile.Ghost(kind: .unrecorded, id: "ui#unrecorded", pool: "ui", title: nil, symbol: "questionmark.circle",
+                                   status: "Waits not recorded", spoken: "Waits not recorded")])
+        #expect(ResourceRows.summary(ui) == "1 of 1 held · 0 free · waiters not recorded")
+        #expect(ResourceRows.summary(ui, waits: false) == "1 of 1 held · 0 free" && ResourceRows.accessibilityText(ui).contains("waiters not recorded"))
+        // Every pool of places with no records has the mark, and only that: ui, interactive, the macOS gate and the simulator gate.
+        let marked = full.pools.pools.filter { ResourceRows.ghosts($0, waits: waits).contains { $0.kind == .unrecorded } }.map(\.id)
+        #expect(marked == ["ui", "interactive", "ui-gate-macos", "ui-gate-ios"])
+        // The numbered pool's line leaves its waiting to the ghosts; what is spoken still counts it.
+        let words = ResourceRows.headline(full.pools)
+        #expect(ResourceRows.headlineLine(full.pools.pools[0], words) == "5 waiting · from configuration")
+        #expect(ResourceRows.headlineLine(full.pools.pools[0], words, waits: false) == "from configuration")
+        #expect(ResourceRows.accessibilityText(full.pools.pools[0], words).hasSuffix("5 waiting"))
+
+        // An earlier read that was kept has no pool that is read: no ghost, no mark, and no tickets handed at all.
+        let keptPools = full.pools.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        let keptQueues = full.queues.resourcesLastKnown(reason: "adapterFailed", ageSeconds: 90)
+        #expect(ResourceRows.waits(keptQueues) == nil && ResourceRows.waits(nil) == nil && ResourceRows.waits(.notObserved) == nil)
+        #expect(keptPools.pools.allSatisfy { ResourceRows.ghosts($0, waits: waits).isEmpty && !ResourceRows.standsBehind($0, waits: waits) })
+        // A pool unread in a current report: neither ghosts nor any word saying there are none.
+        let unread = Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: nil, state: "unknown", capacity: 6, capacityOrigin: "configuration",
+                          held: nil, unknown: nil, free: nil, claims: [], slots: ["slot-1"], members: [], waitsRecorded: true, waiting: nil)
+        let unreadLine = ResourceRows.summary(unread, waits: false)
+        #expect(ResourceRows.ghosts(unread, waits: waits).isEmpty && unreadLine == ResourceRows.summary(unread) && !unreadLine.contains("waiting"), Comment(rawValue: unreadLine))
+        // A pool read with nobody waiting draws nothing behind it, and rows handed no tickets count as before.
+        #expect(ResourceRows.ghosts(pool([claim("a", "job")]), waits: []).isEmpty && ResourceRows.ghosts(full.pools.pools[0], waits: nil).isEmpty)
+        #expect(!ResourceRows.standsBehind(full.pools.pools[0], waits: nil) && ResourceRows.standsBehind(full.pools.pools[0], waits: []))
+
+        // Drawn: the current read has ten tiles behind places, five, one and four marks; the kept read has none.
+        for appearance in [CaptureAppearance.dark, .light] {
+            let current = try ghostsDrawn(try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance)), appearance)
+            let keptPng = try NativeCapture.png(overview(keptPools, queues: keptQueues), appearance: appearance)
+            Attachment.record(Attachment(keptPng, named: "ghost-tiles-kept-\(appearance.rawValue).png"))
+            let kept = try ghostsDrawn(try Capture(keptPng), appearance)
+            #expect(current.count == 10 && kept.isEmpty, Comment(rawValue: "\(appearance) \(current.count) \(kept)"))
+        }
+    }
+
+    @Test func fortyWaitingTicketsDrawTheMostAndOneTileWithTheExactRest() throws {
+        let six = pool((1...6).map { claim("slot-\($0)", "job \($0)") })
+        let forty = (1...40).map { wait("t-\($0)") }
+        let ghosts = ResourceRows.ghosts(six, waits: forty)
+        // The most drawn, in order, then one tile whose count is the rest exactly.
+        #expect(SlotTile.mostGhosts == 5 && ghosts.count == SlotTile.mostGhosts + 1)
+        #expect(ghosts.prefix(5).map(\.id) == (1...5).map { "t-\($0)" } && ghosts.prefix(5).allSatisfy { $0.kind == .ticket })
+        #expect(ghosts.last == SlotTile.Ghost(kind: .more, id: "numbered#more", pool: "numbered", title: nil, symbol: "ellipsis",
+                                              status: "+35 more", spoken: "+35 more"))
+        // Exactly at the most nothing folds; one past it folds one.
+        #expect(ResourceRows.ghosts(six, waits: Array(forty.prefix(5))).map(\.kind) == Array(repeating: .ticket, count: 5))
+        #expect(ResourceRows.ghosts(six, waits: Array(forty.prefix(6))).last?.status == "+1 more")
+        // The count of the rest is only of this pool's tickets.
+        #expect(ResourceRows.ghosts(six, waits: forty + (1...9).map { wait("g-\($0)", for: "gate") }).last?.status == "+35 more")
+
+        // Drawn at the overview's width: six held tiles on one line and, under them, five ghosts and the fold.
+        let rows = try drawn(ResourceRows(content: shown([six]), waits: forty), width: 588)
+        let held = try rows.tiles(try #require(Palette.held.value(in: .light)))
+        let behind = try ghostsDrawn(rows, .light)
+        #expect(held.count == 6 && behind.count == 6, Comment(rawValue: "\(held) \(behind)"))
+        #expect(Set(behind.map(\.top)).count == 1 && (behind.first?.top ?? 0) > (held.first?.bottom ?? .max), Comment(rawValue: "\(behind)"))
+        // The same row with no ticket handed is a line shorter, and with no one waiting it is that too.
+        let none = try drawn(ResourceRows(content: shown([six]), waits: []), width: 588), alone = try drawn(ResourceRows(content: shown([six])), width: 588)
+        #expect(rows.height - none.height >= Int(SlotTile.height) && none.height == alone.height, Comment(rawValue: "\(rows.height) \(none.height) \(alone.height)"))
+    }
+
+    @Test func ghostsChangeNoPlaceNoHeadlineAndNoMeterAndTheirInsideIsTheSurface() throws {
+        let full = try reading("pools-full.json")
+        let waits = try #require(ResourceRows.waits(full.queues))
+        // A ghost is never one of a pool's places: no ticket is a place, and the places, headline, meters and export
+        // are those of the pools alone, whatever waits behind them.
+        for pool in full.pools.pools {
+            let places = Set(ResourceRowsContent.places(pool).map(\.id))
+            #expect(ResourceRows.ghosts(pool, waits: waits).allSatisfy { !places.contains($0.id) }, Comment(rawValue: pool.id))
+        }
+        #expect(full.pools.headline.occupied == 6 && full.pools.headline.capacity == 6)
+        let crowded = waits + (1...40).map { wait("extra-\($0)") }
+        #expect(full.pools.pools.allSatisfy { ResourceRows.ghosts($0, waits: crowded).count <= SlotTile.mostGhosts + 1 })
+        #expect(full.pools.pools.compactMap(ResourceRowsContent.meter).count == 5)
+
+        for appearance in [CaptureAppearance.dark, .light] {
+            let surface = try #require(Palette.surface.value(in: appearance)), heldColour = try #require(Palette.held.value(in: appearance))
+            let with = try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance))
+            let without = try Capture(NativeCapture.png(overview(full.pools), appearance: appearance))
+            // The same held tiles and the same meters, mark for mark: the ghosts take no place and fill nothing. A meter's
+            // mark is a patch of the held colour eight points high and at most the meter's width.
+            func marks(_ capture: Capture) throws -> Int {
+                try capture.patches(heldColour).filter { (7...9).contains($0.high) && $0.wide <= Int(ResourceRows.meterWidth) && $0.pixels + 2 >= $0.wide * $0.high }.count
+            }
+            let marksWith = try marks(with), marksWithout = try marks(without)
+            #expect(marksWith == marksWithout && marksWith >= 4, Comment(rawValue: "\(appearance) \(marksWith) \(marksWithout)"))
+            let tilesWith = try with.tiles(heldColour).count, tilesWithout = try without.tiles(heldColour).count
+            #expect(tilesWith == 16 && tilesWithout == 16)
+            // A ticket's ghost is the surface at its centre: outlined, never filled.
+            let ghosts = try ghostsDrawn(with, appearance)
+            let tickets = ghosts.filter { $0.top < (ghosts.map(\.top).min() ?? 0) + 4 }
+            #expect(tickets.count == 5, Comment(rawValue: "\(appearance) \(ghosts)"))
+            for ghost in tickets {
+                let centre = try away(with, (ghost.left + ghost.right) / 2, (ghost.top + ghost.bottom) / 2, surface)
+                #expect(centre <= 1, Comment(rawValue: "\(appearance) \(ghost) \(centre)"))
+            }
+            // Its words are the row's secondary colour, readable on the surface.
+            let ratio = try #require(Palette.secondaryText.value(in: appearance)).contrast(with: surface)
+            #expect(ratio >= Palette.minimumContrast, Comment(rawValue: "\(appearance) \(ratio)"))
+        }
+        // Every symbol a ghost carries is one the system draws: a missing name would draw nothing and say so only in a log.
+        for symbol in [SlotTile.ghostSymbol(.ticket), SlotTile.ghostSymbol(.more), SlotTile.ghostSymbol(.unrecorded), SlotTile.unsureTicketSymbol] {
+            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, Comment(rawValue: symbol))
+        }
+    }
+
+    @Test func waitsNotRecordedAndTheFoldExistInEveryLanguageWithPlurals() throws {
+        let unrecorded = ["en": "Waits not recorded", "es": "Esperas no registradas", "de": "Wartende nicht erfasst", "fr": "Attentes non enregistrées",
+                          "ja": "待機は記録されません"]
+        let one = ["en": "+1 more", "es": "+1 más", "de": "+1 weiterer", "fr": "+1 autre", "ja": "ほか 1 件"]
+        let many = ["en": "+35 more", "es": "+35 más", "de": "+35 weitere", "fr": "+35 autres", "ja": "ほか 35 件"]
+        let full = try reading("pools-full.json")
+        let six = pool((1...6).map { claim("slot-\($0)", "job \($0)") })
+        for language in languages {
+            for key in ["pools.ghost.unrecorded", "pools.ghost.more"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+            // Each is what the tile says in that language, the fold in its singular and its plural.
+            #expect(ResourceRows.ghosts(full.pools.pools[2], waits: [], language: language).first?.status == unrecorded[language], Comment(rawValue: language))
+            #expect(ResourceRows.ghosts(six, waits: (1...6).map { wait("t-\($0)") }, language: language).last?.status == one[language], Comment(rawValue: language))
+            #expect(ResourceRows.ghosts(six, waits: (1...40).map { wait("t-\($0)") }, language: language).last?.status == many[language], Comment(rawValue: language))
+            // A ticket's name stays as its owner wrote it in every language.
+            #expect(ResourceRows.ghosts(six, waits: [wait("1796760798-0086606")], language: language).first?.title == "1796760798-0086606")
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), language: language, appearance: .dark)
+            Attachment.record(Attachment(png, named: "ghost-tiles-full-\(language).png"))
         }
     }
 }

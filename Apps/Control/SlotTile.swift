@@ -18,6 +18,10 @@ import SwiftUI
 // evaluates it at the point it names and the window drives the same function from an animation of its
 // own, started when a reading shows the change. At the end of the travel the tile is exactly the tile
 // drawn with no travel at all, so nothing is said only by the movement.
+//
+// Work waiting for a pool stands behind its last place as ghost tiles (S-32): outlined, unfilled, in the
+// row's neutral secondary colour, one per ticket and keyed by it. A ghost is not a place. It is never
+// among a pool's places, so it is in no headline, meter or count of places, and it never travels.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -269,27 +273,114 @@ struct SlotFace: View, Animatable {
     }
 }
 
+// MARK: Ghosts (S-32)
+
+extension SlotTile {
+    /// One tile behind a pool's last place: a ticket waiting for the pool, the fold of the tickets past the
+    /// most that are drawn, or the mark of a pool whose owner records no waiters. None of them is a place.
+    struct Ghost: Equatable, Identifiable {
+        enum Kind: Equatable { case ticket, more, unrecorded }
+        let kind: Kind
+        /// The ticket's own name, so a ghost is the same ghost while the tickets before it are served. The fold
+        /// and the mark are keyed by their pool and a word of this app's own.
+        let id: String
+        let pool: String
+        /// A ticket's label as its owner wrote it. Nil for the fold and the mark, which are only their words.
+        let title: String?
+        let symbol: String
+        /// The second line: how long a ticket has waited, or the fold's count, or the mark's words.
+        let status: String?
+        /// The whole ghost in words, as it is spoken.
+        let spoken: String
+    }
+    /// The most tickets drawn behind one pool. Past it the rest are one tile whose count is exact.
+    static let mostGhosts = 5
+    /// The symbol each kind of ghost carries beside its words. Unrecorded waiters are unknown, so their mark
+    /// carries the symbol every unknown carries.
+    static func ghostSymbol(_ kind: Ghost.Kind) -> String {
+        switch kind {
+        case .ticket: "hourglass"
+        case .more: "ellipsis"
+        case .unrecorded: "questionmark.circle"
+        }
+    }
+    /// A ticket whose owner calls it anything but waiting (unreadable, or its process gone) keeps its place in
+    /// the line, neutral like the rest, and carries the unknown symbol in place of the hourglass.
+    static let unsureTicketSymbol = "questionmark.circle"
+}
+
+/// A ghost drawn: the outline of a tile in the row's secondary colour, broken into dashes, and inside it only
+/// the surface. Ordinary waiting is neutral, so no ghost takes a state's colour.
+struct GhostTile: View {
+    let ghost: SlotTile.Ghost
+    static let dash: [CGFloat] = [3, 2]
+
+    var body: some View {
+        let outline = RoundedRectangle(cornerRadius: SlotTile.corner)
+        VStack(alignment: .leading, spacing: 1) {
+            if let title = ghost.title {
+                // A ticket's label is source text: shown as written, cut in the middle where it is too long.
+                Text(verbatim: title).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+            }
+            HStack(spacing: 3) {
+                Image(systemName: ghost.symbol).accessibilityHidden(true)
+                // With no label above them, the fold's and the mark's words may take both lines before they are cut.
+                if let status = ghost.status { Text(verbatim: status).monospacedDigit().lineLimit(ghost.title == nil ? 2 : 1).minimumScaleFactor(0.8) }
+            }.font(.caption2)
+        }
+        .foregroundStyle(Palette.secondaryText.color)
+        .padding(.horizontal, 6)
+        .frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity,
+               minHeight: SlotTile.height, maxHeight: SlotTile.height, alignment: .leading)
+        .background(Palette.surface.color, in: outline)
+        .overlay(outline.strokeBorder(Palette.secondaryText.color, style: StrokeStyle(lineWidth: 1, dash: Self.dash)))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(ghost.spoken)
+    }
+}
+
 /// A pool's tiles, equal in width and filling their row, in as few lines as leave each tile its least
 /// width: a pool of two is two wide tiles, and a pool too large for one line wraps before a tile is
 /// narrower than a label can be read in. A capture has no lazy container to draw with, so the lines are
 /// plain stacks: the arrangement with the most tiles to a line that fits is chosen from them, and a short
-/// last line is padded so its tiles are as wide as every other.
+/// last line is padded so its tiles are as wide as every other. What waits for the pool follows its last
+/// place, in the same lines and at the same width.
 struct SlotTileRows: View {
     let tiles: [SlotTile.Content]
+    var ghosts: [SlotTile.Ghost] = []
+
+    /// One tile of the row: a place, or a ghost behind the places.
+    enum Entry: Identifiable {
+        case place(SlotTile.Content), ghost(SlotTile.Ghost)
+        /// Keyed by the slot or by the ticket: a tile is the same tile after another place is released or
+        /// another ticket is served.
+        var id: String {
+            switch self {
+            case .place(let content): "place " + content.id
+            case .ghost(let ghost): "ghost " + ghost.id
+            }
+        }
+    }
+    static func entries(_ tiles: [SlotTile.Content], _ ghosts: [SlotTile.Ghost]) -> [Entry] { tiles.map(Entry.place) + ghosts.map(Entry.ghost) }
 
     var body: some View {
+        let count = tiles.count + ghosts.count
         ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: max(1, min(tiles.count, SlotTile.mostPerLine)), through: 1, by: -1)), id: \.self) { perLine in
+            ForEach(Array(stride(from: max(1, min(count, SlotTile.mostPerLine)), through: 1, by: -1)), id: \.self) { perLine in
                 lines(perLine)
             }
         }
     }
     private func lines(_ perLine: Int) -> some View {
         VStack(alignment: .leading, spacing: SlotTile.spacing) {
-            ForEach(Array(SlotTile.lines(tiles, perLine: perLine).enumerated()), id: \.offset) { _, line in
+            ForEach(Array(SlotTile.lines(Self.entries(tiles, ghosts), perLine: perLine).enumerated()), id: \.offset) { _, line in
                 HStack(spacing: SlotTile.spacing) {
-                    // Keyed by the slot: a tile is the same tile after another place is released.
-                    ForEach(line) { SlotTile(content: $0) }
+                    ForEach(line) { entry in
+                        switch entry {
+                        case .place(let content): SlotTile(content: content)
+                        case .ghost(let ghost): GhostTile(ghost: ghost)
+                        }
+                    }
                     ForEach(Array(0..<(perLine - line.count)), id: \.self) { _ in
                         Color.clear.frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity, maxHeight: 0)
                     }

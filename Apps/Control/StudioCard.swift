@@ -81,7 +81,7 @@ struct StudioCard: View {
             }
         }
     }
-    /// The overview: the pools, and the physical devices of the host that observed them. Wide, a device sits
+    /// The overview: the pools, with the tickets waiting for them (S-32), and the physical devices of the host that observed them. Wide, a device sits
     /// beneath its host, apart from the pools beside it. Compact, the devices go under the pools, so that neither
     /// column is squeezed.
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
@@ -89,13 +89,13 @@ struct StudioCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 overview
                 if scrolling {
-                    ResourceRows(content: resources, language: language, scrolling: true)
+                    ResourceRows(content: resources, language: language, scrolling: true, waits: ResourceRows.waits(content.queues))
                     if let devices = content.devices { PhysicalDeviceRows(content: devices, language: language, scrolling: true) }
                 } else {
                     // A render draws every place, so the pools take the height they need and the devices the rest:
                     // as many rows as fit it, and the line that says how many were left out. Where not even one row
                     // fits, the section is its title and how many devices there are, and the footer stays in the picture.
-                    ResourceRows(content: resources, language: language).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                    ResourceRows(content: resources, language: language, waits: ResourceRows.waits(content.queues)).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     if let devices = content.devices {
                         ViewThatFits(in: .vertical) {
                             ForEach(CardLayout.deviceRooms(devices, within: layout.size.height, language: language), id: \.self) { room in
@@ -117,7 +117,7 @@ struct StudioCard: View {
                 } else {
                     overview.frame(width: layout.hostColumn, alignment: .top)
                 }
-                ResourceRows(content: resources, language: language, scrolling: scrolling)
+                ResourceRows(content: resources, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues))
             }
         }
     }

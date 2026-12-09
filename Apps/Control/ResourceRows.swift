@@ -21,6 +21,12 @@ import SwiftUI
 // numbered pool's occupied places out of the build cap. It is that pool alone. Every other pool of places
 // keeps a small meter of its own beside its name, from its own places, and nothing is summed across pools.
 // Where no figure can honestly be given the headline is unknown, in words and a symbol, and never a zero.
+//
+// Work waiting for a pool stands behind its last place (S-32): one ghost tile per ticket waiting for that
+// pool, in the owner's published order, and past `SlotTile.mostGhosts` one tile for the rest with their
+// exact count. The overview hands the rows the tickets of the same read as the pools. A pool whose owner
+// records no waiters says so where its ghosts would stand, because unknown is never none; a pool that was
+// not read draws neither. Where ghosts stand, the pool's drawn sentence no longer counts its waiting.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -282,7 +288,55 @@ struct ResourceRows: View {
     var language = "en"
     /// A window scrolls; a render has no scroll view. Either way every place is drawn.
     var scrolling = false
+    /// The tickets waiting for these pools, from the same read, in the owner's order. Nil where the rows are
+    /// handed none: each pool then counts its waiting in its sentence, as before S-32.
+    var waits: [QueuesContent.Wait]? = nil
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    // MARK: Waiting work (S-32)
+
+    /// The tickets the overview hands the pools: those of a pool report that was read now. A report kept from
+    /// an earlier read has no pool that is read, and none at all has no tickets to stand anywhere.
+    static func waits(_ queues: QueuesContent?) -> [QueuesContent.Wait]? {
+        guard let queues, queues.resourceState == "observed" else { return nil }
+        return queues.waits
+    }
+    /// Whether what waits for a pool is drawn behind its row, in place of a count in its sentence: for a pool of
+    /// places that was read, when the rows were handed the tickets. An allowance owns no place to stand behind,
+    /// and its tickets stand behind the pool they wait for, so it keeps its count.
+    static func standsBehind(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]?) -> Bool {
+        waits != nil && pool.claimKind != ResourceClaimKind.logicalReservation.rawValue && pool.state == "available"
+    }
+    /// What stands behind a pool's last place: a ghost for each ticket that waits for this pool and no other, in
+    /// the order the owner published them, never re-sorted here; past the most that are drawn, one tile with the
+    /// exact count of the rest. A pool whose owner records no waiters has its mark instead, and a pool that was
+    /// not read has nothing, neither a ghost nor a word that says none.
+    static func ghosts(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]?, language: String = "en") -> [SlotTile.Ghost] {
+        guard standsBehind(pool, waits: waits) else { return [] }
+        let text = { PreviewStrings.text($0, language: language) }
+        guard pool.waitsRecorded else {
+            let words = text("pools.ghost.unrecorded")
+            return [SlotTile.Ghost(kind: .unrecorded, id: pool.id + "#unrecorded", pool: pool.id, title: nil,
+                                   symbol: SlotTile.ghostSymbol(.unrecorded), status: words, spoken: words)]
+        }
+        let tickets = (waits ?? []).filter { $0.pool == pool.id }
+        var ghosts = tickets.prefix(SlotTile.mostGhosts).map { wait -> SlotTile.Ghost in
+            let age = wait.ageSeconds.map { ResourceText.age($0, language: language) }
+            let waiting = wait.state == "waiting"
+            // The ticket's name is the only label its owner gives it: shown as written and never executed.
+            return SlotTile.Ghost(kind: .ticket, id: wait.id, pool: pool.id, title: wait.id,
+                                  symbol: waiting ? SlotTile.ghostSymbol(.ticket) : SlotTile.unsureTicketSymbol, status: age,
+                                  spoken: [wait.id, QueuesView.place(wait, language: language), age, waiting ? nil : text("queues.wait.unknown")]
+                                      .compactMap { $0 }.joined(separator: ", "))
+        }
+        let rest = tickets.count - ghosts.count
+        if rest > 0 {
+            let words = ResourceText.count("pools.ghost.more", rest, language: language)
+            ghosts.append(SlotTile.Ghost(kind: .more, id: pool.id + "#more", pool: pool.id, title: nil,
+                                         symbol: SlotTile.ghostSymbol(.more), status: words, spoken: words))
+        }
+        return ghosts
+    }
 
     /// Why nothing current is shown, or nil when the pools are current.
     static func statusLine(_ content: ResourceRowsContent, language: String = "en") -> String? {
@@ -292,8 +346,9 @@ struct ResourceRows: View {
         guard content.state != "observed" else { return nil }
         return PreviewStrings.text("pools.reason." + (content.reason ?? "adapterFailed"), language: language)
     }
-    /// How full a pool is, in words: never a free place for a pool that could not be read.
-    static func summary(_ pool: ResourceRowsContent.Pool, language: String = "en") -> String {
+    /// How full a pool is, in words: never a free place for a pool that could not be read. `waits` false leaves
+    /// out who waits, for a pool whose waiting stands behind its row.
+    static func summary(_ pool: ResourceRowsContent.Pool, waits: Bool = true, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
         func format(_ key: String, _ arguments: CVarArg...) -> String {
             String(format: text(key), locale: Locale(identifier: language), arguments: arguments)
@@ -311,13 +366,15 @@ struct ResourceRows: View {
             else { parts.append(text("pools.capacity.unknown")) }
             if let free = pool.free { parts.append(ResourceText.count("pools.free", free, language: language)) }
         }
-        return (parts + after(pool, language: language)).joined(separator: " · ")
+        return (parts + after(pool, waits: waits, language: language)).joined(separator: " · ")
     }
     /// What follows a pool's count in its sentence: claims nothing confirms, then who waits. The numbered
-    /// pool's unconfirmed holders are counted under the headline instead, so its line leaves them out.
-    static func after(_ pool: ResourceRowsContent.Pool, unknownClaims: Bool = true, language: String = "en") -> [String] {
+    /// pool's unconfirmed holders are counted under the headline instead, so its line leaves them out. Where the
+    /// waiting stands behind the row as ghosts, or as the mark that says it is not recorded, `waits` is false.
+    static func after(_ pool: ResourceRowsContent.Pool, unknownClaims: Bool = true, waits: Bool = true, language: String = "en") -> [String] {
         var parts: [String] = []
         if unknownClaims, let unknown = pool.unknown, unknown > 0 { parts.append(ResourceText.count("pools.unknownClaims", unknown, language: language)) }
+        guard waits else { return parts }
         if !pool.waitsRecorded { parts.append(PreviewStrings.text("pools.waiting.unrecorded", language: language)) }
         else if let waiting = pool.waiting, waiting > 0 { parts.append(ResourceText.count("pools.waiting", waiting, language: language)) }
         return parts
@@ -365,8 +422,8 @@ struct ResourceRows: View {
     /// The numbered pool's line beside the headline. The figure replaces its count, so with a figure only
     /// who waits is left, after the mark of a figure that is last known; with none, the unknown words stand
     /// where the count was.
-    static func headlineLine(_ pool: ResourceRowsContent.Pool, _ words: HeadlineWords, language: String = "en") -> String {
-        (([words.unknown, words.lastKnown] as [String?]).compactMap { $0 } + after(pool, unknownClaims: words.figure == nil, language: language)
+    static func headlineLine(_ pool: ResourceRowsContent.Pool, _ words: HeadlineWords, waits: Bool = true, language: String = "en") -> String {
+        (([words.unknown, words.lastKnown] as [String?]).compactMap { $0 } + after(pool, unknownClaims: words.figure == nil, waits: waits, language: language)
          + [ResourceText.origin(pool.capacityOrigin, language: language)]).joined(separator: " · ")
     }
     /// The symbol before that line: for a headline that is unknown or last known, never for a current figure.
@@ -454,6 +511,9 @@ struct ResourceRows: View {
     }
     private func row(_ pool: ResourceRowsContent.Pool, headline: HeadlineWords?) -> some View {
         let tiles = SlotTile.contents(pool, language: language)
+        let ghosts = Self.ghosts(pool, waits: waits, language: language)
+        // Where the waiting stands behind the row it is not counted again in the sentence. What is spoken keeps it.
+        let counted = !Self.standsBehind(pool, waits: waits)
         let unread = pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)
         return VStack(alignment: .leading, spacing: 2) {
             // One line: the pool, its class and how full it is. The sentence wraps before any of it is cut.
@@ -471,8 +531,8 @@ struct ResourceRows: View {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     // An unknown headline is small, with a symbol: it is never the largest text here.
                     if let symbol = headline.flatMap(Self.headlineSymbol) { Image(systemName: symbol) }
-                    Text(verbatim: headline.map { Self.headlineLine(pool, $0, language: language) }
-                         ?? Self.summary(pool, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
+                    Text(verbatim: headline.map { Self.headlineLine(pool, $0, waits: counted, language: language) }
+                         ?? Self.summary(pool, waits: counted, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
                         .monospacedDigit().multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
                 }
                 .font(.caption2).foregroundStyle(unread.color)
@@ -489,7 +549,8 @@ struct ResourceRows: View {
             if let members = Self.memberLine(pool) {
                 Text(verbatim: members).font(.caption2.monospaced()).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             }
-            if !tiles.isEmpty { SlotTileRows(tiles: tiles) }
+            // Behind the last place, what waits for the pool: in the same lines as the places, never among them.
+            if !tiles.isEmpty || !ghosts.isEmpty { SlotTileRows(tiles: tiles, ghosts: ghosts) }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
