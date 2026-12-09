@@ -34,9 +34,10 @@ private func replay(_ pools: String = "pools-partial.json") -> [String] {
 private let wide = CaptureSize.standard
 private let narrow = CaptureSize(width: 760, height: 900)
 /// The compact capture with the room under the replay's pools that 760×900 had before S-32: the ghosts behind the
-/// numbered row are one more line of tiles, a tile and its spacing, 40 points. At 760×900 the replay now runs off
-/// the bottom (ISSUES.md B-09).
-private let roomyNarrow = CaptureSize(width: 760, height: 900 + Int(SlotTile.height + SlotTile.spacing))
+/// numbered row are one more line of tiles, a tile and its spacing, 40 points, and since S-36 the pools' words are body
+/// text, which makes the compact replay's pools 33 points taller (measured: the device section from row 850 to 883 at
+/// 760×1400). At 760×900 the replay now runs off the bottom (ISSUES.md B-09).
+private let roomyNarrow = CaptureSize(width: 760, height: 900 + Int(SlotTile.height + SlotTile.spacing) + 33)
 
 /// A picture read a pixel at a time. Anything that is not the bare surface, as its top-left corner has it, is drawn.
 private struct Drawn {
@@ -137,13 +138,15 @@ private struct Drawn {
         let first = try #require(tiles.first)
         #expect(first.left == 496 && first.top == 171, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
-        // beneath it from row 325, and the bare gap before the pools column, which begins at 488. The pools column
-        // ends at 725 since S-32 stood the waiting work behind its pools (702 before).
-        #expect(picture.extent == Drawn.Box(left: 23, top: 24, right: 1076, bottom: 725), Comment(rawValue: "\(picture.extent)"))
+        // beneath it from row 345, and the bare gap before the pools column, which begins at 488. The pools column
+        // ends at 725 since S-32 stood the waiting work behind its pools (702 before), and at 735 since S-36 made its
+        // words body text, so the footer is now below the picture (B-09). The host card keeps both lines of its
+        // sentences since S-36, which moves the devices from 325 to 345.
+        #expect(picture.extent == Drawn.Box(left: 23, top: 24, right: 1076, bottom: 735), Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 475) == 465...486)
         let column = picture.bandStarts(columns: 24..<464)
-        #expect(column.contains(119) && column.contains(325), Comment(rawValue: "\(column)"))
-        #expect(column.first { $0 > 119 } == 325, Comment(rawValue: "\(column)"))
+        #expect(column.contains(119) && column.contains(345), Comment(rawValue: "\(column)"))
+        #expect(column.first { $0 > 119 } == 345, Comment(rawValue: "\(column)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
@@ -152,7 +155,7 @@ private struct Drawn {
         var bare = content
         bare.devices = nil
         let devices = try #require(try picture.difference(from: Drawn(NativeCapture.png(bare, appearance: .dark))))
-        #expect(devices.left >= 23 && devices.right <= 464 && devices.top == 325, Comment(rawValue: "\(devices)"))
+        #expect(devices.left >= 23 && devices.right <= 464 && devices.top == 345, Comment(rawValue: "\(devices)"))
     }
 
     // MARK: A capture of another size
@@ -238,7 +241,7 @@ private struct Drawn {
         let roomy = CaptureSize(width: 1100, height: 1400)
         let beside = try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: roomy))
             .difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: roomy))))
-        #expect(beside.left >= 23 && beside.right <= 464 && beside.top == 325, Comment(rawValue: "\(beside)"))
+        #expect(beside.left >= 23 && beside.right <= 464 && beside.top == 345, Comment(rawValue: "\(beside)"))
         // A panel that is beside the host card when wide is under it when compact: the host card spans the width.
         let pairing = CardContent.pairing(try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json"))))
         let panel = try Drawn(NativeCapture.png(pairing, appearance: .dark, size: narrow))

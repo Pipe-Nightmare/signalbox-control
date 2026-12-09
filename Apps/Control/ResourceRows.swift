@@ -322,6 +322,7 @@ enum ResourceText {
 }
 
 struct ResourceRows: View {
+    @Environment(\.dynamicTypeSize) private var size
     let content: ResourceRowsContent
     var language = "en"
     /// A window scrolls; a render has no scroll view. Either way every place is drawn.
@@ -450,12 +451,12 @@ struct ResourceRows: View {
     struct HeadlineWords: Equatable {
         /// "5 of 6", the one large text. Nil where no figure can honestly be given.
         let figure: String?
-        /// With no figure: the unknown state in words. It is drawn small, with a symbol, and is never a number.
+        /// With no figure: the unknown state in words. It is body text, with a symbol, and is never a number.
         let unknown: String?
         /// The mark on a figure kept from an earlier read: that it is last known, and its age where it can be dated.
-        /// It is small, with a symbol, on the figure's own line.
+        /// It is body text, with a symbol, on the figure's own line.
         let lastKnown: String?
-        /// The small line under a figure counting holders nothing confirms. Nil when there is none.
+        /// The line under a figure counting holders nothing confirms. Nil when there is none.
         let unconfirmed: String?
         /// All of it in words, as it is spoken: the figure with what it counts, then each small line.
         let spoken: String
@@ -540,13 +541,13 @@ struct ResourceRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(text("pools.title"), systemImage: "square.grid.3x2").font(.headline)
+            Label(text("pools.title"), systemImage: "square.grid.3x2").typeStyle(.title)
             if let status = Self.statusLine(content, language: language) {
-                Label(status, systemImage: "questionmark.circle").font(.caption).foregroundStyle(Self.unreadRole(content).color)
+                Label(status, systemImage: "questionmark.circle").typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if scrolling { ScrollView { rows } } else { rows }
-            Text(text("pools.note")).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            Text(text("pools.note")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -557,7 +558,7 @@ struct ResourceRows: View {
         return VStack(alignment: .leading, spacing: 4) {
             // With no numbered pool to stand above, the headline still says that it is unknown.
             if content.headlinePool == nil, let unknown = words.unknown {
-                Label(unknown, systemImage: Self.unknownSymbol).font(.caption).foregroundStyle(Self.unreadRole(content).color)
+                Label(unknown, systemImage: Self.unknownSymbol).typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(content.pools) { pool in row(pool, headline: pool.id == content.headlinePool?.id ? words : nil) }
@@ -585,46 +586,35 @@ struct ResourceRows: View {
         let counted = !Self.standsBehind(pool, waits: waits)
         let unread = pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)
         return VStack(alignment: .leading, spacing: 2) {
-            // One line: the pool, its class and how full it is. The sentence wraps before any of it is cut.
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                // The numbered pool leads with the headline: the one large text. S-36 names its style.
-                if let figure = headline?.figure {
-                    // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
-                    Text(verbatim: figure).font(.largeTitle.weight(.semibold)).monospacedDigit().lineLimit(1).fixedSize()
-                        .foregroundStyle((content.lastKnown ? Palette.stale : Palette.text).color).padding(.vertical, -4)
+            // One line: the pool, its class and how full it is. The sentence wraps before any of it is cut. Where the text is
+            // too large for even that, the line breaks after the name, and then after the figure, so nothing is cut (S-36).
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    named(pool, headline: headline)
+                    marks(pool)
+                    sentence(pool, headline: headline, counted: counted, unread: unread)
                 }
-                Text(verbatim: ResourceText.pool(pool.id, language: language)).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
-                // Half the line's own spacing either side, so the meter costs the words beside it little room.
-                if ResourceRowsContent.meter(pool) != nil { meter(pool).padding(.horizontal, -3) }
-                // A closed pool says so beside its name, quietly: the same small size as its class, in the row's text.
-                if let full = Self.full(pool, language: language) {
-                    HStack(spacing: 2) {
-                        Image(systemName: Self.fullSymbol).accessibilityHidden(true)
-                        Text(verbatim: full).lineLimit(1)
-                    }
-                    .font(.caption2.weight(.semibold)).foregroundStyle(Palette.text.color).fixedSize()
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { named(pool, headline: headline) }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { marks(pool); sentence(pool, headline: headline, counted: counted, unread: unread) }
                 }
-                Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize()
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    // An unknown headline is small, with a symbol: it is never the largest text here.
-                    if let symbol = headline.flatMap(Self.headlineSymbol) { Image(systemName: symbol) }
-                    Text(verbatim: headline.map { Self.headlineLine(pool, $0, waits: counted, language: language) }
-                         ?? Self.summary(pool, waits: counted, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
-                        .monospacedDigit().multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    figure(headline)
+                    name(pool)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) { marks(pool) }
+                    sentence(pool, headline: headline, counted: counted, unread: unread)
                 }
-                .font(.caption2).foregroundStyle(unread.color)
-                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(headline.map { Self.accessibilityText(pool, $0, language: language) } ?? Self.accessibilityText(pool, language: language))
-            // Under the figure, small: how many of its holders nothing confirms.
+            // Under the figure, in body text: how many of its holders nothing confirms.
             if let unconfirmed = headline?.unconfirmed, let symbol = SlotTile.symbol(.unconfirmed) {
-                Label(unconfirmed, systemImage: symbol).font(.caption2).foregroundStyle(Palette.unconfirmed.color)
+                Label(unconfirmed, systemImage: symbol).typeStyle(.body).foregroundStyle(Palette.unconfirmed.color)
                     .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
             }
             // An allowance owns no place. Its members are places drawn in their own pools, listed here by name.
             if let members = Self.memberLine(pool) {
-                Text(verbatim: members).font(.caption2.monospaced()).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+                Text(verbatim: members).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             }
             // Behind the last place, what waits for the pool: in the same lines as the places, never among them.
             // A closed pool's places are one track; what waits behind it is never joined to it.
@@ -636,4 +626,52 @@ struct ResourceRows: View {
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.hairline.color, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
     }
+    /// The numbered pool leads with the headline: the one large text, and the only text in the numeral style.
+    @ViewBuilder private func figure(_ headline: HeadlineWords?) -> some View {
+        if let figure = headline?.figure {
+            // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
+            Text(verbatim: figure).typeStyle(.numeral).lineLimit(1).fixedSize()
+                .foregroundStyle((content.lastKnown ? Palette.stale : Palette.text).color).padding(.vertical, -4)
+        }
+    }
+    private func name(_ pool: ResourceRowsContent.Pool) -> some View {
+        Text(verbatim: ResourceText.pool(pool.id, language: language)).typeStyle(.title).lineLimit(1).fixedSize()
+    }
+    /// The figure, where there is one, and the pool's name.
+    @ViewBuilder private func named(_ pool: ResourceRowsContent.Pool, headline: HeadlineWords?) -> some View {
+        figure(headline)
+        name(pool)
+    }
+    /// The meter, the word of a closed pool, and the pool's class.
+    @ViewBuilder private func marks(_ pool: ResourceRowsContent.Pool) -> some View {
+        // Half the line's own spacing either side, so the meter costs the words beside it little room.
+        if ResourceRowsContent.meter(pool) != nil { meter(pool).padding(.horizontal, -3) }
+        // A closed pool says so beside its name, quietly: body text like its class, in the row's text.
+        if let full = Self.full(pool, language: language) {
+            HStack(spacing: 2) {
+                // Set as text, the symbol keeps to the words' line: an image would reach below it, and a pool that closes would
+                // grow its row by part of a point and move every row under it.
+                Text(Image(systemName: Self.fullSymbol)).accessibilityHidden(true)
+                Text(verbatim: full).lineLimit(1)
+            }
+            .typeStyle(.body).foregroundStyle(Palette.text.color).fixedSize()
+        }
+        Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize()
+    }
+    /// How full the pool is, in words: it takes what room the line has left and wraps in it. It asks for little, so a
+    /// line that has room for the rest keeps it on one line.
+    private func sentence(_ pool: ResourceRowsContent.Pool, headline: HeadlineWords?, counted: Bool, unread: Palette) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            // An unknown headline is body text, with a symbol: it is never the largest text here.
+            if let symbol = headline.flatMap(Self.headlineSymbol) { Image(systemName: symbol) }
+            Text(verbatim: headline.map { Self.headlineLine(pool, $0, waits: counted, language: language) }
+                 ?? Self.summary(pool, waits: counted, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
+                .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+        }
+        .typeStyle(.body).foregroundStyle(unread.color)
+        .frame(minWidth: TypeScale.scaled(Self.sentenceRoom, size), idealWidth: TypeScale.scaled(Self.sentenceRoom, size), maxWidth: .infinity,
+               alignment: .trailing)
+    }
+    /// The least the sentence asks of a line before the line breaks, at the default text size. It grows with the text.
+    static let sentenceRoom: CGFloat = 60
 }

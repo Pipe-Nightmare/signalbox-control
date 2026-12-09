@@ -550,8 +550,10 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let nearEdge = column - tile.left <= Int(SlotTile.corner) + 1 || tile.right - column <= Int(SlotTile.corner) + 1
             return try filled(nearEdge ? before : after, x: nearEdge ? sixth.left + column - tile.left : column, from: edge, through: tile.bottom + 1, held)
         }
-        for column in [x, (tile.left + tile.right) / 2, tile.right - 3] {
-            let whole = try whole(column)
+        let middle = (tile.left + tile.right) / 2
+        for column in [x, middle, tile.right - 3] {
+            // Since S-36 the label is body text and crosses the tile's middle at rest: there a tile at rest is as high as its patch.
+            let whole = column == middle ? tile.high : try whole(column)
             let high = try filled(midway, x: column, from: edge, through: tile.bottom + 1, held)
             #expect(about(high, SlotTile.fillFraction(0.5), of: whole) && high < whole - 4, Comment(rawValue: "\(column) \(high) \(whole)"))
             // Its upper edge is still the free tile's outline, as the reading before drew it.

@@ -163,20 +163,26 @@ struct PhysicalDeviceRows: View {
     /// The height a render has for its device rows before the lines above them are taken off.
     var renderHeight = PhysicalDeviceRows.renderHeight(hostLines: 0)
     static let renderedTicketLimit = 2
-    /// Measured on the 1100 by 760 card: what is left beneath the shortest host card, and what each
-    /// further line of that card takes away.
-    static func renderHeight(hostLines: Int) -> CGFloat { 250 - 33 * CGFloat(hostLines) }
-    /// A row's height in a render: its three lines, then one line a ticket and one for those left out.
+    @Environment(\.dynamicTypeSize) private var size
+    /// Measured on the 1100 by 760 card in body text (S-36): what is left beneath the shortest host card, so that the
+    /// footer stays inside the bottom margin, and what each further line of that card takes away.
+    static func renderHeight(hostLines: Int) -> CGFloat { 272 - 36 * CGFloat(hostLines) }
+    /// A row's height in a render at the default text size: its three lines, then one line a ticket and one for those left out.
     static func renderCost(_ device: PhysicalDeviceContent.Device) -> CGFloat {
-        52 + 15 * CGFloat(min(device.waiting.count, renderedTicketLimit) + (device.waiting.count > renderedTicketLimit ? 1 : 0))
+        63 + 18 * CGFloat(min(device.waiting.count, renderedTicketLimit) + (device.waiting.count > renderedTicketLimit ? 1 : 0))
     }
+    /// One line of body text and the spacing after it: a status line above the rows, or the line that says how many were
+    /// left out. A warning wraps to two.
+    static let lineCost: CGFloat = 21
+    static let warningCost: CGFloat = 37
     /// How many devices a render shows: all of them when they fit, else as many as fit above the
-    /// line that says how many were left out. A card with any device always shows the first.
-    static func fitted(_ content: PhysicalDeviceContent, height: CGFloat, language: String = "en") -> Int {
-        let costs = content.devices.map(renderCost)
+    /// line that says how many were left out. A card with any device always shows the first. Text larger than the
+    /// default (`scale`, the body text's step) makes every line, and so every row, taller by that step.
+    static func fitted(_ content: PhysicalDeviceContent, height: CGFloat, language: String = "en", scale: CGFloat = 1) -> Int {
+        let costs = content.devices.map { renderCost($0) * scale }
         guard !costs.isEmpty else { return 0 }
-        let room = height - statusLines(content, language: language).reduce(0) { $0 + ($1.warning ? 31 : 18) }
-        if costs.reduce(0, +) <= room + 18 { return costs.count }
+        let room = height - statusLines(content, language: language).reduce(0) { $0 + ($1.warning ? warningCost : lineCost) * scale }
+        if costs.reduce(0, +) <= room + lineCost * scale { return costs.count }
         var used: CGFloat = 0, count = 0
         for cost in costs {
             if used + cost > room { break }
@@ -272,24 +278,25 @@ struct PhysicalDeviceRows: View {
     static func tint(_ state: String) -> Color { role(state).color }
 
     var body: some View {
-        let shown = scrolling ? content.devices : Array(content.devices.prefix(Self.fitted(content, height: renderHeight, language: language)))
+        let shown = scrolling ? content.devices
+            : Array(content.devices.prefix(Self.fitted(content, height: renderHeight, language: language, scale: TypeScale.step(size))))
         VStack(alignment: .leading, spacing: 5) {
             HStack(alignment: .firstTextBaseline) {
-                Label(text("devices.title"), systemImage: "ipad.and.iphone").font(.headline)
+                Label(text("devices.title"), systemImage: "ipad.and.iphone").typeStyle(.title)
                 Spacer()
                 if !content.devices.isEmpty {
-                    Text(ResourceText.count("devices.count", content.devices.count, language: language)).font(.caption2).monospacedDigit().foregroundStyle(Palette.secondaryText.color)
+                    Text(ResourceText.count("devices.count", content.devices.count, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
             }
             ForEach(Self.statusLines(content, language: language), id: \.self) { line in
-                Text(verbatim: line.text).font(.caption2).foregroundStyle((line.warning ? Palette.attention : .secondaryText).color)
+                Text(verbatim: line.text).typeStyle(.body).foregroundStyle((line.warning ? Palette.attention : .secondaryText).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if scrolling { ScrollView { rows(shown) } } else { rows(shown) }
             if content.devices.count > shown.count {
-                Text(ResourceText.count("gate.more", content.devices.count - shown.count, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color)
+                Text(ResourceText.count("gate.more", content.devices.count - shown.count, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             }
-            Text(text("devices.note")).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            Text(text("devices.note")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -311,33 +318,33 @@ struct PhysicalDeviceRows: View {
                         .frame(width: 9, height: 9).accessibilityHidden(true)
                 }
                 // Aliases and device names are display data from the source, shown verbatim.
-                Text(verbatim: Self.title(device)).font(.caption.weight(.semibold)).lineLimit(1)
-                if let detail = Self.detail(device) { Text(verbatim: detail).font(.caption2).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
+                Text(verbatim: Self.title(device)).typeStyle(.title).lineLimit(1)
+                if let detail = Self.detail(device) { Text(verbatim: detail).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
                 Spacer(minLength: 4)
-                Text(verbatim: Self.stateWord(device.state, language: language)).font(.caption2.weight(.semibold))
+                Text(verbatim: Self.stateWord(device.state, language: language)).typeStyle(.body)
                     .foregroundStyle(Self.tint(device.state)).fixedSize()
             }
-            Text(verbatim: Self.facts(device, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+            Text(verbatim: Self.facts(device, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // The label gives way first: who waits is never the part cut short.
                 Text(verbatim: Self.claimText(device, language: language)).lineLimit(1)
                     .foregroundStyle((device.lease == LeasePresentation.unknown.rawValue ? Palette.unconfirmed : .text).color)
-                if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(Palette.secondaryText.color).fixedSize() }
+                if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).foregroundStyle(Palette.secondaryText.color).fixedSize() }
                 Spacer(minLength: 4)
                 Text(verbatim: Self.waitText(device, language: language))
                     .foregroundStyle((device.waitingState == "unknown" ? Palette.attention : .secondaryText).color).fixedSize()
-            }.font(.caption2)
+            }.typeStyle(.body)
             ForEach(Array(tickets.enumerated()), id: \.offset) { _, ticket in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let position = ticket.position { Text(verbatim: String(position)).monospaced().foregroundStyle(Palette.secondaryText.color).fixedSize() }
+                    if let position = ticket.position { Text(verbatim: String(position)).foregroundStyle(Palette.secondaryText.color).fixedSize() }
                     Text(verbatim: ticket.label.flatMap { $0.isEmpty ? nil : $0 } ?? text("pools.claim.unlabelled")).lineLimit(1)
                     if ticket.state != "waiting" { Text(text("devices.ticket.unknown")).foregroundStyle(Palette.attention.color).fixedSize() }
                     Spacer(minLength: 4)
-                    if let age = ticket.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(Palette.secondaryText.color).fixedSize() }
-                }.font(.caption2).padding(.leading, 12)
+                    if let age = ticket.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).foregroundStyle(Palette.secondaryText.color).fixedSize() }
+                }.typeStyle(.body).padding(.leading, 12)
             }
             if device.waiting.count > tickets.count {
-                Text(ResourceText.count("gate.more", device.waiting.count - tickets.count, language: language)).font(.caption2)
+                Text(ResourceText.count("gate.more", device.waiting.count - tickets.count, language: language)).typeStyle(.body)
                     .foregroundStyle(Palette.secondaryText.color).padding(.leading, 12)
             }
         }

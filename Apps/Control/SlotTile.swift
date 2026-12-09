@@ -32,6 +32,11 @@ import SwiftUI
 // waits behind the pool is never joined to it. When the pool closes between two readings the gaps close with
 // the last place's fill, on the same progress and the same spring; at rest, and at the end of that change, the
 // row is simply closed. Nothing else moves, glows or sounds.
+//
+// A tile's words are in the overview's type styles (S-36): a job's label is body text, a slot's name is an
+// identifier in monospace, and the second line is body text with digits of one width. A place that is not simply
+// held carries its symbol beside its first line, so its word has the whole second line. A tile is as large as its
+// two lines need at the text size the environment names: its least width and its height grow with the text.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -57,10 +62,17 @@ struct SlotTile: View {
         var wasted = false
     }
 
-    /// No tile is drawn narrower than this: a label cut shorter says nothing. A row wraps first.
+    /// No tile is drawn narrower than this at the default text size: a label cut shorter says nothing. A row wraps first.
     static let minimumWidth: CGFloat = 88
-    /// Two lines of text and the room round them.
+    /// Two lines of text and the room round them, at the default text size.
     static let height: CGFloat = 36
+    /// A tile's least width at a text size: it grows with the text it holds.
+    static func minimumWidth(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(minimumWidth, size) }
+    /// A tile's height at a text size: two lines of its text and the room round them.
+    static func height(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(height, size) }
+    /// How far a word on a tile's second line shrinks before it is cut: enough for the longest state and waste words of
+    /// every language on the narrowest tile, with the line to themselves.
+    static let shrink: CGFloat = 0.7
     static let spacing: CGFloat = 4
     static let corner: CGFloat = 5
     /// The most tiles ever put on one line, however wide the row.
@@ -241,19 +253,20 @@ struct SlotFace: View, Animatable {
         get { position }
         set { position = newValue }
     }
+    @Environment(\.dynamicTypeSize) private var size
 
-    /// A wasted place's words say how many wait, and are longer than any state's word: its symbol stands beside the
-    /// slot's name instead, so the words have the whole second line. A wasted place with no name keeps it below.
-    private var symbolBesideTitle: Bool { content.wasted && content.title != nil }
+    /// A state's or the waste's word is longer than a running time: the symbol stands beside the first line instead, so
+    /// the word has the whole second line. A place with no name to show keeps its symbol below.
+    private var symbolBesideTitle: Bool { content.symbol != nil && content.title != nil }
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
             if let title = content.title {
                 // The middle gives way: a label's start names the tool and its end names the job.
-                let name = Text(verbatim: title).font(content.titleIsIdentifier ? .caption.monospaced() : .caption.weight(.medium))
+                let name = Text(verbatim: title).typeStyle(content.titleIsIdentifier ? .identifier : .body)
                     .lineLimit(1).truncationMode(.middle)
                 if symbolBesideTitle, let symbol = content.symbol {
-                    HStack(spacing: 3) { Image(systemName: symbol).font(.caption2).accessibilityHidden(true); name }
+                    HStack(spacing: 3) { Image(systemName: symbol).typeStyle(.body).accessibilityHidden(true); name }
                 } else {
                     name
                 }
@@ -261,15 +274,15 @@ struct SlotFace: View, Animatable {
             if let status = content.status {
                 HStack(spacing: 3) {
                     if !symbolBesideTitle, let symbol = content.symbol { Image(systemName: symbol).accessibilityHidden(true) }
-                    // A state's word is never the part cut short: it shrinks a little first.
-                    Text(verbatim: status).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                }.font(.caption2)
+                    // A state's word is never the part cut short: it shrinks first.
+                    Text(verbatim: status).lineLimit(1).minimumScaleFactor(SlotTile.shrink)
+                }.typeStyle(.body)
             }
         }
         .foregroundStyle(SlotTile.textRole(content.state, wasted: content.wasted).color)
         .padding(.horizontal, 6)
-        .frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity,
-               minHeight: SlotTile.height, maxHeight: SlotTile.height, alignment: .leading)
+        .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity,
+               minHeight: SlotTile.height(size), maxHeight: SlotTile.height(size), alignment: .leading)
     }
     private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: SlotTile.corner) }
 
@@ -280,7 +293,7 @@ struct SlotFace: View, Animatable {
             if let travel, progress < 1 {
                 // Part of the way: the hollow tile, and over its lower part the occupied one. What fills is
                 // drawn as the tile will be; what drains is drawn as a held place, into the hollow it ends as.
-                let level = SlotTile.height * SlotTile.level(travel, progress)
+                let level = SlotTile.height(size) * SlotTile.level(travel, progress)
                 let occupied = travel == .fill ? look : ResourceRows.tile(.held)
                 let hollow = content.state == .free ? look : ResourceRows.tile(.free)
                 words.opacity(SlotTile.labelOpacity(progress))
@@ -408,24 +421,25 @@ extension SlotTile {
 struct GhostTile: View {
     let ghost: SlotTile.Ghost
     static let dash: [CGFloat] = [3, 2]
+    @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         let outline = RoundedRectangle(cornerRadius: SlotTile.corner)
         VStack(alignment: .leading, spacing: 1) {
             if let title = ghost.title {
                 // A ticket's label is source text: shown as written, cut in the middle where it is too long.
-                Text(verbatim: title).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: title).typeStyle(.identifier).lineLimit(1).truncationMode(.middle)
             }
             HStack(spacing: 3) {
                 Image(systemName: ghost.symbol).accessibilityHidden(true)
                 // With no label above them, the fold's and the mark's words may take both lines before they are cut.
-                if let status = ghost.status { Text(verbatim: status).monospacedDigit().lineLimit(ghost.title == nil ? 2 : 1).minimumScaleFactor(0.8) }
-            }.font(.caption2)
+                if let status = ghost.status { Text(verbatim: status).lineLimit(ghost.title == nil ? 2 : 1).minimumScaleFactor(SlotTile.shrink) }
+            }.typeStyle(.body)
         }
         .foregroundStyle(Palette.secondaryText.color)
         .padding(.horizontal, 6)
-        .frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity,
-               minHeight: SlotTile.height, maxHeight: SlotTile.height, alignment: .leading)
+        .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity,
+               minHeight: SlotTile.height(size), maxHeight: SlotTile.height(size), alignment: .leading)
         .background(Palette.surface.color, in: outline)
         .overlay(outline.strokeBorder(Palette.secondaryText.color, style: StrokeStyle(lineWidth: 1, dash: Self.dash)))
         .accessibilityElement(children: .ignore)
@@ -444,6 +458,7 @@ struct SlotTileRows: View {
     var ghosts: [SlotTile.Ghost] = []
     /// The pool is closed (S-35): its places are joined, and nothing behind them is.
     var closed = false
+    @Environment(\.dynamicTypeSize) private var size
 
     /// One tile of the row: a place, or a ghost behind the places.
     enum Entry: Identifiable {
@@ -488,7 +503,7 @@ struct SlotTileRows: View {
                         }
                     }
                     ForEach(Array(0..<(perLine - line.count)), id: \.self) { _ in
-                        Color.clear.frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity, maxHeight: 0)
+                        Color.clear.frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity, maxHeight: 0)
                     }
                 }
             }
