@@ -1,0 +1,1036 @@
+{
+ "api": "configured-pool-snapshot-v1",
+ "authority": {
+  "admission": false,
+  "capacity_change": false,
+  "prediction": false,
+  "scheduler": false
+ },
+ "capabilities": {
+  "admission": false,
+  "arena_locks": false,
+  "configured_pools": true,
+  "exact_batch_correlation": false,
+  "pool_holders": true,
+  "ready": false,
+  "resource_waits": true,
+  "ui_gate_waiters": false,
+  "wait_blockers": false,
+  "wait_positions": true
+ },
+ "configuration": {
+  "covered_elsewhere": {},
+  "declared": [
+   "gate_slots",
+   "slots"
+  ],
+  "overrides": [],
+  "processor_count": 18,
+  "source": {
+   "modified_at": 1796760827.4472716,
+   "path": "/fixture/build-lease.conf",
+   "reason": null,
+   "sha256": "b86f4a8f9f7878262fa818b9a45bf81b03be728d7e56ea3d2c9f61d7f967a0d5",
+   "status": "available"
+  },
+  "values": {
+   "gate_slots": 2,
+   "ios_ui_slots": null,
+   "slots": 6
+  }
+ },
+ "kind": "pool_observation",
+ "machine": {
+  "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+  "identity_provenance": "supplied",
+  "installation_id": "5a1d0c0e-0000-4000-8000-000000000004"
+ },
+ "observed_at": 1796760828.8227022,
+ "pools": [
+  {
+   "capacity": {
+    "key": "slots",
+    "origin": "configuration",
+    "reason": null,
+    "value": 6,
+    "variable": null
+   },
+   "class": "numbered",
+   "free": 1,
+   "held": 5,
+   "id": "numbered",
+   "note": "the machine-wide cap on concurrent builds; every other pool is outside it",
+   "owner": "build-lease.sh",
+   "slots": [
+    {
+     "holder": {
+      "age_seconds": 540.8227021694183,
+      "claimed_at": 1796760288,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86587,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "verify-app.sh orchard-ios S-12",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.7314425,
+       "path": "/fixture/lease/slot-1/owner",
+       "reason": null,
+       "sha256": "77eedcec6816143e9b5e0748c157a0d8d4cfaa258e3960585047d45b5257db8b",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-1",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 95.82270216941833,
+      "claimed_at": 1796760733,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86588,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "S-140",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.7317975,
+       "path": "/fixture/lease/slot-2/owner",
+       "reason": null,
+       "sha256": "7acbdf3d45c0a38e63973be55178949dbd9f36ffb5d95a26100d13aea162f578",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-2",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 1310.8227021694183,
+      "claimed_at": 1796759518,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86589,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "verify-app.sh lantern-mac (render)",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.7320728,
+       "path": "/fixture/lease/slot-3/owner",
+       "reason": null,
+       "sha256": "562947935a9c32d910d2182467177251e91e49e904d989e55d9e73dd7515f0ae",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "render"
+     },
+     "id": "slot-3",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 61.822702169418335,
+      "claimed_at": 1796760767,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86590,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "canary:slice/s07-tide-table",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.7323189,
+       "path": "/fixture/lease/slot-4/owner",
+       "reason": null,
+       "sha256": "cbb3a2eaf83e1d8098fd1ef0839690864db2741fd75a2ef519fcbf80f55ad1f2",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-4",
+     "state": "held"
+    },
+    {
+     "holder": null,
+     "id": "slot-5",
+     "state": "idle"
+    },
+    {
+     "holder": {
+      "age_seconds": 12.822702169418335,
+      "claimed_at": 1796760816,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86592,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "coverage sweep",
+      "liveness": "live",
+      "reason": "coverage",
+      "source": {
+       "modified_at": 1796760828.7328618,
+       "path": "/fixture/lease/slot-6/owner",
+       "reason": null,
+       "sha256": "b77e4ec45c336be33436bd11920f6a803b936f53405764b47f0f09eb38adee8e",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-6",
+     "state": "held"
+    }
+   ],
+   "state": "available",
+   "unknown": 0,
+   "waits": {
+    "recorded": true,
+    "tickets": [
+     "1796760798-0086606",
+     "1796760628-0086607",
+     "1796759628-0086608",
+     "1796760178-0086610",
+     "1796760818-0999998"
+    ]
+   }
+  },
+  {
+   "capacity": {
+    "key": "gate_slots",
+    "origin": "configuration",
+    "reason": null,
+    "value": 2,
+    "variable": null
+   },
+   "class": "reserved",
+   "free": 0,
+   "held": 2,
+   "id": "gate",
+   "note": "one slot per merge-queue runner landing gate, keyed by the runner pid; nothing else can enter",
+   "owner": "build-lease.sh",
+   "slots": [
+    {
+     "holder": {
+      "age_seconds": 880.8227021694183,
+      "claimed_at": 1796759948,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86595,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "verify-app.sh orchard-merge-queue-runner",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.7331374,
+       "path": "/fixture/lease/slot-gate-86593/owner",
+       "reason": null,
+       "sha256": "2c3735582c24a1974f8812beb45e5f120661da3933684126284e55cae0105616",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-gate-86593",
+     "runner_pid": 86593,
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 200.82270216941833,
+      "claimed_at": 1796760628,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86596,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "verify-app.sh lantern-merge-queue-runner",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.73341,
+       "path": "/fixture/lease/slot-gate-86594/owner",
+       "reason": null,
+       "sha256": "4044438b55b4e6af5a71ecd1054308f889ecd7c67a73eda7f6743712b330b1f3",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "render"
+     },
+     "id": "slot-gate-86594",
+     "runner_pid": 86594,
+     "state": "held"
+    }
+   ],
+   "state": "available",
+   "unknown": 0,
+   "waits": {
+    "recorded": true,
+    "tickets": [
+     "1796760778-0086611"
+    ]
+   }
+  },
+  {
+   "capacity": {
+    "key": null,
+    "origin": "owner_fixed",
+    "reason": "one caller can hold the UI gate",
+    "value": 1,
+    "variable": null
+   },
+   "class": "reserved",
+   "free": 0,
+   "held": 1,
+   "id": "ui",
+   "note": "the build slot of a run that already holds the macOS UI gate",
+   "owner": "build-lease.sh",
+   "slots": [
+    {
+     "holder": {
+      "age_seconds": 300.82270216941833,
+      "claimed_at": 1796760528,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86597,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "verify-app.sh harbour-ios --ui",
+      "liveness": "live",
+      "reason": "verify",
+      "source": {
+       "modified_at": 1796760828.733691,
+       "path": "/fixture/lease/slot-ui/owner",
+       "reason": null,
+       "sha256": "84a1147af810db604940bf26da0bb9559bed38be9b8a9c01416bd425ce4296c5",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-ui",
+     "state": "held"
+    }
+   ],
+   "state": "available",
+   "unknown": 0,
+   "waits": {
+    "reason": "the owner records no waiters for this pool",
+    "recorded": false
+   }
+  },
+  {
+   "capacity": {
+    "key": null,
+    "origin": "owner_fixed",
+    "reason": "one windowed build",
+    "value": 1,
+    "variable": null
+   },
+   "class": "reserved",
+   "free": 0,
+   "held": 1,
+   "id": "interactive",
+   "note": "reserved for a build that ends in a watched window; unattended work never enters",
+   "owner": "build-lease.sh",
+   "slots": [
+    {
+     "holder": {
+      "age_seconds": 45.822702169418335,
+      "claimed_at": 1796760783,
+      "correlation": "unknown",
+      "exclusive": false,
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86599,
+       "process_start": "Tue Dec  8 20:13:47 2026",
+       "provenance": "supplied"
+      },
+      "label": "Signalbox preview",
+      "liveness": "live",
+      "reason": "interactive",
+      "source": {
+       "modified_at": 1796760828.7339869,
+       "path": "/fixture/lease/slot-interactive/owner",
+       "reason": null,
+       "sha256": "f4fd07cdae943ab23e713a7949dc709a2e3fdd0e3fe13068c4b8fddef79743b7",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null,
+      "workload": "build"
+     },
+     "id": "slot-interactive",
+     "state": "held"
+    }
+   ],
+   "state": "available",
+   "unknown": 0,
+   "waits": {
+    "reason": "the owner records no waiters for this pool",
+    "recorded": false
+   }
+  },
+  {
+   "capacity": {
+    "key": null,
+    "origin": "owner_default",
+    "reason": null,
+    "value": 1,
+    "variable": null
+   },
+   "class": "allowance",
+   "free": 0,
+   "held": 1,
+   "id": "render",
+   "members": [
+    "slot-3"
+   ],
+   "note": "GPU-heavy runs admitted at once among the non-gate slots; an allowance over them, not more slots",
+   "owner": "build-lease.sh",
+   "slots": [],
+   "state": "available",
+   "unknown": null,
+   "waits": {
+    "recorded": true,
+    "tickets": [
+     "1796759628-0086608"
+    ]
+   }
+  },
+  {
+   "capacity": {
+    "key": null,
+    "origin": "owner_default",
+    "reason": null,
+    "value": 1,
+    "variable": null
+   },
+   "class": "allowance",
+   "free": 0,
+   "held": 1,
+   "id": "gate-render",
+   "members": [
+    "slot-gate-86594"
+   ],
+   "note": "GPU-heavy landing gates admitted at once; an allowance over the gate slots, not more slots",
+   "owner": "build-lease.sh",
+   "slots": [],
+   "state": "available",
+   "unknown": null,
+   "waits": {
+    "reason": "the owner records no waiters for this pool",
+    "recorded": false
+   }
+  },
+  {
+   "capacity": {
+    "key": null,
+    "origin": "owner_fixed",
+    "reason": "one pointer and one keyboard",
+    "value": 1,
+    "variable": null
+   },
+   "class": "reserved",
+   "free": 0,
+   "held": 1,
+   "id": "ui-gate-macos",
+   "note": "the one macOS UI run; exclusive against every simulator UI slot",
+   "owner": "ui-test-gate.sh",
+   "slots": [
+    {
+     "holder": {
+      "age_seconds": 40.822702169418335,
+      "claimed_at": 1796760788,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86600,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "Signalbox fixture capture",
+      "liveness": "pid_present",
+      "source": {
+       "modified_at": 1796760828.7346792,
+       "path": "/fixture/ui-gate/excl/owner",
+       "reason": null,
+       "sha256": "09a2d0fb91bb862dd530d098b14c1a8a3163dc245637022cf937ee3e9a6e0e80",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null
+     },
+     "id": "excl",
+     "state": "held"
+    }
+   ],
+   "state": "available",
+   "unknown": 0,
+   "waits": {
+    "reason": "the owner records no waiters for this pool",
+    "recorded": false
+   }
+  },
+  {
+   "capacity": {
+    "key": "slots",
+    "origin": "follows_build_lease",
+    "reason": "the gate follows the build lease cap",
+    "value": 6,
+    "variable": null
+   },
+   "class": "shared",
+   "free": 0,
+   "held": 5,
+   "id": "ui-gate-ios",
+   "note": "simulator UI runs that share the gate; none starts while the macOS slot exists",
+   "owner": "ui-test-gate.sh",
+   "slots": [
+    {
+     "holder": {
+      "age_seconds": 100.82270216941833,
+      "claimed_at": 1796760728,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86601,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "verify-app.sh harbour-ios",
+      "liveness": "pid_present",
+      "source": {
+       "modified_at": 1796760828.7349155,
+       "path": "/fixture/ui-gate/ios-1/owner",
+       "reason": null,
+       "sha256": "773be90ee95e124096a38c3026a31a8f88619d91e87054c2d9f802d4ea232bc9",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null
+     },
+     "id": "ios-1",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 200.82270216941833,
+      "claimed_at": 1796760628,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86602,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "verify-app.sh orchard-ios",
+      "liveness": "pid_present",
+      "source": {
+       "modified_at": 1796760828.7352176,
+       "path": "/fixture/ui-gate/ios-2/owner",
+       "reason": null,
+       "sha256": "6daef85d495804e403ff8f4bbf5d803f04b3b91e57915ca9bb55f5641c88e6b1",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null
+     },
+     "id": "ios-2",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 300.82270216941833,
+      "claimed_at": 1796760528,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86603,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "sim-gesture orchard",
+      "liveness": "pid_present",
+      "source": {
+       "modified_at": 1796760828.7356226,
+       "path": "/fixture/ui-gate/ios-3/owner",
+       "reason": null,
+       "sha256": "b24f319b46e2bd73150e31b52cdeab5562ad32f833f2f10d2c2f72c19658fb88",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null
+     },
+     "id": "ios-3",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 400.82270216941833,
+      "claimed_at": 1796760428,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86604,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "verify-app.sh tidepool",
+      "liveness": "pid_present",
+      "source": {
+       "modified_at": 1796760828.7357965,
+       "path": "/fixture/ui-gate/ios-4/owner",
+       "reason": null,
+       "sha256": "d7a001fcffc9c924066f7ef12cae086ea4a1e2e274a3b67b1f508e93c6511067",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null
+     },
+     "id": "ios-4",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 500.82270216941833,
+      "claimed_at": 1796760328,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 86605,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "review-simulator lantern",
+      "liveness": "pid_present",
+      "source": {
+       "modified_at": 1796760828.7359679,
+       "path": "/fixture/ui-gate/ios-5/owner",
+       "reason": null,
+       "sha256": "fceef1be6adadcf4c5d346d98864ba774cc18e268a578470b88bc4ef95290fae",
+       "status": "available"
+      },
+      "state": "held",
+      "work_items": null
+     },
+     "id": "ios-5",
+     "state": "held"
+    },
+    {
+     "holder": {
+      "age_seconds": 3000.8227021694183,
+      "claimed_at": 1796757828,
+      "correlation": "unknown",
+      "identity": {
+       "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+       "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+       "pid": 999999,
+       "process_start": null,
+       "provenance": "pid_only"
+      },
+      "label": "verify-app.sh ghost",
+      "liveness": "absent",
+      "source": {
+       "modified_at": 1796760828.736148,
+       "path": "/fixture/ui-gate/ios-6/owner",
+       "reason": "recorded process is absent",
+       "sha256": "aeb521299d6ac2dab95c5521a632a8011c43de96fdcfc781d518a78ecff6e562",
+       "status": "stale"
+      },
+      "state": "unknown",
+      "work_items": null
+     },
+     "id": "ios-6",
+     "state": "unknown"
+    }
+   ],
+   "state": "available",
+   "unknown": 1,
+   "waits": {
+    "reason": "the owner records no waiters for this pool",
+    "recorded": false
+   }
+  }
+ ],
+ "process_source": {
+  "reason": null,
+  "status": "available"
+ },
+ "producer": {
+  "api": "configured-pool-snapshot-v1",
+  "owners": {
+   "build-lease.sh": "339360a6056b7b67bbd8a502997571e4560fd530fb4bc97913ee2a68e29a832a",
+   "ui-test-gate.sh": "f7621e0b3c47fa7abd7ecc1b0d89c17c7ee89d7ce5b63a9f2ad0445548d02942"
+  },
+  "sha256": "ca9b01eb73d431d42afb335748a3c800662b3fde2eba657b1bbe4268a9afda50"
+ },
+ "resource_waits": {
+  "lanes": [
+   {
+    "count": 1,
+    "id": "q-short",
+    "source": {
+     "entries": [
+      "1796760798-0086606"
+     ],
+     "modified_at": 1796760828.736254,
+     "path": "/fixture/lease/q-short",
+     "reason": null,
+     "status": "available"
+    },
+    "state": "waiting",
+    "truncated": false
+   },
+   {
+    "count": 1,
+    "id": "q-front",
+    "source": {
+     "entries": [
+      "1796760628-0086607"
+     ],
+     "modified_at": 1796760828.7363226,
+     "path": "/fixture/lease/q-front",
+     "reason": null,
+     "status": "available"
+    },
+    "state": "waiting",
+    "truncated": false
+   },
+   {
+    "count": 3,
+    "id": "q",
+    "source": {
+     "entries": [
+      "1796759628-0086608",
+      "1796760178-0086610",
+      "1796760818-0999998"
+     ],
+     "modified_at": 1796760828.7365193,
+     "path": "/fixture/lease/q",
+     "reason": null,
+     "status": "available"
+    },
+    "state": "unknown",
+    "truncated": false
+   },
+   {
+    "count": 1,
+    "id": "q-gate",
+    "source": {
+     "entries": [
+      "1796760778-0086611"
+     ],
+     "modified_at": 1796760828.7365904,
+     "path": "/fixture/lease/q-gate",
+     "reason": null,
+     "status": "available"
+    },
+    "state": "waiting",
+    "truncated": false
+   }
+  ],
+  "position_rule": "build_lease_ticket_position",
+  "short_max_jump_seconds": 600,
+  "tickets": [
+   {
+    "admission": "slot",
+    "age_seconds": 30.822702169418335,
+    "ahead": 0,
+    "also_needs": null,
+    "blocker": null,
+    "blocker_source": "not_recorded",
+    "correlation": "unknown",
+    "identity": {
+     "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+     "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+     "pid": 86606,
+     "process_start": "Tue Dec  8 20:13:47 2026",
+     "provenance": "supplied"
+    },
+    "label": null,
+    "lane": "q-short",
+    "lane_position": 1,
+    "liveness": "live",
+    "queued_at": 1796760798,
+    "source": {
+     "modified_at": 1796760828.7362816,
+     "path": "/fixture/lease/q-short/1796760798-0086606",
+     "reason": null,
+     "sha256": "1814552361e6cf35f1f7cc688283c44386cdf913c4e87fefa1726501926c44ea",
+     "status": "available"
+    },
+    "state": "waiting",
+    "ticket": "1796760798-0086606",
+    "waits_for": "numbered",
+    "work_items": null,
+    "workload": "build"
+   },
+   {
+    "admission": "slot",
+    "age_seconds": 200.82270216941833,
+    "ahead": 1,
+    "also_needs": null,
+    "blocker": null,
+    "blocker_source": "not_recorded",
+    "correlation": "unknown",
+    "identity": {
+     "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+     "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+     "pid": 86607,
+     "process_start": "Tue Dec  8 20:13:47 2026",
+     "provenance": "supplied"
+    },
+    "label": null,
+    "lane": "q-front",
+    "lane_position": 1,
+    "liveness": "live",
+    "queued_at": 1796760628,
+    "source": {
+     "modified_at": 1796760828.7363503,
+     "path": "/fixture/lease/q-front/1796760628-0086607",
+     "reason": null,
+     "sha256": "0832e01024c0d64966134dab28a416d060c5971d8092334ce11a91e0467c8335",
+     "status": "available"
+    },
+    "state": "waiting",
+    "ticket": "1796760628-0086607",
+    "waits_for": "numbered",
+    "work_items": null,
+    "workload": "build"
+   },
+   {
+    "admission": "slot",
+    "age_seconds": 1200.8227021694183,
+    "ahead": 1,
+    "also_needs": "render",
+    "blocker": null,
+    "blocker_source": "not_recorded",
+    "correlation": "unknown",
+    "identity": {
+     "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+     "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+     "pid": 86608,
+     "process_start": "Tue Dec  8 20:13:47 2026",
+     "provenance": "supplied"
+    },
+    "label": null,
+    "lane": "q",
+    "lane_position": 1,
+    "liveness": "live",
+    "queued_at": 1796759628,
+    "source": {
+     "modified_at": 1796760828.7364233,
+     "path": "/fixture/lease/q/1796759628-0086608",
+     "reason": null,
+     "sha256": "ec7af39292ee65832021e9f77175c7a7a97f850d918b88dd7f001204b1d5a10a",
+     "status": "available"
+    },
+    "state": "waiting",
+    "ticket": "1796759628-0086608",
+    "waits_for": "numbered",
+    "work_items": null,
+    "workload": "render"
+   },
+   {
+    "admission": "exclusive",
+    "age_seconds": 650.8227021694183,
+    "ahead": 2,
+    "also_needs": null,
+    "blocker": null,
+    "blocker_source": "not_recorded",
+    "correlation": "unknown",
+    "identity": {
+     "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+     "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+     "pid": 86610,
+     "process_start": "Tue Dec  8 20:13:47 2026",
+     "provenance": "supplied"
+    },
+    "label": null,
+    "lane": "q",
+    "lane_position": 2,
+    "liveness": "live",
+    "queued_at": 1796760178,
+    "source": {
+     "modified_at": 1796760828.7364836,
+     "path": "/fixture/lease/q/1796760178-0086610",
+     "reason": null,
+     "sha256": "e598c3d33c61e39054cdff88106c48602a1d6b9d33db8e091389b20c6441da6f",
+     "status": "available"
+    },
+    "state": "waiting",
+    "ticket": "1796760178-0086610",
+    "waits_for": "numbered",
+    "work_items": null,
+    "workload": "exclusive"
+   },
+   {
+    "admission": "slot",
+    "age_seconds": 10.822702169418335,
+    "ahead": 4,
+    "also_needs": null,
+    "blocker": null,
+    "blocker_source": "not_recorded",
+    "correlation": "unknown",
+    "identity": {
+     "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+     "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+     "pid": 999998,
+     "process_start": "Mon Dec  7 09:00:00 2026",
+     "provenance": "supplied"
+    },
+    "label": null,
+    "lane": "q",
+    "lane_position": 3,
+    "liveness": "absent",
+    "queued_at": 1796760818,
+    "source": {
+     "modified_at": 1796760828.7365482,
+     "path": "/fixture/lease/q/1796760818-0999998",
+     "reason": "recorded process is absent",
+     "sha256": "97aea1aa2c1bd664eefcd7804ab464a328765976688ad0740b4f73bd3fe56946",
+     "status": "stale"
+    },
+    "state": "unknown",
+    "ticket": "1796760818-0999998",
+    "waits_for": "numbered",
+    "work_items": null,
+    "workload": "build"
+   },
+   {
+    "admission": "slot",
+    "age_seconds": 50.822702169418335,
+    "ahead": null,
+    "also_needs": null,
+    "blocker": null,
+    "blocker_source": "not_recorded",
+    "correlation": "unknown",
+    "identity": {
+     "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+     "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+     "pid": 86611,
+     "process_start": "Tue Dec  8 20:13:47 2026",
+     "provenance": "supplied"
+    },
+    "label": null,
+    "lane": "q-gate",
+    "lane_position": 1,
+    "liveness": "live",
+    "queued_at": 1796760778,
+    "source": {
+     "modified_at": 1796760828.7366176,
+     "path": "/fixture/lease/q-gate/1796760778-0086611",
+     "reason": null,
+     "sha256": "4606c3bcbda4be80b092d8282bcf93a8231ee9370821954423e788151de53aa6",
+     "status": "available"
+    },
+    "state": "waiting",
+    "ticket": "1796760778-0086611",
+    "waits_for": "gate",
+    "work_items": null,
+    "workload": "build"
+   }
+  ]
+ },
+ "schema_version": 1,
+ "sequence": null,
+ "sources": {
+  "build_lease": {
+   "entries": [
+    "q",
+    "q-front",
+    "q-gate",
+    "q-short",
+    "slot-1",
+    "slot-2",
+    "slot-3",
+    "slot-4",
+    "slot-6",
+    "slot-gate-86593",
+    "slot-gate-86594",
+    "slot-interactive",
+    "slot-ui"
+   ],
+   "modified_at": 1796760828.733905,
+   "path": "/fixture/lease",
+   "reason": null,
+   "status": "available"
+  },
+  "ui_gate": {
+   "entries": [
+    "excl",
+    "ios-1",
+    "ios-2",
+    "ios-3",
+    "ios-4",
+    "ios-5",
+    "ios-6"
+   ],
+   "modified_at": 1796760828.7360797,
+   "path": "/fixture/ui-gate",
+   "reason": null,
+   "status": "available"
+  }
+ },
+ "unrecognised_slots": []
+}

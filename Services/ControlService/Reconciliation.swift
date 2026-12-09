@@ -257,7 +257,7 @@ extension ResourceRowsContent {
         kept.pools = pools.map { pool in
             Pool(id: pool.id, poolClass: pool.poolClass, claimKind: pool.claimKind, owner: pool.owner, state: "unknown", capacity: pool.capacity,
                  capacityOrigin: pool.capacityOrigin, held: pool.held, unknown: pool.unknown, free: nil, claims: pool.claims,
-                 members: pool.members, waitsRecorded: pool.waitsRecorded, waiting: nil)
+                 slots: pool.slots, members: pool.members, waitsRecorded: pool.waitsRecorded, waiting: nil)
         }
         return kept
     }

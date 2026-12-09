@@ -54,6 +54,10 @@ private func changed(_ name: String, _ change: (inout [String: Any]) throws -> V
 }
 private func rows(_ object: [String: Any], _ key: String) throws -> [[String: Any]] { try #require(object[key] as? [[String: Any]]) }
 private func content(_ report: PoolReport) -> ResourceRowsContent { ResourceRowsContent(report, failure: nil, ageSeconds: nil) }
+/// A pool's tiles, as the words of their states and as the ids they are keyed by.
+private func states(_ pool: ResourceRowsContent.Pool) -> [String] { ResourceRowsContent.places(pool).map(\.state.rawValue) }
+private func placeIDs(_ pool: ResourceRowsContent.Pool) -> [String] { ResourceRowsContent.places(pool).map(\.id) }
+private let buildSlots = (1...6).map { "slot-\($0)" }
 private func queues(_ pools: PoolReport?, _ report: QueueOwnerReport?) -> QueuesContent {
     QueuesContent(pools: pools, poolFailure: pools == nil ? "notObserved" : nil, poolAgeSeconds: nil,
                   queues: report, queueFailure: report == nil ? QueuesContent.notConfigured : nil, queueAgeSeconds: nil)
@@ -127,7 +131,7 @@ private func write(_ text: String, to url: URL) throws {
         #expect(numbered.claims.allSatisfy { $0.lease == "occupied" && $0.liveness == "live" && $0.processID != nil && $0.ageSeconds != nil })
         #expect(numbered.claims[2].workload == "render" && numbered.claims[5].reason == "coverage")
         #expect(numbered.held == 6 && numbered.free == 0 && numbered.waiting == 5 && numbered.waitsRecorded)
-        #expect(ResourceRowsContent.tiles(numbered) == Array(repeating: "occupied", count: 6))
+        #expect(states(numbered) == Array(repeating: "held", count: 6) && placeIDs(numbered) == buildSlots)
         #expect(ResourceRows.summary(numbered) == "6 of 6 held · 0 free · 5 waiting")
         // Past three claims a pool lists them two to a line; every claim is still listed once.
         #expect(ResourceRows.lines(numbered.claims).map { $0.map(\.id) } == [["slot-1", "slot-2"], ["slot-3", "slot-4"], ["slot-5", "slot-6"]])
@@ -146,7 +150,7 @@ private func write(_ text: String, to url: URL) throws {
         // An allowance is a limit over places already counted elsewhere: members, never claims or tiles.
         let render = shown.pools[4], gateRender = shown.pools[5]
         #expect(render.claimKind == "logicalReservation" && gateRender.claimKind == "logicalReservation")
-        #expect(render.claims.isEmpty && render.members == ["slot-3"] && ResourceRowsContent.tiles(render).isEmpty)
+        #expect(render.claims.isEmpty && render.members == ["slot-3"] && ResourceRowsContent.places(render).isEmpty)
         #expect(gateRender.members == [gate.claims[1].id] && gateRender.claims.isEmpty)
         #expect(ResourceRows.summary(render) == "1 of 1 in use · 1 waiting")
         #expect(ResourceRows.summary(gateRender) == "1 of 1 in use · waiters not recorded")
@@ -159,7 +163,7 @@ private func write(_ text: String, to url: URL) throws {
         #expect(simulators.claims.map(\.lease) == Array(repeating: "occupied", count: 5) + ["unknown"])
         #expect(simulators.claims[5].label == "verify-app.sh ghost" && simulators.claims[5].liveness == "absent")
         #expect(simulators.held == 5 && simulators.unknown == 1 && simulators.free == 0)
-        #expect(ResourceRowsContent.tiles(simulators).filter { $0 == "available" }.isEmpty)
+        #expect(states(simulators) == Array(repeating: "held", count: 5) + ["unconfirmed"])
         #expect(ResourceRows.summary(simulators) == "5 of 6 held · 0 free · 1 claim unknown · waiters not recorded")
         #expect(ResourceRows.accessibilityText(simulators).hasPrefix("Simulator UI gate, Shared, 5 of 6 held"))
         #expect(ResourceRows.statusLine(shown) == nil)
@@ -172,18 +176,16 @@ private func write(_ text: String, to url: URL) throws {
         #expect(held.compactMap { $0["label"] as? String } == numbered.claims.compactMap(\.label))
 
         // An idle place is no claim, and a free place is drawn only from the owner's own count.
-        let roomy = content(try PoolReport.decode(try changed("pools-full.json") { object in
+        let roomy = content(try PoolReport.decode(try changed("pools-partial.json") { object in
             var all = try rows(object, "pools")
-            var slots = try rows(all[0], "slots")
-            slots[5]["state"] = "idle"; slots[5]["holder"] = NSNull()
-            all[0]["slots"] = slots; all[0]["held"] = 5; all[0]["free"] = 1
             all[4]["members"] = [String](); all[4]["held"] = 0; all[4]["free"] = 1
             object["pools"] = all
         }))
         // An allowance nobody uses still has no place of its own to draw as free.
-        #expect(roomy.pools[4].free == 1 && ResourceRowsContent.tiles(roomy.pools[4]).isEmpty)
+        #expect(roomy.pools[4].free == 1 && ResourceRowsContent.places(roomy.pools[4]).isEmpty)
         #expect(ResourceRows.summary(roomy.pools[4]) == "0 of 1 in use · 1 waiting")
-        #expect(roomy.pools[0].claims.count == 5 && ResourceRowsContent.tiles(roomy.pools[0]) == Array(repeating: "occupied", count: 5) + ["available"])
+        #expect(roomy.pools[0].claims.map(\.id) == ["slot-1", "slot-2", "slot-3", "slot-4", "slot-6"])
+        #expect(states(roomy.pools[0]).filter { $0 == "free" }.count == roomy.pools[0].free)
         #expect(ResourceRows.summary(roomy.pools[0]) == "5 of 6 held · 1 free · 5 waiting")
         // A pool or a word this app has no name for is shown as its owner wrote it.
         #expect(ResourceText.pool("numbered") == "Build slots" && ResourceText.pool("slot-farm") == "slot-farm")
@@ -197,7 +199,7 @@ private func write(_ text: String, to url: URL) throws {
         // The owner's records could not be read: every pool is unknown and offers nothing.
         let unreadable = content(try pools("pools-unavailable.json"))
         #expect(unreadable.pools.count == 8 && unreadable.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && $0.waiting == nil })
-        #expect(unreadable.pools.allSatisfy { ResourceRowsContent.tiles($0).isEmpty })
+        #expect(unreadable.pools.allSatisfy { ResourceRowsContent.places($0).isEmpty })
         #expect(unreadable.buildCap == nil && unreadable.pools[0].capacityOrigin == "unknown")
         #expect(ResourceRows.summary(unreadable.pools[0]) == "Unknown. No free place is shown.")
         // An unread allowance states no use either.
@@ -215,13 +217,7 @@ private func write(_ text: String, to url: URL) throws {
 
         // A good read, then a failed one: the last report is kept as last known, never as current,
         // so every free place and every empty tile goes with it.
-        let roomy = try changed("pools-full.json") { object in
-            var all = try rows(object, "pools")
-            var slots = try rows(all[0], "slots")
-            slots[5]["state"] = "idle"; slots[5]["holder"] = NSNull()
-            all[0]["slots"] = slots; all[0]["held"] = 5; all[0]["free"] = 1
-            object["pools"] = all
-        }
+        let roomy = try fixture("pools-partial.json")
         let wrongKind = try changed("pools-full.json") { $0["kind"] = "studio_observation" }
         let wrongVersion = try changed("pools-full.json") { $0["schema_version"] = 2 }
         let wrongAPI = try changed("pools-full.json") { $0["api"] = "configured-pool-snapshot-v2" }
@@ -230,14 +226,15 @@ private func write(_ text: String, to url: URL) throws {
                              .success(Data("not json".utf8)), .success(roomy)])
         let reader = client(pools: script, clock: clock)
         let first = await reader.observe().resources
-        #expect(first.state == "observed" && first.pools[0].free == 1 && ResourceRowsContent.tiles(first.pools[0]).last == "available")
+        #expect(first.state == "observed" && first.pools[0].free == 1 && states(first.pools[0]) == ["held", "held", "held", "held", "free", "held"])
         clock.advance(seconds: 90)
         let kept = await reader.observe()
         #expect(kept.resources.state == "unknown" && kept.resources.reason == "adapterFailed" && kept.resources.lastKnown)
         #expect(kept.resources.ageSeconds == 90 && kept.resources.pools.count == 8)
         #expect(kept.resources.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && $0.waiting == nil })
-        #expect(kept.resources.pools.allSatisfy { !ResourceRowsContent.tiles($0).contains("available") })
-        #expect(ResourceRowsContent.tiles(kept.resources.pools[0]) == Array(repeating: "occupied", count: 5))
+        #expect(kept.resources.pools.allSatisfy { !states($0).contains("free") })
+        // The released slot keeps its position, unread: what was free a read ago is not free now.
+        #expect(states(kept.resources.pools[0]) == ["held", "held", "held", "held", "unread", "held"] && placeIDs(kept.resources.pools[0]) == buildSlots)
         #expect(ResourceRows.statusLine(kept.resources) == "Last read 90 s ago. Nothing shown here is current.")
         #expect(kept.queues.resourceState == "unknown" && kept.queues.resourceLastKnown && kept.queues.resourceAgeSeconds == 90)
         // A waiting ticket kept from the last read is that much older, and still not current.
@@ -267,7 +264,7 @@ private func write(_ text: String, to url: URL) throws {
             object["pools"] = all
         }))
         #expect(uncapped.pools[0].state == "available" && uncapped.pools[0].free == nil && uncapped.buildCap == nil)
-        #expect(ResourceRowsContent.tiles(uncapped.pools[0]) == Array(repeating: "occupied", count: 6))
+        #expect(states(uncapped.pools[0]) == Array(repeating: "held", count: 6))
         #expect(ResourceRows.summary(uncapped.pools[0]) == "Capacity unknown · 5 waiting")
         #expect(ResourceRows.summary(uncapped.pools[4]) == "Capacity unknown · 1 waiting")
         // A slot with no readable holder is still a claim, shown as unknown.
@@ -280,6 +277,173 @@ private func write(_ text: String, to url: URL) throws {
         }))
         #expect(holderless.pools[0].claims[0].lease == "unknown" && holderless.pools[0].claims[0].label == nil)
         #expect(holderless.pools[0].claims[0].exclusive == false && holderless.pools[0].claims.count == 6)
+    }
+
+    // MARK: Places (S-25)
+
+    @Test func everyTileSitsInItsSlotsOwnPosition() async throws {
+        typealias Place = ResourceRowsContent.Place
+        let full = content(try pools()), partial = content(try pools("pools-partial.json"))
+        // With slot-5 free the fifth tile is the empty one and the sixth is still slot-6's.
+        #expect(ResourceRowsContent.places(partial.pools[0]) == [Place(id: "slot-1", state: .held), Place(id: "slot-2", state: .held),
+                                                                 Place(id: "slot-3", state: .held), Place(id: "slot-4", state: .held),
+                                                                 Place(id: "slot-5", state: .free), Place(id: "slot-6", state: .held)])
+        #expect(partial.pools[0].claims.map(\.id) == ["slot-1", "slot-2", "slot-3", "slot-4", "slot-6"])
+        #expect(partial.pools[0].held == 5 && partial.pools[0].free == 1 && partial.pools[0].slots == buildSlots)
+        // A slot keeps its id and its position across two reads in which a lower slot is released.
+        #expect(placeIDs(full.pools[0]) == placeIDs(partial.pools[0]))
+        let before = ResourceRowsContent.places(full.pools[0]), after = ResourceRowsContent.places(partial.pools[0])
+        #expect(before[5] == after[5] && before[5].id == "slot-6" && before[4].state == .held && after[4].state == .free)
+        #expect(zip(before, after).filter { $0.0 != $0.1 }.map { $0.0.id } == ["slot-5"])
+        // Nothing but slot-5 and the counts changed between the two fixtures, so no other pool's places moved.
+        #expect(full.pools.dropFirst().map(placeIDs) == partial.pools.dropFirst().map(placeIDs))
+        let derived = try changed("pools-full.json") { object in
+            var all = try rows(object, "pools")
+            var slots = try rows(all[0], "slots")
+            #expect(slots[4]["id"] as? String == "slot-5")
+            slots[4] = ["id": "slot-5", "state": "idle", "holder": NSNull()]
+            all[0]["slots"] = slots; all[0]["held"] = 5; all[0]["free"] = 1
+            object["pools"] = all
+            // A released slot has no directory, so its owner's listing no longer names it.
+            var sources = try #require(object["sources"] as? [String: Any]), lease = try #require(sources["build_lease"] as? [String: Any])
+            lease["entries"] = (try #require(lease["entries"] as? [String])).filter { $0 != "slot-5" }
+            sources["build_lease"] = lease; object["sources"] = sources
+        }
+        let committed = try JSONSerialization.jsonObject(with: try fixture("pools-partial.json")) as? NSDictionary
+        #expect(try #require(JSONSerialization.jsonObject(with: derived) as? NSDictionary) == committed)
+
+        // An unconfirmed holder is a place in its own position. It occupies, and is never free.
+        let simulators = ResourceRowsContent.places(full.pools[7])
+        #expect(simulators.map(\.id) == (1...6).map { "ios-\($0)" } && simulators[5] == Place(id: "ios-6", state: .unconfirmed))
+        #expect(full.pools.allSatisfy { !states($0).contains("free") && !states($0).contains("unread") })
+        // Every pool's tiles are keyed apart, and a pool that names its slots is keyed by those names alone.
+        for shown in [full, partial] {
+            #expect(shown.pools.allSatisfy { Set(placeIDs($0)).count == placeIDs($0).count })
+            #expect(shown.pools.map { placeIDs($0).count } == [6, 2, 1, 1, 0, 0, 1, 6])
+            #expect(shown.pools.flatMap(placeIDs).allSatisfy { !$0.contains("#") })
+        }
+
+        // An unread source and a last-known read have no free place: a listed idle slot there is unread, in its position.
+        let unreadable = content(try pools("pools-unavailable.json"))
+        #expect(unreadable.pools.allSatisfy { ResourceRowsContent.places($0).isEmpty && $0.slots == [] })
+        let kept = ResourceRowsContent(try pools("pools-partial.json"), failure: "adapterFailed", ageSeconds: 90)
+        #expect(states(kept.pools[0]) == ["held", "held", "held", "held", "unread", "held"] && placeIDs(kept.pools[0]) == buildSlots)
+        #expect(states(kept.pools[7]) == Array(repeating: "held", count: 5) + ["unconfirmed"])
+        #expect(kept.pools.allSatisfy { !states($0).contains("free") })
+        // The service ages a good read into the same last-known form: every listed slot keeps its place, none free.
+        let aged = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        #expect(aged == kept && aged.pools.map(placeIDs) == partial.pools.map(placeIDs))
+        let idleInAnUnreadPool = content(try PoolReport.decode(try changed("pools-partial.json") { object in
+            var all = try rows(object, "pools")
+            all[0]["state"] = "unknown"
+            object["pools"] = all
+        }))
+        #expect(idleInAnUnreadPool.pools[0].state == "unknown" && states(idleInAnUnreadPool.pools[0])[4] == "unread")
+
+        // Unknown capacity draws claims only: no free place is made up, and a listed idle slot is unread.
+        func uncapped(_ name: String) throws -> ResourceRowsContent.Pool {
+            content(try PoolReport.decode(try changed(name) { object in
+                var all = try rows(object, "pools")
+                var capacity = try #require(all[0]["capacity"] as? [String: Any])
+                capacity["value"] = NSNull(); capacity["origin"] = "unknown"
+                all[0]["capacity"] = capacity; all[0]["free"] = 3
+                object["pools"] = all
+            })).pools[0]
+        }
+        #expect(states(try uncapped("pools-full.json")) == Array(repeating: "held", count: 6))
+        #expect(states(try uncapped("pools-partial.json")) == ["held", "held", "held", "held", "unread", "held"])
+        // An allowance draws none, used or not.
+        #expect(full.pools.filter { $0.claimKind == "logicalReservation" }.map(placeIDs) == [[], []])
+
+        // A landing gate exists only while held, so its owner lists no idle gate: its free places stand after
+        // its claims, named by pool and position, and one that stays free keeps its name from read to read.
+        func gates(_ kept: Int) throws -> ResourceRowsContent.Pool {
+            content(try PoolReport.decode(try changed("pools-full.json") { object in
+                var all = try rows(object, "pools")
+                all[1]["slots"] = Array(try rows(all[1], "slots").suffix(kept)); all[1]["held"] = kept; all[1]["free"] = 2 - kept
+                object["pools"] = all
+            })).pools[1]
+        }
+        let oneGate = try gates(1), noGate = try gates(0)
+        #expect(ResourceRowsContent.places(oneGate) == [Place(id: full.pools[1].claims[1].id, state: .held), Place(id: "gate#2", state: .free)])
+        #expect(ResourceRowsContent.places(noGate) == [Place(id: "gate#1", state: .free), Place(id: "gate#2", state: .free)])
+        #expect(ResourceRowsContent.places(oneGate)[1] == ResourceRowsContent.places(noGate)[1] && oneGate.slots == [oneGate.claims[0].id])
+        #expect(placeIDs(try gates(2)) == full.pools[1].claims.map(\.id))
+        // Kept after a failed read, the gate offers nothing: its claim, and no place made up beside it.
+        let gateKept = ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: [oneGate])
+            .lastKnown(reason: "stale", ageSeconds: 70).pools[0]
+        #expect(placeIDs(gateKept) == [oneGate.claims[0].id] && states(gateKept) == ["held"])
+
+        // A free place is drawn only from the owner's own count. A pool holding more than its capacity lists
+        // idle slots it does not count free: none of those is a place, and the lowest ones are once it has room.
+        func crowded(capacity: Int, free: Int) throws -> ResourceRowsContent {
+            content(try PoolReport.decode(try changed("pools-full.json") { object in
+                var all = try rows(object, "pools")
+                var slots = try rows(all[0], "slots")
+                for index in 1...3 { slots[index] = ["id": "slot-\(index + 1)", "state": "idle", "holder": NSNull()] }
+                var limit = try #require(all[0]["capacity"] as? [String: Any])
+                limit["value"] = capacity
+                all[0]["slots"] = slots; all[0]["capacity"] = limit; all[0]["held"] = 3; all[0]["free"] = free
+                object["pools"] = all
+            }))
+        }
+        let over = try crowded(capacity: 3, free: 0), room = try crowded(capacity: 4, free: 1)
+        #expect(placeIDs(over.pools[0]) == ["slot-1", "slot-5", "slot-6"] && states(over.pools[0]) == ["held", "held", "held"])
+        #expect(placeIDs(room.pools[0]) == ["slot-1", "slot-2", "slot-5", "slot-6"] && states(room.pools[0]) == ["held", "free", "held", "held"])
+        #expect(ResourceRows.summary(over.pools[0]) == "3 of 3 held · 0 free · 5 waiting")
+        // Going last known changes no position there either.
+        #expect(placeIDs(room.lastKnown(reason: "stale", ageSeconds: 70).pools[0]) == placeIDs(room.pools[0]))
+        #expect(states(room.lastKnown(reason: "stale", ageSeconds: 70).pools[0]) == ["held", "unread", "held", "held"])
+        // A slot is one place however often a report lists it.
+        let twice = content(try PoolReport.decode(try changed("pools-partial.json") { object in
+            var all = try rows(object, "pools")
+            let slots = try rows(all[0], "slots")
+            all[0]["slots"] = slots + [slots[0], slots[4]]
+            object["pools"] = all
+        }))
+        #expect(placeIDs(twice.pools[0]) == buildSlots && states(twice.pools[0]) == states(partial.pools[0]))
+
+        // The export lists each pool's places in order, beside the claims and counts it had before.
+        let exported = try partial.json()
+        let object = try #require(JSONSerialization.jsonObject(with: exported) as? [String: Any])
+        let rowsOut = try rows(object, "pools")
+        let listed = try rows(rowsOut[0], "places")
+        #expect(listed.map { $0["id"] as? String } == buildSlots)
+        #expect(listed.map { $0["state"] as? String } == ["held", "held", "held", "held", "free", "held"])
+        #expect(rowsOut.map { ($0["places"] as? [[String: Any]])?.count } == [6, 2, 1, 1, 0, 0, 1, 6])
+        #expect(rowsOut[0]["held"] as? Int == 5 && rowsOut[0]["free"] as? Int == 1 && (rowsOut[0]["claims"] as? [[String: Any]])?.count == 5)
+        #expect(try JSONDecoder().decode(ResourceRowsContent.self, from: exported) == partial && exported == (try partial.json()))
+        #expect(try JSONDecoder().decode(ResourceRowsContent.self, from: try full.json()) == full && (try full.json()) != exported)
+        // What the service sends carries the slots and not the places drawn from them.
+        let wire = try JSONEncoder().encode(partial)
+        let sent = try rows(try #require(JSONSerialization.jsonObject(with: wire) as? [String: Any]), "pools")
+        #expect(sent[0]["slots"] as? [String] == buildSlots && sent.allSatisfy { $0["places"] == nil })
+        #expect(try JSONDecoder().decode(ResourceRowsContent.self, from: wire) == partial)
+        // A service built before this slice sends no slots: its pools still read, claims first and then the free count.
+        var older = try #require(JSONSerialization.jsonObject(with: wire) as? [String: Any])
+        older["pools"] = sent.map { pool in var copy = pool; copy["slots"] = nil; return copy }
+        let earlier = try JSONDecoder().decode(ResourceRowsContent.self, from: JSONSerialization.data(withJSONObject: older))
+        #expect(earlier.pools.allSatisfy { $0.slots == nil } && earlier.pools.map(\.claims) == partial.pools.map(\.claims))
+        #expect(placeIDs(earlier.pools[0]) == ["slot-1", "slot-2", "slot-3", "slot-4", "slot-6", "numbered#6"])
+        #expect(states(earlier.pools[0]) == ["held", "held", "held", "held", "held", "free"])
+
+        // Drawn: only a free place is hollow, and the four states are four different tiles.
+        let looks = [Place.State.held, .unconfirmed, .free, .unread].map { ResourceRows.tile($0) }
+        #expect(looks.map { $0.fill }.filter { $0 == Color.clear }.count == 1 && looks[2].fill == Color.clear)
+        #expect(Set(looks.map { [$0.fill, $0.edge] }).count == 4 && looks[3].fill != looks[1].fill && looks[3].edge == looks[1].edge)
+        func overview(_ resources: ResourceRowsContent, _ name: String) throws -> Data {
+            var card = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [],
+                                                                      studio: .notObserved, resources: ResourceReading(resources: resources, queues: .notObserved))))
+            card = card.showing(.overview)
+            let png = try NativeCapture.png(card)
+            Attachment.record(Attachment(png, named: name + ".png"))
+            return png
+        }
+        let pictures = [try overview(full, "places-full"), try overview(partial, "places-partial"), try overview(kept, "places-partial-last-known"),
+                        try overview(over, "places-over-capacity")]
+        #expect(Set(pictures).count == 4 && pictures.allSatisfy { $0.count > 10_000 })
+        // No string is added: the row's words are the counts it already said.
+        #expect(ResourceRows.accessibilityText(partial.pools[0]).hasSuffix("5 of 6 held · 1 free · 5 waiting"))
     }
 
     // MARK: Merge queues
@@ -532,7 +696,11 @@ private func write(_ text: String, to url: URL) throws {
         #expect(numbered.claims.map(\.id) == ["slot-1", "slot-2"] && numbered.claims.map(\.lease) == ["occupied", "unknown"])
         #expect(numbered.claims[0].label == "S-04 live label" && numbered.claims[0].processID == pid)
         // The dead claim still occupies its place: one free of three, never two.
-        #expect(numbered.free == 1 && ResourceRowsContent.tiles(numbered) == ["occupied", "unknown", "available"])
+        #expect(numbered.free == 1 && states(numbered) == ["held", "unconfirmed", "free"] && placeIDs(numbered) == ["slot-1", "slot-2", "slot-3"])
+        // The owner lists an idle slot by its own name wherever it names its slots; a landing gate has none until held.
+        #expect(shown.pools.map(placeIDs) == [["slot-1", "slot-2", "slot-3"], ["gate#1"], ["slot-ui"], ["slot-interactive"], [], [], ["excl"],
+                                              ["ios-1", "ios-2", "ios-3"]])
+        #expect(shown.pools.map(states) == [["held", "unconfirmed", "free"], ["free"], ["free"], ["free"], [], [], ["held"], ["free", "free", "free"]])
         #expect(numbered.waiting == 1)
         #expect(shown.pools[1].capacity == 1 && shown.pools[1].claims.isEmpty && shown.pools[1].free == 1)
         #expect(shown.pools[6].claims.map(\.label) == ["S-04 capture"])
@@ -549,7 +717,7 @@ private func write(_ text: String, to url: URL) throws {
         let missing = await ResourceObservationClient(config: config, pools: ProcessExecutor(script: adapter), queues: nil).observe()
         #expect(try fingerprint(root) == afterRemoval)
         #expect(missing.resources.state == "observed" && missing.resources.pools.count == 8)
-        #expect(missing.resources.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && ResourceRowsContent.tiles($0).isEmpty })
+        #expect(missing.resources.pools.allSatisfy { $0.state == "unknown" && $0.free == nil && ResourceRowsContent.places($0).isEmpty })
         #expect(missing.queues.merge.allSatisfy { $0.reason == "not_configured" })
     }
 

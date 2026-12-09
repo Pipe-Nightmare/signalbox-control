@@ -115,7 +115,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-22~~ | ~~A paired Worker's own report backs its card~~ | A readiness report an approved Worker sends over the link appears as its card with its own blockers and age | S-08; S-21 | 2026-12-08 | CONTROL-COORDINATION |
 | ~~S-23~~ | ~~The live overview shows a linked Worker~~ | The running overview's export file lists each paired Worker beside the Studio row | S-06; S-22 | 2026-12-08 | CONTROL-INTEGRATION |
 | S-24 | A capture renders in the appearance it is asked for | The same fixture captured with `--appearance dark` and with `--appearance light` gives a dark-surfaced and a light-surfaced image | — | | CONTROL-INTEGRATION |
-| S-25 | Every tile sits in its slot's own position | With slot-5 free the overview's fifth tile is the empty one and the sixth still shows slot-6's job | — | | CONTROL-OBSERVATION |
+| ~~S-25~~ | ~~Every tile sits in its slot's own position~~ | With slot-5 free the overview's fifth tile is the empty one and the sixth still shows slot-6's job | — | 2026-12-09 | CONTROL-OBSERVATION |
 | S-26 | The overview wears the named palette | A dark overview capture shows held tiles in hazard yellow on a near-black surface and an unconfirmed holder in a different colour | S-24; S-25 | | CONTROL-PRESENTATION |
 | S-27 | Each pool is a row of large tiles naming its job | Each held tile in the overview shows its job's label and running time inside it, and an allowance with no member takes one line | S-25; S-26 | | CONTROL-PRESENTATION |
 | S-28 | One large figure says how full the build slots are | The overview shows "5 of 6" large for the numbered slots with one free, and each reserved pool keeps its own small meter | S-27 | | CONTROL-OBSERVATION |

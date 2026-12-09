@@ -9,6 +9,9 @@ import SwiftUI
 // Capacity is read, never assumed. Only the numbered pool is the machine's build cap; a reserved
 // pool is outside it and is never added to it, and an allowance is a limit over places already
 // counted elsewhere. A pool whose source could not be read has no free place and no empty tile.
+//
+// A pool's tiles are its places (S-25): one per slot its owner lists, in the owner's order and keyed by
+// the slot's own name, so a tile stays where it is when a lower slot is released.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -28,6 +31,16 @@ struct ResourceRowsContent: Codable, Equatable {
         /// The merge-queue runner a landing-gate place is keyed by.
         let runnerPID: Int32?
     }
+    /// One place in a pool's row. A tile is drawn per place, in this order, and `id` is its identity.
+    struct Place: Codable, Equatable, Identifiable {
+        /// `held` by a holder its owner's own test calls live; `unconfirmed` for a claim that is not, which
+        /// still occupies; `free` where the owner itself counts a place free; `unread` for a listed slot
+        /// that nothing current says is free. Only `free` is ever an empty place.
+        enum State: String, Codable { case held, unconfirmed, free, unread }
+        /// The owner's slot name, or the pool and the place's position where the owner names no slot for a free place.
+        let id: String
+        let state: State
+    }
     struct Pool: Codable, Equatable, Identifiable {
         let id: String
         /// The owner's word: `numbered`, `reserved`, `allowance` or `shared` today.
@@ -44,6 +57,9 @@ struct ResourceRowsContent: Codable, Equatable {
         /// Nil whenever a free place cannot honestly be offered.
         let free: Int?
         let claims: [Claim]
+        /// Every slot the owner listed, in its order, idle ones included, less any idle slot past the owner's
+        /// own free count. Nil only from a service built before places were keyed by slot.
+        let slots: [String]?
         /// For an allowance: the held places, counted in their own pools, that use it.
         let members: [String]
         /// False when this pool's owner keeps no waiter records at all: its waiters are then unknown, not none.
@@ -74,7 +90,8 @@ struct ResourceRowsContent: Codable, Equatable {
         lastKnown = kept && report != nil
         self.ageSeconds = lastKnown ? ageSeconds : nil
         pools = (report?.pools ?? []).map { pool in
-            let claims = (pool.slots ?? []).compactMap { slot -> Claim? in
+            let listed = pool.slots ?? []
+            let claims = listed.compactMap { slot -> Claim? in
                 // An idle place is no claim. Anything else is kept, even without a readable holder.
                 guard slot.state != "idle" else { return nil }
                 let holder = slot.holder
@@ -84,12 +101,20 @@ struct ResourceRowsContent: Codable, Equatable {
                              reason: holder?.reason, exclusive: holder?.exclusive ?? false, processID: holder?.identity?.pid,
                              runnerPID: slot.runnerPid)
             }
+            // A listed idle slot keeps its position only while the owner's own count has room for it: a pool
+            // holding more than its capacity lists idle slots it does not count free. With no count, all stay.
+            var room = pool.capacity.value != nil ? pool.free : nil
+            let slots = listed.filter { slot in
+                guard slot.state == "idle", let left = room else { return true }
+                room = left - 1
+                return left > 0
+            }.map(\.id)
             let readable = pool.state == "available" && !kept
             return Pool(id: pool.id, poolClass: pool.poolClass,
                         claimKind: (pool.poolClass == "allowance" ? ResourceClaimKind.logicalReservation : .physical).rawValue,
                         owner: pool.owner, state: readable ? "available" : "unknown", capacity: pool.capacity.value,
                         capacityOrigin: pool.capacity.origin, held: pool.held, unknown: pool.unknown,
-                        free: readable && pool.capacity.value != nil ? pool.free : nil, claims: claims,
+                        free: readable && pool.capacity.value != nil ? pool.free : nil, claims: claims, slots: slots,
                         members: pool.members ?? [], waitsRecorded: pool.waits.recorded,
                         waiting: pool.waits.recorded && readable ? (pool.waits.tickets ?? []).count : nil)
         }
@@ -98,19 +123,52 @@ struct ResourceRowsContent: Codable, Equatable {
     /// The machine's build cap: the numbered pool's capacity and nothing added to it.
     var buildCap: Int? { pools.first { $0.poolClass == "numbered" }?.capacity }
 
-    /// One lease word per tile to draw: every real claim, then one `available` per free place. A
-    /// pool without a known free count draws its claims only, so missing capacity is never a tile.
-    /// An allowance has no place of its own, held or free, so it draws nothing.
-    static func tiles(_ pool: Pool) -> [String] {
+    /// One place per tile to draw, in the owner's slot order: a claim where it is held, and a listed idle
+    /// slot as free only where the owner's own count offers a free place, else as unread. An owner that
+    /// names no slot for a free place (a landing gate exists only while held) has its free places after
+    /// its claims, named by pool and position. A pool without a known free count never has a free place,
+    /// so missing capacity is never a tile. An allowance has no place of its own, held or free.
+    static func places(_ pool: Pool) -> [Place] {
         guard pool.claimKind != ResourceClaimKind.logicalReservation.rawValue else { return [] }
-        return pool.claims.map(\.lease) + Array(repeating: LeasePresentation.available.rawValue, count: max(0, pool.free ?? 0))
+        let leases = Dictionary(pool.claims.map { ($0.id, $0.lease) }, uniquingKeysWith: { first, _ in first })
+        // A slot is one place however often it is listed.
+        var seen = Set<String>()
+        var places = (pool.slots ?? pool.claims.map(\.id)).filter { seen.insert($0).inserted }.map { id -> Place in
+            guard let lease = leases[id] else { return Place(id: id, state: pool.free == nil ? .unread : .free) }
+            return Place(id: id, state: lease == LeasePresentation.occupied.rawValue ? .held : .unconfirmed)
+        }
+        let unlisted = (pool.free ?? 0) - places.filter { $0.state == .free }.count
+        for _ in 0..<max(0, unlisted) { places.append(Place(id: "\(pool.id)#\(places.count + 1)", state: .free)) }
+        return places
     }
 
-    /// Sorted keys so two exports of one state are byte-identical.
+    /// Sorted keys so two exports of one state are byte-identical. The export is this content as the
+    /// service sends it, with each pool's `places` beside the fields they are drawn from.
     func json() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        return try encoder.encode(self)
+        return try encoder.encode(Export(content: self))
+    }
+    private struct Export: Encodable {
+        struct Row: Encodable {
+            enum Key: CodingKey { case places }
+            let pool: Pool
+            func encode(to encoder: Encoder) throws {
+                try pool.encode(to: encoder)
+                var derived = encoder.container(keyedBy: Key.self)
+                try derived.encode(ResourceRowsContent.places(pool), forKey: .places)
+            }
+        }
+        enum Key: CodingKey { case state, reason, lastKnown, ageSeconds, pools }
+        let content: ResourceRowsContent
+        func encode(to encoder: Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            try fields.encode(content.state, forKey: .state)
+            try fields.encodeIfPresent(content.reason, forKey: .reason)
+            try fields.encode(content.lastKnown, forKey: .lastKnown)
+            try fields.encodeIfPresent(content.ageSeconds, forKey: .ageSeconds)
+            try fields.encode(content.pools.map(Row.init), forKey: .pools)
+        }
     }
 }
 
@@ -201,6 +259,17 @@ struct ResourceRows: View {
         }
     }
 
+    /// How a place is drawn: only a free place is hollow. An unread one is tinted through in the colour
+    /// of the unknown, so a place nothing current vouches for is never taken for an empty one.
+    static func tile(_ state: ResourceRowsContent.Place.State) -> (fill: Color, edge: Color) {
+        switch state {
+        case .held: (tint(LeasePresentation.occupied.rawValue), tint(LeasePresentation.occupied.rawValue))
+        case .unconfirmed: (tint(LeasePresentation.unknown.rawValue), tint(LeasePresentation.unknown.rawValue))
+        case .free: (.clear, tint(LeasePresentation.available.rawValue))
+        case .unread: (tint(LeasePresentation.unknown.rawValue).opacity(0.3), tint(LeasePresentation.unknown.rawValue))
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label(text("pools.title"), systemImage: "square.grid.3x2").font(.headline)
@@ -228,10 +297,12 @@ struct ResourceRows: View {
                 Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).font(.caption2).foregroundStyle(.secondary)
                 Spacer()
                 HStack(spacing: 2) {
-                    ForEach(Array(ResourceRowsContent.tiles(pool).enumerated()), id: \.offset) { _, lease in
+                    // Keyed by the slot: a tile is the same tile after another place is released.
+                    ForEach(ResourceRowsContent.places(pool)) { place in
+                        let look = Self.tile(place.state)
                         RoundedRectangle(cornerRadius: 2)
-                            .fill(lease == LeasePresentation.available.rawValue ? Color.clear : Self.tint(lease))
-                            .overlay(RoundedRectangle(cornerRadius: 2).stroke(Self.tint(lease), lineWidth: 1))
+                            .fill(look.fill)
+                            .overlay(RoundedRectangle(cornerRadius: 2).stroke(look.edge, lineWidth: 1))
                             .frame(width: 9, height: 9)
                     }
                 }.accessibilityHidden(true)
