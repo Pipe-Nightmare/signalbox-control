@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import SignalboxCore
+import SwiftUI
 import Testing
 @testable import SignalboxControl
 
@@ -144,6 +145,62 @@ private func write(_ data: Data, to url: URL) throws {
 }
 private func write(_ text: String, to url: URL) throws { try write(Data(text.utf8), to: url) }
 private func json(_ object: Any) throws -> Data { try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]) }
+
+// MARK: - Matching the overview (S-38)
+private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+/// The overview replay's arguments with the inspector in front, as the slice's demonstration passes them.
+private func inspectorReplay() -> [String] {
+    let fixture = { repository.appendingPathComponent("Tests/Fixtures/" + $0).path }
+    return ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture("pools-full.json"), "--queues-snapshot",
+            fixture("queues-mixed.json"), "--devices-snapshot", fixture("devices-mixed.json"), "--destination", "inspector"]
+}
+/// One inspector row of a provenance, with every field the view can draw.
+private func row(_ provenance: String, _ index: Int) -> JobInspectorContent.Row {
+    let linked = provenance == "supplied" || provenance == "inferred"
+    return JobInspectorContent.Row(
+        id: "row-\(index)", host: "aaaaaaaa", provenance: provenance,
+        provenanceDetail: provenance == "inferred" ? "unique-qualified-process-registration" : provenance == "unavailable" ? "metadata does not exist"
+            : provenance == "unlinked" ? "verify-app.sh orchard-ios S-12" : nil,
+        sourceRevision: linked ? hash("5") : nil, repository: linked ? "alpha" : nil, runID: nil,
+        branch: linked ? "slice/03" : nil, submittedCommit: linked ? hash("a") : nil, candidateCommit: linked ? hash("b") : nil,
+        candidateTree: linked ? hash("c") : nil, stage: linked ? "testing" : nil,
+        leaseLabel: provenance == "supplied" ? nil : "verify-app.sh orchard-ios S-12", heldSlots: provenance == "supplied" ? [] : ["numbered:slot-\(index)"],
+        members: linked ? [JobInspectorContent.Member(repository: "alpha", branch: "slice/03", submittedCommit: hash("a"),
+                                                      items: [JobInspectorContent.Item(repository: "alpha", kind: "slice", id: "S-03", title: "Three", sourceRevision: hash("5"))])] : [],
+        itemCount: linked ? 1 : 0, isLastKnown: false)
+}
+/// A live card whose inspector shows one job of each provenance, last known or not.
+@MainActor private func everyProvenance(lastKnown: Bool) -> CardContent {
+    var card = CardContent.live(StudioState(status: .testing, jobLabels: ["x"], ageSeconds: 2, lastKnownJobCount: 4, availableCapacity: 1,
+                                            degraded: lastKnown ? .adapterFailed : nil, identities: [], identitiesAreLastKnown: lastKnown))
+    var inspector = JobInspectorContent([], lastKnown: lastKnown)
+    inspector.rows = JobRowView.provenances.enumerated().map { row($0.element, $0.offset + 1) }
+    card.inspector = inspector
+    return card
+}
+private func systemColours(_ appearance: CaptureAppearance) throws -> [String: Palette.Value] {
+    var found: [String: Palette.Value] = [:]
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        for (name, colour) in [("orange", NSColor.systemOrange), ("green", NSColor.systemGreen), ("blue", NSColor.systemBlue)] {
+            if let srgb = colour.usingColorSpace(.sRGB) {
+                found[name] = Palette.Value(red: Double(srgb.redComponent), green: Double(srgb.greenComponent), blue: Double(srgb.blueComponent))
+            }
+        }
+    }
+    try #require(found.count == 3)
+    return found
+}
+/// How many pixels of a capture are each system colour, within one step.
+private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) throws -> [String: Int] {
+    var counts: [String: Int] = [:]
+    for (name, colour) in try systemColours(appearance) {
+        let matches = try capture.matcher(colour)
+        var count = 0
+        for y in 0..<capture.height { for x in 0..<capture.width where matches(x, y) { count += 1 } }
+        if count > 0 { counts[name] = count }
+    }
+    return counts
+}
 
 @Suite(.serialized) @MainActor struct JobIdentityTests {
     // MARK: Distinct identity
@@ -497,6 +554,92 @@ private func json(_ object: Any) throws -> Data { try JSONSerialization.data(wit
         // An empty inspector is a native state too, and a fixture card is unchanged by the inspector.
         #expect(CardContent.live(.notObserved).inspector?.rows.isEmpty == true)
         #expect(FixturePresentation(.active).content.inspector == nil)
+    }
+    // MARK: The inspector matches the overview (S-38)
+
+    @Test func inspectorCapturesDrawTheOverviewsSurfaceAndNoSystemOrangeGreenOrBlue() async throws {
+        let options = try PreviewOptions.parse(inspectorReplay())
+        let host = try #require(options.observe).isolatedService()
+        let state = await ServiceConnection(endpoint: host).fetch()
+        await host.stopObserving()
+        guard case .connected = state else { throw PreviewError.renderingFailed }
+        let replayed = CardContent.service(state).showing(options.destination)
+        #expect(options.destination == .inspector && (replayed.inspector?.rows.count ?? 0) > JobIdentityView.renderedRowLimit)
+        for appearance in [CaptureAppearance.dark, .light] {
+            let surface = try #require(Palette.surface.value(in: appearance)), hairline = try #require(Palette.hairline.value(in: appearance))
+            // The replay, and a card that shows every provenance and the last-known line: each wrote in a system colour before.
+            for (name, card, shown) in [("replay", replayed, JobIdentityView.renderedRowLimit), ("provenances", everyProvenance(lastKnown: false), 4),
+                                        ("last-known", everyProvenance(lastKnown: true), 4)] {
+                let png = try NativeCapture.png(card, appearance: appearance)
+                Attachment.record(Attachment(png, named: "s38-inspector-\(name)-\(appearance.rawValue).png"))
+                let capture = try Capture(png)
+                for corner in try capture.corners() { #expect(Capture.steps(corner, surface) <= 1, Comment(rawValue: "\(name) \(appearance) \(corner.hex)")) }
+                let found = try systemPixels(capture, appearance)
+                #expect(found.isEmpty, Comment(rawValue: "\(name) \(appearance) \(found)"))
+                // Each job is parted from the next by one hairline across the panel beside the host, and none is boxed.
+                let lines = try capture.lines(hairline, across: 494..<1070)
+                #expect(lines.count == shown - 1, Comment(rawValue: "\(name) \(appearance) \(lines)"))
+            }
+        }
+        let withLastKnown = try NativeCapture.png(everyProvenance(lastKnown: true), appearance: .dark)
+        let current = try NativeCapture.png(everyProvenance(lastKnown: false), appearance: .dark)
+        #expect(withLastKnown != current)
+    }
+
+    @Test func eachProvenanceKeepsItsOwnSymbolAndWord() throws {
+        let provenances = JobRowView.provenances
+        #expect(provenances == ["supplied", "inferred", "unlinked", "unavailable"])
+        // A symbol of its own for each, every one a real symbol.
+        let symbols = provenances.map(JobRowView.symbol)
+        #expect(Set(symbols).count == 4)
+        for symbol in symbols { #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, Comment(rawValue: symbol)) }
+        // A word of its own for each, in every language, from the catalog as before.
+        for language in ["en", "es", "de", "fr", "ja"] {
+            let words = provenances.map { PreviewStrings.text("provenance." + $0, language: language) }
+            #expect(Set(words).count == 4 && words.allSatisfy { !$0.isEmpty && !$0.hasPrefix("provenance.") }, Comment(rawValue: language))
+        }
+        // The role keeps what each colour said: a link in the text role, an unlinked job quieter, unusable metadata apart.
+        #expect(provenances.map(JobRowView.role) == [.text, .text, .secondaryText, .attention])
+        // Each row is drawn differently from the others: its symbol and its word, not only its role.
+        var drawn: [Data] = []
+        for (index, provenance) in provenances.enumerated() {
+            let renderer = ImageRenderer(content: JobRowView(row: row(provenance, 1), language: "en").frame(width: 560)
+                .padding(8).background(Palette.surface.color).environment(\.colorScheme, .dark))
+            renderer.scale = 1
+            var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+            try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+            let png = try encoded.get()
+            Attachment.record(Attachment(png, named: "s38-row-\(index)-\(provenance).png"))
+            drawn.append(png)
+        }
+        #expect(Set(drawn).count == 4)
+        // The view model and its export are unchanged: the provenance is still its word in the JSON.
+        var content = JobInspectorContent([]); content.rows = provenances.enumerated().map { row($0.element, $0.offset) }
+        let json = String(decoding: try content.json(), as: UTF8.self)
+        for provenance in provenances { #expect(json.contains("\"provenance\" : \"\(provenance)\"")) }
+    }
+
+    @Test func theInspectorNamesNoInlineColourNoFontSizeAndNoBoxAndAddsNoString() throws {
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/JobIdentityView.swift"), encoding: .utf8)
+        for (name, rule) in QueueProjectionTests.overviewRules {
+            let found = source.matches(of: rule).map { String(source[$0.range]) }
+            #expect(found.isEmpty, Comment(rawValue: "\(name) \(found)"))
+        }
+        #expect(source.contains(".typeStyle(.title)") && source.contains(".typeStyle(.body)") && source.contains(".typeStyle(.identifier)"))
+        #expect(source.contains("Palette.") && source.contains("Hairline()"))
+        // The scan sees what this file wrote before S-38.
+        for line in ["case \"supplied\": .green", "case \"inferred\": .blue", ".font(.callout.weight(.semibold))", "Text(verbatim: value).monospaced()",
+                     ".font(.caption).foregroundStyle(.orange)", ".overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))"] {
+            #expect(QueueProjectionTests.overviewRules.contains { line.contains($0.rule) }, Comment(rawValue: line))
+        }
+        // The keys it looks up are the ones it looked up before; the dotted names it adds are symbols.
+        let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
+        let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
+        #expect(keys == ["field.branch", "field.candidate", "field.held", "field.host", "field.submitted", "field.tree", "inspector.empty",
+                         "inspector.lastKnown", "inspector.title", "job.unlinked", "provenance."], Comment(rawValue: "\(keys.sorted())"))
+        #expect(literals.subtracting(keys) == Set(["list.bullet.rectangle"] + JobRowView.provenances.map(JobRowView.symbol)).subtracting(["magnifyingglass"]))
+        let literalWord = try Regex(#"(Text|Label)\(\s*""#)
+        #expect(source.firstMatch(of: literalWord) == nil && "Text(\"Unknown\")".contains(literalWord))
     }
 }
 extension IdentityProvenance {

@@ -78,6 +78,10 @@ struct JobInspectorContent: Equatable, Codable {
     }
 }
 
+// Drawn as the overview is (S-38): on the card's one surface, in the palette's roles and the four type styles, each job
+// parted from the next by a hairline and never boxed. Each provenance keeps its own word and has its own symbol beside it;
+// its role keeps what its colour said before: a supplied or an inferred link in the text role, an unlinked job quieter, and
+// metadata that could not be used apart. Commits, trees, branches, slot keys and the host are identifiers.
 struct JobIdentityView: View {
     let content: JobInspectorContent
     var language = "en"
@@ -88,19 +92,19 @@ struct JobIdentityView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(text("inspector.title"), systemImage: "list.bullet.rectangle").font(.headline)
+            Label(text("inspector.title"), systemImage: "list.bullet.rectangle").typeStyle(.title)
             if content.lastKnown {
-                Text(text("inspector.lastKnown")).font(.caption).foregroundStyle(.orange)
+                Text(text("inspector.lastKnown")).typeStyle(.body).foregroundStyle(Palette.stale.color)
             }
             if content.rows.isEmpty {
-                Text(text("inspector.empty")).font(.caption).foregroundStyle(.secondary)
+                Text(text("inspector.empty")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             } else if scrolling {
-                ScrollView { LazyVStack(alignment: .leading, spacing: 10) { rows(content.rows) } }
+                ScrollView { LazyVStack(alignment: .leading, spacing: 0) { rows(content.rows) } }
             } else {
-                VStack(alignment: .leading, spacing: 10) { rows(Array(content.rows.prefix(Self.renderedRowLimit))) }
+                VStack(alignment: .leading, spacing: 0) { rows(Array(content.rows.prefix(Self.renderedRowLimit))) }
                 if content.rows.count > Self.renderedRowLimit {
                     Text(PreviewStrings.moreJobs(content.rows.count - Self.renderedRowLimit, language: language))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
             }
         }
@@ -110,7 +114,10 @@ struct JobIdentityView: View {
     }
 
     @ViewBuilder private func rows(_ rows: [JobInspectorContent.Row]) -> some View {
-        ForEach(rows) { row in JobRowView(row: row, language: language) }
+        ForEach(Array(rows.enumerated()), id: \.element.id) { offset, row in
+            if offset > 0 { Hairline().padding(.vertical, ResourceRows.poolGap) }
+            JobRowView(row: row, language: language)
+        }
     }
 }
 
@@ -124,39 +131,54 @@ struct JobRowView: View {
         row.provenance == "unlinked" ? text("job.unlinked")
             : row.repository ?? text("job.unlinked")
     }
-    private var tint: Color {
-        switch row.provenance {
-        case "supplied": .green
-        case "inferred": .blue
-        case "unavailable": .orange
-        default: .secondary
+    /// The four provenances, in the order the view model names them.
+    static let provenances = ["supplied", "inferred", "unlinked", "unavailable"]
+    /// The role a provenance's word and symbol are drawn in.
+    static func role(_ provenance: String) -> Palette {
+        switch provenance {
+        case "supplied", "inferred": .text
+        case "unavailable": .attention
+        default: .secondaryText
+        }
+    }
+    /// The symbol beside a provenance's word: one of its own for each.
+    static func symbol(_ provenance: String) -> String {
+        switch provenance {
+        case "supplied": "checkmark.seal"
+        case "inferred": "magnifyingglass"
+        case "unavailable": "exclamationmark.triangle"
+        default: "minus.circle"
         }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(verbatim: title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(verbatim: title).typeStyle(.title).lineLimit(1)
                 Spacer()
-                Text(text(provenanceKey)).font(.caption2.weight(.medium)).foregroundStyle(tint)
+                // A symbol drawn as text keeps the line its words set (S-36).
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(Image(systemName: Self.symbol(row.provenance))).accessibilityHidden(true)
+                    Text(text(provenanceKey))
+                }.typeStyle(.body).foregroundStyle(Self.role(row.provenance).color)
             }
             if row.provenance == "unavailable", let reason = row.provenanceDetail {
-                Text(verbatim: reason).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                Text(verbatim: reason).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(2)
             }
             // Lease labels and titles are display data from sources, shown verbatim, never executed.
             if let label = row.leaseLabel, row.provenance == "unlinked" || row.repository == nil {
-                Text(verbatim: label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text(verbatim: label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             }
             HStack(spacing: 8) {
                 if row.itemCount > 0 {
-                    Text(PreviewStrings.items(row.itemCount, language: language)).monospacedDigit()
+                    Text(PreviewStrings.items(row.itemCount, language: language))
                 }
                 if row.provenance == "inferred", let method = row.provenanceDetail { Text(verbatim: method).lineLimit(1) }
-            }.font(.caption2).foregroundStyle(.secondary)
+            }.typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             ForEach(Array(row.members.enumerated()), id: \.offset) { _, member in
                 ForEach(Array(member.items.enumerated()), id: \.offset) { _, item in
                     Text(verbatim: [member.repository, item.kind + " " + item.id, item.title].compactMap { $0 }
                         .joined(separator: " · "))
-                        .font(.caption).lineLimit(1)
+                        .typeStyle(.body).lineLimit(1)
                 }
             }
             HStack(spacing: 12) {
@@ -172,17 +194,14 @@ struct JobRowView: View {
                 field("field.host", row.host)
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text(provenanceKey) + ", " + title)
     }
     private func field(_ key: String, _ value: String) -> some View {
         HStack(spacing: 6) {
-            Text(text(key)).foregroundStyle(.secondary)
-            Text(verbatim: value).monospaced()
-        }.font(.caption2).lineLimit(1)
+            Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            Text(verbatim: value).typeStyle(.identifier)
+        }.lineLimit(1)
     }
 }

@@ -105,6 +105,48 @@ private func write(_ text: String, to url: URL) throws {
     try text.write(to: url, atomically: false, encoding: .utf8)
 }
 
+// MARK: - Matching the overview (S-38)
+
+/// What the overview replay passes the launcher, less its capture, with another destination in front.
+private func replayArguments(_ destination: String) -> [String] {
+    ["--observe-snapshot", fixtureURL("studio-full.json").path, "--pools-snapshot", fixtureURL("pools-full.json").path,
+     "--queues-snapshot", fixtureURL("queues-mixed.json").path, "--devices-snapshot", fixtureURL("devices-mixed.json").path,
+     "--destination", destination]
+}
+/// The card the launcher captures of that replay, read through the isolated service it builds.
+@MainActor private func replayedCard(_ destination: String) async throws -> CardContent {
+    let options = try PreviewOptions.parse(replayArguments(destination))
+    let host = try #require(options.observe).isolatedService()
+    let state = await ServiceConnection(endpoint: host).fetch()
+    await host.stopObserving()
+    guard case .connected = state else { throw PreviewError.renderingFailed }
+    return CardContent.service(state).showing(options.destination)
+}
+/// The system orange, green and blue as an appearance draws them: the colours the two views wrote in before S-38.
+private func systemColours(_ appearance: CaptureAppearance) throws -> [String: Palette.Value] {
+    var found: [String: Palette.Value] = [:]
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        for (name, colour) in [("orange", NSColor.systemOrange), ("green", NSColor.systemGreen), ("blue", NSColor.systemBlue)] {
+            if let srgb = colour.usingColorSpace(.sRGB) {
+                found[name] = Palette.Value(red: Double(srgb.redComponent), green: Double(srgb.greenComponent), blue: Double(srgb.blueComponent))
+            }
+        }
+    }
+    try #require(found.count == 3)
+    return found
+}
+/// How many pixels of a capture are each system colour, within one step: none is the answer wanted.
+private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) throws -> [String: Int] {
+    var counts: [String: Int] = [:]
+    for (name, colour) in try systemColours(appearance) {
+        let matches = try capture.matcher(colour)
+        var count = 0
+        for y in 0..<capture.height { for x in 0..<capture.width where matches(x, y) { count += 1 } }
+        if count > 0 { counts[name] = count }
+    }
+    return counts
+}
+
 @Suite(.serialized) @MainActor struct QueueProjectionTests {
     // MARK: Configured pools
 
@@ -1372,5 +1414,146 @@ private func write(_ text: String, to url: URL) throws {
         base.resources = nil; base.queues = nil
         #expect(try NativeCapture.png(base) == NativeCapture.png(base.showing(.inspector)))
         #expect(ResourceRows.tint("occupied") != ResourceRows.tint("unknown") && ResourceRows.tint("available") != ResourceRows.tint("occupied"))
+    }
+
+    // MARK: Queues match the overview (S-38)
+
+    @Test func queuesCapturesDrawTheOverviewsSurfaceAndNoSystemOrangeGreenOrBlue() async throws {
+        let card = try await replayedCard("queues")
+        #expect(card.destination == .queues && card.queues?.mergeItemCount == 8)
+        for appearance in [CaptureAppearance.dark, .light] {
+            let surface = try #require(Palette.surface.value(in: appearance))
+            let png = try NativeCapture.png(card, appearance: appearance)
+            Attachment.record(Attachment(png, named: "s38-queues-replay-\(appearance.rawValue).png"))
+            let capture = try Capture(png)
+            for corner in try capture.corners() { #expect(Capture.steps(corner, surface) <= 1, Comment(rawValue: "\(appearance) \(corner.hex)")) }
+            let found = try systemPixels(capture, appearance)
+            #expect(found.isEmpty, Comment(rawValue: "\(appearance) \(found)"))
+            // Every state that wrote in orange before: a queue gone unread with and without its last word, a resource read
+            // that failed beside its last good one and with none, and a ticket the owner cannot say is waiting.
+            let report = try pools()
+            let kept = QueuesContent(pools: report, poolFailure: "adapterFailed", poolAgeSeconds: 90,
+                                     queues: try queueReport(), queueFailure: "adapterFailed", queueAgeSeconds: 90)
+            for (name, shown) in [("last-known", kept), ("not-configured", queues(try pools("pools-unavailable.json"), nil)),
+                                  ("not-observed", QueuesContent.notObserved)] {
+                var other = card; other.queues = shown
+                let drawn = try NativeCapture.png(other, appearance: appearance)
+                Attachment.record(Attachment(drawn, named: "s38-queues-\(name)-\(appearance.rawValue).png"))
+                let picture = try Capture(drawn)
+                let seen = try systemPixels(picture, appearance)
+                #expect(seen.isEmpty, Comment(rawValue: "\(name) \(appearance) \(seen)"))
+                for corner in try picture.corners() { #expect(Capture.steps(corner, surface) <= 1, Comment(rawValue: name)) }
+            }
+            #expect(card.queues?.waits.contains { $0.state != "waiting" } == true)
+        }
+        // The check sees what it is for: words in the system orange on the surface are found.
+        let probe = ImageRenderer(content: Text(verbatim: "Unknown · last known").typeStyle(.body).foregroundStyle(Color.orange)
+            .padding(8).background(Palette.surface.color).environment(\.colorScheme, .dark))
+        probe.scale = 1
+        var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+        try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(probe.nsImage) } }
+        #expect(try systemPixels(try Capture(try encoded.get()), .dark)["orange", default: 0] > 0)
+    }
+
+    @Test func aQueueIsATitledSectionWithAHairlineBetweenItsBranchesAndTheWaitsAreParted() async throws {
+        let card = try await replayedCard("queues")
+        let shown = try #require(card.queues)
+        let limits = QueuesView.itemLimits(shown.merge), waits = min(shown.waits.count, QueuesView.renderedWaitLimit)
+        #expect(limits == [0, 4, 2, 0, 2] && waits == 6)
+        for appearance in [CaptureAppearance.dark, .light] {
+            let capture = try Capture(try NativeCapture.png(card, appearance: appearance))
+            let hairline = try #require(Palette.hairline.value(in: appearance))
+            // The merge column runs from the left margin to the resource column's 24-point gap; the waits are 430 wide at the right.
+            let merge = try capture.lines(hairline, across: 30..<616), resource = try capture.lines(hairline, across: 652..<1070)
+            // One hairline between each two branches a queue lists, none between queues or above a queue's first branch.
+            #expect(merge.count == limits.reduce(0) { $0 + max(0, $1 - 1) }, Comment(rawValue: "\(appearance) merge \(merge)"))
+            #expect(resource.count == waits - 1, Comment(rawValue: "\(appearance) waits \(resource)"))
+            // A hairline is one pixel thick at a capture's scale, and nothing else in either column is the hairline colour edge to edge.
+            #expect(Set(merge.map { $0 - 1 }).isDisjoint(with: merge) && Set(resource.map { $0 - 1 }).isDisjoint(with: resource))
+        }
+        // The window's scrolling form parts every branch and every ticket the same way.
+        var crowded = card; crowded.queues = shown
+        let renderer = ImageRenderer(content: StudioCard(content: crowded, scrolling: true).frame(width: 1100, height: 760)
+            .environment(\.colorScheme, .dark))
+        renderer.scale = 1
+        #expect(try NativeCapture.encode(renderer.nsImage).count > 10_000)
+    }
+
+    @Test func eachOwnerStateKeepsItsOwnWordAndTheRolesKeepWhatTheColoursSaid() throws {
+        let report = try pools()
+        let shown = queues(report, try queueReport())
+        let words = shown.merge.flatMap(\.items).map(\.state)
+        #expect(words == ["gating", "needs-intervention", "held", "queued", "conflict", "unknown", "queued", "defrosting"])
+        // Each runner's word is the view's word, verbatim, in every language; none is translated or tinted apart from the rest.
+        for item in shown.merge.flatMap(\.items) {
+            #expect(QueuesView.stateWord(item) == item.state)
+            #expect(QueuesView.stateRole(item) == .text)
+        }
+        #expect(Set(shown.merge.flatMap(\.items).map(QueuesView.stateWord)).count == Set(words).count)
+        // A current queue is said quietly; one showing its last word is stale; one with no word at all needs attention.
+        #expect(shown.merge.map(QueuesView.statusRole) == [.stale, .secondaryText, .stale, .secondaryText, .stale])
+        let unreported = queues(report, nil)
+        #expect(unreported.merge.allSatisfy { QueuesView.statusRole($0) == .attention && !$0.lastKnown })
+        // The resource waits: stale beside the last good read, attention with none; a ticket not waiting is set apart.
+        let kept = QueuesContent(pools: report, poolFailure: "adapterFailed", poolAgeSeconds: 90, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil)
+        #expect(QueuesView.unreadRole(kept) == .stale && QueuesView.unreadRole(.notObserved) == .attention)
+        #expect(shown.waits.map(QueuesView.waitRole) == shown.waits.map { $0.state == "waiting" ? Palette.secondaryText : .attention })
+        #expect(Set(shown.waits.map(QueuesView.waitRole)) == [.secondaryText, .attention])
+        // No role is a word on the screen: the status lines read as they did.
+        #expect(QueuesView.status(shown.merge[1]) == "Observed · runner: running · published 12 s ago")
+    }
+
+    @Test func theQueuesViewNamesNoInlineColourNoFontSizeAndNoBox() throws {
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
+        let rules = Self.overviewRules
+        for (name, rule) in rules {
+            let found = source.matches(of: rule).map { String(source[$0.range]) }
+            #expect(found.isEmpty, Comment(rawValue: "\(name) \(found)"))
+        }
+        #expect(source.contains(".typeStyle(.title)") && source.contains(".typeStyle(.body)") && source.contains(".typeStyle(.identifier)"))
+        #expect(source.contains("Palette.") && source.contains("Hairline()"))
+        // The scan sees what it is for: each way the view wrote before S-38, and not the roles and styles it writes in now.
+        for line in [".foregroundStyle(queue.state == \"observed\" ? Color.secondary : Color.orange)", ".font(.caption2).foregroundStyle(.secondary)",
+                     "Text(verbatim: item.branch).monospaced()", "Text(verbatim: item.state).fontWeight(.medium)", ".font(.system(size: 11))",
+                     ".background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))",
+                     ".overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))", ".foregroundStyle(.orange)"] {
+            #expect(rules.contains { line.contains($0.rule) }, Comment(rawValue: line))
+        }
+        for line in [".typeStyle(.body).foregroundStyle(Palette.secondaryText.color)", "Hairline().padding(.vertical, Self.gap)",
+                     "parts.joined(separator: \" · \")", "Text(verbatim: item.branch).typeStyle(.identifier)"] {
+            #expect(!rules.contains { line.contains($0.rule) }, Comment(rawValue: line))
+        }
+    }
+    /// What a converted view may not write: a system or inline colour, a font that is not one of the four styles, or a box.
+    static var overviewRules: [(name: String, rule: Regex<AnyRegexOutput>)] { [
+        ("colour", try! Regex(#"\.(orange|green|blue|accentColor|red|yellow|purple|pink|separator|tertiary)\b|Color\.(primary|secondary)\b|\.foregroundStyle\(\.(primary|secondary)\)|windowBackgroundColor|Color\(nsColor:"#)),
+        ("type", try! Regex(#"\.font\(|\.caption2?\b|\.fontWeight\(|\.monospaced\(\)|\.monospacedDigit\(\)|\.bold\(\)|size:\s*[0-9]"#)),
+        ("box", try! Regex(#"controlBackgroundColor|in:\s*RoundedRectangle|\.background\(\s*RoundedRectangle|\.(stroke|strokeBorder)\(|Divider\(\)"#)),
+    ] }
+
+    @Test func matchingTheOverviewAddsNoString() throws {
+        // The keys the view looks up are the ones it looked up before S-38; the dotted names it adds are symbols, not words.
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
+        let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
+        let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
+        #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.errors", "queues.lane.", "queues.lane.count",
+                         "queues.lastKnown", "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
+                         "queues.merge.title", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
+                         "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
+                         "queues.runner.unknown", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",
+                         "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",
+                         "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown"],
+                Comment(rawValue: "\(keys.sorted())"))
+        #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "questionmark.circle"])
+        // No word is written as a literal the catalog would be asked for.
+        let literalWord = try Regex(#"(Text|Label)\(\s*""#)
+        #expect(source.firstMatch(of: literalWord) == nil && "Text(\"Unknown\")".contains(literalWord))
+        for language in languages {
+            for role in ["statusRole", "unreadRole", "waitRole", "stateRole", "stateWord", "queueGap"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: role, value: "MISSING", table: nil) == "MISSING")
+            }
+        }
     }
 }

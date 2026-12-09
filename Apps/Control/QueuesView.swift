@@ -257,6 +257,26 @@ struct QueuesView: View {
         [place(wait, language: language), holders(wait, language: language), waitReason(wait, language: language)].joined(separator: ", ")
     }
 
+    // Drawn as the overview is (S-38): on the card's one surface, in the palette's roles and the four type styles. A queue is
+    // a titled section, its branches parted by hairlines; the resource waits are one section, its tickets parted the same way.
+    // No box is drawn behind or around any row. What each colour meant before is kept by a role: a queue that is not current
+    // is stale when it shows its last word and needs attention when it shows none, as the overview's pools are; a ticket whose
+    // state is not `waiting` keeps its look apart; ordinary waiting and every runner's state word stay neutral (S-46 colours
+    // needs-intervention and conflict on purpose).
+
+    /// The role a queue's status line is written in.
+    static func statusRole(_ queue: QueuesContent.MergeQueue) -> Palette {
+        queue.state == "observed" ? .secondaryText : queue.lastKnown ? .stale : .attention
+    }
+    /// The role of the line saying the resource waits could not be read: stale beside the last good read, else attention.
+    static func unreadRole(_ content: QueuesContent) -> Palette { content.resourceLastKnown ? .stale : .attention }
+    /// The role of a ticket's reason line: neutral while it is waiting, apart when the owner cannot say it is.
+    static func waitRole(_ wait: QueuesContent.Wait) -> Palette { wait.state == "waiting" ? .secondaryText : .attention }
+    /// The role a branch's state word is written in: one for every word, until S-46.
+    static func stateRole(_ item: QueuesContent.MergeItem) -> Palette { .text }
+    /// A branch's state word as the view writes it: the runner's own word, whatever the language.
+    static func stateWord(_ item: QueuesContent.MergeItem) -> String { item.state }
+
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge") { mergeRows }
@@ -269,41 +289,49 @@ struct QueuesView: View {
     }
     private func section<Rows: View>(_ title: String, _ subtitle: String, symbol: String, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(text(title), systemImage: symbol).font(.headline)
-            Text(text(subtitle)).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Label(text(title), systemImage: symbol).typeStyle(.title)
+            Text(text(subtitle)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             if scrolling { ScrollView { rows() } } else { rows() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text(title))
     }
+    /// Lines that belong to one thing, apart from the hairline that parts it from the next.
+    private static let spacing = ResourceRows.poolSpacing
+    /// Between a hairline and the line on either side of it, as between two pools.
+    private static let gap = ResourceRows.poolGap
+    /// Between one queue's section and the next.
+    static let queueGap: CGFloat = 12
     private var mergeRows: some View {
         let limits = Self.itemLimits(content.merge)
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: Self.queueGap) {
             ForEach(Array(content.merge.enumerated()), id: \.element.id) { index, queue in
                 let items = scrolling ? queue.items : Array(queue.items.prefix(limits[index]))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: Self.ownerName(queue.owner)).font(.caption.weight(.semibold))
-                    Text(verbatim: Self.status(queue, language: language)).font(.caption2).monospacedDigit()
-                        .foregroundStyle(queue.state == "observed" ? Color.secondary : Color.orange).lineLimit(2)
-                    Text(verbatim: Self.membership(queue, language: language)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-                    ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            // Branch names and runner states are display data from the source, shown verbatim.
-                            Text(verbatim: item.branch).monospaced().lineLimit(1)
-                            Text(verbatim: item.state).fontWeight(.medium)
-                            Spacer()
-                            Text(verbatim: Self.position(item, language: language)).foregroundStyle(.secondary).lineLimit(1)
-                        }.font(.caption2)
+                VStack(alignment: .leading, spacing: Self.spacing) {
+                    Text(verbatim: Self.ownerName(queue.owner)).typeStyle(.title)
+                    Text(verbatim: Self.status(queue, language: language)).typeStyle(.body)
+                        .foregroundStyle(Self.statusRole(queue).color).lineLimit(2)
+                    Text(verbatim: Self.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+                            if offset > 0 { Hairline().padding(.vertical, Self.gap) }
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                // Branch names and runner states are display data from the source, shown verbatim.
+                                Text(verbatim: item.branch).typeStyle(.identifier).lineLimit(1)
+                                Text(verbatim: Self.stateWord(item)).typeStyle(.body).foregroundStyle(Self.stateRole(item).color)
+                                Spacer()
+                                Text(verbatim: Self.position(item, language: language)).typeStyle(.body)
+                                    .foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                            }
+                        }
                     }
                     if queue.items.count > items.count {
-                        Text(ResourceText.count("gate.more", queue.items.count - items.count, language: language)).font(.caption2).foregroundStyle(.secondary)
+                        Text(ResourceText.count("gate.more", queue.items.count - items.count, language: language)).typeStyle(.body)
+                            .foregroundStyle(Palette.secondaryText.color)
                     }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.accessibilityText(queue, language: language))
             }
@@ -311,54 +339,63 @@ struct QueuesView: View {
     }
     private var resourceRows: some View {
         let waits = scrolling ? content.waits : Array(content.waits.prefix(Self.renderedWaitLimit))
-        return VStack(alignment: .leading, spacing: 5) {
+        return VStack(alignment: .leading, spacing: 6) {
             if content.resourceState != "observed" {
                 Label(Self.reason(content.resourceReason ?? "adapterFailed", language: language), systemImage: "questionmark.circle")
-                    .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                    .typeStyle(.body).foregroundStyle(Self.unreadRole(content).color).fixedSize(horizontal: false, vertical: true)
             }
             if content.resourceLastKnown, let age = content.resourceAgeSeconds {
-                Text(ResourceText.named("pools.lastKnown", ResourceText.age(age, language: language), language: language)).font(.caption2).foregroundStyle(.orange)
+                Text(ResourceText.named("pools.lastKnown", ResourceText.age(age, language: language), language: language)).typeStyle(.body)
+                    .foregroundStyle(Palette.stale.color)
             }
             if !content.lanes.isEmpty {
                 Text(verbatim: content.lanes.map { lane in
                     Self.lane(lane.id, language: language) + ": " + (lane.count.map { ResourceText.count("queues.lane.count", $0, language: language) }
                         ?? text("queues.state.unknown"))
-                }.joined(separator: " · ")).font(.caption2).monospacedDigit().foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.joined(separator: " · ")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             }
             if content.resourceState == "observed" && content.waits.isEmpty {
-                Text(text("queues.resource.empty")).font(.caption).foregroundStyle(.secondary)
+                Text(text("queues.resource.empty")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             }
-            ForEach(waits) { wait in
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: Self.place(wait, language: language)).font(.caption2.weight(.medium)).monospacedDigit().lineLimit(1)
-                        Spacer()
-                        if let age = wait.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
+            if !waits.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(waits.enumerated()), id: \.element.id) { offset, wait in
+                        if offset > 0 { Hairline().padding(.vertical, Self.gap) }
+                        ticket(wait)
                     }
-                    Text(verbatim: Self.holders(wait, language: language)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    Text(verbatim: ([Self.waitReason(wait, language: language)]
-                        + (wait.admission == "exclusive" ? [text("queues.wait.exclusive")] : [])
-                        + (wait.alsoNeeds == "render" ? [text("queues.wait.alsoNeeds")] : [])
-                        + (wait.state == "waiting" ? [] : [text("queues.wait.unknown")])).joined(separator: " · "))
-                        .font(.caption2).foregroundStyle(wait.state == "waiting" ? Color.secondary : Color.orange)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Self.accessibilityText(wait, language: language))
             }
             if content.waits.count > waits.count {
-                Text(ResourceText.count("gate.more", content.waits.count - waits.count, language: language)).font(.caption2).foregroundStyle(.secondary)
+                Text(ResourceText.count("gate.more", content.waits.count - waits.count, language: language)).typeStyle(.body)
+                    .foregroundStyle(Palette.secondaryText.color)
             }
             if !content.unrecordedPools.isEmpty {
                 Text(ResourceText.named("queues.resource.unrecorded", content.unrecordedPools.map { ResourceText.pool($0, language: language) }.joined(separator: ", "),
-                                        language: language)).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                                        language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             }
-            Text(text("queues.note")).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text("queues.note")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
+    }
+    private func ticket(_ wait: QueuesContent.Wait) -> some View {
+        VStack(alignment: .leading, spacing: Self.spacing) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(verbatim: Self.place(wait, language: language)).typeStyle(.body).lineLimit(1)
+                Spacer()
+                if let age = wait.ageSeconds {
+                    Text(verbatim: ResourceText.age(age, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                }
+            }
+            Text(verbatim: Self.holders(wait, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+            Text(verbatim: ([Self.waitReason(wait, language: language)]
+                + (wait.admission == "exclusive" ? [text("queues.wait.exclusive")] : [])
+                + (wait.alsoNeeds == "render" ? [text("queues.wait.alsoNeeds")] : [])
+                + (wait.state == "waiting" ? [] : [text("queues.wait.unknown")])).joined(separator: " · "))
+                .typeStyle(.body).foregroundStyle(Self.waitRole(wait).color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Self.accessibilityText(wait, language: language))
     }
 }
 
