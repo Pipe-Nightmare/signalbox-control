@@ -268,14 +268,30 @@ struct LinkPanel: View {
     }
 }
 
+private extension CaptureAppearance {
+    var colorScheme: ColorScheme { self == .dark ? .dark : .light }
+    var drawing: NSAppearance { NSAppearance(named: self == .dark ? .darkAqua : .aqua)! }
+}
+
 @MainActor enum NativeCapture {
-    static func png(_ presentation: FixturePresentation, language: String = "en") throws -> Data {
-        try png(presentation.content, language: language)
+    static func png(_ presentation: FixturePresentation, language: String = "en",
+                    appearance: CaptureAppearance = .unspecified) throws -> Data {
+        try png(presentation.content, language: language, appearance: appearance)
     }
-    static func png(_ content: CardContent, language: String = "en") throws -> Data {
-        let renderer = ImageRenderer(content: StudioCard(content: content, language: language))
+    /// SwiftUI styles follow the colour scheme in the environment. An AppKit colour or a catalog image may follow
+    /// the current drawing appearance instead, which is this Mac's own setting unless it is named. A capture names
+    /// both, for the render and for the encoding, so a surface can never be drawn for one and its text for the other.
+    static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified) throws -> Data {
+        let renderer = ImageRenderer(content: StudioCard(content: content, language: language)
+            .environment(\.colorScheme, appearance.colorScheme))
         renderer.scale = 1
-        return try encode(renderer.nsImage)
+        var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+        appearance.drawing.performAsCurrentDrawingAppearance { encoded = Result { try encode(renderer.nsImage) } }
+        return try encoded.get()
+    }
+    /// The picture every `write` below makes: no capture leaves the appearance it was asked for out.
+    private static func picture(_ content: CardContent, for options: PreviewOptions) throws -> Data {
+        try png(content, appearance: options.appearance)
     }
     static func encode(_ image: NSImage?) throws -> Data {
         guard let image,
@@ -305,7 +321,7 @@ struct LinkPanel: View {
                 data = try inspector.json()
             }
         } else {
-            data = try png(content)
+            data = try picture(content, for: options)
         }
         try emit(data, to: destination)
     }
@@ -322,7 +338,7 @@ struct LinkPanel: View {
     static func write(_ options: PreviewOptions, link panel: LinkPanelContent, studio: ConnectionState) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try panel.json() : try png(CardContent.linkState(panel, studio: studio))
+            ? try panel.json() : try picture(CardContent.linkState(panel, studio: studio), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a freshness replay: the service card as the journal's own clock finds it, or the
@@ -330,42 +346,42 @@ struct LinkPanel: View {
     static func write(_ options: PreviewOptions, freshness: FreshnessReplay.Result) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try freshness.report.json() : try png(CardContent.freshnessReplay(freshness).showing(options.destination))
+            ? try freshness.report.json() : try picture(CardContent.freshnessReplay(freshness).showing(options.destination), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a pairing replay: the card with the pairing panel, or the panel's JSON.
     static func write(_ options: PreviewOptions, pairing: PairingContent) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try pairing.json() : try png(CardContent.pairing(pairing))
+            ? try pairing.json() : try picture(CardContent.pairing(pairing), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a readiness replay: the card with the Worker machine cards, or their JSON.
     static func write(_ options: PreviewOptions, workers: WorkerContent) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try workers.json() : try png(CardContent.workers(workers))
+            ? try workers.json() : try picture(CardContent.workers(workers), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a transfer fixture: the card with the transfer detail, or its JSON.
     static func write(_ options: PreviewOptions, transfer: TransferContent) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try transfer.json() : try png(CardContent.transfer(transfer))
+            ? try transfer.json() : try picture(CardContent.transfer(transfer), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a partition fixture: the card with the partition rows, or their JSON.
     static func write(_ options: PreviewOptions, partition: PartitionContent) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try partition.json() : try png(CardContent.partition(partition))
+            ? try partition.json() : try picture(CardContent.partition(partition), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a gate replay: the card with the gate detail, or its JSON.
     static func write(_ options: PreviewOptions, gate: GateContent) throws {
         guard let destination = options.capture else { return }
         let data = options.captureFormat == .inspectorJSON
-            ? try gate.json() : try png(CardContent.gate(gate))
+            ? try gate.json() : try picture(CardContent.gate(gate), for: options)
         try emit(data, to: destination)
     }
     static func write(_ options: PreviewOptions, live: StudioState? = nil) throws {
@@ -375,7 +391,7 @@ struct LinkPanel: View {
             guard let live else { throw PreviewError.invalidArguments }
             data = try JobInspectorContent(live.identities, lastKnown: live.identitiesAreLastKnown).json()
         } else {
-            data = try live.map { try png(CardContent.live($0)) } ?? png(FixturePresentation(options.fixture))
+            data = try picture(live.map(CardContent.live) ?? FixturePresentation(options.fixture).content, for: options)
         }
         try emit(data, to: destination)
     }

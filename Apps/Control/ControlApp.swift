@@ -18,6 +18,7 @@ import SwiftUI
         catch {
             fputs("Invalid preview arguments\n", stderr)
             if case PreviewError.invalidPairingCommand = error { fputs(PreviewStrings.text("pairing.command.help") + "\n", stderr) }
+            if case PreviewError.invalidAppearance = error { fputs(CaptureAppearance.usage + "\n", stderr) }
             exit(2)
         }
         _ = options.isolatedDefaults()

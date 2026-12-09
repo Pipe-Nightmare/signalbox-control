@@ -696,3 +696,27 @@ No launcher option and no view were added: nothing shows the decision yet.
 Not done here: choosing the queue (D-06); a source that reads observed revisions, a pilot authorisation and recorded evidence
 from the Studio; a service run that asks the rule before it assigns; the real unit run, the real gate, their acceptance, any
 paired-host or MacBook use, and Greg's review. No timing was measured.
+
+# A capture renders in the appearance it is asked for — S-24
+`--appearance light|dark` beside `--capture` names the appearance the picture is drawn in. The words are the ones the Worker
+launcher takes for the same option. `PreviewOptions.appearance` holds it and `NativeCapture.png(_:language:appearance:)` draws
+it; every `NativeCapture.write` variant passes it through one private `picture(_:for:)`, so a fixture, the service card, each
+replay and the link state file all follow it. A new variant must make its picture there too.
+- The render names two things: the colour scheme in the SwiftUI environment, and the drawing appearance AppKit resolves its own
+  colours and catalog images against. Naming one alone is how a surface comes out for one appearance under text for the other.
+  On the macOS this was built on, the environment alone was enough for `Color(nsColor:)`; both are named so that the result
+  does not depend on that, or on this Mac's own Light or Dark setting.
+- With no `--appearance` a capture is `CaptureAppearance.unspecified`, which is light: the capture this app made before the
+  option existed, on a Mac set to Dark. Measured in one process, the two were identical in every byte once the renderer had
+  drawn the card a few times. A test holds them to within one step in 255 in any channel, because the renderer's own first
+  pictures of a card can sit that far from its later ones ([B-08](../ISSUES.md)). S-40 changes the default.
+- Any other word, or no word, is exit 2 with `--appearance takes light or dark` on standard error after the usual line. That
+  line is the launcher's own diagnostic, not interface wording, and the catalog has no key for it. No string was added.
+- It is a capture option. Without `--capture` it is refused with the other unreadable combinations, because nothing would
+  draw with it: the window's own appearance is S-40's setting. Beside a JSON export it is accepted and changes nothing.
+- Tests sample pixels: every corner of a dark capture is darker than mid-grey and of a light one lighter; the title's pixels
+  reach a contrast of 4.5 to 1 against the surface beside them in both; six of the nine `write` variants are captured in both
+  appearances (fixture, service, pairing, readiness, freshness, partition). The transfer, gate and link-state variants share
+  the same one line and are not captured in dark by a test.
+Not done here: the palette (S-26), so a dark capture shows the system's own dark colours; capture size (S-31); the app's
+appearance setting and the dark default (S-40). A rendered capture shows what was drawn. It is not Greg's look at it.

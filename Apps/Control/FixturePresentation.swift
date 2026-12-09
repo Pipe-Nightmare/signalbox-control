@@ -55,6 +55,16 @@ enum PreviewError: Error {
     case invalidArguments, invalidDefaultsSuite, renderingFailed
     /// `--pairing` was not one whole approve or revoke command; the launcher answers with its usage.
     case invalidPairingCommand
+    /// `--appearance` was not followed by one of its accepted words; the launcher answers with `CaptureAppearance.usage`.
+    case invalidAppearance
+}
+/// The appearance a capture is drawn in. The words are the ones the Worker launcher takes for the same option.
+enum CaptureAppearance: String, CaseIterable, Equatable {
+    case light, dark
+    /// What a capture is drawn in when no `--appearance` is given.
+    static let unspecified = CaptureAppearance.light
+    /// The launcher's answer to any other word. It is a diagnostic for the person at the terminal, not interface wording.
+    static var usage: String { "--appearance takes " + allCases.map(\.rawValue).joined(separator: " or ") }
 }
 /// Where a live observation reads from. `snapshot` injects one adapter output file.
 struct ObserveOptions: Equatable {
@@ -148,6 +158,9 @@ struct PreviewOptions: Equatable {
     /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
     /// and which a capture renders or exports. Without it a capture is the card as it was before S-04.
     var destination: Destination? = nil
+    /// `--appearance light|dark`: the appearance a `--capture` picture is drawn in. Without it a capture is
+    /// `CaptureAppearance.unspecified`. It is a capture option only: it does not choose the window's appearance.
+    var appearance = CaptureAppearance.unspecified
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
@@ -177,6 +190,7 @@ struct PreviewOptions: Equatable {
         var destination: Destination?
         var freshnessReplay: URL?
         var format = CaptureFormat.png
+        var appearance: CaptureAppearance?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -190,6 +204,7 @@ struct PreviewOptions: Equatable {
         while index < arguments.count {
             let key = arguments[index]
             guard index + 1 < arguments.count else {
+                if key == "--appearance" { throw PreviewError.invalidAppearance }
                 throw key == "--pairing" || key == "--code" ? PreviewError.invalidPairingCommand : PreviewError.invalidArguments
             }
             let value = arguments[index + 1]
@@ -305,6 +320,9 @@ struct PreviewOptions: Equatable {
             case "--capture-format":
                 guard let parsed = CaptureFormat(rawValue: value) else { throw PreviewError.invalidArguments }
                 format = parsed
+            case "--appearance":
+                guard let parsed = CaptureAppearance(rawValue: value) else { throw PreviewError.invalidAppearance }
+                appearance = parsed
             case "--machine-id":
                 observe = observe ?? ObserveOptions(); observe?.machine = try uuid(value)
             case "--boot-id":
@@ -313,6 +331,8 @@ struct PreviewOptions: Equatable {
             }
             index += 2
         }
+        // An appearance is how a capture is drawn: with no capture it would be read by nothing.
+        if appearance != nil && capture == nil { throw PreviewError.invalidArguments }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
         // A destination is a part of the live window: it needs an observed source, the service or a replayed journal.
@@ -406,7 +426,7 @@ struct PreviewOptions: Equatable {
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
-                    freshnessReplay: freshnessReplay, destination: destination)
+                    freshnessReplay: freshnessReplay, destination: destination, appearance: appearance ?? .unspecified)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {
