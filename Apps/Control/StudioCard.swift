@@ -91,15 +91,17 @@ struct StudioCard: View {
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 overview
+                Hairline()
                 if scrolling {
                     ResourceRows(content: resources, language: language, scrolling: true, waits: ResourceRows.waits(content.queues))
-                    if let devices = content.devices { PhysicalDeviceRows(content: devices, language: language, scrolling: true) }
+                    if let devices = content.devices { Hairline(); PhysicalDeviceRows(content: devices, language: language, scrolling: true) }
                 } else {
                     // A render draws every place, so the pools take the height they need and the devices the rest:
                     // as many rows as fit it, and the line that says how many were left out. Where not even one row
                     // fits, the section is its title and how many devices there are, and the footer stays in the picture.
                     ResourceRows(content: resources, language: language, waits: ResourceRows.waits(content.queues)).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
                     if let devices = content.devices {
+                        Hairline()
                         ViewThatFits(in: .vertical) {
                             ForEach(CardLayout.deviceRooms(devices, within: layout.size.height, language: language), id: \.self) { room in
                                 PhysicalDeviceRows(content: devices, language: language, renderHeight: room)
@@ -114,6 +116,7 @@ struct StudioCard: View {
                 if let devices = content.devices {
                     VStack(alignment: .leading, spacing: 12) {
                         overview
+                        Hairline()
                         PhysicalDeviceRows(content: devices, language: language, scrolling: scrolling,
                                            renderHeight: layout.deviceRoom(hostLines: hostLines))
                     }.frame(width: layout.hostColumn, alignment: .top)
@@ -150,6 +153,7 @@ struct StudioCard: View {
         (content.jobCount != nil ? 1 : 0) + (content.ageSeconds != nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
             + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
     }
+    /// The host: its name, its state and its notes, drawn straight on the surface.
     private var overview: some View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline) {
@@ -157,7 +161,7 @@ struct StudioCard: View {
                     Spacer()
                     Text(text("Controller")).foregroundStyle(Palette.secondaryText.color)
                 }
-                Divider()
+                Hairline()
                 // The state beside its words; where the text is too large for the words to keep a readable width beside
                 // it, the state goes under them (S-36).
                 ViewThatFits(in: .horizontal) {
@@ -191,12 +195,20 @@ struct StudioCard: View {
                     Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
             }
-            .padding(20)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.hairline.color, lineWidth: 0.5))
+            // On the surface itself, with no card around it: what parts it from the devices beneath is a hairline (S-37).
             // Its sentences keep every line they need: a card too tall for its frame runs off the bottom, and no line of
             // the host's is given up to make room (S-36).
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One line in the hairline role, the width it is given: what parts the overview's sections and rows, where each
+/// used to sit in a bordered box (S-37). One point thick, so a capture draws it as one row of pixels in that colour.
+struct Hairline: View {
+    static let thickness: CGFloat = 1
+    var body: some View {
+        Rectangle().fill(Palette.hairline.color).frame(maxWidth: .infinity, minHeight: Self.thickness, maxHeight: Self.thickness)
+            .accessibilityHidden(true)
     }
 }
 
