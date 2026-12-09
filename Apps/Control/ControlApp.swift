@@ -19,6 +19,7 @@ import SwiftUI
             fputs("Invalid preview arguments\n", stderr)
             if case PreviewError.invalidPairingCommand = error { fputs(PreviewStrings.text("pairing.command.help") + "\n", stderr) }
             if case PreviewError.invalidAppearance = error { fputs(CaptureAppearance.usage + "\n", stderr) }
+            if case PreviewError.invalidCaptureSize = error { fputs(CaptureSize.usage + "\n", stderr) }
             exit(2)
         }
         _ = options.isolatedDefaults()
@@ -237,15 +238,20 @@ import SwiftUI
     }
     var body: some Scene {
         WindowGroup("Signalbox Control") {
-            if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
-            else if let workers { StudioCard(content: CardContent.workers(workers)) }
-            else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
-            else if let partition { StudioCard(content: CardContent.partition(partition)) }
-            else if let gate { StudioCard(content: CardContent.gate(gate)) }
-            else if let freshness { StudioCard(content: CardContent.freshnessReplay(freshness).showing(options.destination), scrolling: true) }
-            else if let model { ServiceStudioView(model: model, requested: options.destination) }
-            else { StudioCard(presentation: FixturePresentation(options.fixture)) }
-        }.defaultSize(width: 1100, height: 760)
+            Group {
+                if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
+                else if let workers { StudioCard(content: CardContent.workers(workers)) }
+                else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
+                else if let partition { StudioCard(content: CardContent.partition(partition)) }
+                else if let gate { StudioCard(content: CardContent.gate(gate)) }
+                else if let freshness { StudioCard(content: CardContent.freshnessReplay(freshness).showing(options.destination), scrolling: true) }
+                else if let model { ServiceStudioView(model: model, requested: options.destination) }
+                else { StudioCard(presentation: FixturePresentation(options.fixture)) }
+            }
+            // The card no longer carries a frame of its own (S-31). Until the window can be resized (S-68) the scene
+            // pins it to the size it always had, so nothing in the window moves. Scaffolding: S-68 removes this line.
+            .frame(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
+        }.defaultSize(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
     }
 }
 struct ServiceStudioView: View {

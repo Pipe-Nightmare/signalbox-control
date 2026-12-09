@@ -1,0 +1,460 @@
+import AppKit
+import Foundation
+import SwiftUI
+import Testing
+@testable import SignalboxControl
+
+// The window's layout stops sharing the capture's fixed frame (S-31): the card lays out in the space it is
+// given, a capture supplies that space (1100×760, or `--capture-size`), a width under the stated threshold is
+// one column with the devices under the pools, and the window keeps the default capture's frame for now.
+// The pictures are read from their own bytes. Two renders of one card can sit one step apart in a few pixels
+// (B-08), so "the same picture" is a largest step of at most one.
+
+private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+private let languages = ["en", "es", "de", "fr", "ja"]
+private func fixture(_ name: String) -> URL { repository.appendingPathComponent("Tests/Fixtures/" + name) }
+private func scratch() throws -> URL {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("layout-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+/// What the overview replay passes the launcher, less its capture: the four fixture reports and the pools in front.
+private func replay(_ pools: String = "pools-partial.json") -> [String] {
+    ["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", fixture(pools).path,
+     "--queues-snapshot", fixture("queues-mixed.json").path, "--devices-snapshot", fixture("devices-mixed.json").path, "--destination", "overview"]
+}
+/// The one read a launcher capture of that replay makes, through the isolated service the launcher builds.
+@MainActor private func replayed(_ pools: String = "pools-partial.json") async throws -> ConnectionState {
+    let host = try #require(PreviewOptions.parse(replay(pools)).observe).isolatedService()
+    let state = await ServiceConnection(endpoint: host).fetch()
+    await host.stopObserving()
+    guard case .connected = state else { throw PreviewError.renderingFailed }
+    return state
+}
+private let wide = CaptureSize.standard
+private let narrow = CaptureSize(width: 760, height: 900)
+
+/// A picture read a pixel at a time. Anything that is not the bare surface, as its top-left corner has it, is drawn.
+private struct Drawn {
+    struct Box: Equatable { let left: Int, top: Int, right: Int, bottom: Int }
+    let bitmap: NSBitmapImageRep
+    let data: UnsafeMutablePointer<UInt8>
+    var wide: Int { bitmap.pixelsWide }
+    var high: Int { bitmap.pixelsHigh }
+    init(_ png: Data) throws {
+        bitmap = try #require(NSBitmapImageRep(data: png))
+        try #require(bitmap.bitsPerSample == 8 && bitmap.samplesPerPixel >= 3 && !bitmap.isPlanar)
+        data = try #require(bitmap.bitmapData)
+    }
+    private func sample(_ x: Int, _ y: Int, _ part: Int) -> Int { Int(data[y * bitmap.bytesPerRow + x * bitmap.samplesPerPixel + part]) }
+    /// 0 is black and 1 is white.
+    func brightness(_ x: Int, _ y: Int) -> Double { Double(sample(x, y, 0) + sample(x, y, 1) + sample(x, y, 2)) / 765 }
+    func ink(_ x: Int, _ y: Int) -> Bool { (0..<3).contains { abs(sample(x, y, $0) - sample(2, 2, $0)) > 6 } }
+    func drawn(column x: Int, rows: Range<Int>) -> Bool { rows.contains { ink(x, $0) } }
+    func drawn(row y: Int, columns: Range<Int>) -> Bool { columns.contains { ink($0, y) } }
+    /// The first and last drawn column and row of the whole picture.
+    var extent: Box {
+        Box(left: (0..<wide).first { drawn(column: $0, rows: 0..<high) } ?? -1, top: (0..<high).first { drawn(row: $0, columns: 0..<wide) } ?? -1,
+            right: (0..<wide).last { drawn(column: $0, rows: 0..<high) } ?? -1, bottom: (0..<high).last { drawn(row: $0, columns: 0..<wide) } ?? -1)
+    }
+    /// The first column of the title's own ink, after the 32-point mark that ends at 56.
+    var titleStart: Int? { (58..<min(wide, 400)).first { drawn(column: $0, rows: 24..<56) } }
+    /// The bare columns around `probe`, between the title row and the footer: the gap between two columns of the card.
+    func gap(around probe: Int) -> ClosedRange<Int>? {
+        let rows = 110..<(high - 70)
+        guard probe < wide, !drawn(column: probe, rows: rows) else { return nil }
+        var left = probe, right = probe
+        while left > 0, !drawn(column: left - 1, rows: rows) { left -= 1 }
+        while right < wide - 1, !drawn(column: right + 1, rows: rows) { right += 1 }
+        return left...right
+    }
+    /// The first row of each run of drawn rows in these columns, top to bottom.
+    func bandStarts(columns: Range<Int>) -> [Int] {
+        (0..<high).filter { drawn(row: $0, columns: columns) && ($0 == 0 || !drawn(row: $0 - 1, columns: columns)) }
+    }
+    /// The largest step in any channel between this picture and another of the same size, in 255ths.
+    func largestStep(to other: Drawn) throws -> Int {
+        try #require(wide == other.wide && high == other.high)
+        var largest = 0
+        for y in 0..<high { for x in 0..<wide { for part in 0..<3 { largest = max(largest, abs(sample(x, y, part) - other.sample(x, y, part))) } } }
+        return largest
+    }
+    /// The box around every pixel that differs from another picture's by more than one step, or nil when none does.
+    func difference(from other: Drawn) throws -> Box? {
+        try #require(wide == other.wide && high == other.high)
+        var left = wide, top = high, right = -1, bottom = -1
+        for y in 0..<high {
+            for x in 0..<wide where (0..<3).contains(where: { abs(sample(x, y, $0) - other.sample(x, y, $0)) > 1 }) {
+                left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+            }
+        }
+        return right < 0 ? nil : Box(left: left, top: top, right: right, bottom: bottom)
+    }
+}
+
+@Suite(.serialized) @MainActor struct WindowLayoutTests {
+    // MARK: The default capture
+
+    @Test func theDefaultCaptureIs1100By760AndEqualsOneAskedForAtThatSize() async throws {
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let state = try await replayed()
+        #expect(wide == CaptureSize(width: 1100, height: 760))
+        #expect(try PreviewOptions.parse(["--capture", "/o.png"]).captureSize == wide)
+        #expect(try PreviewOptions.parse(["--capture", "/o.png", "--capture-size", "1100x760"]).captureSize == wide)
+        let writes: [(name: String, source: [String], write: (PreviewOptions) throws -> Void)] = [
+            ("overview", replay(), { try NativeCapture.write($0, service: state) }),
+            ("fixture", ["--fixture", "active"], { try NativeCapture.write($0) }),
+        ]
+        for (name, source, write) in writes {
+            let plain = directory.appendingPathComponent(name + ".png"), asked = directory.appendingPathComponent(name + "-asked.png")
+            try write(PreviewOptions.parse(source + ["--capture", plain.path]))
+            try write(PreviewOptions.parse(source + ["--capture", asked.path, "--capture-size", "1100x760"]))
+            let untold = try Drawn(Data(contentsOf: plain)), told = try Drawn(Data(contentsOf: asked))
+            #expect(untold.wide == 1100 && untold.high == 760 && told.wide == 1100 && told.high == 760, Comment(rawValue: name))
+            #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
+        }
+        // The renderer itself: with no size it is the default, and naming the default changes nothing.
+        let content = CardContent.service(state).showing(.overview)
+        let plain = try Drawn(NativeCapture.png(content, appearance: .dark)), named = try Drawn(NativeCapture.png(content, appearance: .dark, size: wide))
+        let apart = try plain.largestStep(to: named)
+        #expect(plain.wide == 1100 && plain.high == 760 && apart <= 1)
+    }
+
+    @Test func inTheDefaultCaptureTheTitleTheFirstTileAndTheDeviceColumnStartWhereTheyDid() async throws {
+        // Each number below was measured on the launcher's capture of this same replay made before the split.
+        let content = CardContent.service(try await replayed()).showing(.overview)
+        let png = try NativeCapture.png(content, appearance: .dark)
+        Attachment.record(Attachment(png, named: "layout-default-dark.png"))
+        let picture = try Drawn(png)
+        // The title follows the mark: 24 of margin, the 32-point mark, 10 of spacing.
+        #expect(picture.titleStart == 66)
+        // The first tile of the first pool, eight points inside the pools column.
+        let tiles = try Capture(png).tiles(try #require(Palette.held.value(in: .dark))).sorted { ($0.top, $0.left) < ($1.top, $1.left) }
+        let first = try #require(tiles.first)
+        #expect(first.left == 496 && first.top == 171, Comment(rawValue: "\(first)"))
+        // The device column: the host card's hairline at the margin, the host card from row 119, the devices
+        // beneath it from row 325, and the bare gap before the pools column, which begins at 488.
+        #expect(picture.extent == Drawn.Box(left: 23, top: 24, right: 1076, bottom: 702), Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.gap(around: 475) == 465...486)
+        let column = picture.bandStarts(columns: 24..<464)
+        #expect(column.contains(119) && column.contains(325), Comment(rawValue: "\(column)"))
+        #expect(column.first { $0 > 119 } == 325, Comment(rawValue: "\(column)"))
+        // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
+        let layout = CardLayout(size: wide.size)
+        #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
+        for lines in 0...8 { #expect(layout.deviceRoom(hostLines: lines) == PhysicalDeviceRows.renderHeight(hostLines: lines)) }
+        // The devices are in that column and nowhere else: without them, nothing right of it or above them moves.
+        var bare = content
+        bare.devices = nil
+        let devices = try #require(try picture.difference(from: Drawn(NativeCapture.png(bare, appearance: .dark))))
+        #expect(devices.left >= 23 && devices.right <= 464 && devices.top == 325, Comment(rawValue: "\(devices)"))
+    }
+
+    // MARK: A capture of another size
+
+    @Test func aCaptureAskedFor760By900IsThatSizeWithNothingClippedAtItsRightEdge() async throws {
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let state = try await replayed()
+        let out = directory.appendingPathComponent("narrow.png")
+        let options = try PreviewOptions.parse(replay() + ["--capture", out.path, "--capture-size", "760x900", "--appearance", "dark"])
+        #expect(options.captureSize == narrow)
+        try NativeCapture.write(options, service: state)
+        let png = try Data(contentsOf: out)
+        Attachment.record(Attachment(png, named: "layout-760x900-dark.png"))
+        let picture = try Drawn(png)
+        #expect(picture.wide == 760 && picture.high == 900)
+        // Nothing is drawn into the right margin, which is where a clipped line would run, and the content reaches
+        // it: a card's hairline sits on the margin's first column, as it does at 1076 in the default capture.
+        let margin = 760 - Int(CardLayout.margin)
+        #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) })
+        #expect(picture.extent.left == 23 && picture.extent.right == margin, Comment(rawValue: "\(picture.extent)"))
+        // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it.
+        #expect(picture.titleStart == 66 && picture.extent.top == 24)
+        #expect(picture.extent.bottom < 900 - 12 && !(888..<900).contains { picture.drawn(row: $0, columns: 0..<760) }, Comment(rawValue: "\(picture.extent)"))
+        // The same content: every held tile of the default capture is in this one, each still wide enough to read.
+        let held = try #require(Palette.held.value(in: .dark))
+        let content = CardContent.service(state).showing(.overview)
+        let before = try Capture(NativeCapture.png(content, appearance: .dark)).tiles(held)
+        let tiles = try Capture(png).tiles(held)
+        #expect(tiles.count == before.count && !tiles.isEmpty, Comment(rawValue: "\(tiles.count) of \(before.count)"))
+        #expect(tiles.allSatisfy { $0.left >= 24 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
+        // Every other card the launcher can capture keeps to the same margin at that size.
+        let pairing = try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json")))
+        let workers = try ReadinessReplay.run(ReadinessReplay.load(fixture("readiness-replay.json")))
+        let freshness = try FreshnessReplay.run(fixture("freshness-stale.jsonl"))
+        var cards: [(String, CardContent)] = [
+            ("fixture", FixturePresentation(.active).content), ("pairing", .pairing(pairing)), ("workers", .workers(workers)),
+            ("partition", .partition(try PartitionReplay.run("plan"))), ("setup", .service(.setup(.missingFromApp))),
+            ("freshness", CardContent.freshnessReplay(freshness).showing(.overview)),
+        ]
+        for destination in [Destination.queues, .inspector] { cards.append((destination.rawValue, CardContent.service(state).showing(destination))) }
+        for (name, card) in cards {
+            for language in languages {
+                let other = try Drawn(NativeCapture.png(card, language: language, appearance: .dark, size: narrow))
+                #expect(other.wide == 760 && other.high == 900, Comment(rawValue: name))
+                #expect(!(margin + 1..<760).contains { other.drawn(column: $0, rows: 0..<900) }, Comment(rawValue: "\(name) \(language)"))
+            }
+        }
+        for language in languages {
+            let other = try Drawn(NativeCapture.png(content, language: language, appearance: .dark, size: narrow))
+            #expect(!(margin + 1..<760).contains { other.drawn(column: $0, rows: 0..<900) } && other.extent.top == 24, Comment(rawValue: language))
+        }
+    }
+
+    @Test func widthsUnderOneThousandAreCompactAndCompactPutsDevicesUnderThePools() async throws {
+        #expect(CardLayout.compactBelow == 1000)
+        for width: CGFloat in [1, 320, 760, 999, 999.5] { #expect(CardLayout.sizeClass(width: width) == .compact, Comment(rawValue: "\(width)")) }
+        for width: CGFloat in [1000, 1100, 1400, 8000] { #expect(CardLayout.sizeClass(width: width) == .wide, Comment(rawValue: "\(width)")) }
+        #expect(CardLayout(size: narrow.size).sizeClass == .compact && CardLayout(size: CGSize(width: 1400, height: 900)).sizeClass == .wide)
+        // The class follows the width alone: a short wide card is wide and a tall narrow one compact.
+        #expect(CardLayout(size: CGSize(width: 1100, height: 300)).sizeClass == .wide && CardLayout(size: CGSize(width: 760, height: 3000)).sizeClass == .compact)
+
+        let content = CardContent.service(try await replayed()).showing(.overview)
+        var bare = content
+        bare.devices = nil
+        let held = try #require(Palette.held.value(in: .dark))
+        // Tall enough for everything: the pools are drawn first and whole, and the devices are all beneath the last of them.
+        let tall = CaptureSize(width: 760, height: 1400)
+        let png = try NativeCapture.png(content, appearance: .dark, size: tall)
+        Attachment.record(Attachment(png, named: "layout-760x1400-dark.png"))
+        let with = try Drawn(png), without = try Drawn(NativeCapture.png(bare, appearance: .dark, size: tall))
+        let devices = try #require(try with.difference(from: without))
+        let lowestTile = try #require(try Capture(png).tiles(held).map(\.bottom).max())
+        #expect(devices.top > lowestTile, Comment(rawValue: "devices from \(devices.top), tiles to \(lowestTile)"))
+        // They take the card's whole width there: no second column, so no bare gap where the wide card has one.
+        #expect(devices.left <= 40 && devices.right > 600, Comment(rawValue: "\(devices)"))
+        #expect(with.gap(around: 24 + Int(CardLayout(size: tall.size).hostColumn) + 12) == nil)
+        #expect(try Capture(png).tiles(held).allSatisfy { $0.bottom < devices.top })
+        // The wide card at the same height keeps them beside the pools, in the host's column.
+        let roomy = CaptureSize(width: 1100, height: 1400)
+        let beside = try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: roomy))
+            .difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: roomy))))
+        #expect(beside.left >= 23 && beside.right <= 464 && beside.top == 325, Comment(rawValue: "\(beside)"))
+        // A panel that is beside the host card when wide is under it when compact: the host card spans the width.
+        let pairing = CardContent.pairing(try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json"))))
+        let panel = try Drawn(NativeCapture.png(pairing, appearance: .dark, size: narrow))
+        let pairingGap = try Drawn(NativeCapture.png(pairing, appearance: .dark)).gap(around: 475)
+        #expect(pairingGap?.contains(475) == true && pairingGap?.upperBound == 486, Comment(rawValue: "\(String(describing: pairingGap))"))
+        #expect(panel.gap(around: 24 + Int(CardLayout(size: narrow.size).hostColumn) + 12) == nil)
+        #expect((119..<160).contains { panel.ink(700, $0) })
+    }
+
+    @Test func aCompactOverviewGivesThePoolsTheWholeWidthAndPutsAnUnreadDeviceSectionUnderThem() throws {
+        // Built in memory, reading no file: one pool of twelve held places, and no device read.
+        let claims = (1...12).map {
+            ResourceRowsContent.Claim(id: "slot-\($0)", lease: "occupied", label: "job \($0)", liveness: "live", ageSeconds: 60, workload: nil,
+                                      reason: nil, exclusive: false, processID: nil, runnerPID: nil)
+        }
+        let pool = ResourceRowsContent.Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: "available",
+                                            capacity: 12, capacityOrigin: "configuration", held: 12, unknown: 0, free: 0, claims: claims,
+                                            slots: claims.map(\.id), members: [], waitsRecorded: true, waiting: 0)
+        let resources = ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: [pool])
+        var content = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                                     resources: ResourceReading(resources: resources, queues: .notObserved)))).showing(.overview)
+        let held = try #require(Palette.held.value(in: .dark))
+        /// How many tiles each line of the pool holds, top line first.
+        func lines(_ png: Data) throws -> [Int] {
+            Dictionary(grouping: try Capture(png).tiles(held), by: \.top).sorted { $0.key < $1.key }.map(\.value.count)
+        }
+        let standard = try NativeCapture.png(content, appearance: .dark), compact = try NativeCapture.png(content, appearance: .dark, size: narrow)
+        Attachment.record(Attachment(compact, named: "layout-760x900-twelve-dark.png"))
+        // Beside the host column a line holds six tiles. Compact, the pool has the card's whole width and a line holds seven.
+        let wideLines = try lines(standard), compactLines = try lines(compact)
+        #expect(wideLines == [6, 6] && compactLines == [7, 5], Comment(rawValue: "\(wideLines) \(compactLines)"))
+        let picture = try Drawn(compact), margin = 760 - Int(CardLayout.margin)
+        #expect(picture.wide == 760 && picture.high == 900 && picture.extent.top == 24 && picture.titleStart == 66)
+        #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) } && picture.extent.right == margin, Comment(rawValue: "\(picture.extent)"))
+        let tiles = try Capture(compact).tiles(held)
+        #expect(tiles.allSatisfy { $0.left >= 24 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
+        // The host card is above the pools, across the whole width: the first tile is lower than it is beside the host.
+        let firstWide = try #require(try Capture(standard).tiles(held).map(\.top).min()), firstCompact = try #require(tiles.map(\.top).min())
+        #expect(firstCompact > firstWide + 100, Comment(rawValue: "\(firstWide) \(firstCompact)"))
+        // `showing(.overview)` gives a card with no device read a device section that says so. It is drawn under
+        // the last line of tiles, and taking it away moves nothing above it.
+        #expect(content.devices != nil)
+        content.devices = nil
+        let without = try NativeCapture.png(content, appearance: .dark, size: narrow)
+        let devices = try #require(try picture.difference(from: Drawn(without)))
+        let lowest = try #require(tiles.map(\.bottom).max())
+        #expect(devices.top > lowest && devices.left <= 40, Comment(rawValue: "\(devices) under \(lowest)"))
+        #expect(try lines(without) == compactLines)
+        // Wide, the same section is beneath the host card, in its column.
+        let beside = try #require(try Drawn(standard).difference(from: Drawn(NativeCapture.png(content, appearance: .dark))))
+        #expect(beside.right < 464, Comment(rawValue: "\(beside)"))
+    }
+
+    @Test func aRenderShowsTheDeviceRowsItsHeightHasRoomFor() async throws {
+        let mixed = PhysicalDeviceContent(try DeviceReport.decode(try Data(contentsOf: fixture("devices-mixed.json"))), failure: nil, ageSeconds: nil)
+        #expect(mixed.devices.count == 5)
+        // Wide: every point of height beyond the default capture's is room for device rows, and a shorter card has less.
+        let taller = CardLayout(size: CGSize(width: 1100, height: 900)), shorter = CardLayout(size: CGSize(width: 1100, height: 700))
+        for lines in [0, 2, 6] {
+            #expect(taller.deviceRoom(hostLines: lines) == PhysicalDeviceRows.renderHeight(hostLines: lines) + 140)
+            #expect(shorter.deviceRoom(hostLines: lines) == PhysicalDeviceRows.renderHeight(hostLines: lines) - 60)
+        }
+        // Beneath a busy host card the default capture has room for one row; 340 points more is room for others.
+        #expect(PhysicalDeviceRows.fitted(mixed, height: CardLayout().deviceRoom(hostLines: 6)) == 1)
+        #expect(PhysicalDeviceRows.fitted(mixed, height: CardLayout(size: CGSize(width: 1100, height: 1100)).deviceRoom(hostLines: 6)) > 1)
+        // The host column keeps its share of the width, and has none where there is no width to share.
+        #expect(CardLayout(size: CGSize(width: 1400, height: 900)).hostColumn == 568 && CardLayout(size: CGSize(width: 1000, height: 760)).hostColumn == 397)
+        #expect(CardLayout(size: CGSize(width: 40, height: 40)).hostColumn == 0 && CardLayout(size: .zero).hostColumn == 0)
+        // Compact: the rooms tried are for every count of rows from all of them down to one, most first.
+        let rooms = CardLayout.deviceRooms(mixed, within: 900)
+        #expect(rooms.map { PhysicalDeviceRows.fitted(mixed, height: $0) } == [5, 4, 3, 2, 1], Comment(rawValue: "\(rooms)"))
+        #expect(rooms == rooms.sorted(by: >) && rooms.first == 900)
+        // A card too short for them all starts lower down the same list, and one with no height tries the one-row form.
+        #expect(CardLayout.deviceRooms(mixed, within: 120).map { PhysicalDeviceRows.fitted(mixed, height: $0) }.last == 1)
+        #expect(CardLayout.deviceRooms(mixed, within: 0) == [0] && CardLayout.deviceRooms(mixed, within: -50) == [0])
+        // No device read is one form with no row in it.
+        #expect(CardLayout.deviceRooms(.notObserved, within: 900) == [900])
+
+        // In the pictures: a taller wide capture draws further down the device column than the default does.
+        let content = CardContent.service(try await replayed()).showing(.overview)
+        var bare = content
+        bare.devices = nil
+        func devices(_ size: CaptureSize) throws -> Drawn.Box {
+            try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: size)).difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: size))))
+        }
+        let standard = try devices(wide), high = try devices(CaptureSize(width: 1100, height: 1100))
+        #expect(high.top == standard.top && high.bottom > standard.bottom + 50, Comment(rawValue: "\(standard) \(high)"))
+        // A compact capture too short for every row still draws the pools whole and the header where it is; the
+        // devices get what is left, and say how many rows they left out.
+        let short = try NativeCapture.png(content, appearance: .dark, size: narrow)
+        let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1400))
+        let held = try #require(Palette.held.value(in: .dark))
+        #expect(try Capture(short).tiles(held).count == Capture(all).tiles(held).count)
+        #expect(try Drawn(short).extent.top == 24 && Drawn(short).titleStart == 66)
+        let fewer = try devices(narrow), every = try devices(CaptureSize(width: 760, height: 1400))
+        #expect(fewer.top == every.top && fewer.bottom - fewer.top < every.bottom - every.top, Comment(rawValue: "\(fewer) \(every)"))
+        // Here not one row fits under the pools, so the section is one line, its title and its count, and what moves
+        // with it (that line, and the footer after it) ends above the bottom margin.
+        #expect(fewer.bottom < 900 - Int(CardLayout.margin) && fewer.bottom - fewer.top < 60, Comment(rawValue: "\(fewer)"))
+    }
+
+    // MARK: The option
+
+    @Test func aSizeThatIsNotAWidthAndAHeightIsAUsageError() throws {
+        #expect(CaptureSize("760x900") == narrow && CaptureSize("1100x760") == wide)
+        #expect(CaptureSize("1x1") == CaptureSize(width: 1, height: 1) && CaptureSize("8000x8000") == CaptureSize(width: 8000, height: 8000))
+        // A number is read as a number: zeros before it change nothing, and one too long to be a number is refused.
+        #expect(CaptureSize("0760x0900") == narrow && CaptureSize("000001x1") == CaptureSize(width: 1, height: 1))
+        #expect(CaptureSize("99999999999999999999999x900") == nil && CaptureSize("0000x900") == nil)
+        #expect(narrow.size == CGSize(width: 760, height: 900))
+        let refused = ["0x0", "0x900", "760x0", "760x", "760", "x900", "x", "", "axb", "760xabc", "abcx900", "760x900x2", "760X900", "760×900",
+                       " 760x900", "760x900 ", "760 x900", "-760x900", "760x-900", "+760x900", "760.5x900", "760x9e2", "8001x900", "760x8001",
+                       "76000x900", "７６０x900", "760x900px"]
+        for word in refused {
+            #expect(CaptureSize(word) == nil, Comment(rawValue: word))
+            #expect(throws: PreviewError.invalidCaptureSize, Comment(rawValue: word)) {
+                try PreviewOptions.parse(["--fixture", "idle", "--capture", "/o.png", "--capture-size", word])
+            }
+        }
+        // The option with nothing after it is the same error, wherever a capture is named.
+        #expect(throws: PreviewError.invalidCaptureSize) { try PreviewOptions.parse(["--capture", "/o.png", "--capture-size"]) }
+        #expect(throws: PreviewError.invalidCaptureSize) { try PreviewOptions.parse(["--capture-size"]) }
+        // A size is the size of a capture: with none to draw, nothing would read it.
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--capture-size", "760x900"]) }
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--fixture", "idle", "--capture-size", "760x900"]) }
+        // Named twice, the later one stands, as with every other option.
+        #expect(try PreviewOptions.parse(["--capture", "/o.png", "--capture-size", "1x1", "--capture-size", "760x900"]).captureSize == narrow)
+        // The answer says what the option takes. It is the launcher's own diagnostic: the catalog gains no key for it.
+        #expect(CaptureSize.usage == "--capture-size takes <width>x<height> in whole points, each from 1 to 8000")
+        for language in languages {
+            #expect(PreviewStrings.bundle(language).localizedString(forKey: CaptureSize.usage, value: "MISSING", table: nil) == "MISSING")
+        }
+    }
+
+    @Test func theSizeComposesWithTheAppearanceTheMotionStripAndEveryKindOfCapture() async throws {
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let state = try await replayed("pools-full.json")
+        func capture(_ name: String, _ options: [String]) throws -> Drawn {
+            let out = directory.appendingPathComponent(name)
+            try NativeCapture.write(PreviewOptions.parse(replay("pools-full.json") + ["--capture", out.path] + options), service: state)
+            return try Drawn(Data(contentsOf: out))
+        }
+        // Either appearance at the size asked for, in either order of the two options.
+        let dark = try capture("dark.png", ["--capture-size", "760x900", "--appearance", "dark"])
+        let light = try capture("light.png", ["--appearance", "light", "--capture-size", "760x900"])
+        for (picture, isDark) in [(dark, true), (light, false)] {
+            #expect(picture.wide == 760 && picture.high == 900)
+            let corners = [(2, 2), (757, 2), (2, 897), (757, 897)].map { picture.brightness($0.0, $0.1) }
+            #expect(corners.allSatisfy { isDark ? $0 < 0.5 : $0 > 0.5 }, Comment(rawValue: "\(corners)"))
+        }
+        // With no appearance it is the light one, as at the default size.
+        #expect(try capture("plain.png", ["--capture-size", "760x900"]).largestStep(to: light) <= 1)
+        // A strip is that many frames of the size asked for, under the band that labels them.
+        let band = Int(MotionStripMetrics.labelHeight)
+        let from = ["--motion-from", fixture("pools-partial.json").path]
+        let strip = try capture("strip.png", from + ["--motion-strip", "2", "--capture-size", "760x900"])
+        #expect(strip.wide == 2 * 760 && strip.high == 900 + band)
+        #expect(try capture("strip-default.png", from + ["--motion-strip", "2"]).wide == 2 * 1100)
+        // An export draws nothing, so a size beside it changes nothing.
+        let told = directory.appendingPathComponent("told.json"), untold = directory.appendingPathComponent("untold.json")
+        try NativeCapture.write(PreviewOptions.parse(replay() + ["--capture", told.path, "--capture-format", "inspector-json", "--capture-size", "760x900"]), service: state)
+        try NativeCapture.write(PreviewOptions.parse(replay() + ["--capture", untold.path, "--capture-format", "inspector-json"]), service: state)
+        #expect(try Data(contentsOf: told) == Data(contentsOf: untold))
+        // The size reaches every kind of capture the launcher writes, not only the service's.
+        let pairingFile = fixture("pairing-replay.json"), readinessFile = fixture("readiness-replay.json"), journal = fixture("freshness-stale.jsonl")
+        let pairing = try PairingReplay.run(PairingReplay.load(pairingFile))
+        let workers = try ReadinessReplay.run(ReadinessReplay.load(readinessFile))
+        let freshness = try FreshnessReplay.run(journal)
+        let partition = try PartitionReplay.run("plan")
+        let writes: [(name: String, source: [String], write: (PreviewOptions) throws -> Void)] = [
+            ("pairing", ["--pairing-replay", pairingFile.path], { try NativeCapture.write($0, pairing: pairing) }),
+            ("readiness", ["--readiness-replay", readinessFile.path], { try NativeCapture.write($0, workers: workers) }),
+            ("freshness", ["--freshness-replay", journal.path, "--destination", "queues"], { try NativeCapture.write($0, freshness: freshness) }),
+            ("partition", ["--partition-fixture", "plan"], { try NativeCapture.write($0, partition: partition) }),
+            ("fixture", ["--fixture", "idle"], { try NativeCapture.write($0) }),
+        ]
+        for (name, source, write) in writes {
+            let out = directory.appendingPathComponent(name + ".png")
+            try write(PreviewOptions.parse(source + ["--capture", out.path, "--capture-size", "1400x900"]))
+            let picture = try Drawn(Data(contentsOf: out))
+            #expect(picture.wide == 1400 && picture.high == 900, Comment(rawValue: name))
+            #expect(!(1377..<1400).contains { picture.drawn(column: $0, rows: 0..<900) }, Comment(rawValue: name))
+        }
+        // Wider than the default, the two columns keep their shares: the gap is where the host's 568 points end.
+        let roomy = try capture("roomy.png", ["--capture-size", "1400x900", "--appearance", "dark"])
+        #expect(roomy.gap(around: 604) == 593...614 && roomy.extent.right == 1376, Comment(rawValue: "\(String(describing: roomy.gap(around: 604))) \(roomy.extent)"))
+    }
+
+    // MARK: The window
+
+    @Test func theWindowKeepsTheDefaultCapturesFrameAndTheCardFillsWhateverFrameItIsGiven() throws {
+        // The scene pins the window to the frame the card used to carry itself.
+        #expect(WindowLayout.pinned == CaptureSize.standard && WindowLayout.pinned.size == CGSize(width: 1100, height: 760))
+        // The window's card scrolls, and is laid out for that frame.
+        let content = FixturePresentation(.active).content
+        #expect(StudioCard(content: content, scrolling: true).layout == CardLayout(size: WindowLayout.pinned.size, scrolling: true))
+        #expect(StudioCard(presentation: FixturePresentation(.active)).layout == CardLayout(size: CaptureSize.standard.size, scrolling: false))
+        #expect(CardLayout(scrolling: true) != CardLayout(scrolling: false))
+        func render(_ view: some View) throws -> Drawn {
+            let renderer = ImageRenderer(content: view.environment(\.colorScheme, .light))
+            renderer.scale = 1
+            var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+            try #require(NSAppearance(named: .aqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+            return try Drawn(try encoded.get())
+        }
+        let capture = try Drawn(NativeCapture.png(content, appearance: .light))
+        // Shown with no frame at all, the card is the default capture's size and its picture.
+        let unframed = try render(StudioCard(content: content))
+        let apart = try unframed.largestStep(to: capture)
+        #expect(unframed.wide == 1100 && unframed.high == 760 && apart <= 1)
+        // In the frame the scene gives it, it is that picture too: nothing in the window moved.
+        let pinned = try render(StudioCard(content: content).frame(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height))
+        #expect(try pinned.largestStep(to: capture) <= 1)
+        // In any other frame it fills that frame: its surface reaches all four corners and its footer the bottom.
+        for size in [CGSize(width: 760, height: 900), CGSize(width: 1400, height: 500)] {
+            let dark = ImageRenderer(content: StudioCard(content: content, layout: CardLayout(size: size)).frame(width: size.width, height: size.height)
+                .environment(\.colorScheme, .dark))
+            dark.scale = 1
+            var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+            try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(dark.nsImage) } }
+            let filled = try Drawn(try encoded.get())
+            #expect(filled.wide == Int(size.width) && filled.high == Int(size.height))
+            let corners = [(2, 2), (filled.wide - 3, 2), (2, filled.high - 3), (filled.wide - 3, filled.high - 3)].map { filled.brightness($0.0, $0.1) }
+            #expect(corners.allSatisfy { $0 < 0.2 }, Comment(rawValue: "\(size) \(corners)"))
+            #expect(filled.extent.right == filled.wide - Int(CardLayout.margin) && filled.titleStart == 66, Comment(rawValue: "\(size) \(filled.extent)"))
+        }
+    }
+}

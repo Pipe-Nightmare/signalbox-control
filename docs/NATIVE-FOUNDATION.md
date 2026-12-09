@@ -18,7 +18,8 @@ Create the output directory first. `active`, `idle` and `unreadable` are the onl
 no fixture argument opens the explicit unknown preview. The launcher takes the macOS UI
 gate before its lease and never installs a service. A capture streams native rendered
 pixels to an inherited output descriptor opened by the shell; the app needs no source or
-evidence-directory permission. Render output is fixed at 1100×760. Rendered fixtures are
+evidence-directory permission. Render output is 1100×760 unless `--capture-size` names
+another size (S-31). Rendered fixtures are
 labelled in the image, including the distinction from gate and landing evidence.
 
 `SignalboxControl.xcodeproj` defines the app, shared scheme with coverage and app-hosted
@@ -886,3 +887,36 @@ pool, allowance or other machine is ever in it. A holder nothing confirms still 
   earlier read kept it is 28 points past its room in German, French and Spanish (`ISSUES.md` B-09).
 Not done here: ghost tiles in place of the waiting count (S-32), the type scale (S-36), history figures (S-53), the menu-bar
 meter (S-54), the rolling numeral (S-58). A rendered capture shows what was drawn. It is not Greg's look at it.
+
+# The window's layout stops sharing the capture's fixed frame — S-31
+`StudioCard` no longer ends in a frame of its own. It takes a `CardLayout` (`Apps/Control/WindowLayout.swift`) and fills the
+frame it is given; whoever shows it supplies that frame. A capture's is `CaptureSize`: 1100×760, or what
+`--capture-size <width>x<height>` names. The window's is `WindowLayout.pinned`, applied at the scene in `ControlApp.swift`.
+- `CardLayout` holds the size the card is offered and the `scrolling` flag the leaf views already take, which is still what
+  tells a window from a render. Its size class comes from the width alone: under `CardLayout.compactBelow`, 1000 points, the
+  card is compact, and from there up it is wide.
+- Wide is the two columns there were. The host column is no longer a hard 440: it is `hostColumn`, the share of the width it
+  has in the default capture, where it is still 440, and 568 in a capture 1400 wide. The room a render has for device rows
+  beneath the host card is `deviceRoom(hostLines:)`: what was measured on the default capture, plus every point of height
+  beyond it.
+- Compact is one column: the host card, the pools, then the devices under the pools. A render draws every place, so the
+  pools take the height they need and the devices what is left: `ViewThatFits` picks, from `CardLayout.deviceRooms`, the form
+  with the most rows that fits, down to one row and the line that says how many were left out, and below that the section's
+  title and its count alone, so the footer stays in the picture: the replay at 760×900 has room for no row, and shows that
+  line. Every other panel goes under
+  the host card in place of beside it. A compact window scrolls each list, as a wide one does.
+- A card shown with no frame is the default capture's size, so `StudioCard(content:)` still renders 1100×760. What does not
+  fit a render now runs off the bottom of the card, where it used to be shared between top and bottom: the header stays in
+  the picture ([B-09](../ISSUES.md)).
+- `--capture-size` is a capture option, like `--appearance`: `PreviewOptions.captureSize` holds it and the one private
+  `picture(_:for:)` passes it on, so every `NativeCapture.write` variant follows it, and each frame of a `--motion-strip` is
+  that size. Two whole numbers of points, each from 1 to 8000, with a lowercase `x` between them. Anything else, or nothing,
+  is exit 2 with `--capture-size takes <width>x<height> in whole points, each from 1 to 8000` on standard error after the
+  usual line; that line is the launcher's own diagnostic and the catalog has no key for it. Without `--capture` it is refused.
+  Beside a JSON export it is accepted and changes nothing. No string was added.
+- The window is unchanged: the scene pins its content to 1100×760, the frame the card used to carry. That pin is
+  scaffolding and S-68 removes it. Nothing reads a size class for the window yet; its card is laid out for the pinned frame.
+- `QueuesView` still gives its resource-queue column a hard 430 points. That file is the observation lane's and is not in
+  this slice; at 760 wide the merge queues beside it have 258 points. S-65 puts the queues on the pools' screen.
+Not done here: one screen (S-65), the resizable window (S-68), compact mode (S-69). A rendered capture shows what was drawn.
+It is not Greg's look at it.

@@ -59,6 +59,8 @@ enum PreviewError: Error {
     case invalidAppearance
     /// `--motion-from` named a file that is not a supported pools report: the capture fails and writes nothing.
     case motionReadingUnreadable
+    /// `--capture-size` was not followed by a width and a height; the launcher answers with `CaptureSize.usage`.
+    case invalidCaptureSize
 }
 /// The appearance a capture is drawn in. The words are the ones the Worker launcher takes for the same option.
 enum CaptureAppearance: String, CaseIterable, Equatable {
@@ -164,6 +166,9 @@ struct PreviewOptions: Equatable {
     /// `--appearance light|dark`: the appearance a `--capture` picture is drawn in. Without it a capture is
     /// `CaptureAppearance.unspecified`. It is a capture option only: it does not choose the window's appearance.
     var appearance = CaptureAppearance.unspecified
+    /// `--capture-size <width>x<height>`: the size a `--capture` picture is drawn at, in points. Without it a capture
+    /// is `CaptureSize.standard`. It is a capture option only: it does not size the window.
+    var captureSize = CaptureSize.standard
     /// `--motion-from <absolute pools report>`: the reading before the one this capture reads. The two are
     /// compared, and the places that filled and drained are given to the picture and to `motion-json`.
     var motionFrom: URL? = nil
@@ -206,6 +211,7 @@ struct PreviewOptions: Equatable {
         var freshnessReplay: URL?
         var format = CaptureFormat.png
         var appearance: CaptureAppearance?
+        var captureSize: CaptureSize?
         var motionFrom: URL?
         var motionAt: Double?
         var motionElapsed: Double?
@@ -231,6 +237,7 @@ struct PreviewOptions: Equatable {
             let key = arguments[index]
             guard index + 1 < arguments.count else {
                 if key == "--appearance" { throw PreviewError.invalidAppearance }
+                if key == "--capture-size" { throw PreviewError.invalidCaptureSize }
                 throw key == "--pairing" || key == "--code" ? PreviewError.invalidPairingCommand : PreviewError.invalidArguments
             }
             let value = arguments[index + 1]
@@ -349,6 +356,9 @@ struct PreviewOptions: Equatable {
             case "--appearance":
                 guard let parsed = CaptureAppearance(rawValue: value) else { throw PreviewError.invalidAppearance }
                 appearance = parsed
+            case "--capture-size":
+                guard let parsed = CaptureSize(value) else { throw PreviewError.invalidCaptureSize }
+                captureSize = parsed
             case "--motion-from":
                 motionFrom = try absolute(value)
             case "--motion-at":
@@ -372,6 +382,8 @@ struct PreviewOptions: Equatable {
         }
         // An appearance is how a capture is drawn: with no capture it would be read by nothing.
         if appearance != nil && capture == nil { throw PreviewError.invalidArguments }
+        // A size is likewise the size of a capture: the window's is not this option's to choose.
+        if captureSize != nil && capture == nil { throw PreviewError.invalidArguments }
         // A motion is a change between two readings of an observed source or the service, drawn by a capture:
         // with no capture nothing would read it, and no other source has a reading of the pools to compare.
         let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON
@@ -472,6 +484,7 @@ struct PreviewOptions: Equatable {
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
                     freshnessReplay: freshnessReplay, destination: destination, appearance: appearance ?? .unspecified,
+                    captureSize: captureSize ?? .standard,
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.

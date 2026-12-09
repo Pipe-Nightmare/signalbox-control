@@ -4,14 +4,19 @@ import SwiftUI
 struct StudioCard: View {
     let content: CardContent
     var language = "en"
-    /// A window scrolls its inspector; a render has no scroll view and caps its rows.
-    var scrolling = false
+    /// The space the card is laid out for, and whether it scrolls: a window scrolls its inspector; a render
+    /// has no scroll view and caps its rows. Whoever shows the card gives it the frame (S-31).
+    var layout = CardLayout()
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
     init(content: CardContent, language: String = "en", scrolling: Bool = false) {
-        self.content = content; self.language = language; self.scrolling = scrolling
+        self.init(content: content, language: language, layout: CardLayout(scrolling: scrolling))
     }
+    init(content: CardContent, language: String = "en", layout: CardLayout) {
+        self.content = content; self.language = language; self.layout = layout
+    }
+    private var scrolling: Bool { layout.scrolling }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -34,66 +39,99 @@ struct StudioCard: View {
             if content.destination == .queues, let queues = content.queues {
                 QueuesView(content: queues, language: language, scrolling: scrolling)
             } else if content.destination == .overview, let resources = content.resources {
-                HStack(alignment: .top, spacing: 24) {
-                    // A physical device sits beneath the host that observed it, apart from the pools beside it.
-                    if let devices = content.devices {
-                        VStack(alignment: .leading, spacing: 12) {
-                            overview
-                            PhysicalDeviceRows(content: devices, language: language, scrolling: scrolling,
-                                               renderHeight: PhysicalDeviceRows.renderHeight(hostLines: hostLines))
-                        }.frame(width: 440, alignment: .top)
-                    } else {
-                        overview.frame(width: 440, alignment: .top)
-                    }
-                    ResourceRows(content: resources, language: language, scrolling: scrolling)
-                }
+                pools(resources)
             } else if let link = content.link {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    LinkPanel(content: link, language: language)
-                }
+                beside { LinkPanel(content: link, language: language) }
             } else if let pairing = content.pairing {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    PairingView(content: pairing, language: language)
-                }
+                beside { PairingView(content: pairing, language: language) }
             } else if let workers = content.workers {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    WorkersPanel(content: workers, language: language)
-                }
+                beside { WorkersPanel(content: workers, language: language) }
             } else if let transfer = content.transfer {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    TransferPanel(content: transfer, language: language)
-                }
+                beside { TransferPanel(content: transfer, language: language) }
             } else if let partition = content.partition {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    PartitionPanel(content: partition, language: language)
-                }
+                beside { PartitionPanel(content: partition, language: language) }
             } else if let gate = content.gate {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    GatePanel(content: gate, language: language)
-                }
+                beside { GatePanel(content: gate, language: language) }
             } else if let inspector = content.inspector {
-                HStack(alignment: .top, spacing: 24) {
-                    overview.frame(width: 440, alignment: .top)
-                    JobIdentityView(content: inspector, language: language, scrolling: scrolling)
-                }
+                beside { JobIdentityView(content: inspector, language: language, scrolling: scrolling) }
             } else {
                 overview
             }
             Text(text(content.footerKey)).font(.caption).foregroundStyle(Palette.secondaryText.color)
             Spacer()
         }
-        .padding(24)
-        .frame(width: 1100, height: 760)
+        .padding(CardLayout.margin)
+        // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
+        // fit a render runs off the bottom: the header and the title above it stay in the picture.
+        .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
+               minHeight: 0, idealHeight: CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
         // The surface and the text written on it come from one palette, whichever panel the card shows.
         .foregroundStyle(Palette.text.color)
         .background(Palette.surface.color)
         .accessibilityLabel(text(content.accessibilityKey))
+    }
+    /// The host card with one panel: beside it where the card is wide, and under it where it is compact.
+    @ViewBuilder private func beside<Panel: View>(@ViewBuilder _ panel: () -> Panel) -> some View {
+        if layout.sizeClass == .compact {
+            VStack(alignment: .leading, spacing: 12) { overview; panel() }
+        } else {
+            HStack(alignment: .top, spacing: CardLayout.gap) {
+                overview.frame(width: layout.hostColumn, alignment: .top)
+                panel()
+            }
+        }
+    }
+    /// The overview: the pools, and the physical devices of the host that observed them. Wide, a device sits
+    /// beneath its host, apart from the pools beside it. Compact, the devices go under the pools, so that neither
+    /// column is squeezed.
+    @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
+        if layout.sizeClass == .compact {
+            VStack(alignment: .leading, spacing: 12) {
+                overview
+                if scrolling {
+                    ResourceRows(content: resources, language: language, scrolling: true)
+                    if let devices = content.devices { PhysicalDeviceRows(content: devices, language: language, scrolling: true) }
+                } else {
+                    // A render draws every place, so the pools take the height they need and the devices the rest:
+                    // as many rows as fit it, and the line that says how many were left out. Where not even one row
+                    // fits, the section is its title and how many devices there are, and the footer stays in the picture.
+                    ResourceRows(content: resources, language: language).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                    if let devices = content.devices {
+                        ViewThatFits(in: .vertical) {
+                            ForEach(CardLayout.deviceRooms(devices, within: layout.size.height, language: language), id: \.self) { room in
+                                PhysicalDeviceRows(content: devices, language: language, renderHeight: room)
+                            }
+                            deviceCount(devices)
+                        }
+                    }
+                }
+            }
+        } else {
+            HStack(alignment: .top, spacing: CardLayout.gap) {
+                if let devices = content.devices {
+                    VStack(alignment: .leading, spacing: 12) {
+                        overview
+                        PhysicalDeviceRows(content: devices, language: language, scrolling: scrolling,
+                                           renderHeight: layout.deviceRoom(hostLines: hostLines))
+                    }.frame(width: layout.hostColumn, alignment: .top)
+                } else {
+                    overview.frame(width: layout.hostColumn, alignment: .top)
+                }
+                ResourceRows(content: resources, language: language, scrolling: scrolling)
+            }
+        }
+    }
+    /// The device section at its smallest: its title and how many devices it holds, in the words its own first line uses.
+    private func deviceCount(_ devices: PhysicalDeviceContent) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Label(text("devices.title"), systemImage: "ipad.and.iphone").font(.headline)
+            Spacer()
+            if !devices.devices.isEmpty {
+                Text(ResourceText.count("devices.count", devices.devices.count, language: language)).font(.caption2).monospacedDigit()
+                    .foregroundStyle(Palette.secondaryText.color)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
     /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
     private var hostLines: Int {
@@ -295,16 +333,23 @@ private extension CaptureAppearance {
     ///
     /// A capture is one still: `point` and `changes` say which still of a motion it is (S-29). Left out, it is the
     /// final frame, which is what a view that reads neither draws in any case.
+    ///
+    /// A capture supplies the card's frame (S-31): `size`, which is 1100×760 unless one is named.
     static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                    point: MotionPoint = .rest, changes: PoolMotion.Changes = .none) throws -> Data {
-        try render(StudioCard(content: content, language: language).environment(\.motionPoint, point).environment(\.poolChanges, changes),
+                    point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard) throws -> Data {
+        try render(card(content, language: language, size: size).environment(\.motionPoint, point).environment(\.poolChanges, changes),
                    appearance: appearance)
+    }
+    /// The card as a capture draws it: laid out for the capture's size, never scrolling, in a frame of exactly that size.
+    private static func card(_ content: CardContent, language: String, size: CaptureSize) -> some View {
+        StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
+            .frame(width: size.size.width, height: size.size.height)
     }
     /// The card drawn once at each of `points`, side by side in that order, each frame labelled with its point
     /// in a band above it. Every frame is the whole card: the strip is as many cards wide as it has points.
     static func strip(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                      points: [MotionPoint], changes: PoolMotion.Changes = .none) throws -> Data {
-        try render(MotionStrip(points: points, changes: changes) { StudioCard(content: content, language: language) }, appearance: appearance)
+                      points: [MotionPoint], changes: PoolMotion.Changes = .none, size: CaptureSize = .standard) throws -> Data {
+        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size) }, appearance: appearance)
     }
     private static func render(_ view: some View, appearance: CaptureAppearance) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, appearance.colorScheme))
@@ -313,13 +358,14 @@ private extension CaptureAppearance {
         appearance.drawing.performAsCurrentDrawingAppearance { encoded = Result { try encode(renderer.nsImage) } }
         return try encoded.get()
     }
-    /// The picture every `write` below makes: no capture leaves the appearance it was asked for out, nor the
-    /// point of a motion it was asked for. With `--motion-strip` it is that many frames, the last at the point.
+    /// The picture every `write` below makes: no capture leaves the appearance or the size it was asked for out, nor
+    /// the point of a motion it was asked for. With `--motion-strip` it is that many frames, the last at the point.
     private static func picture(_ content: CardContent, for options: PreviewOptions, changes: PoolMotion.Changes = .none) throws -> Data {
         guard let frames = options.motionStrip else {
-            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes)
+            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize)
         }
-        return try strip(content, appearance: options.appearance, points: PoolMotion.points(to: options.motionPoint, frames: frames), changes: changes)
+        return try strip(content, appearance: options.appearance, points: PoolMotion.points(to: options.motionPoint, frames: frames),
+                         changes: changes, size: options.captureSize)
     }
     static func encode(_ image: NSImage?) throws -> Data {
         guard let image,
