@@ -28,6 +28,7 @@ import SwiftUI
         if let action = options.linkIdentity { Self.linkIdentity(action, options: options) }
         if options.linkReplay { Self.linkReplay(options) }
         if let file = options.linkState, !options.linkLive { Self.linkState(file, options: options) }
+        if let replay = options.historyReplay, let file = options.historyFile { Self.historyReplay(replay, file: file, options: options) }
         pairing = Self.replay(options)
         workers = Self.readiness(options)
         transfer = Self.productTransfer(options)
@@ -142,10 +143,25 @@ import SwiftUI
         do { try NativeCapture.write(options, link: export.presented(at: Date()), studio: studio); exit(0) }
         catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
     }
+    /// `--history-replay <file> --history-file <abs> --capture-format history-json --capture <out>`: the replay's
+    /// service starts from the day that file keeps and leaves its own day in it (S-74), then the export is written.
+    /// Without `--history-file` the replay is written by `NativeCapture` as it was before.
+    private static func historyReplay(_ replay: URL, file: URL, options: PreviewOptions) -> Never {
+        guard let destination = options.capture else { exit(2) }
+        do {
+            let data = try HoldHistoryReplay.run(replay, store: FileHoldHistoryStore(file: file)).json()
+            // As `NativeCapture` writes one: standard output, the launcher's inherited descriptor, or a file replaced whole.
+            if destination.path == "/dev/stdout" { try FileHandle.standardOutput.write(contentsOf: data) }
+            else if destination.path == "/dev/fd/3" { try FileHandle(fileDescriptor: 3).write(contentsOf: data) }
+            else { try data.write(to: destination, options: .atomic) }
+            exit(0)
+        } catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+    }
     /// `--link live` runs the Worker link in this app's own service host until the app quits: the
     /// real listener with this Mac's identity, on `--link-port` (4433 when not given), where another
     /// Mac on the same network can dial it; the records file at `--pairing-store`, or
-    /// `LiveLink.records`; and the link state written to `--link-state` at every reading. The
+    /// `LiveLink.records`; the slot history kept in `--history-file`, or `LiveLink.history` (S-74);
+    /// and the link state written to `--link-state` at every reading. The
     /// identity's key is used in place, so a Keychain window is refused rather than shown: a withheld
     /// key is a setup state on the card, never a prompt. `--link-standin loopback` adds this Mac's own
     /// stand-in Worker, which prints what a Worker's screen would show and then waits to be approved.
@@ -155,7 +171,9 @@ import SwiftUI
         try? FileManager.default.createDirectory(at: records.deletingLastPathComponent(), withIntermediateDirectories: true)
         let live = LiveLink(manager: .system(), credentials: SystemLinkKeychain(), store: FilePairingStore(url: records),
                             port: options.linkPort ?? LiveLink.defaultPort)
-        let host = (options.observe ?? ObserveOptions()).isolatedService(link: live, linkFile: options.linkState.map { LinkStateFile(url: $0) })
+        // The slot history is kept beside the identity record, or in `--history-file` (S-74).
+        let host = (options.observe ?? ObserveOptions()).isolatedService(link: live, linkFile: options.linkState.map { LinkStateFile(url: $0) },
+                                                                         history: FileHoldHistoryStore(file: options.historyFile ?? LiveLink.history))
         let standIn = options.linkStandIn
         Task.detached {
             // The port is opened, or refused, before the first reading is written, so the file never says "starting" for long.
@@ -230,7 +248,9 @@ import SwiftUI
     /// through the same connection.
     private static func connection(for options: PreviewOptions) -> ServiceConnection? {
         if options.linkLive { return liveLink(options) }
-        if let observe = options.observe { return ServiceConnection(endpoint: observe.isolatedService()) }
+        if let observe = options.observe {
+            return ServiceConnection(endpoint: observe.isolatedService(history: options.historyFile.map { FileHoldHistoryStore(file: $0) }))
+        }
         guard options.service else { return nil }
         let requirement = PeerRequirement.string(identifier: ServiceMain.machServiceName, team: nil)
         return ServiceConnection(endpoint: XPCEndpoint(serviceRequirement: requirement),

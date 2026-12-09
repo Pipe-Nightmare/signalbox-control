@@ -13,7 +13,8 @@ private let second: UInt64 = 1_000_000_000
 private let t0: UInt64 = 5_000 * second
 private final class StepClock: MonotonicClock, @unchecked Sendable {
     private let lock = NSLock()
-    private var now = t0
+    private var now: UInt64
+    init(_ start: UInt64 = t0) { now = start }
     func nowNanoseconds() -> UInt64 { lock.withLock { now } }
     func advance(seconds: UInt64) { lock.withLock { now += seconds * second } }
 }
@@ -36,6 +37,14 @@ private final class ScriptedPools: ResourceObserving, @unchecked Sendable {
     private var readings: [ResourceReading]
     init(_ readings: [ResourceReading]) { self.readings = readings }
     func observe() async -> ResourceReading { lock.withLock { readings.count > 1 ? readings.removeFirst() : readings[0] } }
+}
+/// The wall clock, moved by the test alongside the monotonic one (S-74).
+private final class WallClock: PresentationClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var instant: Date
+    init(_ seconds: TimeInterval = 1_800_000_000) { instant = Date(timeIntervalSince1970: seconds) }
+    func now() -> Date { lock.withLock { instant } }
+    func advance(seconds: TimeInterval) { lock.withLock { instant += seconds } }
 }
 private struct IdleStudio: StudioObserving { func observe() async -> StudioState { .notObserved } }
 private struct Accepting: PeerValidating { func validate(_ peer: PeerCredentials) -> PeerDecision { .accepted } }
@@ -156,6 +165,35 @@ private func eventually(_ condition: () async -> Bool) async -> Bool {
         try? await Task.sleep(for: .milliseconds(25))
     }
     return false
+}
+/// One service life on `store`: it reads each of `readings` in turn, `every` seconds apart on both clocks, and gives
+/// the day as it stands after the last, with the host it ran on.
+private func life(_ store: any HoldHistoryStore, _ readings: [ResourceReading], monotonic: StepClock, wall: WallClock,
+                  every: UInt64 = 5) async throws -> (export: HoldHistory.Export, host: ControlServiceHost) {
+    let turn = Turnstile()
+    let host = ControlServiceHost(observer: IdleStudio(), pause: { await turn.wait() }, resources: ScriptedPools(readings),
+                                  monotonic: monotonic, history: store, wallClock: wall)
+    let attached = try await host.attach()
+    for step in readings.indices.dropFirst() {
+        let before = try await host.snapshot(attached.client).cursor ?? 0
+        monotonic.advance(seconds: every); wall.advance(seconds: TimeInterval(every)); await turn.release()
+        let read = await eventually { ((try? await host.snapshot(attached.client).cursor) ?? 0) >= before + 2 }
+        #expect(read, Comment(rawValue: "read \(step)"))
+    }
+    let snapshot = try await host.snapshot(attached.client)
+    let export = try #require(snapshot.history)
+    await host.stopObserving(); await turn.finish()
+    return (export, host)
+}
+private func decoded(_ data: Data?) throws -> HoldHistoryFile { try JSONDecoder().decode(HoldHistoryFile.self, from: try #require(data)) }
+/// `FixtureClock`'s instant, in the history file's wall-clock milliseconds.
+private let fixtureWall: Int64 = 1_800_000_000_000
+private let hourMs: Int64 = 3_600_000
+private func stored(_ holder: String, from: Int64, to: Int64, before now: Int64 = fixtureWall) -> HoldHistoryFile.Interval {
+    HoldHistoryFile.Interval(state: .held, holder: holder, processID: 1, start: now - from, end: now - to)
+}
+private func storedPlace(_ ordinal: Int, horizon: Int64? = nil, _ intervals: [HoldHistoryFile.Interval]) -> HoldHistoryFile.Place {
+    HoldHistoryFile.Place(pool: "numbered", poolClass: "numbered", ordinal: ordinal, slot: "slot-\(ordinal)", horizon: horizon, intervals: intervals)
 }
 
 @Suite(.serialized) @MainActor struct HoldHistoryTests {
@@ -540,5 +578,261 @@ private func eventually(_ condition: () async -> Bool) async -> Bool {
         #expect(try Data(contentsOf: live) == snapshot.history?.json())
         snapshot.history = nil
         #expect(throws: PreviewError.self) { try NativeCapture.write(observed, service: .connected(snapshot)) }
+    }
+
+    // MARK: Kept across a restart (S-74)
+
+    @Test func aSecondServiceOnTheFirstsStoreListsItsIntervalsUnchangedAndTheGapBetweenAsUnknown() async throws {
+        let store = MemoryHoldHistoryStore(), clock = StepClock(), wall = WallClock()
+        let first = try await life(store, [reading(try good([a, nil])), reading(try good([a, nil])), reading(try good([a, b]))],
+                                   monotonic: clock, wall: wall)
+        #expect(first.host.historyRestore == .absent)
+        let written = await first.host.historyFileWritten
+        #expect(written == true)
+        #expect(spans(first.export) == ["unknown -86400.0…-10.0", "held verify app#101 -10.0…0.0"])
+        #expect(spans(first.export, "numbered", 2) == ["unknown -86400.0…-10.0", "idle -10.0…-5.0", "unknown -5.0…0.0", "held coverage sweep#202 0.0…0.0"])
+        // The store holds the day on the wall clock, written after the last reading.
+        let kept = try decoded(store.data)
+        #expect(kept.version == 1 && kept.writtenAt == fixtureWall + 10_000)
+        #expect(kept.places.first?.intervals.map(\.start) == [fixtureWall] && kept.places.first?.intervals.map(\.end) == [fixtureWall + 10_000])
+
+        // A minute later a new life on the same store: the first one's intervals as they were, the minute it was not
+        // running unknown, even though the same holder shows on both sides of it.
+        clock.advance(seconds: 60); wall.advance(seconds: 60)
+        let second = try await life(store, [reading(try good([a, nil]))], monotonic: clock, wall: wall)
+        #expect(second.host.historyRestore == .restored)
+        #expect(second.export.places.map(\.slot) == first.export.places.map(\.slot))
+        #expect(spans(second.export) == ["unknown -86400.0…-70.0", "held verify app#101 -70.0…-60.0", "unknown -60.0…0.0", "held verify app#101 0.0…0.0"])
+        #expect(spans(second.export, "numbered", 2) == ["unknown -86400.0…-70.0", "idle -70.0…-65.0", "unknown -65.0…-60.0",
+                                                        "held coverage sweep#202 -60.0…-60.0", "unknown -60.0…0.0", "idle 0.0…0.0"])
+        #expect(try decoded(store.data).places.first?.intervals.count == 2)
+    }
+
+    @Test func aServiceWhoseMonotonicClockStartedAgainAfterARebootPlacesTheKeptDayByTheWallClock() async throws {
+        let store = MemoryHoldHistoryStore(), clock = StepClock(), wall = WallClock()
+        _ = try await life(store, [reading(try good([a])), reading(try good([a]))], monotonic: clock, wall: wall)
+        // The Mac restarted: its monotonic clock began again at zero half a minute ago, and the wall clock moved on an hour.
+        let rebooted = StepClock(30 * second)
+        wall.advance(seconds: 3600)
+        let after = try await life(store, [reading(try good([b]))], monotonic: rebooted, wall: wall)
+        #expect(after.host.historyRestore == .restored && after.export.clockNanoseconds == 30 * second)
+        #expect(spans(after.export) == ["unknown -86400.0…-3605.0", "held verify app#101 -3605.0…-3600.0", "unknown -3600.0…0.0",
+                                        "held coverage sweep#202 0.0…0.0"])
+        // Written back on the wall clock again, whatever the monotonic clock says.
+        #expect(try decoded(store.data).places.first?.intervals.map(\.start) == [fixtureWall, fixtureWall + 3_605_000])
+    }
+
+    @Test func aKeptDayOlderThanADayAddsNothingOneStraddlingTheWindowKeepsItsPartAndTheCapHolds() async throws {
+        let hour = hourMs
+        let file = HoldHistoryFile(writtenAt: fixtureWall - 60_000, places: [
+            storedPlace(1, horizon: fixtureWall - 27 * hour, [stored("old", from: 26 * hour, to: 25 * hour),
+                                                               stored("straddling", from: 25 * hour, to: 23 * hour),
+                                                               stored("recent", from: 2 * hour, to: 60_000)]),
+            storedPlace(2, [stored("one", from: 5 * hour, to: 4 * hour), stored("two", from: 3 * hour, to: 2 * hour),
+                            stored("three", from: hour, to: hour / 2)]),
+        ])
+        let timeline = HoldHistoryTimeline(wall: fixtureWall, monotonic: t0)
+        let (history, outcome) = HoldHistory.restoring(from: MemoryHoldHistoryStore(try file.json()), timeline: timeline, at: t0, cap: 2)
+        #expect(outcome == .restored)
+        let export = history.export(monotonic: t0)
+        #expect(export.clockNanoseconds == t0)
+        // Older than a day: gone, horizon and all. Straddling the window's start: cut at it.
+        #expect(spans(export) == ["held straddling#1 -86400.0…-82800.0", "unknown -82800.0…-7200.0", "held recent#1 -7200.0…-60.0", "unknown -60.0…0.0"])
+        #expect(export.places.first?.from == -86400)
+        // Three intervals for a cap of two: the oldest goes and the place's window starts where it ended.
+        #expect(spans(export, "numbered", 2) == ["unknown -14400.0…-10800.0", "held two#1 -10800.0…-7200.0", "unknown -7200.0…-3600.0",
+                                                 "held three#1 -3600.0…-1800.0", "unknown -1800.0…0.0"])
+        #expect(export.places.last?.from == -14400)
+
+        // A whole stored day older than a day: the service has only what it reads itself.
+        let stale = HoldHistoryFile(writtenAt: fixtureWall - 25 * hour, places: [storedPlace(1, [stored("old", from: 26 * hour, to: 25 * hour)])])
+        let store = MemoryHoldHistoryStore(try stale.json())
+        let late = try await life(store, [reading(try good([b]))], monotonic: StepClock(), wall: WallClock())
+        #expect(late.host.historyRestore == .restored)
+        #expect(spans(late.export) == ["unknown -86400.0…0.0", "held coverage sweep#202 0.0…0.0"])
+        #expect(try decoded(store.data).places.first?.intervals.map(\.holder) == ["coverage sweep"])
+    }
+
+    @Test func aKeptDayThatCannotBeReadOrTrustedIsAnUnknownEarlierDayAndTheServiceStillReads() async throws {
+        let valid = HoldHistoryFile(writtenAt: fixtureWall - hourMs / 2, places: [storedPlace(1, [stored("verify app", from: hourMs, to: hourMs / 2)])])
+        let bytes = try valid.json()
+        // The valid one is restored, for contrast.
+        let restored = HoldHistory.restoring(from: MemoryHoldHistoryStore(bytes), timeline: HoldHistoryTimeline(wall: fixtureWall, monotonic: t0), at: t0)
+        #expect(restored.outcome == .restored && restored.history.places.count == 1)
+        var other = valid; other.version = 2
+        var later = valid; later.writtenAt = fixtureWall + hourMs
+        var disordered = valid; disordered.places[0].intervals[0].end = fixtureWall
+        var doubled = valid; doubled.places.append(valid.places[0])
+        var shared = valid; shared.places[0].poolClass = "shared"
+        let unreadable = MemoryHoldHistoryStore(bytes); unreadable.readsFail = true
+        let cases: [(String, MemoryHoldHistoryStore)] = [
+            ("garbage", MemoryHoldHistoryStore(Data("not a history".utf8))),
+            ("another version", MemoryHoldHistoryStore(try other.json())),
+            ("truncated", MemoryHoldHistoryStore(bytes.prefix(bytes.count / 2))),
+            ("unreadable store", unreadable),
+            ("dated after now", MemoryHoldHistoryStore(try later.json())),
+            ("an interval after the last written time", MemoryHoldHistoryStore(try disordered.json())),
+            ("one place twice", MemoryHoldHistoryStore(try doubled.json())),
+            ("a place no history keeps", MemoryHoldHistoryStore(try shared.json())),
+        ]
+        for (name, store) in cases {
+            let note = Comment(rawValue: name)
+            let run = try await life(store, [reading(try good([b, nil]))], monotonic: StepClock(), wall: WallClock())
+            #expect(run.host.historyRestore == .unreadable, note)
+            // Unknown, never idle, and the service read as usual.
+            #expect(spans(run.export) == ["unknown -86400.0…0.0", "held coverage sweep#202 0.0…0.0"], note)
+            #expect(spans(run.export, "numbered", 2) == ["unknown -86400.0…0.0", "idle 0.0…0.0"], note)
+            // Its first write replaced the file.
+            store.readsFail = false
+            let replaced = try decoded(store.data)
+            #expect(replaced.writtenAt == fixtureWall && replaced.places.first?.intervals.map(\.holder) == ["coverage sweep"], note)
+        }
+    }
+
+    @Test func aRefusedWriteKeepsTheHistoryAndTheNextSavesItAndTheFileStoreRefusesALink() async throws {
+        let store = MemoryHoldHistoryStore(); store.writesFail = true
+        let clock = StepClock(), wall = WallClock(), turn = Turnstile()
+        let host = ControlServiceHost(observer: IdleStudio(), pause: { await turn.wait() },
+                                      resources: ScriptedPools([reading(try good([a])), reading(try good([b]))]),
+                                      monotonic: clock, history: store, wallClock: wall)
+        let attached = try await host.attach()
+        let refused = await host.historyFileWritten
+        #expect(refused == false && store.data == nil)
+        #expect(attached.snapshot.history.map { spans($0) } == ["unknown -86400.0…0.0", "held verify app#101 0.0…0.0"])
+        store.writesFail = false
+        let before = attached.snapshot.cursor ?? 0
+        clock.advance(seconds: 5); wall.advance(seconds: 5); await turn.release()
+        let read = await eventually { ((try? await host.snapshot(attached.client).cursor) ?? 0) >= before + 2 }
+        #expect(read)
+        let taken = await host.historyFileWritten
+        #expect(taken == true)
+        #expect(try decoded(store.data).places.first?.intervals.map(\.holder) == ["verify app", "coverage sweep"])
+        await host.stopObserving(); await turn.finish()
+
+        // The file store, in a temporary folder: absent is no document; a write is the user's own, private, whole.
+        let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appendingPathComponent("kept/hold-history.json")
+        let files = FileHoldHistoryStore(file: file)
+        #expect(try files.load() == nil)
+        try files.save(Data("one".utf8))
+        try files.save(Data("two".utf8))
+        #expect(try files.load() == Data("two".utf8))
+        #expect(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int == 0o600)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: file.deletingLastPathComponent().path) == ["hold-history.json"])
+        try files.save(Data())
+        #expect(try files.load() == Data())
+
+        // A link in its place is refused for reading and for writing, and neither it nor what it names changes.
+        let target = root.appendingPathComponent("elsewhere.json")
+        try Data("theirs".utf8).write(to: target)
+        let linked = root.appendingPathComponent("linked.json")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: target)
+        let viaLink = FileHoldHistoryStore(file: linked)
+        #expect(throws: FileHoldHistoryStore.Refusal.notOwnRegularFile) { try viaLink.load() }
+        #expect(throws: FileHoldHistoryStore.Refusal.notOwnRegularFile) { try viaLink.save(Data("mine".utf8)) }
+        #expect(try Data(contentsOf: target) == Data("theirs".utf8))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: linked.path) == target.path)
+        // So is a second name for a file, a directory, and a file far larger than any day this service writes.
+        let second = root.appendingPathComponent("second.json")
+        try FileManager.default.linkItem(at: target, to: second)
+        #expect(throws: FileHoldHistoryStore.Refusal.notOwnRegularFile) { try FileHoldHistoryStore(file: second).load() }
+        #expect(throws: FileHoldHistoryStore.Refusal.notOwnRegularFile) { try FileHoldHistoryStore(file: second).save(Data()) }
+        let folder = root.appendingPathComponent("folder.json")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #expect(throws: FileHoldHistoryStore.Refusal.notOwnRegularFile) { try FileHoldHistoryStore(file: folder).load() }
+        #expect(throws: FileHoldHistoryStore.Refusal.notOwnRegularFile) { try FileHoldHistoryStore(file: folder).save(Data()) }
+        let large = root.appendingPathComponent("large.json")
+        try Data(count: FileHoldHistoryStore.maximumBytes + 1).write(to: large)
+        #expect(throws: FileHoldHistoryStore.Refusal.tooLarge) { try FileHoldHistoryStore(file: large).load() }
+        // A folder it cannot create is a refused write.
+        #expect(throws: (any Error).self) { try FileHoldHistoryStore(file: target.appendingPathComponent("under-a-file.json")).save(Data()) }
+
+        // A service on the linked file: an unknown earlier day, a refused write, and the day kept in memory.
+        let onLink = try await life(viaLink, [reading(try good([a]))], monotonic: StepClock(), wall: WallClock())
+        let linkWritten = await onLink.host.historyFileWritten
+        #expect(onLink.host.historyRestore == .unreadable && linkWritten == false)
+        #expect(spans(onLink.export) == ["unknown -86400.0…0.0", "held verify app#101 0.0…0.0"])
+        #expect(try Data(contentsOf: target) == Data("theirs".utf8))
+    }
+
+    @Test func theDayReplayKeptInAStoreResumesAfterAnUnknownHourAndOneReplayTwiceWritesTheSameBytes() throws {
+        let day = fixtureURL("history-day.jsonl"), resume = fixtureURL("history-resume.jsonl")
+        // With a store the day's export is S-51's, byte for byte, and running it again writes the same document.
+        let store = MemoryHoldHistoryStore()
+        #expect(try HoldHistoryReplay.run(day, store: store).json() == HoldHistoryReplay.run(day).json())
+        let first = try #require(store.data)
+        _ = try HoldHistoryReplay.run(day, store: store)
+        #expect(store.data == first)
+        #expect(try decoded(first).writtenAt == fixtureWall + 86_400_000)
+        // And in a file, in a temporary folder.
+        let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let file = FileHoldHistoryStore(file: root.appendingPathComponent("hold-history.json"))
+        _ = try HoldHistoryReplay.run(day, store: file)
+        let once = try file.load()
+        _ = try HoldHistoryReplay.run(day, store: file)
+        #expect(try file.load() == once && once == first)
+
+        // An hour after the day ended, after a reboot: the first run's intervals, the hour unknown, then the resumed ones.
+        let resumed = try HoldHistoryReplay.run(resume, store: store)
+        #expect(resumed.clockNanoseconds == 7200 * second && resumed.places.map { "\($0.pool)#\($0.place)" } == ["numbered#1", "numbered#2", "numbered#3", "gate#1"])
+        #expect(spans(resumed, "numbered", 1) == ["held verify app#4101 -86400.0…-61215.0", "unknown -61215.0…-57600.0", "idle -57600.0…-46815.0",
+                                                  "unknown -46815.0…-39600.0", "held verify app#4104 -39600.0…-10800.0", "unknown -10800.0…-7200.0",
+                                                  "held verify app#4104 -7200.0…-15.0", "unknown -15.0…0.0"])
+        #expect(spans(resumed, "numbered", 2).suffix(6) == ["idle -39600.0…-10800.0", "unknown -10800.0…-7200.0", "held lint#4205 -7200.0…-3615.0",
+                                                            "unknown -3615.0…-3600.0", "idle -3600.0…-15.0", "unknown -15.0…0.0"])
+        #expect(spans(resumed, "gate", 1).suffix(6) == ["held merge queue runner#4302 -39600.0…-10800.0", "unknown -10800.0…-7200.0",
+                                                        "idle -7200.0…-3615.0", "unknown -3615.0…-3600.0",
+                                                        "held merge queue runner#4304 -3600.0…-15.0", "unknown -15.0…0.0"])
+        for place in resumed.places {
+            #expect(place.spans.first?.from == place.from && place.spans.last?.to == 0)
+            #expect(zip(place.spans, place.spans.dropFirst()).allSatisfy { $0.to == $1.from })
+        }
+        // Without the store the resumed replay knows only its own two hours.
+        #expect(spans(try HoldHistoryReplay.run(resume), "numbered", 1) == ["unknown -86400.0…-7200.0", "held verify app#4104 -7200.0…-15.0", "unknown -15.0…0.0"])
+
+        // A garbled file: an unknown earlier day, and the run still exports and replaces it.
+        store.data = Data("garbled".utf8)
+        let garbled = try HoldHistoryReplay.run(resume, store: store)
+        #expect(spans(garbled, "numbered", 1) == ["unknown -86400.0…-7200.0", "held verify app#4104 -7200.0…-15.0", "unknown -15.0…0.0"])
+        #expect(try decoded(store.data).writtenAt == fixtureWall + 97_185_000)
+
+        // A restart line starts again from the store; a replay that reads nothing shows the store's day at its clock.
+        let held = try JSONSerialization.jsonObject(with: try rawReport([a]))
+        let kept = MemoryHoldHistoryStore()
+        let restart = try HoldHistoryReplay.run(lines: try lines([
+            ["from": 0, "to": 10, "every": 5, "pools": held], ["at": 15, "restart": true], ["at": 20, "pools": held], ["clock": 20],
+        ]), store: kept)
+        #expect(spans(restart) == ["unknown -86400.0…-20.0", "held verify app#101 -20.0…-10.0", "unknown -10.0…0.0", "held verify app#101 0.0…0.0"])
+        let idle = try HoldHistoryReplay.run(lines: try lines([["clock": 30]]), store: kept)
+        #expect(spans(idle) == ["unknown -86400.0…-30.0", "held verify app#101 -30.0…-20.0", "unknown -20.0…-10.0", "held verify app#101 -10.0…-10.0",
+                                "unknown -10.0…0.0"])
+        // The wall clock is named before anything is read, as a plain number of seconds.
+        for (line, number) in [([["wall": -1]], 1), ([["wall": "noon"]], 1), ([["at": 0, "pools": held], ["wall": 1_800_000_000]], 2)] as [([[String: Any]], Int)] {
+            #expect(throws: HoldHistoryReplay.Failure.malformed(line: number)) { try HoldHistoryReplay.run(lines: try lines(line + [["clock": 0]])) }
+        }
+    }
+
+    @Test func theLauncherTakesAHistoryFileOnlyWhereAServiceInThisProcessKeepsOne() throws {
+        let replay = fixtureURL("history-day.jsonl").path, kept = "/private/var/empty/sbx-s74/hold-history.json"
+        let options = try PreviewOptions.parse(["--history-replay", replay, "--history-file", kept, "--capture-format", "history-json", "--capture", "-"])
+        #expect(options.historyFile?.path == kept && options.historyReplay?.path == replay)
+        #expect(try PreviewOptions.parse(["--observe", "live", "--history-file", kept, "--capture-format", "history-json", "--capture", "-"]).historyFile?.path == kept)
+        #expect(try PreviewOptions.parse(["--link", "live", "--history-file", kept]).historyFile?.path == kept)
+        #expect(try PreviewOptions.parse(["--history-replay", replay, "--capture-format", "history-json", "--capture", "-"]).historyFile == nil)
+        let refused: [[String]] = [
+            ["--history-replay", replay, "--history-file", "hold-history.json", "--capture-format", "history-json", "--capture", "-"],
+            ["--history-file", kept],
+            ["--history-file", kept, "--capture", "-"],
+            ["--service", "live", "--history-file", kept, "--capture-format", "history-json", "--capture", "-"],
+            ["--fixture", "active", "--history-file", kept, "--capture", "-"],
+            ["--link-state", "/s.json", "--history-file", kept, "--capture", "-"],
+            ["--history-replay", replay, "--history-file"],
+        ]
+        for arguments in refused {
+            #expect(throws: PreviewError.self, Comment(rawValue: arguments.joined(separator: " "))) { try PreviewOptions.parse(arguments) }
+        }
+        // The live service keeps its history beside its identity record. Working the path out reads nothing.
+        #expect(LiveLink.history.lastPathComponent == "hold-history.json")
+        #expect(LiveLink.history.deletingLastPathComponent() == LiveLink.records.deletingLastPathComponent())
     }
 }

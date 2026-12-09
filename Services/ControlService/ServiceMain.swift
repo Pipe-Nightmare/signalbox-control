@@ -117,8 +117,17 @@ actor ControlServiceHost: ServiceEndpoint {
     private var lastLink: LinkSnapshot?
     private let resources: (any ResourceObserving)?
     private var resourceReading: ResourceReading?
-    /// Every pools reading this service life has had, as intervals per place (S-51). In memory only: a new life starts empty.
-    private var history = HoldHistory()
+    /// Every pools reading this service life has had, as intervals per place (S-51), at history times
+    /// (`HoldHistoryTimeline.time`). With a store it began from what the store kept and is written back after every
+    /// pools reading (S-74); without one a new life starts empty.
+    private var history: HoldHistory
+    private let historyStore: (any HoldHistoryStore)?
+    /// This life's anchor on the wall clock, taken once when it began. Only a host with a store takes one.
+    private let historyTimeline: HoldHistoryTimeline?
+    /// What the store gave when this life began; nil without a store.
+    nonisolated let historyRestore: HoldHistory.Restore?
+    /// False after a history write was refused, so the next failure after a success is said once.
+    private(set) var historyFileWritten: Bool?
     private let devices: (any DeviceObserving)?
     private var deviceReading: PhysicalDeviceContent?
     private var publisher: Task<Void, Never>?
@@ -144,19 +153,30 @@ actor ControlServiceHost: ServiceEndpoint {
     private var owed: Set<Collector> = []
 
     /// `link` is read on every snapshot and at every `linkPause`; `linkFile` is where each reading is
-    /// also written for a second process, and nothing is written without one.
+    /// also written for a second process, and nothing is written without one. `history` is where the slot
+    /// history is kept across a restart, on `wallClock`'s time; nothing is read or written without one.
     init(observer: any StudioObserving,
          pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
          link: (any LinkSource)? = nil,
          linkPause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) },
          linkFile: LinkStateFile? = nil, linkClock: any PresentationClock = SystemPresentationClock(),
          resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil,
-         monotonic: any MonotonicClock = SystemMonotonicClock(), journalCapacity: Int = EventJournal.defaultCapacity) {
+         monotonic: any MonotonicClock = SystemMonotonicClock(), journalCapacity: Int = EventJournal.defaultCapacity,
+         history store: (any HoldHistoryStore)? = nil, wallClock: any PresentationClock = SystemPresentationClock()) {
         self.observer = observer; self.pause = pause
         self.link = link; self.linkPause = linkPause; self.linkFile = linkFile; self.linkClock = linkClock
         self.resources = resources; self.devices = devices; self.monotonic = monotonic
         let life = UUID()
         epoch = life; ledger = SourceLedger(generation: life); journal = EventJournal(generation: life, capacity: journalCapacity)
+        historyStore = store
+        if let store {
+            let timeline = HoldHistoryTimeline(wall: HoldHistoryTimeline.milliseconds(wallClock.now()), monotonic: monotonic.nowNanoseconds())
+            let restored = HoldHistory.restoring(from: store, timeline: timeline, at: timeline.monotonic)
+            history = restored.history; historyTimeline = timeline; historyRestore = restored.outcome
+            if restored.outcome == .unreadable { fputs("Slot history file could not be read; the earlier day is unknown\n", stderr) }
+        } else {
+            history = HoldHistory(); historyTimeline = nil; historyRestore = nil
+        }
     }
 
     /// Idempotent: a second client, or a reconnect, never starts a second supervisor.
@@ -229,7 +249,16 @@ actor ControlServiceHost: ServiceEndpoint {
         if changed, resourceReading != nil { revision += 1 }
         resourceReading = reading
         let received = note(SourceEvent.resources, change: changed ? .resources(reading) : nil)
-        history.record(reading.resources, receivedAt: received)
+        history.record(reading.resources, receivedAt: HoldHistoryTimeline.time(received))
+        keepHistory()
+    }
+    /// The history as it stands after a pools reading, written to the store when there is one. A refused write
+    /// keeps it in memory only; the next reading tries again.
+    private func keepHistory() {
+        guard let historyStore, let historyTimeline, let data = try? history.file(historyTimeline)?.json() else { return }
+        let written = (try? historyStore.save(data)) != nil
+        if written != historyFileWritten, !written { fputs("Slot history file could not be written\n", stderr) }
+        historyFileWritten = written
     }
     private func publish(_ content: PhysicalDeviceContent) {
         let changed = content != deviceReading
@@ -258,7 +287,7 @@ actor ControlServiceHost: ServiceEndpoint {
                                work: order.compactMap { id in work[id].map { OwnedWorkRecord(id: id, finished: $0.isFinished) } },
                                studio: studio, link: reading, resources: resourceReading, devices: deviceReading,
                                freshness: ledger.ages(now: now), cursor: journal.head,
-                               history: resources == nil ? nil : history.export(now: now))
+                               history: resources == nil ? nil : history.export(monotonic: now))
     }
     func changes(_ client: UUID, after cursor: UInt64) async throws -> ServiceChanges {
         guard clients.contains(client) else { throw ServiceError.unknownClient }
@@ -337,9 +366,11 @@ enum ServiceMain {
                     requirement: String?, listener: NSXPCListener,
                     pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
                     link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil,
-                    resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil) async throws -> RunningService {
+                    resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil,
+                    history: (any HoldHistoryStore)? = nil) async throws -> RunningService {
         let lock = try InstanceLock(directory: lockDirectory)
-        let host = ControlServiceHost(observer: observer, pause: pause, link: link, linkFile: linkFile, resources: resources, devices: devices)
+        let host = ControlServiceHost(observer: observer, pause: pause, link: link, linkFile: linkFile, resources: resources, devices: devices,
+                                      history: history)
         await host.start()
         let delegate = ServiceListenerDelegate(host: host, validator: validator, requirement: requirement)
         listener.delegate = delegate
@@ -351,9 +382,10 @@ enum ServiceMain {
 extension ObserveOptions {
     /// An isolated in-process service over the configured source, for fixtures and captures.
     /// It is the same host the service process runs; it is not the production route.
-    func isolatedService(link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil) -> ControlServiceHost {
+    /// With `history`, the slot history is kept in that store across a restart (S-74).
+    func isolatedService(link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil, history: (any HoldHistoryStore)? = nil) -> ControlServiceHost {
         ControlServiceHost(observer: ObservationClientObserver(ObservationClient(config: configuration(), executor: executor())),
-                           link: link, linkFile: linkFile, resources: resourceClient(), devices: deviceClient())
+                           link: link, linkFile: linkFile, resources: resourceClient(), devices: deviceClient(), history: history)
     }
 }
 
@@ -434,6 +466,10 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     /// this user's Application Support. The owner's approve command must name this same file.
     static var records: URL {
         FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent().appendingPathComponent("pairing-records.json")
+    }
+    /// The live service's slot history (S-74): `hold-history.json` beside the same identity record.
+    static var history: URL {
+        FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent().appendingPathComponent("hold-history.json")
     }
     private let manager: LinkIdentityManager
     private let endpoint: PairingEndpoint

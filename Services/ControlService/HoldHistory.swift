@@ -16,8 +16,8 @@ import SignalboxCore
 //
 // Bounded: 24 hours, and at most `cap` intervals a place. An unchanged holder is one interval however often it is
 // read, so the cap is reached only by changes; past it the oldest interval goes and that place's window starts
-// where it ended, which the export says. Kept in memory: a new service begins an empty day whose earlier part is
-// unknown. Keeping the day across a restart is S-74, which writes and reads back this value.
+// where it ended, which the export says. Kept across a restart by S-74 (D-12): with a store, the host writes this value
+// after every pools reading it takes in, on the wall clock, and a new life starts from what the store kept.
 
 struct HoldHistory: Codable, Equatable {
     /// The day the history covers.
@@ -206,6 +206,246 @@ struct HoldHistory: Codable, Equatable {
     }
 }
 
+// MARK: - Kept across a restart (S-74)
+
+// The monotonic clock starts again at zero after a reboot, so what is written down carries wall-clock times, from
+// the injected `PresentationClock`, against one anchor per service life: the same instant read on both clocks when
+// the life began. Inside a life the history keeps counting monotonic time, moved on by a day (`HoldHistoryTimeline`)
+// so that the day before a monotonic zero still fits an unsigned count. Because the anchor is taken once, time the
+// Mac spent asleep in one life, which the monotonic clock does not count, places that life's later intervals early
+// on the wall clock by as long as it slept; the history inside the life is unaffected.
+//
+// A new life drops what is older than a day, keeps the part of an interval that straddles the window, holds each
+// place to the cap and closes everything at the last written time: from then to its own first reading is unknown,
+// even when the same holder shows on both sides. A file that cannot be decoded, is of another version, cannot be
+// read, is refused or is dated after now gives an unknown earlier day, never an idle one; the host starts and reads
+// as usual and its next write replaces the file. A write that is refused keeps the history in memory only.
+
+/// Where the history is kept between service lives: one whole document, replaced at every write.
+protocol HoldHistoryStore: Sendable {
+    /// The document, or nil when there is none.
+    func load() throws -> Data?
+    func save(_ data: Data) throws
+}
+
+/// For tests and fixtures: the document in memory, with reads or writes that can be made to fail.
+final class MemoryHoldHistoryStore: HoldHistoryStore, @unchecked Sendable {
+    struct Refused: Error {}
+    private let lock = NSLock()
+    private var held: Data?
+    private var failingReads = false
+    private var failingWrites = false
+    init(_ data: Data? = nil) { held = data }
+    var data: Data? {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
+    }
+    var readsFail: Bool {
+        get { lock.withLock { failingReads } }
+        set { lock.withLock { failingReads = newValue } }
+    }
+    var writesFail: Bool {
+        get { lock.withLock { failingWrites } }
+        set { lock.withLock { failingWrites = newValue } }
+    }
+    func load() throws -> Data? {
+        try lock.withLock {
+            if failingReads { throw Refused() }
+            return held
+        }
+    }
+    func save(_ data: Data) throws {
+        try lock.withLock {
+            if failingWrites { throw Refused() }
+            held = data
+        }
+    }
+}
+
+/// `hold-history.json`: one regular file of the user's own, read without following a symbolic link and replaced
+/// whole by an atomic rename of a private temporary file beside it, mode 0600. A link, a directory, a file with a
+/// second name or another user's file in its place is refused, for reading and for writing, and left as it is.
+final class FileHoldHistoryStore: HoldHistoryStore, @unchecked Sendable {
+    enum Refusal: Error, Equatable { case notOwnRegularFile, tooLarge, io(Int32) }
+    /// Far more than a day at the cap for every place a Mac has; a bigger file is not one this service wrote.
+    static let maximumBytes = 16 * 1024 * 1024
+    let file: URL
+    init(file: URL) { self.file = file }
+
+    private static func ownRegular(_ status: stat) -> Bool {
+        status.st_mode & S_IFMT == S_IFREG && status.st_nlink == 1 && status.st_uid == getuid()
+    }
+    func load() throws -> Data? {
+        let descriptor = Darwin.open(file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        if descriptor < 0 {
+            if errno == ENOENT { return nil }
+            throw errno == ELOOP ? Refusal.notOwnRegularFile : Refusal.io(errno)
+        }
+        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        var status = stat()
+        guard fstat(descriptor, &status) == 0, Self.ownRegular(status) else { throw Refusal.notOwnRegularFile }
+        let data = try handle.read(upToCount: Self.maximumBytes + 1) ?? Data()
+        guard data.count <= Self.maximumBytes else { throw Refusal.tooLarge }
+        return data
+    }
+    func save(_ data: Data) throws {
+        let directory = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var existing = stat()
+        if lstat(file.path, &existing) == 0 {
+            guard Self.ownRegular(existing) else { throw Refusal.notOwnRegularFile }
+        } else if errno != ENOENT {
+            throw Refusal.io(errno)
+        }
+        let temporary = directory.appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString).tmp")
+        let descriptor = Darwin.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw Refusal.io(errno) }
+        var renamed = false
+        defer { if !renamed { unlink(temporary.path) } }
+        do {
+            defer { close(descriptor) }
+            guard fchmod(descriptor, 0o600) == 0 else { throw Refusal.io(errno) }
+            try data.withUnsafeBytes { buffer in
+                var offset = 0
+                while offset < buffer.count {
+                    let written = write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
+                    guard written > 0 else { throw Refusal.io(errno) }
+                    offset += written
+                }
+            }
+            guard fsync(descriptor) == 0 else { throw Refusal.io(errno) }
+        }
+        guard rename(temporary.path, file.path) == 0 else { throw Refusal.io(errno) }
+        renamed = true
+    }
+}
+
+/// One service life's two clocks: the wall-clock milliseconds since 1970 and the monotonic nanoseconds of one
+/// instant. History times are monotonic times moved on by a day, so that a day before a monotonic zero still fits.
+struct HoldHistoryTimeline: Equatable {
+    static let shift = HoldHistory.windowNanoseconds
+    var wall: Int64
+    var monotonic: UInt64
+
+    static func milliseconds(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded(.down)) }
+    /// The history time of a monotonic reading.
+    static func time(_ monotonic: UInt64) -> UInt64 { monotonic + shift }
+    /// The wall-clock milliseconds of a history time, by this life's anchor.
+    func wall(time: UInt64) -> Int64 {
+        let nanoseconds = Int64(clamping: time) - Int64(clamping: Self.shift) - Int64(clamping: monotonic)
+        let milliseconds = nanoseconds / 1_000_000 - (nanoseconds % 1_000_000 < 0 ? 1 : 0)
+        return wall + milliseconds
+    }
+    /// The history time of a wall-clock instant, or nil when it falls before history time zero.
+    func time(wall instant: Int64) -> UInt64? {
+        let (difference, under) = instant.subtractingReportingOverflow(wall)
+        let (nanoseconds, over) = difference.multipliedReportingOverflow(by: 1_000_000)
+        guard !under, !over else { return nil }
+        let (total, past) = (Int64(clamping: monotonic) + Int64(clamping: Self.shift)).addingReportingOverflow(nanoseconds)
+        return past || total < 0 ? nil : UInt64(total)
+    }
+}
+
+/// The history as `hold-history.json` keeps it: every time in wall-clock milliseconds since 1970.
+struct HoldHistoryFile: Codable, Equatable {
+    static let currentVersion = 1
+    struct Interval: Codable, Equatable {
+        var state: HoldHistory.Interval.State
+        var holder: String?
+        var processID: Int32?
+        var start: Int64
+        var end: Int64
+    }
+    struct Place: Codable, Equatable {
+        var pool: String
+        var poolClass: String
+        var ordinal: Int
+        var slot: String
+        var horizon: Int64?
+        var intervals: [Interval]
+    }
+    var version = HoldHistoryFile.currentVersion
+    /// When the last reading the history had taken in came back: the last written time.
+    var writtenAt: Int64
+    var places: [Place]
+
+    func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
+
+    /// True when every time is in order and none is later than the last written time.
+    var isConsistent: Bool {
+        var keys = Set<String>()
+        for place in places {
+            guard place.ordinal >= 1, place.poolClass == "numbered" || place.poolClass == "reserved",
+                  keys.insert("\(place.pool)#\(place.ordinal)").inserted else { return false }
+            var previous = place.horizon ?? Int64.min
+            guard previous <= writtenAt else { return false }
+            for interval in place.intervals {
+                guard interval.start >= previous, interval.start <= interval.end, interval.end <= writtenAt else { return false }
+                previous = interval.end
+            }
+        }
+        return true
+    }
+}
+
+extension HoldHistory {
+    /// What a new life found in its store.
+    enum Restore: Equatable {
+        /// No document: the earlier day is unknown.
+        case absent
+        case restored
+        /// A document that could not be read, decoded or trusted: the earlier day is unknown, and the next write replaces it.
+        case unreadable
+    }
+
+    /// The history as the store keeps it, by this life's anchor. Nil before the first reading.
+    func file(_ timeline: HoldHistoryTimeline) -> HoldHistoryFile? {
+        guard let latest else { return nil }
+        return HoldHistoryFile(writtenAt: timeline.wall(time: latest), places: places.map { place in
+            HoldHistoryFile.Place(pool: place.pool, poolClass: place.poolClass, ordinal: place.ordinal, slot: place.slot,
+                                  horizon: place.horizon.map(timeline.wall(time:)), intervals: place.intervals.map { interval in
+                HoldHistoryFile.Interval(state: interval.state, holder: interval.holder, processID: interval.processID,
+                                         start: timeline.wall(time: interval.start), end: timeline.wall(time: interval.end))
+            })
+        })
+    }
+
+    /// A new life at the monotonic time `at`, begun from what `store` kept: the last day of it, every place closed.
+    static func restoring(from store: any HoldHistoryStore, timeline: HoldHistoryTimeline, at monotonic: UInt64,
+                          cap: Int = HoldHistory.defaultCap) -> (history: HoldHistory, outcome: Restore) {
+        let empty = HoldHistory(cap: cap)
+        let data: Data?
+        do { data = try store.load() } catch { return (empty, .unreadable) }
+        guard let data else { return (empty, .absent) }
+        let now = timeline.wall(time: HoldHistoryTimeline.time(monotonic))
+        guard let file = try? JSONDecoder().decode(HoldHistoryFile.self, from: data), file.version == HoldHistoryFile.currentVersion,
+              file.writtenAt <= now, file.isConsistent else { return (empty, .unreadable) }
+        let cutoff = now - Int64(windowNanoseconds / 1_000_000)
+        var history = empty
+        for stored in file.places {
+            var place = Place(pool: stored.pool, poolClass: stored.poolClass, ordinal: stored.ordinal, slot: stored.slot)
+            if let horizon = stored.horizon, horizon >= cutoff { place.horizon = timeline.time(wall: horizon) }
+            for interval in stored.intervals where interval.end >= cutoff {
+                guard let start = timeline.time(wall: max(interval.start, cutoff)), let end = timeline.time(wall: interval.end) else { continue }
+                place.intervals.append(Interval(state: interval.state, holder: interval.holder, processID: interval.processID, start: start, end: end))
+            }
+            while place.intervals.count > history.cap {
+                let dropped = place.intervals.removeFirst()
+                place.horizon = max(place.horizon ?? 0, dropped.end)
+            }
+            history.places.append(place)
+        }
+        return (history, .restored)
+    }
+
+    /// The day as the monotonic time `now` finds it, for history times made by `HoldHistoryTimeline.time`.
+    func export(monotonic now: UInt64) -> Export {
+        var export = export(now: HoldHistoryTimeline.time(now))
+        export.clockNanoseconds = now
+        return export
+    }
+}
+
 // MARK: - Replay
 
 /// `--history-replay <absolute .jsonl>`: timed pools readings fed through the pools decoder and `HoldHistory` on the
@@ -217,10 +457,14 @@ struct HoldHistory: Codable, Equatable {
 ///   the service reads one: a report it does not support is a failed read.
 /// - `{"at": …, "failed": "adapterFailed"}`, or the same with `from`, `to` and `every`: reads that failed. The
 ///   service then keeps the last good report as last known, which is never current.
-/// - `{"at": …, "restart": true}`: the service starts again with nothing kept.
+/// - `{"at": …, "restart": true}`: the service starts again with what its store kept, or with nothing without one.
 /// - `{"clock": 86400}`: when the export is made. Required; the last one counts.
+/// - `{"wall": 1800090000}`: the wall-clock time at the replay's clock zero, in seconds since 1970, before any reading
+///   or restart (S-74). Without it, `FixtureClock`'s. A replay takes both its clocks from its file.
 ///
-/// No line for a span is a span nobody read: a stopped service or a sleeping Mac.
+/// No line for a span is a span nobody read: a stopped service or a sleeping Mac. With a store (`--history-file`) the
+/// replay's service starts at its first reading from what the store kept, and leaves its own day in the store after
+/// every line that read; a store that will not take it leaves the day in memory only, as the service does.
 enum HoldHistoryReplay {
     enum Failure: Error, Equatable { case unreadable, malformed(line: Int), noClock }
     /// Readings one line may ask for, so a mistyped `every` cannot run for ever.
@@ -234,18 +478,26 @@ enum HoldHistoryReplay {
         var failed: String?
         var restart: Bool?
         var clock: Double?
+        var wall: Double?
     }
 
-    static func run(_ url: URL) throws -> HoldHistory.Export {
+    static func run(_ url: URL, store: (any HoldHistoryStore)? = nil) throws -> HoldHistory.Export {
         guard let text = try? Data(contentsOf: url) else { throw Failure.unreadable }
-        return try run(lines: text.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) })
+        return try run(lines: text.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }, store: store)
     }
 
-    static func run(lines: [Data]) throws -> HoldHistory.Export {
+    static func run(lines: [Data], store: (any HoldHistoryStore)? = nil) throws -> HoldHistory.Export {
         var history = HoldHistory()
         var kept: PoolReport?
         var clock: UInt64 = 0
         var exportAt: UInt64?
+        var timeline = HoldHistoryTimeline(wall: HoldHistoryTimeline.milliseconds(FixtureClock().now()), monotonic: 0)
+        var begun = false
+        /// A service life starts at `time`: from its store's day, or from nothing.
+        func begin(at time: UInt64) {
+            begun = true
+            history = store.map { HoldHistory.restoring(from: $0, timeline: timeline, at: time).history } ?? HoldHistory()
+        }
         func nanoseconds(_ seconds: Double, line: Int) throws -> UInt64 {
             guard seconds.isFinite, seconds >= 0, seconds < 9_000_000_000 else { throw Failure.malformed(line: line) }
             return UInt64((seconds * 1_000_000_000).rounded())
@@ -256,9 +508,13 @@ enum HoldHistoryReplay {
             guard let line = try? JSONDecoder().decode(Line.self, from: raw),
                   let object = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { throw Failure.malformed(line: number) }
             if let at = line.clock { exportAt = try nanoseconds(at, line: number); continue }
+            if let wall = line.wall {
+                guard !begun, wall.isFinite, wall >= 0, wall < 100_000_000_000 else { throw Failure.malformed(line: number) }
+                timeline.wall = Int64((wall * 1000).rounded()); continue
+            }
             if line.restart == true {
                 if let at = line.at { clock = max(clock, try nanoseconds(at, line: number)) }
-                kept = nil; history = HoldHistory(); continue
+                kept = nil; begin(at: clock); continue
             }
             let report = try object["pools"].map { body -> Data in
                 guard JSONSerialization.isValidJSONObject(body), let data = try? JSONSerialization.data(withJSONObject: body) else {
@@ -281,12 +537,15 @@ enum HoldHistoryReplay {
                 if let decoded = try? PoolReport.decode(report), decoded.isSupported { kept = decoded } else { failure = "schemaUnsupported" }
             }
             let content = ResourceRowsContent(kept, failure: failure, ageSeconds: nil)
+            if !begun, let first = times.first { begin(at: first) }
             for time in times {
                 clock = time
-                history.record(content, receivedAt: clock)
+                history.record(content, receivedAt: HoldHistoryTimeline.time(clock))
             }
+            if let store, let file = history.file(timeline), let data = try? file.json() { try? store.save(data) }
         }
         guard let exportAt else { throw Failure.noClock }
-        return history.export(now: exportAt)
+        if !begun { begin(at: exportAt) }
+        return history.export(monotonic: exportAt)
     }
 }

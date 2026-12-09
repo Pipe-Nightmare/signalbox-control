@@ -938,8 +938,8 @@ reading it publishes, at the receipt time it notes for that read.
   Shared pools and allowances are not recorded.
 - Bounded to 24 hours, pruned at each reading, and to `HoldHistory.defaultCap` (400) intervals a place: an unchanged
   holder is one interval however often it is read, so only changes fill it, and past the cap the oldest interval goes and
-  that place's window starts where it ended. In memory only: a new service life starts an empty day whose earlier part is
-  unknown. `HoldHistory` is plain `Codable` data for S-74 to write and read back.
+  that place's window starts where it ended. Without a store a new service life starts an empty day whose earlier part
+  is unknown; S-74, below, keeps it across a restart.
 - `ServiceSnapshot.history` is `HoldHistory.Export`, made at the snapshot's own clock; `ServiceChanges.history` carries the
   same beside the ages, because every pools read moves it, and `SnapshotReconciler` takes it with them. Both are optional:
   a service that does not observe the pools, or one built before this slice, sends none, and its snapshot still decodes.
@@ -958,5 +958,42 @@ reading it publishes, at the receipt time it notes for that read.
 - `--capture-format history-json` also exports the day of an observed source or the service (`--observe live`,
   `--service live`); a service that keeps no history fails the capture. Without one of those sources, or without a
   capture, it is exit 2. No user-facing string was added.
-Not done here: the strip (S-52), the three figures (S-53), keeping the day across a restart (S-74). The history is never
-gate or landing evidence.
+Not done here: the strip (S-52), the three figures (S-53). The history is never gate or landing evidence.
+
+# The slot history survives a restart — S-74
+
+[D-12](../DECISIONS.md) rules that the 24-hour slot history survives a restart of the service. With a `HoldHistoryStore`
+(`Services/ControlService/HoldHistory.swift`), `ControlServiceHost` writes the history after every pools reading it takes
+in and a new life begins from what the store kept.
+- The store is one versioned JSON document, `HoldHistoryFile`: `version` (1), `writtenAt` and, per place, `pool`,
+  `poolClass`, `ordinal`, `slot`, `horizon` and its intervals (`state`, `holder`, `processID`, `start`, `end`). Every time
+  is wall-clock milliseconds since 1970, because the monotonic clock starts again at zero after a reboot. The wall clock is
+  the host's injected `PresentationClock` (`wallClock:`), read once with the monotonic clock when the life begins: one
+  anchor per service life, `HoldHistoryTimeline`. Inside a life the history counts monotonic time moved on by a day, so a
+  day before a monotonic zero still fits. `writtenAt` is the wall time of the last reading the history had taken in.
+- Known limit of the one anchor: the monotonic clock does not count time the Mac sleeps, so intervals after a sleep in the
+  same life are written that much earlier on the wall clock. The history the running service shows is unaffected.
+- At start the host drops intervals that ended more than a day before now, cuts one straddling the window at its start,
+  holds each place to the cap and closes every place: from the last written time to the first new reading is unknown, even
+  when the same holder shows on both sides. A document that cannot be decoded, is of another version, cannot be read, is
+  refused, is dated after now or whose times are out of order gives an unknown earlier day, never an idle one
+  (`historyRestore == .unreadable`, one line on standard error); the host starts and reads as usual and its next write
+  replaces the document. A refused write keeps the history in memory only (`historyFileWritten == false`, said once) and
+  the next reading tries again.
+- `FileHoldHistoryStore` reads without following a symbolic link and refuses a link, a directory, a file with a second
+  name, another user's file or one over 16 MiB, for reading and for writing, leaving it untouched. A write goes to a
+  private temporary file beside it (mode 0600), is flushed, and is renamed over the file. `MemoryHoldHistoryStore` is the
+  test double, with reads or writes that fail on request.
+- Nothing writes a document unless `--history-file <absolute>` names one or the live link runs. `--history-file` is taken
+  with `--history-replay` (and `--capture-format history-json --capture <out>`), with `--observe live`, or with `--link
+  live`; anything else is exit 2. `--link live` keeps it at `LiveLink.history`, `hold-history.json` beside the identity
+  record in this user's Application Support folder, unless `--history-file` names another. `ServiceMain.run` and
+  `ObserveOptions.isolatedService` take the store; without one nothing changes from S-51.
+- A replay takes both its clocks from its file: a `{"wall": <seconds since 1970>}` line before any reading or restart names
+  the wall clock at the replay's clock zero, and without one it is `FixtureClock`'s. With `--history-file` the replay's
+  service starts at its first reading from what the file kept, writes its day back after every line that read, and a
+  `restart` line starts again from the file; `ControlApp` runs that replay and writes the export. Without `--history-file`
+  the replay is S-51's, byte for byte. `Tests/Fixtures/history-resume.jsonl` is the service back an hour after
+  `history-day.jsonl` ends, after a reboot: its monotonic clock starts at zero and its wall clock at that day's end plus an
+  hour. No user-facing string was added.
+Not done here: the strip (S-52) and the figures (S-53). Nothing older than 24 hours is kept.

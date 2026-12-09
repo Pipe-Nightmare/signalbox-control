@@ -166,6 +166,10 @@ struct PreviewOptions: Equatable {
     /// `--history-replay <absolute .jsonl>`: timed pools readings fed through `HoldHistory` on the file's own clock, for
     /// a `history-json` capture (S-51). It reads that one file and nothing else.
     var historyReplay: URL? = nil
+    /// `--history-file <absolute>`: where the slot history is kept across a restart (S-74), for a history replay, an
+    /// observed source or the live link, which keeps it beside its identity record when this is not given. Nothing
+    /// else reads or writes one.
+    var historyFile: URL? = nil
     /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
     /// and which a capture renders or exports. Without it a capture is the card as it was before S-04.
     var destination: Destination? = nil
@@ -216,6 +220,7 @@ struct PreviewOptions: Equatable {
         var destination: Destination?
         var freshnessReplay: URL?
         var historyReplay: URL?
+        var historyFile: URL?
         var format = CaptureFormat.png
         var appearance: CaptureAppearance?
         var captureSize: CaptureSize?
@@ -274,6 +279,8 @@ struct PreviewOptions: Equatable {
                 freshnessReplay = try absolute(value)
             case "--history-replay":
                 historyReplay = try absolute(value)
+            case "--history-file":
+                historyFile = try absolute(value)
             case "--transfer-fixture":
                 guard TransferReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
                 transferFixture = value
@@ -421,6 +428,8 @@ struct PreviewOptions: Equatable {
         if format == .historyJSON && (capture == nil || (historyReplay == nil && observe == nil && !service) || linkState != nil || linkLive) {
             throw PreviewError.invalidArguments
         }
+        // A history file is kept by a service that observes the pools in this process: a replay's, an observed one's or the live link's.
+        if historyFile != nil && historyReplay == nil && observe == nil && !linkLive { throw PreviewError.invalidArguments }
         // An injected queue report stands in for the queue report: descriptors beside it would never be read.
         if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
         // An injected device report stands in for the device report: a lease root beside it would never be read.
@@ -503,7 +512,7 @@ struct PreviewOptions: Equatable {
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
-                    freshnessReplay: freshnessReplay, historyReplay: historyReplay, destination: destination, appearance: appearance ?? .unspecified,
+                    freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? .standard,
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip)
     }
