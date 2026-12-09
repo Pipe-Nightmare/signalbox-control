@@ -386,7 +386,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         }
         #expect(try strip.largestStep(from: (0, 0), to: strip, from: (4 * 1100, 0), wide: 200, high: band) > 1)
         // A light strip is light, a strip of one is one frame with its band, and twelve is the most.
-        let light = try capture("light.png", ["--motion-strip", "2", "--motion-at", "0.5"])
+        let light = try capture("light.png", ["--appearance", "light", "--motion-strip", "2", "--motion-at", "0.5"])
         #expect(light.wide == 2 * 1100 && light.high == 760 + band)
         let lightCorners = [try light.brightness(2, 2), try light.brightness(1100 + 2, band + 757)]
         #expect(lightCorners.allSatisfy { $0 > 0.5 }, Comment(rawValue: "\(lightCorners)"))

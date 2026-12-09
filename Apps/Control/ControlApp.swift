@@ -1,7 +1,16 @@
 import AppKit
 import SwiftUI
 
+@MainActor final class ControlAppDelegate: NSObject, NSApplicationDelegate {
+    static var pendingAppearance: NSAppearance?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp?.appearance = Self.pendingAppearance
+    }
+}
+
 @main struct SignalboxControlApp: App {
+    @NSApplicationDelegateAdaptor(ControlAppDelegate.self) private var delegate
+    @StateObject private var appearanceStore: AppearanceStore
     private let options: PreviewOptions
     private let model: ServiceModel?
     private let pairing: PairingContent?
@@ -23,6 +32,11 @@ import SwiftUI
             exit(2)
         }
         _ = options.isolatedDefaults()
+        let store = AppearanceStore(defaults: Self.appDefaults(for: options))
+        _appearanceStore = StateObject(wrappedValue: store)
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, options.capture == nil {
+            ControlAppDelegate.pendingAppearance = store.choice.nsAppearance
+        }
         if options.pairingHelp { print(PreviewStrings.text("pairing.command.help")); exit(0) }
         if let action = options.pairing, let store = options.pairingStore { Self.pairing(action, store: store, options: options) }
         if let action = options.linkIdentity { Self.linkIdentity(action, options: options) }
@@ -256,6 +270,14 @@ import SwiftUI
         return ServiceConnection(endpoint: XPCEndpoint(serviceRequirement: requirement),
                                  registration: SMAppServiceRegistration())
     }
+    static func appDefaults(for options: PreviewOptions,
+                            environment: [String: String] = ProcessInfo.processInfo.environment) -> UserDefaults {
+        if environment["XCTestConfigurationFilePath"] != nil || options.capture != nil || options.defaultsSuiteExplicit {
+            return options.isolatedDefaults()
+        }
+        return .standard
+    }
+
     var body: some Scene {
         WindowGroup("Signalbox Control") {
             Group {
@@ -271,7 +293,15 @@ import SwiftUI
             // The card no longer carries a frame of its own (S-31). Until the window can be resized (S-68) the scene
             // pins it to the size it always had, so nothing in the window moves. Scaffolding: S-68 removes this line.
             .frame(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
+            .onAppear {
+                if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+                    appearanceStore.apply()
+                }
+            }
         }.defaultSize(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
+        Settings {
+            AppearanceSettingsView(store: appearanceStore)
+        }
     }
 }
 struct ServiceStudioView: View {

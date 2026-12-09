@@ -336,10 +336,10 @@ struct Capture {
         let tile = try #require(dark.tiles(value("#FFD400")).first)
         let inside = try dark.colour(tile.inside.x, tile.inside.y)
         #expect(Capture.steps(inside, value("#FFD400")) <= 1, Comment(rawValue: inside.hex))
-        // A capture that names no appearance is still the light one, in the light values.
+        // A capture that names no appearance is now the dark one, in the dark values (S-40).
         let plain = try Capture(NativeCapture.png(overview(full)))
-        let plainHeld = try plain.tiles(try #require(Palette.held.value(in: .light))), plainDark = try plain.tiles(value("#FFD400"))
-        #expect(plainHeld.count == heldPatches(full) && plainHeld.count == 10 && plainDark.isEmpty)
+        let plainHeld = try plain.tiles(value("#FFD400")), plainLight = try plain.tiles(try #require(Palette.held.value(in: .light)))
+        #expect(plainHeld.count == heldPatches(full) && plainHeld.count == 10 && plainLight.isEmpty)
     }
 
     @Test func theConvertedViewsNameNoInlineColour() throws {

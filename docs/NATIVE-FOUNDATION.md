@@ -1015,3 +1015,20 @@ are drawn the way S-26, S-36 and S-37 draw the overview. No wording, order or ex
   its own (`GatePanel.symbol`): Tests passed, Gate passed, Landed and Accepted differ by word and symbol, so a shared
   state role never makes two claims look alike. Refusals keep their octagon.
 Not done here: Worker tracks (S-50), the antenna's motion (S-62), the dark default (S-40).
+
+# The app opens dark unless told otherwise — S-40
+`Apps/Control/AppearanceSetting.swift` owns `AppearanceChoice` (`dark`, `light`, `system`, defaulting to `.dark`),
+`AppearanceStore`, and `AppearanceSettingsView` inside a `Settings` scene in `Apps/Control/ControlApp.swift`.
+- `NSApp.appearance` (`NSAppearance(named: .darkAqua)`, `.aqua`, or `nil` for Follow system) is applied on launch via
+  `ControlAppDelegate` and on every Settings change so AppKit chrome, toolbars, menus and the Settings window follow
+  the choice.
+- `SignalboxControlApp.appDefaults(for:environment:)` keeps `XCTest`, `--capture`, and `--defaults-suite` runs on
+  `options.isolatedDefaults()` so tests and captures never read or write `UserDefaults.standard`; normal launches
+  persist the choice in `UserDefaults.standard`.
+- `CaptureAppearance.unspecified` now resolves to `.dark`, so captures without `--appearance` render dark while
+  `--appearance light` remains light.
+- `Resources/Localizable.xcstrings` adds `settings.title`, `settings.appearance`, `appearance.dark`, `appearance.light`,
+  and `appearance.system` in `en`, `es`, `de`, `fr`, and `ja`.
+- `Tests/SignalboxControlTests/AppearanceTests.swift` covers the default, all three choices, persistence and unreadable
+  fallback, capture default vs `--appearance light`, standard-defaults isolation, and all five locales.
+Not done here: Greg's own look at changing the setting in the running app.

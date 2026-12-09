@@ -402,8 +402,8 @@ private struct Drawn {
             let corners = [(2, 2), (757, 2), (2, 897), (757, 897)].map { picture.brightness($0.0, $0.1) }
             #expect(corners.allSatisfy { isDark ? $0 < 0.5 : $0 > 0.5 }, Comment(rawValue: "\(corners)"))
         }
-        // With no appearance it is the light one, as at the default size.
-        #expect(try capture("plain.png", ["--capture-size", "760x900"]).largestStep(to: light) <= 1)
+        // With no appearance it is the dark one, as at the default size (S-40).
+        #expect(try capture("plain.png", ["--capture-size", "760x900"]).largestStep(to: dark) <= 1)
         // A strip is that many frames of the size asked for, under the band that labels them.
         let band = Int(MotionStripMetrics.labelHeight)
         let from = ["--motion-from", fixture("pools-partial.json").path]

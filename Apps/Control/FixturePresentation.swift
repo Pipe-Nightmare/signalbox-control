@@ -66,7 +66,7 @@ enum PreviewError: Error {
 enum CaptureAppearance: String, CaseIterable, Equatable {
     case light, dark
     /// What a capture is drawn in when no `--appearance` is given.
-    static let unspecified = CaptureAppearance.light
+    static let unspecified = CaptureAppearance.dark
     /// The launcher's answer to any other word. It is a diagnostic for the person at the terminal, not interface wording.
     static var usage: String { "--appearance takes " + allCases.map(\.rawValue).joined(separator: " or ") }
 }
@@ -108,6 +108,7 @@ struct PreviewOptions: Equatable {
     let fixture: StudioFixture
     let capture: URL?
     let defaultsSuite: String
+    var defaultsSuiteExplicit: Bool = false
     var observe: ObserveOptions? = nil
     /// Connect to the registered background service over XPC (the production route).
     var service = false
@@ -195,6 +196,7 @@ struct PreviewOptions: Equatable {
         var fixture = StudioFixture.unreadable
         var capture: URL?
         var suite = "com.signalbox.control.preview"
+        var suiteExplicit = false
         var observe: ObserveOptions?
         var service = false
         var pairingReplay: URL?
@@ -265,6 +267,7 @@ struct PreviewOptions: Equatable {
                     throw PreviewError.invalidDefaultsSuite
                 }
                 suite = value
+                suiteExplicit = true
             case "--observe":
                 guard value == "live" else { throw PreviewError.invalidArguments }
                 observe = observe ?? ObserveOptions()
@@ -506,7 +509,7 @@ struct PreviewOptions: Equatable {
             && linkState == nil && freshnessReplay == nil {
             throw PreviewError.invalidArguments
         }
-        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, observe: observe, service: service,
+        return Self(fixture: fixture, capture: capture, defaultsSuite: suite, defaultsSuiteExplicit: suiteExplicit, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,
                     transferScratch: transferScratch, partitionFixture: partitionFixture, recoveryFixture: recoveryFixture, gateFixture: gateFixture,
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,

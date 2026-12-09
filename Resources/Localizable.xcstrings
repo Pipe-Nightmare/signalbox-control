@@ -20216,6 +20216,51 @@
           }
         }
       }
+    },
+    "settings.title": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Settings" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ajustes" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Einstellungen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Réglages" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "設定" } }
+      }
+    },
+    "settings.appearance": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Appearance" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Apariencia" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Erscheinungsbild" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Apparence" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "外観モード" } }
+      }
+    },
+    "appearance.dark": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Dark" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Oscuro" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Dunkel" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sombre" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ダーク" } }
+      }
+    },
+    "appearance.light": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Light" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Claro" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Hell" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Clair" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ライト" } }
+      }
+    },
+    "appearance.system": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Follow system" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Seguir al sistema" } },
+        "de": { "stringUnit": { "state": "translated", "value": "System" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Selon le système" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "システムに合わせる" } }
+      }
     }
   },
   "version": "1.0"

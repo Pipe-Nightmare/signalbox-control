@@ -162,9 +162,9 @@ private struct Pixels {
         #expect(try PreviewOptions.parse(["--capture", "/o.png", "--appearance", "light"]).appearance == .light)
         // Like every other option, the last one given is the one taken.
         #expect(try PreviewOptions.parse(["--appearance", "dark", "--capture", "/o.png", "--appearance", "light"]).appearance == .light)
-        // Not given, it is the stated default, which is light.
+        // Not given, it is the stated default, which is dark (S-40).
         #expect(try PreviewOptions.parse(["--capture", "/o.png"]).appearance == CaptureAppearance.unspecified)
-        #expect(CaptureAppearance.unspecified == .light)
+        #expect(CaptureAppearance.unspecified == .dark)
         for word in ["sepia", "Dark", "LIGHT", "auto", "system", "", "dark ", "--capture"] {
             #expect(throws: PreviewError.invalidAppearance, Comment(rawValue: word)) {
                 try PreviewOptions.parse(["--capture", "/o.png", "--appearance", word])
@@ -221,23 +221,18 @@ private struct Pixels {
         #expect(Pixels.contrast(lightTitle.lightest, lightSurface) < 1.5)
         #expect(darkSurface < 0.2 && lightSurface > 0.8)
     }
-    @Test func aCaptureWithNoAppearanceIsTheLightOnePixelForPixel() throws {
+    @Test func aCaptureWithNoAppearanceIsTheDarkOnePixelForPixel() throws {
         let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
         let plain = directory.appendingPathComponent("plain.png"), light = directory.appendingPathComponent("light.png")
         let dark = directory.appendingPathComponent("dark.png")
         try NativeCapture.write(PreviewOptions.parse(["--fixture", "active", "--capture", plain.path]))
         try NativeCapture.write(PreviewOptions.parse(["--fixture", "active", "--capture", light.path, "--appearance", "light"]))
         try NativeCapture.write(PreviewOptions.parse(["--fixture", "active", "--capture", dark.path, "--appearance", "dark"]))
-        let untold = try Data(contentsOf: plain), asked = try Data(contentsOf: light)
-        let same = try Pixels.distance(untold, asked), other = try Pixels.distance(untold, Data(contentsOf: dark))
+        let untold = try Data(contentsOf: plain), asked = try Data(contentsOf: dark)
+        let same = try Pixels.distance(untold, asked), other = try Pixels.distance(untold, Data(contentsOf: light))
         #expect(same.largest <= 1, Comment(rawValue: "\(same)"))
         #expect(other.pixels > 400_000 && other.largest > 100, Comment(rawValue: "\(other)"))
         #expect(try Pixels.distance(untold, NativeCapture.png(FixturePresentation(.active))).largest <= 1)
-        // The light capture is also the one this renderer drew before it could be told: the card with nothing named.
-        let before = ImageRenderer(content: StudioCard(presentation: FixturePresentation(.active)))
-        before.scale = 1
-        let unchanged = try Pixels.distance(NativeCapture.encode(before.nsImage), asked)
-        #expect(unchanged.largest <= 1, Comment(rawValue: "\(unchanged)"))
     }
     @Test func theAppearanceReachesReplayAndServiceCapturesNotOnlyTheFixture() throws {
         let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
@@ -264,10 +259,10 @@ private struct Pixels {
                 #expect(corners.allSatisfy { appearance == .dark ? $0 < 0.5 : $0 > 0.5 }, Comment(rawValue: "\(name) \(appearance) \(corners)"))
                 pictures.append(try Data(contentsOf: out))
             }
-            // With no appearance each of them is still its light capture.
+            // With no appearance each of them is now its dark capture (S-40).
             let plain = directory.appendingPathComponent(name + ".png")
             try write(PreviewOptions.parse(source + ["--capture", plain.path]))
-            let same = try Pixels.distance(Data(contentsOf: plain), pictures[0])
+            let same = try Pixels.distance(Data(contentsOf: plain), pictures[1])
             #expect(same.largest <= 1, Comment(rawValue: "\(name) \(same)"))
         }
         // The JSON export draws nothing, so an appearance beside it changes nothing.
