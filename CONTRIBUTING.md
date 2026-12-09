@@ -15,7 +15,7 @@ contributor's run waits until the maintainer approves it.
 
 ## What you need
 
-A Mac on macOS 14 or later with Xcode. `test/run.sh` builds with ad-hoc signing, so no Apple developer team is needed, and puts build output in `build/dd/`. Xcode fetches [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core) itself.
+A Mac on macOS 14 or later with Xcode 27, the version CI builds with (Xcode 26 cannot type-check one test expression in time). `test/run.sh` builds with ad-hoc signing, so no Apple developer team is needed, and puts build output in `build/dd/`. Xcode fetches [signalbox-core](https://github.com/Pipe-Nightmare/signalbox-core) itself.
 
 ## How a change lands
 
@@ -25,7 +25,9 @@ and lands it. The pull request then shows as merged, or is closed with a note na
 the commit it landed as.
 
 Green CI means the tests passed on GitHub's macOS runner, and nothing more.
-It cannot prove the persistent service, real Workers or devices, or how the
+Seven tests run the maintainer's private observation script, so `test/run.sh` skips them
+when that script is absent and names them.
+Green CI cannot prove the persistent service, real Workers or devices, or how the
 interface looks to the maintainer; those are checked on the maintainer's Macs.
 
 ## If you work with an AI agent
