@@ -416,9 +416,7 @@ MacBook; retain logs, manifests, raw results and the runner’s ordinary remote 
 **Out of scope** No timing or speedup claim. Source readiness of Worker S-08 suffices to start;
 its shared real-unit/full-gate acceptance is recorded here, not an additional cyclic dependency.
 
-**Status 2026-12-08** Open, blocked on the real run. [D-06](DECISIONS.md) is resolved (Moon Cola) and not yet set as configuration. The opt-in rule, its tests and the
-pending checklist in `docs/ACCEPTANCE.md` are landed; remote work stays switched off. No actual run occurred. The row is struck
-only when the real unit and whole-gate evidence is recorded there.
+**Status 2026-12-09** Open, blocked on the real two-host run. [D-06](DECISIONS.md) (`moon-cola`) is configured in `RemoteOptInPolicy.swift` (`RemoteOptInInputs.selectedPilotQueue`) and `docs/ACCEPTANCE.md` prerequisites were checked on the Mac Studio; remote work stays switched off because no observed revisions, pilot authorization or recorded evidence exist yet. No MacBook Pro Worker is paired with the Studio, `verify-app.sh` has no candidate-receipt intake, and no real unit/whole-gate run has occurred. The row is struck only when the real unit and whole-gate evidence is recorded in `docs/ACCEPTANCE.md`.
 
 ### S-13 — Lost authority stays fenced across restart
 

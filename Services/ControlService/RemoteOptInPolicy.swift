@@ -14,8 +14,8 @@ import SignalboxCore
 // simulator place. A custom gate is never switched on from here.
 //
 // What a decision proves: the inputs it was given satisfy these rules. It is not a test result, a gate pass,
-// a landing or an acceptance, and nothing here creates any of those. The shipped source holds no selected
-// queue, no observed revisions, no pilot and no evidence, so today every request is refused.
+// a landing or an acceptance, and nothing here creates any of those. The shipped source selects Moon Cola
+// (D-06, 2026-12-08) and holds no observed revisions, no pilot and no evidence, so today every request is refused.
 
 // MARK: - Pinned revisions
 /// The exact landed peers and adapters this build of Control was resolved against (S-12, 2026-12-08).
@@ -77,7 +77,7 @@ struct PilotAcceptance: Equatable, Codable, Sendable {
 /// Everything a decision reads. Peers never supply any of it.
 struct RemoteOptInInputs: Equatable, Sendable {
     var pinned = PilotRevisions.resolved
-    var queue: PilotQueue? = nil
+    var queue: PilotQueue? = RemoteOptInInputs.selectedPilotQueue
     /// Queues whose gate is their own verifier. They stay local whatever else is configured.
     var customGates: Set<String> = RemoteOptInInputs.knownCustomGates
     /// What is actually active on the Studio and reported by the Worker. Nil means nobody has read it.
@@ -86,6 +86,8 @@ struct RemoteOptInInputs: Equatable, Sendable {
     var unit: UnitRunEvidence? = nil
     var gate: GateRunEvidence? = nil
     var acceptances: [PilotAcceptance] = []
+    /// D-06 (2026-12-08): Moon Cola is the one selected shared-verifier pilot queue.
+    static let selectedPilotQueue = PilotQueue(repositoryKey: "moon-cola", verifier: .shared)
     /// SPEC, pure observation: YIELD retains its custom gate.
     static let knownCustomGates: Set<String> = ["yield"]
 }
@@ -93,8 +95,8 @@ struct RemoteOptInInputs: Equatable, Sendable {
 protocol RemoteOptInSource: Sendable {
     func inputs() throws -> RemoteOptInInputs
 }
-/// The only source that exists today. No queue is selected, nothing has been observed, no pilot is
-/// authorised and no evidence has been recorded or accepted anywhere, so it holds none of them.
+/// The only source that exists today. Moon Cola is selected (D-06), nothing has been observed, no pilot is
+/// authorised and no evidence has been recorded or accepted anywhere, so every request is still refused.
 struct ShippedOptInSource: RemoteOptInSource {
     func inputs() throws -> RemoteOptInInputs { RemoteOptInInputs() }
 }

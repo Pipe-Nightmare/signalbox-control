@@ -128,13 +128,21 @@ private final class GateBench {
             #expect(decision.basis == .refused && !decision.optedIn && decision.candidateTree == nil && decision.repositoryKey == owner)
             #expect(decision.refusals.contains(.revisionsUnknown) && decision.refusals.contains(.unitEvidenceAbsent))
             #expect(decision.refusals.contains(.gateEvidenceAbsent))
-            // No queue has been selected; the one known custom gate is named as that instead.
-            #expect(decision.refusals.contains(owner == "yield" ? .customGate : .queueNotSelected))
+            // Moon Cola is selected (D-06), YIELD keeps its custom gate, and every other queue is refused as another queue.
+            switch owner {
+            case "moon-cola":
+                #expect(!decision.refusals.contains(.queueNotSelected) && !decision.refusals.contains(.otherQueue))
+            case "yield":
+                #expect(decision.refusals.contains(.customGate))
+            default:
+                #expect(decision.refusals.contains(.otherQueue))
+            }
             #expect(decision.enrollment == RepositoryEnrollment(key: owner, enabled: false, proven: false))
         }
         #expect(try ShippedOptInSource().inputs() == RemoteOptInInputs())
         let shipped = RemoteOptInInputs()
-        #expect(shipped.queue == nil && shipped.observed == nil && shipped.pilot == nil && shipped.unit == nil && shipped.gate == nil)
+        #expect(shipped.queue == PilotQueue(repositoryKey: "moon-cola", verifier: .shared))
+        #expect(shipped.observed == nil && shipped.pilot == nil && shipped.unit == nil && shipped.gate == nil)
         #expect(shipped.acceptances.isEmpty && shipped.pinned == pins && shipped.customGates == ["yield"])
         // The real dispatcher, given that enrolment, journals and sends nothing.
         let rig = try PartitionRig(enrollment: Policy.evaluate(request()).enrollment)

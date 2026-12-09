@@ -30,25 +30,29 @@ record does not count for these.
 | Unit-execution front | `scripts/worker-unit-executor.py`, SHA-256 `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2`, contract `verifier-unit-executor-v1` |
 | Lease script the Worker pins | `scripts/simulator-lease.py`, SHA-256 `94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2` |
 | Whole-gate completeness report | `verifier-gate-aggregate-v1`, receipt `verifier-gate-candidate-receipt-v1` |
-| Selected queue | Not chosen. [D-06](../DECISIONS.md) asks which one. Custom gates stay local. |
+| Selected queue | `moon-cola` (Moon Cola, shared verifier), resolved by [D-06](../DECISIONS.md) on 2026-12-08 and set in `RemoteOptInInputs.selectedPilotQueue`. Custom gates (`yield`) stay local. |
 
 ### Not in place yet
 
 Each of these has to exist before the first item below can be run. None is Control
 construction owed by S-12.
 
-- The queue the pilot runs on is not chosen (D-06).
 - Core has no committed contract for handing a Worker an order, offering it a product or
   returning its receipt, so Control cannot give a partition to a Worker.
-- No MacBook is paired with the Studio.
-- The shared tooling at the revision above is not the one active on the Studio, and no
-  host has prepared the unit-execution front.
+- No MacBook is paired with the Studio (no `ControlService` launchd job or pairing store
+  exists on the Studio, and the Worker on the MacBook Pro is not started/paired).
+- The shared tooling at the pinned revision above (`5fd2ca133acfbc5854bb5f401dbd68424ea11bfd`)
+  differs from the active Studio checkout (`f2795d7c318d5d29677773de3479588a36bb6edc`,
+  though `worker-unit-executor.py` and `simulator-lease.py` SHA-256s match), `signalbox-worker`
+  is at `d66c11cdf53ab2b48f3db5374a32e77f2946a224` rather than the pinned `735fe2c26477784a58a7a8b067d9aa635704fdee`,
+  and no host has prepared the unit-execution front.
 - The product producer supplies no relocation evidence, so no product is eligible to run
   on another Mac.
-- The Studio verifier has no intake for the candidate receipt Control returns, so it
-  cannot finish a gate from local-plus-remote evidence.
+- The Studio verifier (`verify-app.sh`) has no intake for the candidate receipt Control
+  returns, so it cannot finish a gate from local-plus-remote evidence.
 - No Control service run owns a dispatcher and a collector for a real job, and nothing
-  reads recorded evidence into the rule: the only source it has holds nothing.
+  reads recorded evidence into the rule: the only source it has (`ShippedOptInSource`)
+  holds only the Moon Cola selection and no observed revisions, pilot or evidence.
 
 ### Real unit partition
 
