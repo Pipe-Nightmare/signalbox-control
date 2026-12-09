@@ -277,6 +277,284 @@ private func write(_ text: String, to url: URL) throws {
         #expect(holderless.pools[0].claims[0].exclusive == false && holderless.pools[0].claims.count == 6)
     }
 
+    // MARK: Headline (S-28)
+
+    @Test func oneLargeFigureSaysHowFullTheBuildSlotsAre() async throws {
+        typealias Headline = ResourceRowsContent.Headline
+        typealias Words = ResourceRows.HeadlineWords
+        func figure(_ occupied: Int, _ capacity: Int, unconfirmed: Int = 0) -> Headline {
+            Headline(state: .current, occupied: occupied, capacity: capacity, unconfirmed: unconfirmed, ageSeconds: nil, reason: nil)
+        }
+        func unknown(_ reason: String) -> Headline {
+            Headline(state: .unknown, occupied: nil, capacity: nil, unconfirmed: nil, ageSeconds: nil, reason: reason)
+        }
+        /// The numbered pool of a fixture, changed, with the other pools as they were.
+        func numbered(_ name: String, _ change: (inout [String: Any]) throws -> Void) throws -> ResourceRowsContent {
+            content(try PoolReport.decode(try changed(name) { object in
+                var all = try rows(object, "pools")
+                try change(&all[0])
+                object["pools"] = all
+            }))
+        }
+        /// A fixture with nothing held in any pool but the numbered one, and no allowance in use.
+        func reservedEmptied(_ name: String) throws -> ResourceRowsContent {
+            content(try PoolReport.decode(try changed(name) { object in
+                var all = try rows(object, "pools")
+                for index in [1, 2, 3, 6, 7] {
+                    let capacity = try #require((all[index]["capacity"] as? [String: Any])?["value"] as? Int)
+                    all[index]["slots"] = [[String: Any]](); all[index]["held"] = 0; all[index]["unknown"] = 0; all[index]["free"] = capacity
+                }
+                for index in [4, 5] { all[index]["members"] = [String](); all[index]["held"] = 0 }
+                object["pools"] = all
+            }))
+        }
+        /// A fixture whose numbered holders at these positions are ones nothing confirms.
+        func unconfirmed(_ name: String, _ indexes: [Int]) throws -> ResourceRowsContent {
+            try numbered(name) { pool in
+                var slots = try rows(pool, "slots")
+                for index in indexes {
+                    var holder = try #require(slots[index]["holder"] as? [String: Any])
+                    holder["liveness"] = "absent"
+                    slots[index]["holder"] = holder
+                }
+                pool["slots"] = slots; pool["held"] = (pool["held"] as? Int ?? 0) - indexes.count; pool["unknown"] = indexes.count
+            }
+        }
+        let configured = ResourceText.origin("configuration")
+
+        // One free of six reads 5 of 6, and a full pool 6 of 6: occupied places out of the build cap.
+        let full = content(try pools()), partial = content(try pools("pools-partial.json"))
+        #expect(partial.headline == figure(5, 6) && full.headline == figure(6, 6))
+        #expect(partial.headline.capacity == partial.buildCap && partial.headlinePool?.id == "numbered")
+        #expect(ResourceRows.headline(partial) == Words(figure: "5 of 6", unknown: nil, lastKnown: nil, unconfirmed: nil, spoken: "5 of 6 build slots in use"))
+        #expect(ResourceRows.headline(full) == Words(figure: "6 of 6", unknown: nil, lastKnown: nil, unconfirmed: nil, spoken: "6 of 6 build slots in use"))
+        // The figure replaces the numbered pool's count sentence. Who waits stays on its line.
+        #expect(ResourceRows.headlineLine(partial.pools[0], ResourceRows.headline(partial)) == "5 waiting · " + configured)
+        #expect(ResourceRows.accessibilityText(partial.pools[0], ResourceRows.headline(partial)) == "Build slots, Numbered, 5 of 6 build slots in use, 5 waiting")
+        // It is the numbered pool alone: neither figure moves when every reserved pool empties, and the
+        // eleven reserved places beside the six are never in it.
+        let quiet = try reservedEmptied("pools-partial.json"), quietFull = try reservedEmptied("pools-full.json")
+        #expect(quiet.pools[1].claims.isEmpty && quiet.pools[7].claims.isEmpty && quiet.pools[4].members.isEmpty)
+        #expect(quiet.headline == partial.headline && quietFull.headline == full.headline)
+        #expect(ResourceRows.headline(quiet) == ResourceRows.headline(partial) && ResourceRows.headline(quietFull) == ResourceRows.headline(full))
+        // More holders than the cap is said as the owner's records have it, not trimmed to look full.
+        let over = try numbered("pools-full.json") { pool in
+            var limit = try #require(pool["capacity"] as? [String: Any])
+            limit["value"] = 4
+            pool["capacity"] = limit
+        }
+        #expect(over.headline == figure(6, 4) && ResourceRows.headline(over).figure == "6 of 4")
+
+        // A holder nothing confirms still occupies its place: it is in the figure, and a small line counts it.
+        let doubted = try unconfirmed("pools-full.json", [1]), twice = try unconfirmed("pools-partial.json", [0, 2])
+        #expect(states(doubted.pools[0]) == ["held", "unconfirmed", "held", "held", "held", "held"])
+        #expect(doubted.headline == figure(6, 6, unconfirmed: 1) && twice.headline == figure(5, 6, unconfirmed: 2))
+        #expect(ResourceRows.headline(doubted) == Words(figure: "6 of 6", unknown: nil, lastKnown: nil, unconfirmed: "1 holder not confirmed",
+                                                        spoken: "6 of 6 build slots in use, 1 holder not confirmed"))
+        #expect(ResourceRows.headline(twice).figure == "5 of 6" && ResourceRows.headline(twice).unconfirmed == "2 holders not confirmed")
+        // The small line counts them once: the numbered pool's own line does not count them again.
+        #expect(ResourceRows.summary(doubted.pools[0]).contains("1 claim unknown"))
+        #expect(ResourceRows.headlineLine(doubted.pools[0], ResourceRows.headline(doubted)) == "5 waiting · " + configured)
+        // A slot with no readable holder at all occupies too.
+        let holderless = try numbered("pools-full.json") { pool in
+            var slots = try rows(pool, "slots")
+            slots[0]["state"] = "unknown"; slots[0]["holder"] = NSNull()
+            pool["slots"] = slots
+        }
+        #expect(holderless.headline == figure(6, 6, unconfirmed: 1))
+
+        // Nothing readable: the unknown state in words, and never a number.
+        let unreadable = content(try pools("pools-unavailable.json"))
+        #expect(unreadable.headline == unknown("unread"))
+        #expect(ResourceRows.headline(unreadable) == Words(figure: nil, unknown: "Unknown. No free place is shown.", lastKnown: nil, unconfirmed: nil,
+                                                           spoken: "Unknown. No free place is shown."))
+        #expect(ResourceRows.headlineLine(unreadable.pools[0], ResourceRows.headline(unreadable)) == "Unknown. No free place is shown. · " + ResourceText.origin("unknown"))
+        #expect(ResourceRows.accessibilityText(unreadable.pools[0], ResourceRows.headline(unreadable)) == "Build slots, Numbered, Unknown. No free place is shown.")
+        // No report at all has no numbered row to stand above, and still says so.
+        let never = await client(pools: Script([.failure(Refused())])).observe().resources
+        for none in [ResourceRowsContent.notObserved, never] {
+            #expect(none.headline == unknown("noNumberedPool") && none.headlinePool == nil)
+            #expect(ResourceRows.headline(none) == Words(figure: nil, unknown: "Build slots in use: unknown", lastKnown: nil, unconfirmed: nil,
+                                                         spoken: "Build slots in use: unknown"))
+        }
+        // The cap is unknown although six are held: no "of" figure is made from a guess.
+        let uncapped = try numbered("pools-full.json") { pool in
+            var limit = try #require(pool["capacity"] as? [String: Any])
+            limit["value"] = NSNull(); limit["origin"] = "unknown"
+            pool["capacity"] = limit
+        }
+        #expect(uncapped.pools[0].held == 6 && uncapped.headline == unknown("capacityUnknown"))
+        #expect(ResourceRows.headline(uncapped).figure == nil && ResourceRows.headline(uncapped).unknown == "Capacity unknown")
+        #expect(ResourceRows.headlineLine(uncapped.pools[0], ResourceRows.headline(uncapped)) == "Capacity unknown · 5 waiting · " + ResourceText.origin("unknown"))
+        // A cap that is known beside records that are not: the owner counted nothing, so nothing is "0 of 6".
+        let uncounted = try numbered("pools-unavailable.json") { pool in
+            var limit = try #require(pool["capacity"] as? [String: Any])
+            limit["value"] = 6; limit["origin"] = "configuration"
+            pool["capacity"] = limit
+        }
+        #expect(uncounted.buildCap == 6 && uncounted.pools[0].held == nil && uncounted.headline == unknown("unread"))
+        #expect(uncounted.lastKnown(reason: "stale", ageSeconds: 70).headline == unknown("unread"))
+        for words in [unreadable, .notObserved, uncapped, uncounted, uncounted.lastKnown(reason: "stale", ageSeconds: 70)].map({ ResourceRows.headline($0) }) {
+            #expect(words.figure == nil && words.lastKnown == nil && !(words.unknown ?? "0").contains(where: \.isNumber) && !words.spoken.contains(where: \.isNumber))
+        }
+
+        // A failed read after a good one keeps the last figure, marked last known, with its age.
+        let kept = ResourceRowsContent(try pools("pools-partial.json"), failure: "adapterFailed", ageSeconds: 90)
+        #expect(kept.headline == Headline(state: .lastKnown, occupied: 5, capacity: 6, unconfirmed: 0, ageSeconds: 90, reason: nil))
+        #expect(ResourceRows.headline(kept) == Words(figure: "5 of 6", unknown: nil, lastKnown: "Last known, read 90 s ago", unconfirmed: nil,
+                                                     spoken: "5 of 6 build slots in use, Last known, read 90 s ago"))
+        // The mark is on the figure's own line, with a symbol, where the count sentence was.
+        #expect(ResourceRows.headlineLine(kept.pools[0], ResourceRows.headline(kept)) == "Last known, read 90 s ago · " + configured)
+        #expect(ResourceRows.headlineSymbol(ResourceRows.headline(kept)) == "clock.arrow.circlepath" && ResourceRows.headlineSymbol(ResourceRows.headline(partial)) == nil)
+        #expect(ResourceRows.headlineSymbol(ResourceRows.headline(unreadable)) == "questionmark.circle")
+        // The service keeps a reading the same way, and the figure follows the read it came from.
+        #expect(partial.lastKnown(reason: "stale", ageSeconds: 90).headline == kept.headline)
+        let clock = TickingClock()
+        let reader = client(pools: Script([.success(try fixture("pools-partial.json")), .failure(Refused()), .success(try fixture("pools-full.json"))]), clock: clock)
+        #expect(await reader.observe().resources.headline == figure(5, 6))
+        clock.advance(seconds: 150)
+        let later = await reader.observe().resources
+        #expect(later.headline.state == .lastKnown && ResourceRows.headline(later).lastKnown == "Last known, read 2 min ago" && ResourceRows.headline(later).figure == "5 of 6")
+        #expect(await reader.observe().resources.headline == figure(6, 6))
+        // A read that cannot be dated is marked last known and given no age.
+        let undated = ResourceRowsContent(try pools("pools-partial.json"), failure: "clockBeforeReceipt", ageSeconds: nil)
+        #expect(undated.headline.state == .lastKnown && undated.headline.ageSeconds == nil)
+        #expect(ResourceRows.headline(undated).lastKnown == "Last known" && ResourceRows.headline(undated).spoken == "5 of 6 build slots in use, Last known")
+
+        // One format carries both numbers in each language, in that language's order, and the spoken
+        // sentence names what is counted, with the plural of a cap of one.
+        let single = try numbered("pools-full.json") { pool in
+            var limit = try #require(pool["capacity"] as? [String: Any])
+            limit["value"] = 1
+            pool["capacity"] = limit; pool["slots"] = Array(try rows(pool, "slots").prefix(1)); pool["held"] = 1
+        }
+        let idle = try numbered("pools-full.json") { pool in
+            var limit = try #require(pool["capacity"] as? [String: Any])
+            limit["value"] = 1
+            pool["capacity"] = limit; pool["slots"] = [["id": "slot-1", "state": "idle", "holder": NSNull()]]; pool["held"] = 0; pool["free"] = 1
+        }
+        #expect(single.headline == figure(1, 1) && idle.headline == figure(0, 1))
+        // A readable pool with nobody in it is a real nought: its one place is drawn free.
+        #expect(states(idle.pools[0]) == ["free"] && ResourceRows.headline(idle).figure == "0 of 1")
+        let figures = ["en": "5 of 6", "es": "5 de 6", "de": "5 von 6", "fr": "5 sur 6", "ja": "6 中 5"]
+        let spoken = ["en": ["5 of 6 build slots in use", "1 of 1 build slot in use", "0 of 1 build slot in use"],
+                      "es": ["5 de 6 puestos de compilación en uso", "1 de 1 puesto de compilación en uso", "0 de 1 puesto de compilación en uso"],
+                      "de": ["5 von 6 Build-Plätzen in Gebrauch", "1 von 1 Build-Platz in Gebrauch", "0 von 1 Build-Platz in Gebrauch"],
+                      "fr": ["5 sur 6 emplacements de build en cours d’utilisation", "1 sur 1 emplacement de build en cours d’utilisation",
+                             "0 sur 1 emplacement de build en cours d’utilisation"],
+                      "ja": ["ビルドスロット 6 個中 5 個を使用中", "ビルドスロット 1 個中 1 個を使用中", "ビルドスロット 1 個中 0 個を使用中"]]
+        let keys = ["pools.headline", "pools.headline.spoken", "pools.headline.unknown", "pools.headline.lastKnown",
+                    "pools.headline.lastKnown.undated", "pools.headline.unconfirmed"]
+        for language in languages {
+            for key in keys {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+            let note = Comment(rawValue: language)
+            #expect(ResourceRows.headline(partial, language: language).figure == figures[language], note)
+            #expect([partial, single, idle].map { ResourceRows.headline($0, language: language).spoken } == spoken[language], note)
+            #expect(ResourceRows.headline(single, language: language).figure?.filter(\.isNumber) == "11", note)
+            // Each small line takes its number or its age in every language.
+            let small = ResourceRows.headline(twice, language: language), old = ResourceRows.headline(kept, language: language)
+            #expect(small.unconfirmed?.contains("2") == true && small.unconfirmed != ResourceRows.headline(doubted, language: language).unconfirmed, note)
+            #expect(old.lastKnown?.contains(ResourceText.age(90, language: language)) == true, note)
+            #expect(old.lastKnown != ResourceRows.headline(undated, language: language).lastKnown, note)
+            #expect(old.spoken.hasPrefix(spoken[language]?[0] ?? "MISSING"), note)
+        }
+
+        // The overview export carries the headline beside the pools it is counted from.
+        let exported = try #require(JSONSerialization.jsonObject(with: try partial.json()) as? [String: Any])
+        let said = try #require(exported["headline"] as? [String: Any])
+        #expect(said["state"] as? String == "current" && said["occupied"] as? Int == 5 && said["capacity"] as? Int == 6 && said["unconfirmed"] as? Int == 0)
+        #expect(said["reason"] == nil && said["ageSeconds"] == nil)
+        let unsaid = try #require((JSONSerialization.jsonObject(with: try unreadable.json()) as? [String: Any])?["headline"] as? [String: Any])
+        #expect(unsaid["state"] as? String == "unknown" && unsaid["reason"] as? String == "unread" && unsaid["occupied"] == nil && unsaid["capacity"] == nil)
+        let keptSaid = try #require((JSONSerialization.jsonObject(with: try kept.json()) as? [String: Any])?["headline"] as? [String: Any])
+        #expect(keptSaid["state"] as? String == "lastKnown" && keptSaid["occupied"] as? Int == 5 && keptSaid["ageSeconds"] as? Int == 90)
+        // The export still reads back as the content it was made from.
+        let readBack = try JSONDecoder().decode(ResourceRowsContent.self, from: try partial.json())
+        #expect(readBack == partial)
+
+        // Drawn: the figure is large, so the numbered row with one is taller than the same row without;
+        // the unknown state is small, and each small line under the figure is a line of small text.
+        /// The pools column drawn with one pool of a reading and nothing else.
+        func height(_ reading: ResourceRowsContent, pool index: Int = 0) throws -> CGFloat {
+            var one = reading
+            one.pools = [reading.pools[index]]
+            let renderer = ImageRenderer(content: ResourceRows(content: one).frame(width: 588))
+            renderer.scale = 1
+            return try #require(renderer.nsImage).size.height
+        }
+        let withFigure = try height(full), withoutFigure = try height(uncapped)
+        let withLine = try height(doubted)
+        // Marking the figure last known adds no line of its own: the mark is beside it, so the kept
+        // reading is taller than the current one only by the one line that says nothing here is current.
+        let keptHeight = try height(kept), currentHeight = try height(partial)
+        #expect((10...22).contains(keptHeight - currentHeight), Comment(rawValue: "\(keptHeight) \(currentHeight)"))
+        #expect((6...26).contains(withFigure - withoutFigure), Comment(rawValue: "\(withFigure) \(withoutFigure)"))
+        #expect((8...18).contains(withLine - withFigure), Comment(rawValue: "\(withFigure) \(withLine)"))
+        // A meter is beside its pool's name and adds no line: a reserved pool's row is as tall with places held as with none.
+        let meterless = try height(content(try pools("pools-unavailable.json")), pool: 2)
+        let metered = try height(full, pool: 2)
+        #expect((SlotTile.height...(SlotTile.height + 6)).contains(metered - meterless), Comment(rawValue: "\(metered) \(meterless)"))
+        for (name, shown) in [("partial", partial), ("full", full), ("unconfirmed", twice), ("last-known", kept), ("unavailable", unreadable),
+                              ("uncapped", uncapped), ("not-observed", ResourceRowsContent.notObserved)] {
+            for appearance in [CaptureAppearance.dark, .light] {
+                let card = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                                          resources: ResourceReading(resources: shown, queues: .notObserved))))
+                let png = try NativeCapture.png(card.showing(.overview), appearance: appearance)
+                #expect(png.count > 10_000, Comment(rawValue: name))
+                Attachment.record(Attachment(png, named: "headline-\(name)-\(appearance.rawValue).png"))
+            }
+        }
+    }
+
+    @Test func eachReservedPoolKeepsItsOwnSmallMeter() throws {
+        typealias Meter = ResourceRowsContent.Meter
+        func occupied(_ pool: ResourceRowsContent.Pool) -> Int { states(pool).filter { $0 == "held" || $0 == "unconfirmed" }.count }
+        let full = content(try pools()), partial = content(try pools("pools-partial.json"))
+        // The numbered pool's figure is the headline and an allowance owns no place: neither has a meter.
+        // Every other pool has its own, and a holder nothing confirms occupies there as well.
+        #expect(full.pools.map(ResourceRowsContent.meter) == [nil, Meter(occupied: 2, capacity: 2), Meter(occupied: 1, capacity: 1), Meter(occupied: 1, capacity: 1),
+                                                              nil, nil, Meter(occupied: 1, capacity: 1), Meter(occupied: 6, capacity: 6)])
+        #expect(partial.pools.map(ResourceRowsContent.meter) == full.pools.map(ResourceRowsContent.meter))
+        for pool in full.pools {
+            guard let meter = ResourceRowsContent.meter(pool) else {
+                #expect(pool.poolClass == "numbered" || pool.claimKind == "logicalReservation", Comment(rawValue: pool.id))
+                continue
+            }
+            // Each meter is its own pool's occupied places and its own capacity, and nothing else's.
+            #expect(meter.occupied == occupied(pool) && meter.capacity == pool.capacity, Comment(rawValue: pool.id))
+        }
+        // One landing gate released: that pool's meter alone moves, and the headline does not.
+        let released = content(try PoolReport.decode(try changed("pools-partial.json") { object in
+            var all = try rows(object, "pools")
+            all[1]["slots"] = Array(try rows(all[1], "slots").prefix(1)); all[1]["held"] = 1; all[1]["free"] = 1
+            object["pools"] = all
+        }))
+        #expect(states(released.pools[1]) == ["held", "free"] && ResourceRowsContent.meter(released.pools[1]) == Meter(occupied: 1, capacity: 2))
+        #expect(released.pools.indices.filter { $0 != 1 }.allSatisfy { ResourceRowsContent.meter(released.pools[$0]) == ResourceRowsContent.meter(partial.pools[$0]) })
+        #expect(released.headline == partial.headline)
+        // Nothing sums: no meter and no headline holds the seventeen places there are in all.
+        let capacities = full.pools.compactMap { ResourceRowsContent.meter($0)?.capacity } + [full.headline.capacity ?? 0]
+        #expect(capacities.reduce(0, +) == 17 && capacities.max() == 6)
+        // A pool that is not read now has no meter: an unread one would be drawn empty.
+        let unreadable = content(try pools("pools-unavailable.json")), kept = ResourceRowsContent(try pools(), failure: "adapterFailed", ageSeconds: 90)
+        #expect(unreadable.pools.allSatisfy { ResourceRowsContent.meter($0) == nil } && kept.pools.allSatisfy { ResourceRowsContent.meter($0) == nil })
+        // Nor has a readable pool whose capacity is not known.
+        let uncapped = content(try PoolReport.decode(try changed("pools-full.json") { object in
+            var all = try rows(object, "pools")
+            var capacity = try #require(all[1]["capacity"] as? [String: Any])
+            capacity["value"] = NSNull(); capacity["origin"] = "unknown"
+            all[1]["capacity"] = capacity
+            object["pools"] = all
+        }))
+        #expect(uncapped.pools[1].state == "available" && ResourceRowsContent.meter(uncapped.pools[1]) == nil && ResourceRowsContent.meter(uncapped.pools[2]) != nil)
+        // The export carries each meter beside its pool's places, and none where there is none.
+        let exported = try rows(try #require(JSONSerialization.jsonObject(with: try released.json()) as? [String: Any]), "pools")
+        #expect(exported.map { $0["meter"] as? [String: Int] } == [nil, ["occupied": 1, "capacity": 2], ["occupied": 1, "capacity": 1], ["occupied": 1, "capacity": 1],
+                                                                   nil, nil, ["occupied": 1, "capacity": 1], ["occupied": 6, "capacity": 6]])
+    }
+
     // MARK: Places (S-25)
 
     @Test func everyTileSitsInItsSlotsOwnPosition() async throws {

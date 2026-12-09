@@ -23,8 +23,8 @@ private func claim(_ id: String, _ label: String?, age: Int? = 60, confirmed: Bo
           workload: nil, reason: nil, exclusive: exclusive, processID: nil, runnerPID: nil)
 }
 /// A pool of places: its claims, the slots its owner lists (its claims' own unless said), and its free count.
-private func pool(_ claims: [Claim], id: String = "numbered", slots: [String]? = nil, free: Int? = 0) -> Pool {
-    Pool(id: id, poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: "available", capacity: claims.count + (free ?? 0),
+private func pool(_ claims: [Claim], id: String = "numbered", poolClass: String = "numbered", slots: [String]? = nil, free: Int? = 0) -> Pool {
+    Pool(id: id, poolClass: poolClass, claimKind: "physical", owner: "build-lease", state: "available", capacity: claims.count + (free ?? 0),
          capacityOrigin: "configuration", held: claims.count, unknown: 0, free: free, claims: claims, slots: slots ?? claims.map(\.id),
          members: [], waitsRecorded: true, waiting: 0)
 }
@@ -262,7 +262,8 @@ private func laid(_ top: Palette.Value, over under: Palette.Value, opacity: Doub
         // and a pool with a tile is a tile taller.
         func height(_ pools: [Pool]) throws -> Int { try drawn(ResourceRows(content: shown(pools)), width: 588).height }
         let none = try height([]), one = try height([empty]), both = try height([empty, allowance("gate-render", members: [])])
-        let listed = try height([two]), tiled = try height([pool([claim("a", "job")])])
+        // A reserved pool, so that each of these is drawn without the numbered pool's large figure (S-28).
+        let listed = try height([two]), tiled = try height([pool([claim("a", "job")], id: "gate", poolClass: "reserved")])
         let row = both - one
         // A row is its line, its padding of three above and below, and the four between rows: a second line would add twelve or more.
         #expect((18...28).contains(row) && one > none, Comment(rawValue: "\(none) \(one) \(both)"))

@@ -848,3 +848,41 @@ the point yet: every frame is drawn as the final frame until S-30.
 Not done here: the fill and drain (S-30), admissions (S-55), ticking times (S-57), rolling numerals (S-58), gradual staleness
 (S-60), crossfades (S-61) and status symbols (S-62), each of which reads this seam. No slice handles the Reduce Motion
 setting (D-08). A rendered capture shows what was drawn. It is not Greg's look at it.
+
+# One large figure says how full the build slots are — S-28
+`ResourceRowsContent.headline` is the numbered pool's occupied places out of the build cap, and that pool alone: no reserved
+pool, allowance or other machine is ever in it. A holder nothing confirms still occupies its place, so it is counted, and
+`unconfirmed` says how many of the occupied places have one.
+
+| Headline | When | What is drawn |
+|---|---|---|
+| `current` | the numbered pool is read now and its capacity is known | the figure, large, at the head of that pool's name line |
+| `lastKnown` | an earlier read kept after a failed one | the same figure in the `stale` role, and on its line `clock.arrow.circlepath` with "Last known, read 90 s ago", or "Last known" alone where the read cannot be dated |
+| `unknown` | no numbered pool (`noNumberedPool`), a pool its owner did not count (`unread`), or a capacity that is not known (`capacityUnknown`) | no number at all: `questionmark.circle` and the state in small words |
+
+- `ResourceRows.headline(_:language:)` returns `HeadlineWords`: the figure, the unknown words, the last-known mark, the
+  unconfirmed line and `spoken`. The view draws exactly that and the tests read it.
+- The figure is one format with positional arguments, `pools.headline`: "5 of 6", and "6 中 5" where the cap comes first.
+  `pools.headline.spoken` is the sentence spoken for it, "5 of 6 build slots in use". Its plural follows the cap, through a
+  catalog substitution on the second argument: "1 of 1 build slot in use".
+- Unknown is never a nought. A readable pool with nobody in it is a real "0 of 1" and its place is drawn free. A pool whose
+  owner counted nothing has no figure even when its capacity is known, in a current read and in a kept one.
+- More holders than the cap is said as the records have it ("6 of 4"). Nothing trims it.
+- The figure replaces the numbered pool's count sentence. `ResourceRows.headlineLine` is what stays on that line: who waits
+  (until S-32) and where the capacity came from. Holders nothing confirms are counted once, in a small line under the figure,
+  with the symbol their tiles carry.
+- The figure is the largest system style, `.largeTitle`, until S-36 names one. The row takes back four points above and four
+  below it, which numerals leave empty. An unknown headline is small: it is never the largest text on the card.
+- With no numbered pool at all there is no row to stand above, and the unknown words are one small line above the rows.
+- `ResourceRowsContent.meter(_:)` gives every pool of places but the numbered one its own occupied places and its own
+  capacity. It is drawn beside the pool's name as one mark a place, in the places' order and in their tiles' colours, 14
+  points wide whatever the count. An allowance has none, and neither has a pool that is not read now or has no known
+  capacity: an unread meter would be drawn empty. Nothing is summed across pools.
+- The overview export carries `headline`, and each pool's `meter` beside its `places`.
+- Six strings were added in five languages: `pools.headline`, `pools.headline.spoken`, `pools.headline.unknown`,
+  `pools.headline.lastKnown`, `pools.headline.lastKnown.undated` and `pools.headline.unconfirmed`.
+- Room in a capture: the numbered row is 11 points taller, and a meter's width wraps one more summary sentence in French
+  and two in Spanish. The fixture as a current read still fits in all five languages, by 5 points in Spanish; with an
+  earlier read kept it is 28 points past its room in German, French and Spanish (`ISSUES.md` B-09).
+Not done here: ghost tiles in place of the waiting count (S-32), the type scale (S-36), history figures (S-53), the menu-bar
+meter (S-54), the rolling numeral (S-58). A rendered capture shows what was drawn. It is not Greg's look at it.

@@ -16,6 +16,11 @@ import SwiftUI
 // Each place is a `SlotTile` (S-27) that names its holder and its running time, so no list of claims
 // stands beside the tiles and no count caps them. An allowance owns no place: it lists the places that
 // use it, and with none it is one line.
+//
+// One large figure says how full the numbered build slots are (S-28): `ResourceRowsContent.headline`, the
+// numbered pool's occupied places out of the build cap. It is that pool alone. Every other pool of places
+// keeps a small meter of its own beside its name, from its own places, and nothing is summed across pools.
+// Where no figure can honestly be given the headline is unknown, in words and a symbol, and never a zero.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -71,6 +76,28 @@ struct ResourceRowsContent: Codable, Equatable {
         /// Tickets waiting for this pool, or nil when none are recorded or the pool could not be read.
         /// An allowance counts tickets already counted under the pool they wait for.
         let waiting: Int?
+    }
+    /// How full the numbered build slots are: the one large figure of the overview.
+    struct Headline: Codable, Equatable {
+        /// `current` from the latest read; `lastKnown` from an earlier read kept after a failed one;
+        /// `unknown` where no figure can honestly be given. Unknown is never a zero.
+        enum State: String, Codable { case current, lastKnown, unknown }
+        let state: State
+        /// Places with a holder, confirmed or not: a holder nothing confirms still occupies. Nil when unknown.
+        let occupied: Int?
+        /// The build cap: the numbered pool's capacity and nothing added to it. Nil when unknown.
+        let capacity: Int?
+        /// How many of the occupied places have a holder nothing confirms. Nil when unknown.
+        let unconfirmed: Int?
+        /// How old a last-known figure is, where its read can be dated.
+        let ageSeconds: Int?
+        /// Why there is no figure: `noNumberedPool`, `unread` or `capacityUnknown`.
+        let reason: String?
+    }
+    /// A pool's own small meter: its occupied places out of its own capacity.
+    struct Meter: Codable, Equatable {
+        let occupied: Int
+        let capacity: Int
     }
     /// `observed`, or `unknown` when the latest read gave no usable report.
     var state: String
@@ -146,8 +173,38 @@ struct ResourceRowsContent: Codable, Equatable {
         return places
     }
 
+    /// The pool the headline counts: the numbered one, and the first if an owner ever lists two.
+    var headlinePool: Pool? { pools.first { $0.poolClass == "numbered" } }
+
+    /// Occupied places out of the build cap, for the numbered pool alone. A read kept after a failed one
+    /// gives its figure as last known, with its age. No report, an unread pool or an unknown capacity gives
+    /// no figure at all: a zero would say the slots are free.
+    var headline: Headline {
+        func unknown(_ reason: String) -> Headline {
+            Headline(state: .unknown, occupied: nil, capacity: nil, unconfirmed: nil, ageSeconds: nil, reason: reason)
+        }
+        guard let pool = headlinePool else { return unknown("noNumberedPool") }
+        guard pool.state == "available" || lastKnown else { return unknown("unread") }
+        guard let capacity = pool.capacity else { return unknown("capacityUnknown") }
+        // `held` is the owner's own count. Without it the pool was not counted, in this read or the one kept.
+        guard pool.held != nil else { return unknown("unread") }
+        let places = Self.places(pool)
+        let unconfirmed = places.filter { $0.state == .unconfirmed }.count
+        return Headline(state: lastKnown ? .lastKnown : .current, occupied: places.filter { $0.state == .held }.count + unconfirmed,
+                        capacity: capacity, unconfirmed: unconfirmed, ageSeconds: lastKnown ? ageSeconds : nil, reason: nil)
+    }
+
+    /// The small meter of a pool of places other than the numbered one, whose figure is the headline: the
+    /// pool's own occupied places out of its own capacity. An allowance owns no place and has no meter, and
+    /// a pool that is not read now, or has no known capacity, has none either: an unread meter would be drawn empty.
+    static func meter(_ pool: Pool) -> Meter? {
+        guard pool.claimKind != ResourceClaimKind.logicalReservation.rawValue, pool.poolClass != "numbered",
+              pool.state == "available", pool.held != nil, let capacity = pool.capacity else { return nil }
+        return Meter(occupied: places(pool).filter { $0.state == .held || $0.state == .unconfirmed }.count, capacity: capacity)
+    }
+
     /// Sorted keys so two exports of one state are byte-identical. The export is this content as the
-    /// service sends it, with each pool's `places` beside the fields they are drawn from.
+    /// service sends it, with the `headline`, and each pool's `places` and `meter`, beside the fields they are drawn from.
     func json() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
@@ -155,15 +212,16 @@ struct ResourceRowsContent: Codable, Equatable {
     }
     private struct Export: Encodable {
         struct Row: Encodable {
-            enum Key: CodingKey { case places }
+            enum Key: CodingKey { case places, meter }
             let pool: Pool
             func encode(to encoder: Encoder) throws {
                 try pool.encode(to: encoder)
                 var derived = encoder.container(keyedBy: Key.self)
                 try derived.encode(ResourceRowsContent.places(pool), forKey: .places)
+                try derived.encodeIfPresent(ResourceRowsContent.meter(pool), forKey: .meter)
             }
         }
-        enum Key: CodingKey { case state, reason, lastKnown, ageSeconds, pools }
+        enum Key: CodingKey { case state, reason, lastKnown, ageSeconds, headline, pools }
         let content: ResourceRowsContent
         func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
@@ -171,6 +229,7 @@ struct ResourceRowsContent: Codable, Equatable {
             try fields.encodeIfPresent(content.reason, forKey: .reason)
             try fields.encode(content.lastKnown, forKey: .lastKnown)
             try fields.encodeIfPresent(content.ageSeconds, forKey: .ageSeconds)
+            try fields.encode(content.headline, forKey: .headline)
             try fields.encode(content.pools.map(Row.init), forKey: .pools)
         }
     }
@@ -252,14 +311,76 @@ struct ResourceRows: View {
             else { parts.append(text("pools.capacity.unknown")) }
             if let free = pool.free { parts.append(ResourceText.count("pools.free", free, language: language)) }
         }
-        if let unknown = pool.unknown, unknown > 0 { parts.append(ResourceText.count("pools.unknownClaims", unknown, language: language)) }
-        if !pool.waitsRecorded { parts.append(text("pools.waiting.unrecorded")) }
+        return (parts + after(pool, language: language)).joined(separator: " · ")
+    }
+    /// What follows a pool's count in its sentence: claims nothing confirms, then who waits. The numbered
+    /// pool's unconfirmed holders are counted under the headline instead, so its line leaves them out.
+    static func after(_ pool: ResourceRowsContent.Pool, unknownClaims: Bool = true, language: String = "en") -> [String] {
+        var parts: [String] = []
+        if unknownClaims, let unknown = pool.unknown, unknown > 0 { parts.append(ResourceText.count("pools.unknownClaims", unknown, language: language)) }
+        if !pool.waitsRecorded { parts.append(PreviewStrings.text("pools.waiting.unrecorded", language: language)) }
         else if let waiting = pool.waiting, waiting > 0 { parts.append(ResourceText.count("pools.waiting", waiting, language: language)) }
-        return parts.joined(separator: " · ")
+        return parts
+    }
+
+    /// The headline as it is written and spoken. The view draws exactly this and a test reads it.
+    struct HeadlineWords: Equatable {
+        /// "5 of 6", the one large text. Nil where no figure can honestly be given.
+        let figure: String?
+        /// With no figure: the unknown state in words. It is drawn small, with a symbol, and is never a number.
+        let unknown: String?
+        /// The mark on a figure kept from an earlier read: that it is last known, and its age where it can be dated.
+        /// It is small, with a symbol, on the figure's own line.
+        let lastKnown: String?
+        /// The small line under a figure counting holders nothing confirms. Nil when there is none.
+        let unconfirmed: String?
+        /// All of it in words, as it is spoken: the figure with what it counts, then each small line.
+        let spoken: String
+    }
+    static let unknownSymbol = "questionmark.circle"
+    static let lastKnownSymbol = "clock.arrow.circlepath"
+    static func headline(_ content: ResourceRowsContent, language: String = "en") -> HeadlineWords {
+        let text = { PreviewStrings.text($0, language: language) }
+        func format(_ key: String, _ arguments: CVarArg...) -> String {
+            String(format: text(key), locale: Locale(identifier: language), arguments: arguments)
+        }
+        let headline = content.headline
+        guard let occupied = headline.occupied, let capacity = headline.capacity else {
+            // Each unknown has its own words: a pool that is there but unread or uncapped says which.
+            let words = switch headline.reason {
+            case "unread": text("pools.state.unknown")
+            case "capacityUnknown": text("pools.capacity.unknown")
+            default: text("pools.headline.unknown")
+            }
+            return HeadlineWords(figure: nil, unknown: words, lastKnown: nil, unconfirmed: nil, spoken: words)
+        }
+        // A last-known figure with no age is not given one: its read cannot be dated.
+        let lastKnown: String? = headline.state != .lastKnown ? nil
+            : headline.ageSeconds.map { ResourceText.named("pools.headline.lastKnown", ResourceText.age($0, language: language), language: language) }
+                ?? text("pools.headline.lastKnown.undated")
+        let unconfirmed = headline.unconfirmed.flatMap { $0 > 0 ? ResourceText.count("pools.headline.unconfirmed", $0, language: language) : nil }
+        return HeadlineWords(figure: format("pools.headline", occupied, capacity), unknown: nil, lastKnown: lastKnown, unconfirmed: unconfirmed,
+                             spoken: ([format("pools.headline.spoken", occupied, capacity), lastKnown, unconfirmed] as [String?]).compactMap { $0 }.joined(separator: ", "))
+    }
+    /// The numbered pool's line beside the headline. The figure replaces its count, so with a figure only
+    /// who waits is left, after the mark of a figure that is last known; with none, the unknown words stand
+    /// where the count was.
+    static func headlineLine(_ pool: ResourceRowsContent.Pool, _ words: HeadlineWords, language: String = "en") -> String {
+        (([words.unknown, words.lastKnown] as [String?]).compactMap { $0 } + after(pool, unknownClaims: words.figure == nil, language: language)
+         + [ResourceText.origin(pool.capacityOrigin, language: language)]).joined(separator: " · ")
+    }
+    /// The symbol before that line: for a headline that is unknown or last known, never for a current figure.
+    static func headlineSymbol(_ words: HeadlineWords) -> String? {
+        words.figure == nil ? unknownSymbol : words.lastKnown != nil ? lastKnownSymbol : nil
     }
     static func accessibilityText(_ pool: ResourceRowsContent.Pool, language: String = "en") -> String {
         [ResourceText.pool(pool.id, language: language), ResourceText.poolClass(pool.poolClass, language: language),
          summary(pool, language: language)].joined(separator: ", ")
+    }
+    /// The numbered pool's line as it is spoken: its name, the headline in words, then who waits.
+    static func accessibilityText(_ pool: ResourceRowsContent.Pool, _ words: HeadlineWords, language: String = "en") -> String {
+        ([ResourceText.pool(pool.id, language: language), ResourceText.poolClass(pool.poolClass, language: language), words.spoken]
+         + after(pool, unknownClaims: words.figure == nil, language: language)).joined(separator: ", ")
     }
     /// The places that use an allowance, by their own slot names, or nil where there is none to list:
     /// an allowance with no member is its one line and nothing beneath it.
@@ -306,24 +427,64 @@ struct ResourceRows: View {
         .accessibilityLabel(text("pools.title"))
     }
     private var rows: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(content.pools) { pool in row(pool) }
+        let words = Self.headline(content, language: language)
+        return VStack(alignment: .leading, spacing: 4) {
+            // With no numbered pool to stand above, the headline still says that it is unknown.
+            if content.headlinePool == nil, let unknown = words.unknown {
+                Label(unknown, systemImage: Self.unknownSymbol).font(.caption).foregroundStyle(Self.unreadRole(content).color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(content.pools) { pool in row(pool, headline: pool.id == content.headlinePool?.id ? words : nil) }
         }
     }
-    private func row(_ pool: ResourceRowsContent.Pool) -> some View {
+    /// Every meter is this wide, whatever its pool holds, so a pool's name line keeps its room for words.
+    static let meterWidth: CGFloat = 14
+    /// A pool's small meter: a mark for each of its places, in their order and coloured as their tiles are.
+    private func meter(_ pool: ResourceRowsContent.Pool) -> some View {
+        let places = ResourceRowsContent.places(pool)
+        let gap: CGFloat = places.count > 6 ? 0.5 : 1
+        let wide = max(1, (Self.meterWidth - gap * CGFloat(places.count - 1)) / CGFloat(max(1, places.count)))
+        return HStack(spacing: gap) {
+            ForEach(places) { place in
+                let look = Self.tile(place.state)
+                RoundedRectangle(cornerRadius: 1).fill(look.fill).overlay(RoundedRectangle(cornerRadius: 1).strokeBorder(look.edge, lineWidth: 0.5))
+                    .frame(width: wide, height: 8)
+            }
+        }
+    }
+    private func row(_ pool: ResourceRowsContent.Pool, headline: HeadlineWords?) -> some View {
         let tiles = SlotTile.contents(pool, language: language)
+        let unread = pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)
         return VStack(alignment: .leading, spacing: 2) {
             // One line: the pool, its class and how full it is. The sentence wraps before any of it is cut.
             HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // The numbered pool leads with the headline: the one large text. S-36 names its style.
+                if let figure = headline?.figure {
+                    // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
+                    Text(verbatim: figure).font(.largeTitle.weight(.semibold)).monospacedDigit().lineLimit(1).fixedSize()
+                        .foregroundStyle((content.lastKnown ? Palette.stale : Palette.text).color).padding(.vertical, -4)
+                }
                 Text(verbatim: ResourceText.pool(pool.id, language: language)).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
+                // Half the line's own spacing either side, so the meter costs the words beside it little room.
+                if ResourceRowsContent.meter(pool) != nil { meter(pool).padding(.horizontal, -3) }
                 Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize()
-                Text(verbatim: Self.summary(pool, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
-                    .font(.caption2).monospacedDigit().foregroundStyle((pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)).color)
-                    .multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    // An unknown headline is small, with a symbol: it is never the largest text here.
+                    if let symbol = headline.flatMap(Self.headlineSymbol) { Image(systemName: symbol) }
+                    Text(verbatim: headline.map { Self.headlineLine(pool, $0, language: language) }
+                         ?? Self.summary(pool, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
+                        .monospacedDigit().multilineTextAlignment(.trailing).fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.caption2).foregroundStyle(unread.color)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Self.accessibilityText(pool, language: language))
+            .accessibilityLabel(headline.map { Self.accessibilityText(pool, $0, language: language) } ?? Self.accessibilityText(pool, language: language))
+            // Under the figure, small: how many of its holders nothing confirms.
+            if let unconfirmed = headline?.unconfirmed, let symbol = SlotTile.symbol(.unconfirmed) {
+                Label(unconfirmed, systemImage: symbol).font(.caption2).foregroundStyle(Palette.unconfirmed.color)
+                    .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            }
             // An allowance owns no place. Its members are places drawn in their own pools, listed here by name.
             if let members = Self.memberLine(pool) {
                 Text(verbatim: members).font(.caption2.monospaced()).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
