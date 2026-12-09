@@ -277,6 +277,7 @@ struct FreshnessStrip: View {
 // its own identity, one machine card per paired Worker and one row per pairing request. It renders
 // `LinkPanelContent`, which is also what a state-file capture exports, so a picture and its JSON
 // cannot disagree. Read from a state file, it says how old the file is and never shows an old one as live.
+// Drawn like the overview (S-39): one surface parted by hairlines, the four type styles, the palette's roles.
 struct LinkPanel: View {
     let content: LinkPanelContent
     var language = "en"
@@ -307,44 +308,52 @@ struct LinkPanel: View {
     static func age(_ seconds: Int, language: String = "en") -> String {
         String(format: PreviewStrings.text("link.export.age", language: language), locale: Locale(identifier: language), seconds)
     }
+    /// A listener that is listening is quiet; one starting, stopped, stale or in setup asks for attention.
+    static func listenerRole(_ link: LinkSnapshot) -> Palette { link.state == "listening" ? .secondaryText : .attention }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(text("link.live.title")).font(.headline)
+            Text(text("link.live.title")).typeStyle(.title)
             Label(Self.listener(link, language: language),
                   systemImage: link.state == "listening" ? "antenna.radiowaves.left.and.right" : "exclamationmark.triangle")
-                .font(.caption).monospacedDigit().foregroundStyle(link.state == "listening" ? Color.secondary : Color.orange)
+                .foregroundStyle(Self.listenerRole(link).color)
                 .fixedSize(horizontal: false, vertical: true)
             if let key = Self.errorKey(link) {
-                Text(text(key)).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                Text(text(key)).foregroundStyle(Palette.attention.color).fixedSize(horizontal: false, vertical: true)
             }
             if let age = content.exportAgeSeconds {
-                Text(Self.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                Text(Self.age(age, language: language)).foregroundStyle(Palette.secondaryText.color)
             }
+            Hairline()
             LinkIdentityRow(identity: link.identity, language: language)
             if link.pairing.storeUnreadable {
-                Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
+                Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle").foregroundStyle(Palette.attention.color)
             }
-            Text(text("worker.title")).font(.subheadline.weight(.semibold))
-            if link.workers.workers.isEmpty { Text(text("link.live.workers.empty")).font(.caption).foregroundStyle(.secondary) }
-            ForEach(Array(link.workers.workers.prefix(Self.renderedRowLimit))) { row in
+            Hairline()
+            Text(text("worker.title")).typeStyle(.title)
+            if link.workers.workers.isEmpty { Text(text("link.live.workers.empty")).foregroundStyle(Palette.secondaryText.color) }
+            ForEach(Array(Array(link.workers.workers.prefix(Self.renderedRowLimit)).enumerated()), id: \.element.id) { index, row in
+                if index > 0 { Hairline() }
                 WorkerCard(row: row, language: language)
             }
             if !requests.isEmpty {
-                Text(text("link.live.requests")).font(.subheadline.weight(.semibold))
-                ForEach(Array(requests.prefix(Self.renderedRowLimit))) { worker in
+                Hairline()
+                Text(text("link.live.requests")).typeStyle(.title)
+                ForEach(Array(Array(requests.prefix(Self.renderedRowLimit)).enumerated()), id: \.element.id) { index, worker in
+                    if index > 0 { Hairline() }
                     WorkerPairingRow(worker: worker, language: language)
                 }
             }
+            if !link.pairing.events.isEmpty { Hairline() }
             ForEach(Array(link.pairing.events.suffix(Self.renderedRowLimit).enumerated()), id: \.offset) { _, event in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: event.outcome == "accepted" ? "checkmark.circle" : "xmark.octagon")
-                        .foregroundStyle(event.outcome == "accepted" ? .green : .red).accessibilityHidden(true)
+                    Image(systemName: PairingView.eventSymbol(event.outcome))
+                        .foregroundStyle(PairingView.eventRole(event.outcome).color).accessibilityHidden(true)
                     // A caller refused before it named a Worker has no name to show.
-                    if !event.host.isEmpty { Text(verbatim: event.host).monospaced() }
+                    if !event.host.isEmpty { Text(verbatim: event.host).typeStyle(.identifier) }
                     Text(text(event.messageKey)).lineLimit(1)
-                }.font(.caption2).accessibilityElement(children: .combine)
+                }.accessibilityElement(children: .combine)
             }
-            Text(text("link.live.note")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text("link.live.note")).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
