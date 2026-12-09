@@ -22,6 +22,10 @@ import SwiftUI
 // Work waiting for a pool stands behind its last place as ghost tiles (S-32): outlined, unfilled, in the
 // row's neutral secondary colour, one per ticket and keyed by it. A ghost is not a place. It is never
 // among a pool's places, so it is in no headline, meter or count of places, and it never travels.
+//
+// A free place while recorded work waits for its pool is waste (S-33): the same hollow tile, outlined and
+// worded in the waste role, with its own symbol and the words `ResourceRows.waste` gives. It travels as any
+// free place does, and the hollow it drains into is that marked tile.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -43,6 +47,8 @@ struct SlotTile: View {
         let status: String?
         /// The whole tile in words, as it is spoken. Nothing in it is cut short.
         let spoken: String
+        /// A free place while recorded work waits for its pool (S-33): drawn in the waste role.
+        var wasted = false
     }
 
     /// No tile is drawn narrower than this: a label cut shorter says nothing. A row wraps first.
@@ -75,17 +81,20 @@ struct SlotTile: View {
     /// The palette role a tile's words are written in. Each is read against what the tile is filled with:
     /// the held colour takes its own dark text, a holder nothing confirms is filled in a colour the
     /// surface's own colour reads on in both appearances, and a hollow or tinted tile takes the row's text.
-    static func textRole(_ state: Place.State) -> Palette {
+    /// A wasted place's words are the waste role, which reads on the surface in both appearances.
+    static func textRole(_ state: Place.State, wasted: Bool = false) -> Palette {
         switch state {
         case .held: Palette.heldText
         case .unconfirmed: Palette.surface
-        case .free: Palette.secondaryText
+        case .free: wasted ? Palette.waste : Palette.secondaryText
         case .unread: Palette.text
         }
     }
 
     /// What the tile for one place says. The place's claim, where it has one, is the pool's claim of the same id.
-    static func content(_ place: Place, in pool: ResourceRowsContent.Pool, language: String = "en") -> Content {
+    /// `waits` are the tickets of the same read, where the rows were handed them: a wasted place shows the reasons
+    /// their owner records for not admitting them.
+    static func content(_ place: Place, in pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]? = nil, language: String = "en") -> Content {
         let text = { PreviewStrings.text($0, language: language) }
         let claim = pool.claims.first { $0.id == place.id }
         // Labels are display data from the source, shown verbatim and never executed.
@@ -108,6 +117,12 @@ struct SlotTile: View {
         case .free:
             // An owner that names no slot for a free place has no name to show: the id is then this app's own key.
             let name = (pool.slots ?? []).contains(place.id) ? place.id : nil
+            // Waste says what was seen and why, where the owner records it, after the words; the mark stays first.
+            if place.wasted, let waste = ResourceRows.waste(pool, waits: waits, language: language) {
+                let status = ([waste.words] + waste.reasons).joined(separator: " · ")
+                return Content(id: place.id, pool: pool.id, state: .free, title: name, titleIsIdentifier: true, symbol: ResourceRows.wasteSymbol,
+                               status: status, spoken: ([name, waste.words] + waste.reasons).compactMap { $0 }.joined(separator: ", "), wasted: true)
+            }
             return Content(id: place.id, pool: pool.id, state: .free, title: name, titleIsIdentifier: true, symbol: symbol(.free), status: word,
                            spoken: [name, word].compactMap { $0 }.joined(separator: ", "))
         case .unread:
@@ -117,8 +132,8 @@ struct SlotTile: View {
         }
     }
     /// One tile per place of the pool, in the owner's slot order. Every place is drawn: no count caps them.
-    static func contents(_ pool: ResourceRowsContent.Pool, language: String = "en") -> [Content] {
-        ResourceRowsContent.places(pool).map { content($0, in: pool, language: language) }
+    static func contents(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]? = nil, language: String = "en") -> [Content] {
+        ResourceRowsContent.places(pool).map { content($0, in: pool, waits: waits, language: language) }
     }
     /// The tiles as the lines they are drawn in, a fixed number to a line and the rest on the last.
     static func lines<Tile>(_ tiles: [Tile], perLine: Int) -> [[Tile]] {
@@ -221,22 +236,31 @@ struct SlotFace: View, Animatable {
         set { position = newValue }
     }
 
+    /// A wasted place's words say how many wait, and are longer than any state's word: its symbol stands beside the
+    /// slot's name instead, so the words have the whole second line. A wasted place with no name keeps it below.
+    private var symbolBesideTitle: Bool { content.wasted && content.title != nil }
+
     private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
             if let title = content.title {
                 // The middle gives way: a label's start names the tool and its end names the job.
-                Text(verbatim: title).font(content.titleIsIdentifier ? .caption.monospaced() : .caption.weight(.medium))
+                let name = Text(verbatim: title).font(content.titleIsIdentifier ? .caption.monospaced() : .caption.weight(.medium))
                     .lineLimit(1).truncationMode(.middle)
+                if symbolBesideTitle, let symbol = content.symbol {
+                    HStack(spacing: 3) { Image(systemName: symbol).font(.caption2).accessibilityHidden(true); name }
+                } else {
+                    name
+                }
             }
             if let status = content.status {
                 HStack(spacing: 3) {
-                    if let symbol = content.symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                    if !symbolBesideTitle, let symbol = content.symbol { Image(systemName: symbol).accessibilityHidden(true) }
                     // A state's word is never the part cut short: it shrinks a little first.
                     Text(verbatim: status).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
                 }.font(.caption2)
             }
         }
-        .foregroundStyle(SlotTile.textRole(content.state).color)
+        .foregroundStyle(SlotTile.textRole(content.state, wasted: content.wasted).color)
         .padding(.horizontal, 6)
         .frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity,
                minHeight: SlotTile.height, maxHeight: SlotTile.height, alignment: .leading)
@@ -245,14 +269,14 @@ struct SlotFace: View, Animatable {
 
     var body: some View {
         let progress = SlotTile.progress(given: given, position: position, target: target)
-        let look = ResourceRows.tile(content.state)
+        let look = ResourceRows.tile(content.state, wasted: content.wasted)
         Group {
             if let travel, progress < 1 {
                 // Part of the way: the hollow tile, and over its lower part the occupied one. What fills is
-                // drawn as the tile will be; what drains is drawn as a held place.
+                // drawn as the tile will be; what drains is drawn as a held place, into the hollow it ends as.
                 let level = SlotTile.height * SlotTile.level(travel, progress)
                 let occupied = travel == .fill ? look : ResourceRows.tile(.held)
-                let hollow = ResourceRows.tile(.free)
+                let hollow = content.state == .free ? look : ResourceRows.tile(.free)
                 words.opacity(SlotTile.labelOpacity(progress))
                     .background {
                         outline.fill(occupied.fill).mask(alignment: .bottom) { Rectangle().frame(height: level) }

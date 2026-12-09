@@ -560,10 +560,11 @@ private func write(_ text: String, to url: URL) throws {
     @Test func everyTileSitsInItsSlotsOwnPosition() async throws {
         typealias Place = ResourceRowsContent.Place
         let full = content(try pools()), partial = content(try pools("pools-partial.json"))
-        // With slot-5 free the fifth tile is the empty one and the sixth is still slot-6's.
+        // With slot-5 free the fifth tile is the empty one and the sixth is still slot-6's. Five tickets wait for
+        // the pool, so the free place is also waste (S-33).
         #expect(ResourceRowsContent.places(partial.pools[0]) == [Place(id: "slot-1", state: .held), Place(id: "slot-2", state: .held),
                                                                  Place(id: "slot-3", state: .held), Place(id: "slot-4", state: .held),
-                                                                 Place(id: "slot-5", state: .free), Place(id: "slot-6", state: .held)])
+                                                                 Place(id: "slot-5", state: .free, wasted: true), Place(id: "slot-6", state: .held)])
         #expect(partial.pools[0].claims.map(\.id) == ["slot-1", "slot-2", "slot-3", "slot-4", "slot-6"])
         #expect(partial.pools[0].held == 5 && partial.pools[0].free == 1 && partial.pools[0].slots == buildSlots)
         // A slot keeps its id and its position across two reads in which a lower slot is released.
@@ -640,9 +641,10 @@ private func write(_ text: String, to url: URL) throws {
                 object["pools"] = all
             })).pools[1]
         }
+        // A ticket waits for the gate in this fixture, so its free places are waste too (S-33).
         let oneGate = try gates(1), noGate = try gates(0)
-        #expect(ResourceRowsContent.places(oneGate) == [Place(id: full.pools[1].claims[1].id, state: .held), Place(id: "gate#2", state: .free)])
-        #expect(ResourceRowsContent.places(noGate) == [Place(id: "gate#1", state: .free), Place(id: "gate#2", state: .free)])
+        #expect(ResourceRowsContent.places(oneGate) == [Place(id: full.pools[1].claims[1].id, state: .held), Place(id: "gate#2", state: .free, wasted: true)])
+        #expect(ResourceRowsContent.places(noGate) == [Place(id: "gate#1", state: .free, wasted: true), Place(id: "gate#2", state: .free, wasted: true)])
         #expect(ResourceRowsContent.places(oneGate)[1] == ResourceRowsContent.places(noGate)[1] && oneGate.slots == [oneGate.claims[0].id])
         #expect(placeIDs(try gates(2)) == full.pools[1].claims.map(\.id))
         // Kept after a failed read, the gate offers nothing: its claim, and no place made up beside it.
@@ -720,6 +722,135 @@ private func write(_ text: String, to url: URL) throws {
         #expect(Set(pictures).count == 4 && pictures.allSatisfy { $0.count > 10_000 })
         // No string is added: the row's words are the counts it already said.
         #expect(ResourceRows.accessibilityText(partial.pools[0]).hasSuffix("5 of 6 held · 1 free · 5 waiting"))
+    }
+
+    // MARK: Waste (S-33)
+
+    @Test func aFreeSlotIsMarkedOnlyWhileRecordedWorkWaitsForItsOwnPool() throws {
+        typealias Place = ResourceRowsContent.Place
+        /// The partial fixture with its numbered pool changed, the other pools as they were.
+        func numbered(_ change: (inout [String: Any]) throws -> Void) throws -> ResourceRowsContent {
+            content(try PoolReport.decode(try changed("pools-partial.json") { object in
+                var all = try rows(object, "pools")
+                try change(&all[0])
+                object["pools"] = all
+            }))
+        }
+        /// Every wasted place of a reading, by pool and place.
+        func wasted(_ shown: ResourceRowsContent) -> [String] {
+            shown.pools.flatMap { pool in ResourceRowsContent.places(pool).filter(\.wasted).map { pool.id + "/" + $0.id } }
+        }
+        func tickets(_ count: Int) throws -> ResourceRowsContent {
+            try numbered { pool in
+                var waits = try #require(pool["waits"] as? [String: Any])
+                waits["tickets"] = Array(try #require(waits["tickets"] as? [String]).prefix(count))
+                pool["waits"] = waits
+            }
+        }
+
+        // slot-5 free while five recorded tickets wait for the numbered pool: it is the one wasted place.
+        let partial = content(try pools("pools-partial.json")), full = content(try pools())
+        #expect(partial.pools[0].waiting == 5 && partial.pools[0].free == 1)
+        #expect(wasted(partial) == ["numbered/slot-5"])
+        #expect(ResourceRowsContent.places(partial.pools[0])[4] == Place(id: "slot-5", state: .free, wasted: true))
+        // A full pool has no free place to waste, however many wait.
+        #expect(full.pools[0].waiting == 5 && wasted(full).isEmpty)
+
+        // With its tickets removed nothing is marked: a free place with nothing waiting is plain hollow.
+        let none = try tickets(0)
+        #expect(wasted(none).isEmpty && states(none.pools[0])[4] == "free" && ResourceRows.waste(none.pools[0], waits: nil) == nil)
+        // That reading still has a ticket waiting for the gate, whose places are all held: a wait for another pool
+        // marks nothing on the numbered row.
+        #expect(none.pools[1].waiting == 1 && none.pools[1].free == 0 && !ResourceRowsContent.places(none.pools[0]).contains { $0.wasted })
+        // Waits not recorded are unknown, not waiting.
+        let unrecorded = try numbered { $0["waits"] = ["recorded": false, "reason": "the owner records no waiters for this pool"] }
+        #expect(unrecorded.pools[0].waiting == nil && states(unrecorded.pools[0])[4] == "free" && wasted(unrecorded).isEmpty)
+        // An unreadable pool, a whole source unread, and a last-known read mark nothing and have no waste to word.
+        let unread = try numbered { $0["state"] = "unknown" }
+        let kept = ResourceRowsContent(try pools("pools-partial.json"), failure: "adapterFailed", ageSeconds: 90)
+        for shown in [unread, kept, partial.lastKnown(reason: "stale", ageSeconds: 70), content(try pools("pools-unavailable.json"))] {
+            #expect(wasted(shown).isEmpty && ResourceRows.waste(shown.pools[0], waits: nil) == nil)
+        }
+        // An allowance owns no place, so it has none to waste, even with a ticket waiting for it.
+        #expect(partial.pools[4].poolClass == "allowance" && partial.pools[4].waiting == 1 && !ResourceRowsContent.wastes(partial.pools[4]))
+
+        // The mark is a symbol and words as well as a colour. With nothing waiting the same tile is the plain free one.
+        let tile = SlotTile.contents(partial.pools[0])[4], plain = SlotTile.contents(none.pools[0])[4]
+        #expect(tile == SlotTile.Content(id: "slot-5", pool: "numbered", state: .free, title: "slot-5", titleIsIdentifier: true,
+                                         symbol: ResourceRows.wasteSymbol, status: "Free while 5 wait", spoken: "slot-5, Free while 5 wait", wasted: true))
+        #expect(plain == SlotTile.Content(id: "slot-5", pool: "numbered", state: .free, title: "slot-5", titleIsIdentifier: true,
+                                          symbol: "square.dashed", status: "Free", spoken: "slot-5, Free"))
+        #expect(ResourceRows.wasteSymbol != SlotTile.symbol(.free) && NSImage(systemSymbolName: ResourceRows.wasteSymbol, accessibilityDescription: nil) != nil)
+        let marked = ResourceRows.tile(.free, wasted: true)
+        #expect(marked.fill == Color.clear && marked.edge == Palette.waste.color && ResourceRows.tile(.free).edge == Palette.freeOutline.color)
+        #expect(SlotTile.textRole(.free, wasted: true) == .waste && SlotTile.textRole(.free) == .secondaryText)
+        // Only a free place is ever drawn as waste.
+        for state in [Place.State.held, .unconfirmed, .unread] {
+            #expect(ResourceRows.tile(state, wasted: true) == ResourceRows.tile(state) && SlotTile.textRole(state, wasted: true) == SlotTile.textRole(state))
+        }
+
+        // A reason the owner records for not admitting a ticket follows the words, and the mark stays.
+        let blocked = try PoolReport.decode(try changed("pools-partial.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            var listed = try rows(waits, "tickets")
+            for index in [0, 1] { listed[index]["blocker"] = "arena busy"; listed[index]["blocker_source"] = "owner" }
+            listed[2]["blocker"] = "needs a simulator"
+            waits["tickets"] = listed
+            object["resource_waits"] = waits
+        })
+        let reasoned = SlotTile.contents(content(blocked).pools[0], waits: ResourceRows.waits(queues(blocked, nil)))[4]
+        #expect(reasoned.wasted && reasoned.symbol == ResourceRows.wasteSymbol)
+        #expect(reasoned.status == "Free while 5 wait · arena busy · needs a simulator")
+        #expect(reasoned.spoken == "slot-5, Free while 5 wait, arena busy, needs a simulator")
+        // With no reason recorded, as in every fixture today, the tile says only what was seen.
+        #expect(SlotTile.contents(partial.pools[0], waits: ResourceRows.waits(queues(try pools("pools-partial.json"), nil)))[4] == tile)
+
+        // The export's place carries `wasted`, and the mark changes no count: the headline still reads 5 of 6.
+        let exported = try #require(JSONSerialization.jsonObject(with: try partial.json()) as? [String: Any])
+        let listed = try rows(try rows(exported, "pools")[0], "places")
+        #expect(listed.map { $0["wasted"] as? Bool } == [false, false, false, false, true, false])
+        #expect(try rows(exported, "pools").flatMap { ($0["places"] as? [[String: Any]]) ?? [] }.filter { $0["wasted"] as? Bool == true }.count == 1)
+        let headline = try #require(exported["headline"] as? [String: Any])
+        #expect(headline["occupied"] as? Int == 5 && headline["capacity"] as? Int == 6 && ResourceRows.headline(partial).figure == "5 of 6")
+        #expect(partial.headline == none.headline && partial.pools.map(ResourceRowsContent.meter) == none.pools.map(ResourceRowsContent.meter))
+        #expect(ResourceRows.summary(partial.pools[0]) == "5 of 6 held · 1 free · 5 waiting")
+
+        // The words are plural-correct for one and for five waiting, in every language.
+        let words = ["en": ["Free while 1 waits", "Free while 5 wait"], "es": ["Libre, 1 espera", "Libre, 5 esperan"],
+                     "de": ["Frei, 1 wartet", "Frei, 5 warten"], "fr": ["Libre, 1 attend", "Libre, 5 attendent"], "ja": ["空き・1 件待機", "空き・5 件待機"]]
+        let one = try tickets(1)
+        #expect(one.pools[0].waiting == 1 && wasted(one) == ["numbered/slot-5"])
+        for language in languages {
+            let shown = [one, partial].map { SlotTile.contents($0.pools[0], language: language)[4] }
+            #expect(shown.map { $0.status ?? "" } == words[language], Comment(rawValue: language))
+            #expect(shown.allSatisfy { $0.spoken == "slot-5, " + ($0.status ?? "") && $0.wasted }, Comment(rawValue: language))
+        }
+
+        // Drawn: the waste colour is in the picture only inside slot-5's tile, between slot-4's and slot-6's, and is
+        // nowhere when nothing waits.
+        func overview(_ resources: ResourceRowsContent) -> CardContent {
+            CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                           resources: ResourceReading(resources: resources, queues: .notObserved)))).showing(.overview)
+        }
+        for appearance in CaptureAppearance.allCases {
+            let waste = try #require(Palette.waste.value(in: appearance)), held = try #require(Palette.held.value(in: appearance))
+            let png = try NativeCapture.png(overview(partial), appearance: appearance)
+            Attachment.record(Attachment(png, named: "waste-partial-\(appearance.rawValue).png"))
+            let capture = try Capture(png)
+            let patches = try capture.patches(waste)
+            let note = Comment(rawValue: "\(appearance) \(patches)")
+            #expect(patches.map(\.pixels).reduce(0, +) >= 40, note)
+            let top = try capture.tiles(held).sorted { ($0.top, $0.left) < ($1.top, $1.left) }
+            let line = top.filter { abs($0.top - (top.first?.top ?? 0)) <= 2 }
+            try #require(line.count == 5, note)
+            #expect(patches.allSatisfy { $0.left > line[3].right && $0.right < line[4].left && $0.top >= line[3].top - 2 && $0.bottom <= line[3].bottom + 2 }, note)
+            let quiet = try Capture(NativeCapture.png(overview(none), appearance: appearance))
+            #expect(try quiet.patches(waste).isEmpty, Comment(rawValue: "\(appearance) nothing waits"))
+        }
+        // The words in every language, for a look: they are the longest a tile carries, so a cut one shows here.
+        for language in languages {
+            Attachment.record(Attachment(try NativeCapture.png(overview(partial), language: language, appearance: .dark), named: "waste-partial-dark-\(language).png"))
+        }
     }
 
     // MARK: Merge queues

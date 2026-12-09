@@ -27,6 +27,12 @@ import SwiftUI
 // exact count. The overview hands the rows the tickets of the same read as the pools. A pool whose owner
 // records no waiters says so where its ghosts would stand, because unknown is never none; a pool that was
 // not read draws neither. Where ghosts stand, the pool's drawn sentence no longer counts its waiting.
+//
+// A free place while recorded work waits for its pool is waste (S-33), and it is marked: still hollow, but
+// outlined and worded in the waste role, with its own symbol and words that say what was seen ("Free while 5
+// wait"), never how long or whose fault. Where the owner records why a ticket is not admitted, that reason
+// follows the words. Unknown is not waiting, so a pool whose waits are unrecorded, or that was not read now,
+// marks nothing. The mark changes no count: the headline, meters and free counts are what they were.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -55,6 +61,9 @@ struct ResourceRowsContent: Codable, Equatable {
         /// The owner's slot name, or the pool and the place's position where the owner names no slot for a free place.
         let id: String
         let state: State
+        /// True for a free place while at least one recorded ticket waits for this same pool (S-33): waste.
+        /// Never true for a place that is not free, or in a pool not read now or whose waits are not recorded.
+        var wasted = false
     }
     struct Pool: Codable, Equatable, Identifiable {
         let id: String
@@ -168,15 +177,25 @@ struct ResourceRowsContent: Codable, Equatable {
     static func places(_ pool: Pool) -> [Place] {
         guard pool.claimKind != ResourceClaimKind.logicalReservation.rawValue else { return [] }
         let leases = Dictionary(pool.claims.map { ($0.id, $0.lease) }, uniquingKeysWith: { first, _ in first })
+        let waste = wastes(pool)
         // A slot is one place however often it is listed.
         var seen = Set<String>()
         var places = (pool.slots ?? pool.claims.map(\.id)).filter { seen.insert($0).inserted }.map { id -> Place in
-            guard let lease = leases[id] else { return Place(id: id, state: pool.free == nil ? .unread : .free) }
+            guard let lease = leases[id] else { return pool.free == nil ? Place(id: id, state: .unread) : Place(id: id, state: .free, wasted: waste) }
             return Place(id: id, state: lease == LeasePresentation.occupied.rawValue ? .held : .unconfirmed)
         }
         let unlisted = (pool.free ?? 0) - places.filter { $0.state == .free }.count
-        for _ in 0..<max(0, unlisted) { places.append(Place(id: "\(pool.id)#\(places.count + 1)", state: .free)) }
+        for _ in 0..<max(0, unlisted) { places.append(Place(id: "\(pool.id)#\(places.count + 1)", state: .free, wasted: waste)) }
         return places
+    }
+
+    /// Whether a free place of this pool is waste (S-33): the pool was read now, its owner records its waiters,
+    /// and at least one ticket waits for this pool itself. A recorded wait is the only evidence: a full pool, a
+    /// guess, unrecorded waits or tickets for another pool never mark anything, and neither does a pool not read
+    /// now, a kept read included, whose waiting is nil.
+    static func wastes(_ pool: Pool) -> Bool {
+        pool.claimKind != ResourceClaimKind.logicalReservation.rawValue && pool.state == "available" && pool.waitsRecorded
+            && (pool.waiting ?? 0) > 0
     }
 
     /// The pool the headline counts: the numbered one, and the first if an owner ever lists two.
@@ -338,6 +357,24 @@ struct ResourceRows: View {
         return ghosts
     }
 
+    // MARK: Waste (S-33)
+
+    /// The symbol a wasted place carries beside its words, in place of the free place's own.
+    static let wasteSymbol = "exclamationmark.square"
+    /// What a wasted place says on its second line: that it is free while this many recorded tickets wait for its
+    /// pool, then each different reason the owner records for not admitting them, in the owner's order. Nil for a
+    /// pool whose free places could not be waste (`ResourceRowsContent.wastes`); only a wasted place shows it. The
+    /// reasons are the owner's text, shown as written and never executed.
+    static func waste(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]?, language: String = "en") -> (words: String, reasons: [String])? {
+        guard ResourceRowsContent.wastes(pool), let waiting = pool.waiting else { return nil }
+        var seen = Set<String>()
+        let reasons = (waits ?? []).filter { $0.pool == pool.id }.compactMap { wait -> String? in
+            guard let reason = wait.reason, !reason.isEmpty, seen.insert(reason).inserted else { return nil }
+            return reason
+        }
+        return (ResourceText.count("pools.tile.wasted", waiting, language: language), reasons)
+    }
+
     /// Why nothing current is shown, or nil when the pools are current.
     static func statusLine(_ content: ResourceRowsContent, language: String = "en") -> String? {
         // Last known with no age: the read cannot be dated, and no age is made up for it.
@@ -459,12 +496,13 @@ struct ResourceRows: View {
     static func unreadRole(_ content: ResourceRowsContent) -> Palette { content.lastKnown ? .stale : .attention }
 
     /// How a place is drawn: only a free place is hollow. An unread one is tinted through in the colour
-    /// of the unconfirmed, so a place nothing current vouches for is never taken for an empty one.
-    static func tile(_ state: ResourceRowsContent.Place.State) -> (fill: Color, edge: Color) {
+    /// of the unconfirmed, so a place nothing current vouches for is never taken for an empty one. A wasted
+    /// place is still free and still hollow; its outline is the waste role. Only a free place can be wasted.
+    static func tile(_ state: ResourceRowsContent.Place.State, wasted: Bool = false) -> (fill: Color, edge: Color) {
         switch state {
         case .held: (tint(LeasePresentation.occupied.rawValue), tint(LeasePresentation.occupied.rawValue))
         case .unconfirmed: (tint(LeasePresentation.unknown.rawValue), tint(LeasePresentation.unknown.rawValue))
-        case .free: (.clear, tint(LeasePresentation.available.rawValue))
+        case .free: (.clear, wasted ? Palette.waste.color : tint(LeasePresentation.available.rawValue))
         case .unread: (tint(LeasePresentation.unknown.rawValue).opacity(0.3), tint(LeasePresentation.unknown.rawValue))
         }
     }
@@ -503,14 +541,14 @@ struct ResourceRows: View {
         let wide = max(1, (Self.meterWidth - gap * CGFloat(places.count - 1)) / CGFloat(max(1, places.count)))
         return HStack(spacing: gap) {
             ForEach(places) { place in
-                let look = Self.tile(place.state)
+                let look = Self.tile(place.state, wasted: place.wasted)
                 RoundedRectangle(cornerRadius: 1).fill(look.fill).overlay(RoundedRectangle(cornerRadius: 1).strokeBorder(look.edge, lineWidth: 0.5))
                     .frame(width: wide, height: 8)
             }
         }
     }
     private func row(_ pool: ResourceRowsContent.Pool, headline: HeadlineWords?) -> some View {
-        let tiles = SlotTile.contents(pool, language: language)
+        let tiles = SlotTile.contents(pool, waits: waits, language: language)
         let ghosts = Self.ghosts(pool, waits: waits, language: language)
         // Where the waiting stands behind the row it is not counted again in the sentence. What is spoken keeps it.
         let counted = !Self.standsBehind(pool, waits: waits)

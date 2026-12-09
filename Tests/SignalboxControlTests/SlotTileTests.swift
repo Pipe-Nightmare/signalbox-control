@@ -26,6 +26,15 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
     let report = try PoolReport.decode(try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name)))
     return ResourceRowsContent(report, failure: nil, ageSeconds: nil)
 }
+/// The partial fixture with nothing waiting for its numbered pool, so its slot-5 is plainly free and not waste (S-33).
+private func quietPartial() throws -> ResourceRowsContent {
+    let url = repository.appendingPathComponent("Tests/Fixtures/pools-partial.json")
+    var object = try #require(JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as? [String: Any])
+    var all = try #require(object["pools"] as? [[String: Any]])
+    all[0]["waits"] = ["recorded": true, "tickets": [String]()]
+    object["pools"] = all
+    return ResourceRowsContent(try PoolReport.decode(try JSONSerialization.data(withJSONObject: object)), failure: nil, ageSeconds: nil)
+}
 private func claim(_ id: String, _ label: String?, age: Int? = 60, confirmed: Bool = true, exclusive: Bool = false) -> Claim {
     Claim(id: id, lease: confirmed ? "occupied" : "unknown", label: label, liveness: confirmed ? "live" : "absent", ageSeconds: age,
           workload: nil, reason: nil, exclusive: exclusive, processID: nil, runnerPID: nil)
@@ -193,8 +202,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
 
     @Test func freeUnconfirmedAndUnreadTilesEachCarryTheirOwnSymbolAndWord() throws {
         let full = try pools("pools-full.json"), partial = try pools("pools-partial.json")
-        // Free: hollow, naming its slot.
-        let free = SlotTile.contents(partial.pools[0])[4]
+        // Free: hollow, naming its slot. (The fixture's own slot-5 is also waste, with five waiting: S-33 tests that.)
+        let free = SlotTile.content(Place(id: "slot-5", state: .free), in: partial.pools[0])
         #expect(free == SlotTile.Content(id: "slot-5", pool: "numbered", state: .free, title: "slot-5", titleIsIdentifier: true, symbol: "square.dashed",
                                          status: "Free", spoken: "slot-5, Free"))
         // Unconfirmed: its own symbol and word, with its label; the sentence the word stands for is spoken in full, with its age.
@@ -248,9 +257,10 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(SlotTile.textRole(.unconfirmed) == .surface && SlotTile.textRole(.free) == .secondaryText && SlotTile.textRole(.unread) == .text)
         #expect(laid(Palette.Value(red: 1, green: 0, blue: 0), over: Palette.Value(red: 0, green: 0, blue: 1), opacity: 0.25).hex == "#4000BF")
 
-        // Drawn: the partial fixture's free place is a hollow tile the size of the held ones, and nothing fills it.
+        // Drawn: the partial fixture's free place, with nothing waiting, is a hollow tile the size of the held ones, and nothing fills it.
+        let quiet = try quietPartial()
         for appearance in [CaptureAppearance.dark, .light] {
-            let capture = try Capture(NativeCapture.png(overview(partial), appearance: appearance))
+            let capture = try Capture(NativeCapture.png(overview(quiet), appearance: appearance))
             let held = try capture.tiles(try #require(Palette.held.value(in: appearance)))
             let outline = try #require(Palette.freeOutline.value(in: appearance))
             // Its outline is its edges; where a rounded corner blends into what is behind it they need not join up.
@@ -399,7 +409,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let words = ["en": ["Free", "Not read", "Not confirmed", "None of 3 in use"], "es": ["Libre", "Sin leer", "Sin confirmar", "Ninguno de 3 en uso"],
                      "de": ["Frei", "Nicht gelesen", "Nicht bestätigt", "Keiner von 3 in Gebrauch"], "fr": ["Libre", "Non lu", "Non confirmé", "Aucun sur 3 utilisé"],
                      "ja": ["空き", "未読", "未確認", "3 中 使用なし"]]
-        let partial = try pools("pools-partial.json")
+        let partial = try quietPartial()
         let kept = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
         let unused = allowance("spare-allowance", members: [], capacity: 3)
         var pictures: [Data] = []
@@ -571,11 +581,12 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let filledTile = SlotTile.contents(full.pools[0])[4], drainedTile = SlotTile.contents(partial.pools[0])[4]
         #expect(SlotTile.travel(filledTile, taken) == .fill && filledTile.state == .held && filledTile.title == "verify-app.sh harbour-ios (simulator reserved)")
         #expect(filledTile.status == "40 min" && filledTile.spoken == "slot-5, verify-app.sh harbour-ios (simulator reserved), 40 min")
-        #expect(SlotTile.travel(drainedTile, released) == .drain && drainedTile.state == .free && drainedTile.symbol == "square.dashed")
-        #expect(drainedTile.status == "Free" && drainedTile.spoken == "slot-5, Free")
+        // Five tickets wait for the pool it drains in, so it ends as the free tile marked as waste (S-33).
+        #expect(SlotTile.travel(drainedTile, released) == .drain && drainedTile.state == .free && drainedTile.symbol == ResourceRows.wasteSymbol)
+        #expect(drainedTile.status == "Free while 5 wait" && drainedTile.spoken == "slot-5, Free while 5 wait" && drainedTile.wasted)
 
         // A drain, frame by frame: full of the held colour, part-filled midway, and hollow with its words at the end.
-        let held = try #require(Palette.held.value(in: .dark)), outline = try #require(Palette.freeOutline.value(in: .dark))
+        let held = try #require(Palette.held.value(in: .dark)), outline = try #require(Palette.waste.value(in: .dark))
         let tile = try fifth(try Capture(NativeCapture.png(overview(full), appearance: .dark)), held)
         let x = tile.left + 3
         let strip = try NativeCapture.strip(overview(partial), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: released)
@@ -587,7 +598,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // Full at the start (its blended lower edge is drawn over the hollow outline, so up to two rows short), empty at the end, falling between.
         #expect(heights.last == 0 && zip(heights, heights.dropFirst()).allSatisfy { $0 >= $1 } && heights[1] > heights[3], Comment(rawValue: "\(heights)"))
         #expect(zip(heights, falling).allSatisfy { about($0, $1, of: whole) } && heights[2] > 0 && heights[2] < whole - 4, Comment(rawValue: "\(heights) \(whole)"))
-        // The last frame is the plain capture of the reading in which the place is free, and its outline is the free tile's.
+        // The last frame is the plain capture of the reading in which the place is free, and its outline is the free tile's,
+        // in the waste role while work waits for the pool (S-33).
         let plain = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
         let lastApart = try largestStep(frames, from: (4 * 1100, band), plain, wide: 1100, high: 760)
         let freeEdge = try away(plain, x + 20, tile.top, outline)
