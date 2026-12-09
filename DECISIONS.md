@@ -1,8 +1,9 @@
 # Signalbox Control — Decisions
 
-This records product direction supplied in the 2026-12-05 Signalbox request and retained
-in the canonical architecture. These are summaries of that direction, not invented quotes,
-new rulings or evidence of implementation. D-06 is open and blocks S-12; D-05 gates slices on adapters that are still being built.
+D-01 to D-03 record product direction supplied in the 2026-12-05 Signalbox request and retained
+in the canonical architecture. They are summaries of that direction, not invented quotes,
+new rulings or evidence of implementation. Later entries are dated rulings by Greg, quoted where his
+words were recorded. D-09, D-10 and D-11 are open; each names the slices it blocks.
 
 ## D-01 · Where does control live? — RESOLVED
 
@@ -69,3 +70,104 @@ Options:
 - Matter.
 
 Context: the architecture says to observe all five queues and "initially opt only one proven shared-verifier queue" into remote execution; SPEC.md keeps YIELD on its own custom gate, so it is not a candidate. The other four are iOS projects and the architecture names no verifier of their own for them; that each one's gate goes wholly through the shared verifier was not re-checked here and is part of setting the pilot up. None has run a partition remotely. S-12's rule (`Services/ControlService/RemoteOptInPolicy.swift`, 2026-12-08) is landed with no queue selected, so every repository is refused; the answer is one configuration value and needs no other code. Choosing a queue starts nothing by itself: the pilot also needs the items listed as not in place in `docs/ACCEPTANCE.md`.
+
+## D-07 · What should the Studio app look like, and what is it for? — RESOLVED
+
+> **RESOLVED 2026-12-08 by Greg: "I am looking for a beautiful, minimalistic UI. There should be lovely animations too. This thing should be a work of art." — and: "This tool is to help me visualise the various 'slots' and devices we're using here, I take great satisfaction in seeing stuff being utilised to its full potential so we need to work that into the tool." — and: "Note: I'd like a dark mode." Given in the run's tracking session, where he was shown the 38 numbered interface improvements listed below and accepted them as a list ("Log all of these as roadmap items, slice them, and arrange the slices into lanes."). The session recorded the ruling as: the 38 items are wanted as listed, and where one contradicts SPEC.md as it stood, the item wins and the spec is amended.**
+>
+> **What was rejected and why.** The interface the spec described until now is superseded where the list contradicts it; no reason beyond the words above was given. Superseded: "warm near-white light mode, neutral charcoal dark mode, quiet semantic colors" (dark is now the primary design, in the brand's yellow on near-black); "No decorative gauges, wallpaper graphs" (a headline figure, meters and a history strip are now wanted, as data); "Overview, Queues and Activity are the three destinations" (one window); "restrained 12 pt cards", "Resource rows are 44–52 pt" and the stated type sizes (large tiles, a four-style type scale, one surface with hairlines).
+
+The spec now states these as requirements under [Interface and acceptance](SPEC.md#interface-and-acceptance). Roadmap features F-12 to F-21 and slices S-24 to S-73 cite the list by number, as "item N". The rules the list had to keep are in [Honest occupancy](SPEC.md#honest-occupancy); none of them was relaxed.
+
+The list as accepted, shortened to one line each by the session:
+
+1. Each pool is a row of large tiles, one per slot, with the job's name and running time inside the tile.
+2. Tiles sit in slot order, each keyed by its slot and drawn in its slot's position.
+3. One large headline figure for the numbered build slots ("5 of 6"); reserved pools stay separate smaller meters, never added to the numbered cap.
+4. A 24-hour history strip per slot, plus hours at full, peak and idle slot-minutes; the service retains hold intervals.
+5. Waiting work queues visibly behind its pool as ghost tiles, not a count in grey.
+6. Waste is marked: a free slot while tickets wait, or an attached device idle while runs queue for simulators.
+7. A full pool gets a quiet completed state: the track closes and goes solid.
+8. Machines as tracks with block sections, as on a signal-box diagram: the Studio, each linked Worker, and the devices under their host.
+9. A menu-bar meter for the Studio app, so the build-slot segments are visible with the window shut.
+10. The brand, dark first: hazard yellow `#FFD400` for held on near-black `#111315`, hollow for free, and a distinct colour for unconfirmed.
+11. A type scale: one large numeral, titles, body text, and monospace for identifiers only.
+12. One surface, spacing and hairlines, in place of a bordered box around every row.
+13. The standing "read-only" and "not gate or landing evidence" paragraphs move behind an info control and appear in line only when a state triggers one.
+14. The header (logo, name, connection label, view title) folds into the toolbar.
+15. One source's failure is a small state on its own section, never the largest text on the screen.
+16. Repeated non-information goes: "order not published" once per queue, and one stale mark per queue.
+17. "needs-intervention" and "conflict" are coloured apart from "queued".
+18. Lease labels are read as project, slice and kind; "Unlinked job" stops being the title of every inspector row.
+19. A device is a glyph that is lit, locked or dimmed, in place of five negations.
+20. Empty allowances collapse to one line.
+21. A slot fills on acquire and drains on release, with a spring, the label fading in.
+22. A waiting ticket travels from the queue into the slot it is admitted to.
+23. Counts and ages roll as numerals; running times tick between reads.
+24. Held slots breathe very slowly; stale data desaturates gradually.
+25. Views crossfade between Overview, Queues and Inspector.
+26. Status symbols animate: the antenna while listening, a device on connect.
+27. The capture renderer always draws a static final frame. (As first listed it also honoured Reduce Motion; D-08 removes that half.)
+28. Hover gives the full label; click a slot for its job; right-click copies the process ID or reveals the worktree. Read-only actions only.
+29. One window instead of three tabs: pools in the centre, the queue feeding them, the inspector as a sidebar on selection.
+30. A resizable window, with a compact always-on-top mode.
+31. Age is shown only when stale.
+32. Identifiers are humanised (`slot-gate-10299` reads as "Gate · LVLA"); the raw identifier stays reachable.
+33. Command-1 to Command-3 for the views, arrow keys across slots.
+34. Notifications for debris (a slot held by a process that is gone) and for a branch that needs him.
+35. A designed dark palette as named colours with light and dark values in the asset catalogue.
+36. An appearance setting: Dark, Light or Follow system, defaulting to Dark.
+37. An appearance option on the Studio app's capture launcher.
+38. The same palette in the Worker's menu app. This one is `signalbox-worker`'s to adopt under its own roadmap; nothing here builds it.
+
+## D-08 · Does the app change its motion when the system's Reduce Motion setting is on? — RESOLVED
+
+> **RESOLVED 2026-12-08 by Greg: "Don't honour reduced motion." Given in the run's tracking session with the ruling above. The app does not change, shorten or remove its motion when the setting is on.**
+>
+> **What was rejected and why.** Honouring the setting was rejected by that sentence; no reason was given. It was what the spec required ("Reduce Motion ... required") and what item 27 of the list first proposed.
+
+The consequence below is the session's reading, not his words. Since nothing will turn a motion into a still for someone who needs one, no state may be carried by motion alone: whatever a motion says, the still final frame must also say, in text and a symbol. That is a rule in [Motion](SPEC.md#motion) and each motion slice tests its final frame for it.
+
+No slice adds handling for the setting and no test asserts on it.
+
+Two existing texts still name Reduce Motion and are deliberately left as written: the roadmap row F-10 ("...contrast, Reduce Motion and five locales checked") and the brief of S-17 ("...text size and Reduce Motion preserve meaningful state"). Read both as a check that every state stays legible in the still final frame and that nothing is said by motion alone. Neither is a check that the app responds to the setting.
+
+## D-09 · What tells Control that work is waiting for a simulator?
+
+**What it blocks:** `S-34` — marking an attached device as wasted while simulator work queues. The other half of item 6, a free build slot while tickets wait, does not depend on this and is cut as `S-33`.
+
+Item 6 wants an idle attached device marked while runs queue for simulators, but the owner of the simulator gate records no waiters, so Control cannot see that anything is queued there; a mark drawn from a guess would call a device wasted when nothing was waiting.
+
+Options:
+- **(Recommended — the loop's proposal, not a ruling)** Wait for the shared tooling to record who is waiting at the simulator gate, and mark a device only on a recorded waiting ticket. Costs a change in the tooling repository first; until then the device half is not drawn.
+- Treat a full simulator gate as "work is waiting". Buildable now, but a full gate with nobody behind it would mark the device as wasted.
+- Read it from label text such as "(simulator reserved)". Buildable now, and guesswork: labels are free text.
+- Drop the device half of item 6 and keep only the free-slot mark.
+
+Context: the pool report states `capabilities.ui_gate_waiters: false`, and Control already carries that as pools whose waits are unrecorded (`QueuesContent.unrecordedPools`, `Pool.waitsRecorded`). The spec rule that an unrecorded wait is unknown, never none, is why the proxy options are not recommended.
+
+## D-10 · Once pools, queue and inspector share one window, what are "the views"?
+
+**What it blocks:** `S-61` (views crossfade, item 25) and `S-71` (Command-1 to Command-3, item 33).
+
+Item 29 puts the pools, the queue and the inspector on one screen, while items 25 and 33 still speak of moving between three views; what the crossfade joins and what the three shortcuts select has to be chosen, because the list does not say.
+
+Options:
+- **(Recommended — the loop's proposal, not a ruling)** The three views remain what a narrow or compact window shows, one at a time: they crossfade there, and Command-1 to Command-3 pick them. In the wide window the same three shortcuts move keyboard focus to the pools, the queue and the inspector sidebar.
+- Keep a three-way switch in the wide window as well, so one screen is the default and each view can still be shown alone.
+- Treat item 25 and the first half of item 33 as overtaken by item 29: no crossfade and no view shortcuts; arrow keys across slots still land.
+
+Context: today's switch is a segmented picker over `Destination` (`overview`, `queues`, `inspector`) in the toolbar; `S-65` removes its first two entries and `S-66` the third. The spec's Activity journal (`S-16`) is not one of the three views in the list.
+
+## D-11 · Where does "reveal the worktree" get a path from?
+
+**What it blocks:** `S-67` — the reveal action of item 28. Copying the process ID does not depend on this and is cut as `S-64`.
+
+Item 28 wants a slot's menu to reveal its job's worktree, but nothing Control reads says where a holder is working: no pool report, queue report or run record carries a path.
+
+Options:
+- **(Recommended — the loop's proposal, not a ruling)** Ask the shared tooling to publish each holder's working directory in the pool report, and offer the action only on a holder that has one. Costs a change in the tooling repository first.
+- Have Control read the holder process's working directory itself, by process ID. Buildable now, but Control would begin inspecting other processes directly, and a reused process ID would reveal the wrong folder unless its start time is checked first.
+- Offer the action only for runs whose own metadata names a worktree. None does today, so the action would never appear until one does.
+
+Context: the holder record carries `identity.pid` and a start identity, decoded today as `Claim.processID`; Core's run envelope names repository, branch and commit, not a directory. Revealing a folder writes nothing, so every option stays read-only.

@@ -17,16 +17,22 @@ No website, cloud scheduler, remote compilation or remote macOS pointer testing 
 ## Native overview
 
 The first screen answers what is running, where it is running, what is waiting and what
-prevents progress. A native toolbar shows Signalbox, freshness, search and inspector.
-Overview, Queues and Activity are the three destinations. Overview uses broad machine
-cards and a narrow Waiting column; physical devices sit under their owning host. Show all
+prevents progress, and shows at a glance how fully the Studio's capacity is being used. A
+native toolbar carries Signalbox's mark and name, the connection state, freshness, search
+and the inspector control. There is one window ([D-07](DECISIONS.md)): pools sit in the
+centre as rows of slot tiles, the work waiting for each pool queues behind it, merge queues
+sit beside them, and an inspector opens as a sidebar when a slot or job is selected. A narrow
+or compact window shows one of those regions at a time ([D-10](DECISIONS.md) settles how they
+are reached). Activity stays a bounded journal; where it opens is settled when it is built.
+Machines are drawn as tracks; physical devices sit under their owning host. Show all
 configured numbered and reserved build/gate/UI/interactive/render pools, simulator claims,
 physical-device claims and admission tickets. Discover capacity; do not hardcode today's
 configuration. Reserved pools are distinct, not extra capacity added to numbered slots.
 
 Rows show repository, work title, stage, duration and an observed blocker. Testing is
-labelled Testing. Batch rows disclose every included slice/bug and title; missing identity
-is Unlinked job. Determinate progress needs real counts; elapsed time is never percent.
+labelled Testing. Batch rows disclose every included slice/bug and title. A job with no
+linked identity stays marked unlinked and is titled by what its lease label says, not by the
+word unlinked. Determinate progress needs real counts; elapsed time is never percent.
 Memory shows observed pressure, compression, swap and physical memory, not a free-byte
 health guess. Missing capacity never becomes fake empty tiles. Keep ordering and selection
 stable, with virtualized rows, bounded history and paginated details.
@@ -135,21 +141,136 @@ after explicit adapter equivalence evidence; observing a queue does not enable d
 
 ## Interface and acceptance
 
-Use system type, SF Symbols and controls; warm near-white light mode, neutral charcoal dark
-mode, quiet semantic colors, restrained 12 pt cards and 24 pt outer margins. Resource rows
-are 44–52 pt; machine headings 18–20 pt, job text 13–14 pt, secondary labels 11–12 pt. Use
-monospaced digits for counts/durations only. Ordinary waiting is neutral. Status has text and
-symbol as well as color. No decorative gauges, wallpaper graphs, browser shell or gradients.
-At 1100×760 the overview shows the intended hierarchy; narrow windows move Waiting into a
-section, preserve useful inspector width and avoid horizontal scrolling for basic content.
-Keyboard, VoiceOver, system text size, Reduce Motion, increased contrast and light/dark are
-required. Strings/accessibility/plurals use en/es/de/fr/ja catalogs; tracker titles stay original.
+Signalbox Control is meant to be beautiful, minimal and animated, and its subject is
+utilisation: how fully the slots and devices are being used ([D-07](DECISIONS.md)). Use
+system type, SF Symbols and native controls. No browser shell, no gradients and no ornament:
+every figure, meter, strip and mark on screen is drawn from observed data. Keyboard,
+VoiceOver, system text size, increased contrast and both appearances are required. The
+system's Reduce Motion setting is not honoured ([D-08](DECISIONS.md)). Strings, accessibility
+text and plurals use en/es/de/fr/ja catalogs; tracker titles and raw identifiers stay as written.
 
-Capture labelled fixture states: idle, mixed load, long titles, all pools full, disconnected
-worker, unavailable observer, blocked physical device and failed partition, both appearances
-and desktop/compact widths. Inspect/refine and present one consolidated first-look set to
-Greg. Fixtures, tests and agent review do not create his visual approval. Native captures can
-be produced headlessly; on-glass presentation timing remains unmeasured.
+### Honest occupancy
+
+These hold in every view, size and appearance, and at every point of a motion. Unknown is
+never drawn as free, idle, empty or green. A pool whose source cannot be read draws no free
+tile; a place last known held stays marked last known. Missing capacity never becomes an
+empty tile. A holder whose process cannot be confirmed still occupies its place and is drawn
+apart from a confirmed one. Reserved pools are never added to the numbered cap, in a figure,
+a meter or a history. Ordinary waiting is neutral. Status has text and a symbol as well as
+colour. Elapsed time is never a percentage. Nothing in the interface acquires, prunes,
+cancels, reorders or writes to a lease or queue.
+
+### Utilisation as the picture
+
+Each pool is a row of tiles, one per place, drawn in the place's own order and keyed by its
+slot, so a tile never moves because another was released. A held tile carries its job's name
+and running time. One large figure states how many numbered build slots are occupied out of
+the discovered cap; each reserved pool keeps its own smaller meter. Work waiting for a pool
+stands behind it as outlined tiles in the owner's published order; a pool whose waits are
+not recorded says so and never shows none. Waste is the one coloured exception to neutral
+waiting: a free place while work waits for that same pool, or an attached unclaimed device
+while recorded simulator work waits ([D-09](DECISIONS.md) settles that signal). A pool with
+every place held by a confirmed holder draws as one closed solid track, without celebration.
+An allowance with no member takes one line.
+
+### Utilisation history
+
+The service retains, bounded and in memory, which holder occupied each place over the last
+24 hours, by monotonic receipt time. Each slot shows that day as a strip, and the numbered
+pool states hours at full, peak occupancy and idle slot-minutes. Time the service did not
+observe is unknown: it is neither idle nor held, it is left out of every figure, and the
+figures say how much of the day they cover. History ends when the service stops, and it is
+never gate or landing evidence.
+
+### Machines and devices as tracks
+
+The Studio, each linked Worker and the devices under their host are drawn as tracks divided
+into block sections, in the manner of a signal-box diagram: one track per machine, one block
+per pool or device. A device is a glyph: lit when attached and usable, carrying a lock when
+locked, dimmed when unavailable or missing. An unknown device is drawn as unknown, never as
+dimmed. Its state keeps its word for VoiceOver, and its claim and waiters stay separate from
+simulator capacity. A Worker's track shows only what that Worker reported, with its link state.
+
+### Menu-bar meter
+
+A menu-bar item shows the numbered build slots as segments with the window shut. It is fed by
+the same service observation as the window, never by a loop a window owns, and it draws
+unknown as unknown. It offers the window and controls no lease or queue.
+
+### Palette, type and appearance
+
+Dark is the primary design. Colours are named roles in the asset catalogue, each with a dark
+and a light value; views use the roles, never inline system colours. In dark the surface is
+near-black `#111315` and a held place is hazard yellow `#FFD400`. A free place is hollow. An
+unconfirmed holder has its own colour that cannot be mistaken for held; waste and
+needs-attention have theirs. An appearance setting offers Dark, Light or Follow system and
+defaults to Dark whatever the system says. Type has four styles: one large numeral, titles,
+body text, and monospace for identifiers only; counts and durations use monospaced digits.
+Content sits on one surface parted by spacing and hairlines, inside 24 pt outer margins, and
+not in a bordered box per row.
+
+### Quiet chrome
+
+The logo, name, connection label and view title live in the toolbar, not above the content.
+Standing explanations (that the view is read-only, that it is not gate or landing evidence)
+wait behind an info control and appear in line only beside a state that calls for one. A
+fixture, replay or exported capture is still labelled as such on its face. A source that
+could not be read is a small state on its own section, never the largest text on a screen
+whose other sources are current. A fact true of a whole queue is said once for the queue. A
+read age is shown only once its source is stale; last-known data always keeps its age.
+
+### Legible work
+
+A lease label is read into project, slice and kind where its shape allows; a label that does
+not parse is shown whole and never guessed at. Owner states that need Greg, such as
+needs-intervention and conflict, are coloured and marked apart from queued; an unfamiliar
+state word stays neutral and verbatim. An identifier that embeds a process number is shown as
+what it means, such as the gate and the project whose queue holds it; where that cannot be
+established the parsed label or the raw identifier stands. The raw identifier always stays
+reachable in hover text, the inspector and every export.
+
+### Motion
+
+Motion shows a change that was observed and never invents one. A place fills when taken and
+drains when released, with a spring, its label fading in. A waiting ticket travels from the
+queue into the slot it was admitted to, only where the reading shows the new holder is that
+ticket. Counts roll to their new value; running times tick between reads while their source
+is current and stop when it is not. Held places breathe very slowly; stale data loses its
+colour by degrees. Views crossfade ([D-10](DECISIONS.md)). Status symbols move with the state
+they stand for. Because Reduce Motion is not honoured, no state is carried by motion alone:
+the still final frame says everything the motion said. A capture renders that final frame
+unless it names a point of a motion, and any motion can be reviewed headlessly as a strip of
+frames at named points.
+
+### Direct interaction
+
+Resting the pointer on a tile gives its whole untruncated label and raw identifiers.
+Selecting a slot opens its job in the inspector sidebar. A tile's menu copies its holder's
+process ID, and reveals its worktree where a path is published ([D-11](DECISIONS.md)). No
+action anywhere writes to, signals or reorders anything. The window resizes with its content
+from compact to wide, with no horizontal scrolling for basic content. A compact mode can
+float above other windows; it is never on by default and no launcher turns it on. Arrow keys
+move the selection across slots; Command-1 to Command-3 reach the views ([D-10](DECISIONS.md)).
+
+### Attention
+
+One notification is posted when a place is found held by a process that is gone, and one when
+a branch enters a state that needs Greg. A notification clears nothing and offers no action
+on a lease or queue. Permission is asked for only by an explicit action in the app, never at
+launch: the Studio is usually unattended, and a prompt nobody answers must not block the app
+or return. Without permission the same items show in the window and the menu-bar item.
+
+### Captures and review
+
+A default capture is 1100×760 and shows the intended hierarchy; a capture can also name a
+size and an appearance. Capture labelled fixture states: idle, mixed load, long titles, all
+pools full, one slot free, disconnected worker, unavailable observer, blocked physical device
+and failed partition, in both appearances and at desktop and compact widths. Inspect/refine
+and present one consolidated first-look set to Greg. Fixtures, tests and agent review do not
+create his visual approval; his own look is the acceptance of each interface feature. Native
+captures can be produced headlessly; on-glass presentation timing remains unmeasured.
+
+### Real acceptance
 
 Real acceptance records separately: live source correlation and freshness; unchanged observed
 state; one global laptop slot with competitors; identical product/environment; real unit;
