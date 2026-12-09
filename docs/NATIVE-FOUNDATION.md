@@ -920,3 +920,43 @@ frame it is given; whoever shows it supplies that frame. A capture's is `Capture
   this slice; at 760 wide the merge queues beside it have 258 points. S-65 puts the queues on the pools' screen.
 Not done here: one screen (S-65), the resizable window (S-68), compact mode (S-69). A rendered capture shows what was drawn.
 It is not Greg's look at it.
+
+# The service remembers who held each slot for a day — S-51
+`HoldHistory` (`Services/ControlService/HoldHistory.swift`) keeps, for every place of the numbered pool and of each reserved
+pool, the intervals its holders occupied it: holder label, process ID, start, end and whether the holder was confirmed, in
+the monotonic time each pools reading came back, the time `SourceLedger` counts. `ControlServiceHost` hands it every pools
+reading it publishes, at the receipt time it notes for that read.
+- Only a good reading is evidence: a current read whose pool its owner could read, of a place it lists. Between two good
+  readings no more than `FreshnessContract.staleAfterNanoseconds` (30 seconds) apart, the same holder at both ends held
+  the place throughout and idle at both ends was idle. A different holder at the next reading opens a new interval at
+  that reading, and when the change happened between the two is left unknown. A failed read, a last-known read, a pool
+  whose owner's records could not be read, an unlisted place, a longer silence (a stopped service, a sleeping Mac) and
+  the time after the latest reading are unknown: neither idle nor held. The same holder whose confirmation changes held
+  the place throughout. A reading timed before one already counted is not counted.
+- A place is keyed by its pool and its position in that pool's row, `ResourceRowsContent.places`, never by its name: a
+  landing gate's place is named for the runner that holds it. The export carries the name the latest reading gave it.
+  Shared pools and allowances are not recorded.
+- Bounded to 24 hours, pruned at each reading, and to `HoldHistory.defaultCap` (400) intervals a place: an unchanged
+  holder is one interval however often it is read, so only changes fill it, and past the cap the oldest interval goes and
+  that place's window starts where it ended. In memory only: a new service life starts an empty day whose earlier part is
+  unknown. `HoldHistory` is plain `Codable` data for S-74 to write and read back.
+- `ServiceSnapshot.history` is `HoldHistory.Export`, made at the snapshot's own clock; `ServiceChanges.history` carries the
+  same beside the ages, because every pools read moves it, and `SnapshotReconciler` takes it with them. Both are optional:
+  a service that does not observe the pools, or one built before this slice, sends none, and its snapshot still decodes.
+  The XPC boundary codes it as JSON with the rest; nothing in `XPCBoundary.swift` changed.
+- The export: `version`, `clockNanoseconds`, `windowSeconds` (86400) and, per place in the order first seen, `pool`,
+  `poolClass`, `place` (its position, from 1), `slot`, `from` (where its window starts, in seconds before the clock) and
+  `spans`, each `state` (`held`, `unconfirmed`, `idle` or `unknown`), `holder`, `processID`, `from` and `to`, in seconds
+  before the clock to the millisecond. The spans of a place tile its window exactly.
+- `--history-replay <absolute .jsonl>` with `--capture-format history-json --capture <out>`: timed pools readings fed
+  through the pool report decoder and `HoldHistory` on the file's own monotonic clock, exported at the file's `clock`. One
+  JSON object a line, times in seconds: `{"at": t, "pools": {…}}`, or `{"from": t, "to": t, "every": s, "pools": {…}}` for
+  a reading every `s` seconds; the same with `"failed": "<reason>"` for failed reads; `{"restart": true}`; `{"clock": t}`.
+  No line for a span is a span nobody read. It reads that one file and nothing else, is refused without a capture, with
+  any other format, and beside any other source, destination or motion option. A malformed line, a file without a clock
+  or one that cannot be read fails the capture with exit 1. `Tests/Fixtures/history-day.jsonl` is one synthetic day.
+- `--capture-format history-json` also exports the day of an observed source or the service (`--observe live`,
+  `--service live`); a service that keeps no history fails the capture. Without one of those sources, or without a
+  capture, it is exit 2. No user-facing string was added.
+Not done here: the strip (S-52), the three figures (S-53), keeping the day across a restart (S-74). The history is never
+gate or landing evidence.

@@ -1,0 +1,544 @@
+import CryptoKit
+import Foundation
+import SignalboxCore
+import Testing
+@testable import SignalboxControl
+
+// S-51: the service remembers who held each slot for a day. Every reading here is written by the test or read from
+// `history-day.jsonl`, a synthetic day; the one real report is the adapter's own output over an isolated lease root.
+
+// MARK: - Doubles
+
+private let second: UInt64 = 1_000_000_000
+private let t0: UInt64 = 5_000 * second
+private final class StepClock: MonotonicClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var now = t0
+    func nowNanoseconds() -> UInt64 { lock.withLock { now } }
+    func advance(seconds: UInt64) { lock.withLock { now += seconds * second } }
+}
+/// A pause the test opens one turn at a time, so each refresh is one more read.
+private actor Turnstile {
+    private var permits = 0
+    private var finished = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func wait() async {
+        if finished { try? await Task.sleep(for: .seconds(3600)); return }
+        if permits > 0 { permits -= 1; return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func release() { if waiters.isEmpty { permits += 1 } else { waiters.removeFirst().resume() } }
+    func finish() { finished = true; let all = waiters; waiters = []; all.forEach { $0.resume() } }
+}
+/// Gives the readings in order, then the last one again.
+private final class ScriptedPools: ResourceObserving, @unchecked Sendable {
+    private let lock = NSLock()
+    private var readings: [ResourceReading]
+    init(_ readings: [ResourceReading]) { self.readings = readings }
+    func observe() async -> ResourceReading { lock.withLock { readings.count > 1 ? readings.removeFirst() : readings[0] } }
+}
+private struct IdleStudio: StudioObserving { func observe() async -> StudioState { .notObserved } }
+private struct Accepting: PeerValidating { func validate(_ peer: PeerCredentials) -> PeerDecision { .accepted } }
+
+// MARK: - Readings
+
+/// A holder as the pool report writes one: live and confirmed, or present but unconfirmed.
+private struct Holder { var label: String; var pid: Int32; var live = true }
+
+/// A pool report with a numbered pool of `numbered.count` slots (nil is idle), a reserved landing gate held by
+/// `gate`'s runner or free, and an allowance, which owns no place.
+private func report(_ numbered: [Holder?], gate: Holder? = nil, gateState: String = "available", numberedState: String = "available",
+                    capacityKnown: Bool = true) throws -> PoolReport {
+    func holder(_ h: Holder) -> [String: Any] {
+        ["state": h.live ? "held" : "unknown", "liveness": h.live ? "live" : "absent", "label": h.label, "identity": ["pid": h.pid]]
+    }
+    let slots: [[String: Any]] = numbered.enumerated().map { index, h in
+        guard let h else { return ["id": "slot-\(index + 1)", "state": "idle"] }
+        return ["id": "slot-\(index + 1)", "state": h.live ? "held" : "unknown", "holder": holder(h)]
+    }
+    let held = numbered.compactMap { $0 }.count
+    let gateSlots: [[String: Any]] = gate.map { [["id": "slot-gate-\($0.pid)", "state": "held", "holder": holder($0), "runner_pid": $0.pid]] } ?? []
+    let object: [String: Any] = [
+        "schema_version": 1, "kind": PoolReport.kind, "api": PoolReport.api,
+        "pools": [
+            ["id": "numbered", "class": "numbered", "capacity": ["value": capacityKnown ? numbered.count as Any : NSNull(), "origin": "configuration"],
+             "state": numberedState, "held": held, "unknown": 0, "free": numbered.count - held, "slots": slots,
+             "waits": ["recorded": true, "tickets": [String]()]],
+            ["id": "gate", "class": "reserved", "capacity": ["value": 1, "origin": "configuration"], "state": gateState,
+             "held": gateSlots.count, "unknown": 0, "free": 1 - gateSlots.count, "slots": gateSlots, "waits": ["recorded": true, "tickets": [String]()]],
+            ["id": "ios", "class": "shared", "capacity": ["value": 1, "origin": "follows_build_lease"], "state": "available",
+             "held": 0, "unknown": 0, "free": 1, "slots": [["id": "ios-1", "state": "idle"]], "waits": ["recorded": false]],
+            ["id": "render", "class": "allowance", "capacity": ["value": 1, "origin": "owner_default"], "state": "available",
+             "members": [String](), "waits": ["recorded": true, "tickets": [String]()]],
+        ],
+        "resource_waits": ["lanes": [Any](), "tickets": [Any]()],
+    ]
+    return try PoolReport.decode(JSONSerialization.data(withJSONObject: object))
+}
+private func good(_ numbered: [Holder?], gate: Holder? = nil, gateState: String = "available", numberedState: String = "available",
+                  capacityKnown: Bool = true) throws -> ResourceRowsContent {
+    ResourceRowsContent(try report(numbered, gate: gate, gateState: gateState, numberedState: numberedState, capacityKnown: capacityKnown),
+                        failure: nil, ageSeconds: nil)
+}
+/// The last good report kept after a read that failed: last known, never current.
+private func failed(_ kept: [Holder?]) throws -> ResourceRowsContent {
+    ResourceRowsContent(try report(kept), failure: "adapterFailed", ageSeconds: 10)
+}
+private func reading(_ content: ResourceRowsContent) -> ResourceReading { ResourceReading(resources: content, queues: .notObserved) }
+
+private let a = Holder(label: "verify app", pid: 101)
+private let b = Holder(label: "coverage sweep", pid: 202)
+
+/// One place's spans as short words: state, holder, from and to in seconds before the clock.
+private func spans(_ export: HoldHistory.Export, _ pool: String = "numbered", _ place: Int = 1) -> [String] {
+    (export.places.first { $0.pool == pool && $0.place == place }?.spans ?? []).map { span in
+        [span.state, span.holder.map { "\($0)#\(span.processID.map(String.init) ?? "-")" }, "\(span.from)…\(span.to)"].compactMap { $0 }.joined(separator: " ")
+    }
+}
+private func fixtureURL(_ name: String) -> URL {
+    URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Fixtures/" + name)
+}
+private func lines(_ objects: [[String: Any]]) throws -> [Data] { try objects.map { try JSONSerialization.data(withJSONObject: $0) } }
+/// A numbered pool alone, as the owner writes its report: what a replay line carries.
+private func rawReport(_ numbered: [Holder?]) throws -> Data {
+    let slots: [[String: Any]] = numbered.enumerated().map { index, h in
+        guard let h else { return ["id": "slot-\(index + 1)", "state": "idle"] }
+        return ["id": "slot-\(index + 1)", "state": "held", "holder": ["state": "held", "liveness": "live", "label": h.label, "identity": ["pid": h.pid]]]
+    }
+    let held = numbered.compactMap { $0 }.count
+    return try JSONSerialization.data(withJSONObject: [
+        "schema_version": 1, "kind": PoolReport.kind, "api": PoolReport.api,
+        "pools": [["id": "numbered", "class": "numbered", "capacity": ["value": numbered.count, "origin": "configuration"], "state": "available",
+                   "held": held, "unknown": 0, "free": numbered.count - held, "slots": slots, "waits": ["recorded": true, "tickets": [String]()]]],
+        "resource_waits": ["lanes": [Any](), "tickets": [Any]()],
+    ] as [String: Any])
+}
+
+// MARK: - Real-source helpers
+
+private func fingerprint(_ root: URL) throws -> [String] {
+    var records: [String] = []
+    let manager = FileManager.default
+    var paths = [root.path]
+    if let walker = manager.enumerator(atPath: root.path) { paths += walker.compactMap { $0 as? String }.map { root.path + "/" + $0 } }
+    for path in paths.sorted() {
+        let attributes = try manager.attributesOfItem(atPath: path)
+        var digest = "-"
+        if (attributes[.type] as? FileAttributeType) == .typeRegular {
+            digest = SHA256.hash(data: try Data(contentsOf: URL(fileURLWithPath: path))).map { String(format: "%02x", $0) }.joined()
+        }
+        let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        records.append("\(path)|\(attributes[.size] ?? 0)|\(modified)|\(attributes[.posixPermissions] ?? 0)|\(digest)")
+    }
+    return records
+}
+private func ownStart() throws -> String {
+    let process = Process(); let pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: "/bin/ps"); process.arguments = ["-axo", "pid=,lstart="]
+    process.environment = ["LC_ALL": "C"]; process.standardOutput = pipe
+    try process.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
+    let pid = String(ProcessInfo.processInfo.processIdentifier)
+    let line = try #require(String(decoding: data, as: UTF8.self).split(separator: "\n").first { $0.split(separator: " ").first.map(String.init) == pid })
+    return line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)[1].trimmingCharacters(in: .whitespaces)
+}
+private func temporaryRoot() throws -> URL {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("control-history-" + UUID().uuidString)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    return root.resolvingSymlinksInPath()
+}
+private func write(_ text: String, to url: URL) throws {
+    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try text.write(to: url, atomically: false, encoding: .utf8)
+}
+private func eventually(_ condition: () async -> Bool) async -> Bool {
+    for _ in 0..<200 {
+        if await condition() { return true }
+        try? await Task.sleep(for: .milliseconds(25))
+    }
+    return false
+}
+
+@Suite(.serialized) @MainActor struct HoldHistoryTests {
+    // MARK: Intervals
+
+    @Test func aHolderSeenAcrossThreeReadingsIsOneIntervalAndAChangeOfHolderOpensAnother() throws {
+        var history = HoldHistory()
+        for step in 0..<3 { #expect(history.record(try good([a, nil]), receivedAt: t0 + UInt64(step) * 10 * second)) }
+        var export = history.export(now: t0 + 20 * second)
+        #expect(spans(export) == ["unknown -86400.0…-20.0", "held verify app#101 -20.0…0.0"])
+        #expect(history.places.first { $0.pool == "numbered" && $0.ordinal == 1 }?.intervals.count == 1)
+        // Idle throughout is one idle interval, beside it.
+        #expect(spans(export, "numbered", 2) == ["unknown -86400.0…-20.0", "idle -20.0…0.0"])
+
+        // Another holder: the first interval ends at its last sighting and the new one starts at its first. When the
+        // change happened between the two readings is not known, so that span is unknown, not given to either.
+        history.record(try good([b, nil]), receivedAt: t0 + 30 * second)
+        history.record(try good([b, nil]), receivedAt: t0 + 40 * second)
+        export = history.export(now: t0 + 45 * second)
+        #expect(spans(export) == ["unknown -86400.0…-45.0", "held verify app#101 -45.0…-25.0", "unknown -25.0…-15.0",
+                                  "held coverage sweep#202 -15.0…-5.0", "unknown -5.0…0.0"])
+        // The same label under another process is another holder.
+        var again = HoldHistory()
+        again.record(try good([a]), receivedAt: t0)
+        again.record(try good([Holder(label: a.label, pid: 999)]), receivedAt: t0 + 5 * second)
+        #expect(spans(again.export(now: t0 + 5 * second)) == ["unknown -86400.0…-5.0", "held verify app#101 -5.0…-5.0",
+                                                                "unknown -5.0…0.0", "held verify app#999 0.0…0.0"])
+        // A holder that goes leaves its place idle from the next reading.
+        var freed = HoldHistory()
+        freed.record(try good([a]), receivedAt: t0)
+        freed.record(try good([nil]), receivedAt: t0 + 5 * second)
+        #expect(spans(freed.export(now: t0 + 5 * second)) == ["unknown -86400.0…-5.0", "held verify app#101 -5.0…-5.0",
+                                                                "unknown -5.0…0.0", "idle 0.0…0.0"])
+    }
+
+    @Test func aFailedReadOrAnUnobservedSpanBetweenTwoHoldsIsUnknown() throws {
+        // The same holder at both ends of a failed read: the span between is unknown, not held.
+        var history = HoldHistory()
+        history.record(try good([a]), receivedAt: t0)
+        history.record(try good([a]), receivedAt: t0 + 5 * second)
+        history.record(try failed([a]), receivedAt: t0 + 10 * second)
+        history.record(try good([a]), receivedAt: t0 + 15 * second)
+        #expect(spans(history.export(now: t0 + 20 * second)) == ["unknown -86400.0…-20.0", "held verify app#101 -20.0…-15.0",
+                                                                  "unknown -15.0…-5.0", "held verify app#101 -5.0…-5.0", "unknown -5.0…0.0"])
+        // A report the service could not read at all, with nothing kept, is no reading of any place either.
+        var unread = HoldHistory()
+        unread.record(try good([a]), receivedAt: t0)
+        unread.record(ResourceRowsContent(nil, failure: "adapterFailed", ageSeconds: nil), receivedAt: t0 + 5 * second)
+        unread.record(try good([a]), receivedAt: t0 + 10 * second)
+        #expect(spans(unread.export(now: t0 + 10 * second)).filter { $0.hasPrefix("unknown") } == ["unknown -86400.0…-10.0", "unknown -10.0…0.0"])
+
+        // No reading for longer than a source may go before it is stale (a sleeping Mac, a stopped service): unknown.
+        // Readings that close together are one unbroken interval.
+        var sleep = HoldHistory()
+        sleep.record(try good([a]), receivedAt: t0)
+        sleep.record(try good([a]), receivedAt: t0 + 30 * second)
+        sleep.record(try good([a]), receivedAt: t0 + 61 * second)
+        #expect(spans(sleep.export(now: t0 + 61 * second)) == ["unknown -86400.0…-61.0", "held verify app#101 -61.0…-31.0",
+                                                                "unknown -31.0…0.0", "held verify app#101 0.0…0.0"])
+        // After the last reading nothing is observed yet: the tail is unknown however short.
+        #expect(spans(sleep.export(now: t0 + 63 * second)).last == "unknown -2.0…0.0")
+        // A reading older than one already counted is not counted.
+        #expect(!sleep.record(try good([b]), receivedAt: t0 + 60 * second))
+        #expect(spans(sleep.export(now: t0 + 61 * second)).allSatisfy { !$0.contains("coverage sweep") })
+    }
+
+    @Test func aPlaceNothingCurrentDescribesIsUnknownAndAReservedPoolNeverAppearsUnderTheNumberedPool() throws {
+        var history = HoldHistory()
+        history.record(try good([a, nil], gate: Holder(label: "merge queue runner", pid: 301)), receivedAt: t0)
+        history.record(try good([a, nil], gate: Holder(label: "merge queue runner", pid: 301)), receivedAt: t0 + 5 * second)
+        // The gate's place is named for its runner: another runner holds the same place, keyed by its position.
+        history.record(try good([a, nil], gate: Holder(label: "merge queue runner", pid: 302)), receivedAt: t0 + 10 * second)
+        var export = history.export(now: t0 + 10 * second)
+        // Only numbered and reserved places: never the shared pool, never the allowance, which owns none.
+        #expect(export.places.map { "\($0.pool)#\($0.place)" } == ["numbered#1", "numbered#2", "gate#1"])
+        #expect(export.places.map(\.poolClass) == ["numbered", "numbered", "reserved"])
+        #expect(export.places.map(\.slot) == ["slot-1", "slot-2", "slot-gate-302"])
+        #expect(spans(export, "gate") == ["unknown -86400.0…-10.0", "held merge queue runner#301 -10.0…-5.0", "unknown -5.0…0.0",
+                                          "held merge queue runner#302 0.0…0.0"])
+        #expect(export.places.filter { $0.pool == "numbered" }.allSatisfy { $0.spans.allSatisfy { $0.holder?.contains("runner") != true } })
+
+        // The gate's owner could not read its records: its place is unknown, the numbered pool carries on.
+        history.record(try good([a, nil], gateState: "unknown"), receivedAt: t0 + 15 * second)
+        history.record(try good([a, nil]), receivedAt: t0 + 20 * second)
+        export = history.export(now: t0 + 20 * second)
+        #expect(spans(export, "gate").suffix(3) == ["held merge queue runner#302 -10.0…-10.0", "unknown -10.0…0.0", "idle 0.0…0.0"])
+        #expect(spans(export) == ["unknown -86400.0…-20.0", "held verify app#101 -20.0…0.0"])
+        // A listed slot nothing current calls free (its pool's free count is not known) is unread, not idle; a held place
+        // in a pool its owner could not read says nothing either.
+        var unread = HoldHistory()
+        unread.record(try good([a, nil]), receivedAt: t0)
+        unread.record(try good([a, nil], capacityKnown: false), receivedAt: t0 + 5 * second)
+        unread.record(try good([a, nil]), receivedAt: t0 + 10 * second)
+        #expect(spans(unread.export(now: t0 + 10 * second), "numbered", 2) == ["unknown -86400.0…-10.0", "idle -10.0…-10.0", "unknown -10.0…0.0", "idle 0.0…0.0"])
+        #expect(spans(unread.export(now: t0 + 10 * second)) == ["unknown -86400.0…-10.0", "held verify app#101 -10.0…0.0"])
+        unread.record(try good([a, nil], numberedState: "unknown"), receivedAt: t0 + 15 * second)
+        unread.record(try good([a, nil]), receivedAt: t0 + 20 * second)
+        #expect(spans(unread.export(now: t0 + 20 * second)) == ["unknown -86400.0…-20.0", "held verify app#101 -20.0…-10.0", "unknown -10.0…0.0",
+                                                                 "held verify app#101 0.0…0.0"])
+        // A place the next reading does not list at all stops where it was last seen.
+        history.record(try good([a]), receivedAt: t0 + 25 * second)
+        history.record(try good([a, nil]), receivedAt: t0 + 30 * second)
+        #expect(spans(history.export(now: t0 + 30 * second), "numbered", 2).suffix(3) == ["idle -30.0…-10.0", "unknown -10.0…0.0", "idle 0.0…0.0"])
+    }
+
+    @Test func anUnconfirmedHolderIsUnconfirmedOccupancyAndAChangeOfConfirmationKeepsThePlaceHeld() throws {
+        let ghost = Holder(label: "pre-push check", pid: 303, live: false)
+        var history = HoldHistory()
+        history.record(try good([ghost]), receivedAt: t0)
+        history.record(try good([ghost]), receivedAt: t0 + 5 * second)
+        let place = try #require(history.places.first)
+        #expect(place.intervals.map(\.state) == [.unconfirmed] && place.intervals.map(\.confirmed) == [false])
+        // The same holder, now confirmed by its owner: occupied throughout, no unknown between.
+        history.record(try good([Holder(label: ghost.label, pid: ghost.pid)]), receivedAt: t0 + 10 * second)
+        #expect(spans(history.export(now: t0 + 10 * second)) == ["unknown -86400.0…-10.0", "unconfirmed pre-push check#303 -10.0…0.0",
+                                                                  "held pre-push check#303 0.0…0.0"])
+        #expect(history.places.first?.intervals.last?.confirmed == true)
+    }
+
+    // MARK: Bounds
+
+    @Test func intervalsOlderThanADayGoAndTheCapReportsAShorterWindow() throws {
+        var history = HoldHistory()
+        history.record(try good([a]), receivedAt: t0)
+        // An hour later another holder is read every 20 seconds for two hours.
+        for step in 0...360 { history.record(try good([b]), receivedAt: t0 + 3600 * second + UInt64(step) * 20 * second) }
+        // A day after the first reading it is the window's first instant; a moment later it has gone.
+        let day = HoldHistory.windowNanoseconds
+        #expect(spans(history.export(now: t0 + day)).prefix(2) == ["held verify app#101 -86400.0…-86400.0", "unknown -86400.0…-82800.0"])
+        history.record(try good([b]), receivedAt: t0 + day + second)
+        #expect(history.places.first?.intervals.map(\.holder) == ["coverage sweep", "coverage sweep"])
+        let export = history.export(now: t0 + day + 7200 * second)
+        // An interval begun before the window is cut at its start.
+        #expect(spans(export).prefix(2) == ["held coverage sweep#202 -86400.0…-82800.0", "unknown -82800.0…-7199.0"])
+        #expect(export.windowSeconds == 86400 && export.places.first?.from == -86400)
+
+        // An unchanged holder is one interval however often it is read: the cap is never reached by it.
+        var capped = HoldHistory(cap: 3)
+        for step in 0..<50 { capped.record(try good([a]), receivedAt: t0 + UInt64(step) * 5 * second) }
+        #expect(capped.places.first?.intervals.count == 1 && capped.export(now: t0 + 245 * second).places.first?.from == -86400)
+        // Changes past the cap drop the oldest, and the place's window now starts where the dropped one ended.
+        capped.record(try good([b]), receivedAt: t0 + 300 * second)
+        capped.record(try good([a]), receivedAt: t0 + 400 * second)
+        capped.record(try good([b]), receivedAt: t0 + 500 * second)
+        let shortened = capped.export(now: t0 + 500 * second)
+        #expect(capped.places.first?.intervals.count == 3 && capped.places.first?.horizon == t0 + 245 * second)
+        #expect(shortened.places.first?.from == -255 && shortened.windowSeconds == 86400)
+        #expect(spans(shortened) == ["unknown -255.0…-200.0", "held coverage sweep#202 -200.0…-200.0", "unknown -200.0…-100.0",
+                                     "held verify app#101 -100.0…-100.0", "unknown -100.0…0.0", "held coverage sweep#202 0.0…0.0"])
+        #expect(HoldHistory(cap: 0).cap == 1)
+    }
+
+    // MARK: The service
+
+    @Test func theServiceRecordsEveryPoolsReadAndARestartLeavesTheEarlierDayUnknown() async throws {
+        let clock = StepClock(), turn = Turnstile()
+        let pools = ScriptedPools([reading(try good([a, nil])), reading(try good([a, nil])), reading(try failed([a, nil])), reading(try good([b, nil]))])
+        let host = ControlServiceHost(observer: IdleStudio(), pause: { await turn.wait() }, resources: pools, monotonic: clock)
+        let attached = try await host.attach()
+        let id = attached.client
+        #expect(attached.snapshot.history?.places.map(\.slot) == ["slot-1", "slot-2", "gate#1"])
+        #expect(attached.snapshot.history.map { spans($0) } == ["unknown -86400.0…0.0", "held verify app#101 0.0…0.0"])
+        func goodPoolReads() async -> UInt64 { (try? await host.snapshot(id).freshness?.first { $0.source == SourceAge.pools }?.sequence) ?? 0 }
+        func reads() async -> Int { (try? await host.snapshot(id).cursor).map { Int($0) } ?? 0 }
+        for step in 1...3 {
+            let before = await reads()
+            clock.advance(seconds: 5); await turn.release()
+            let read = await eventually { await reads() >= before + 2 }
+            #expect(read, Comment(rawValue: "read \(step)"))
+        }
+        let snapshot = try await host.snapshot(id)
+        #expect(await goodPoolReads() == 3)
+        let history = try #require(snapshot.history)
+        #expect(spans(history) == ["unknown -86400.0…-15.0", "held verify app#101 -15.0…-10.0", "unknown -10.0…0.0", "held coverage sweep#202 0.0…0.0"])
+        // A client that takes only changes gets the same day, as the service has it now.
+        var model = SnapshotReconciler()
+        let since = try await host.changes(id, after: try #require(attached.snapshot.cursor))
+        _ = model.apply(attached.snapshot, receivedAt: t0)
+        #expect(model.apply(since) == .applied && since.history == history && model.snapshot?.history == history)
+        await host.stopObserving(); await turn.finish()
+
+        // A new service life on the same clock has only what it read itself: the earlier day is unknown.
+        clock.advance(seconds: 60)
+        let restarted = ControlServiceHost(observer: IdleStudio(), pause: { try? await Task.sleep(for: .seconds(3600)) },
+                                           resources: ScriptedPools([reading(try good([b, nil]))]), monotonic: clock)
+        let after = try await restarted.attach()
+        #expect(after.snapshot.history.map { spans($0) } == ["unknown -86400.0…0.0", "held coverage sweep#202 0.0…0.0"])
+        await restarted.stopObserving()
+
+        // A service that does not observe the pools has no history to give, and says so by leaving it out.
+        let unobserved = ControlServiceHost(observer: IdleStudio(), pause: { try? await Task.sleep(for: .seconds(3600)) }, monotonic: clock)
+        let plain = try await unobserved.attach()
+        let plainChanges = try await unobserved.changes(plain.client, after: 0)
+        #expect(plain.snapshot.history == nil && plainChanges.history == nil)
+        await unobserved.stopObserving()
+    }
+
+    @Test func aSnapshotWithoutHistoryDecodesAndTheXPCCodingCarriesIt() async throws {
+        var history = HoldHistory()
+        history.record(try good([a, nil]), receivedAt: t0)
+        var with = ServiceSnapshot(epoch: UUID(), revision: 4, admission: .open, clients: 1, work: [], studio: .notObserved)
+        with.history = history.export(now: t0 + 2 * second)
+        let coded = try JSONEncoder().encode(with)
+        #expect(try JSONDecoder().decode(ServiceSnapshot.self, from: coded) == with)
+        // What a service built before this slice sends: every field but the history.
+        var older = try #require(JSONSerialization.jsonObject(with: coded) as? [String: Any])
+        older["history"] = nil
+        let decoded = try JSONDecoder().decode(ServiceSnapshot.self, from: JSONSerialization.data(withJSONObject: older))
+        #expect(decoded.history == nil && decoded.revision == 4 && decoded.epoch == with.epoch)
+        var changes = ServiceChanges(epoch: with.epoch, after: 0, head: 0, events: [], snapshotRequired: false, revision: 4, admission: .open,
+                                     clients: 1, work: [], freshness: [])
+        var olderChanges = try #require(JSONSerialization.jsonObject(with: try JSONEncoder().encode(changes)) as? [String: Any])
+        olderChanges["history"] = nil
+        #expect(try JSONDecoder().decode(ServiceChanges.self, from: JSONSerialization.data(withJSONObject: olderChanges)).history == nil)
+        changes.history = with.history
+        #expect(try JSONDecoder().decode(ServiceChanges.self, from: JSONEncoder().encode(changes)) == changes)
+        // The retained value itself is plain data that writes and reads back whole.
+        #expect(try JSONDecoder().decode(HoldHistory.self, from: JSONEncoder().encode(history)) == history)
+
+        // And through the real connection: the client reads the day the service holds.
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s51-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let service = try await ServiceMain.run(lockDirectory: directory, observer: IdleStudio(), validator: Accepting(), requirement: nil,
+                                                listener: .anonymous(), pause: { try? await Task.sleep(for: .seconds(3600)) },
+                                                resources: ScriptedPools([reading(try good([a, nil], gate: b))]))
+        let client = XPCEndpoint(endpoint: service.listener.endpoint)
+        let attached = try await client.attach()
+        let carried = try #require(attached.snapshot.history)
+        #expect(carried.places.map { "\($0.pool)#\($0.place)" } == ["numbered#1", "numbered#2", "gate#1"])
+        // On the system clock the snapshot is made a moment after the read: what it saw, then the unknown since.
+        #expect(carried.places.map { $0.spans.dropLast().last?.state } == ["held", "idle", "held"])
+        #expect(carried.places.map { $0.spans.dropLast().last?.holder } == ["verify app", nil, "coverage sweep"])
+        #expect(carried.places.map(\.slot) == ["slot-1", "slot-2", "slot-gate-202"] && carried.places.allSatisfy { $0.spans.last?.state == "unknown" })
+        let again = try await client.snapshot(attached.client)
+        #expect(again.history?.places.map(\.slot) == carried.places.map(\.slot) && again.history?.clockNanoseconds ?? 0 >= carried.clockNanoseconds)
+        client.close()
+        await service.stop()
+    }
+
+    @Test func readingAnIsolatedLeaseRootForTheHistoryChangesNothingInIt() async throws {
+        let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
+        let lease = root.appendingPathComponent("lease"), gate = root.appendingPathComponent("ui-gate")
+        let pid = ProcessInfo.processInfo.processIdentifier, start = try ownStart()
+        try write("slots=2\ngate_slots=1\n", to: root.appendingPathComponent("build-lease.conf"))
+        try write("\(pid)\nS-51 history label\n\(start)\n", to: lease.appendingPathComponent("slot-1/owner"))
+        try write("1796000000\n", to: lease.appendingPathComponent("slot-1/at"))
+        try FileManager.default.createDirectory(at: gate, withIntermediateDirectories: true)
+        let adapter = ObservationConfig.defaultAdapter
+        let config = ResourceObservationConfig(adapter: adapter, leaseRoot: lease, uiGateRoot: gate, config: root.appendingPathComponent("build-lease.conf"),
+                                               machine: UUID(uuidString: "11111111-2222-3333-4444-555555555555"),
+                                               boot: UUID(uuidString: "99999999-2222-3333-4444-555555555555"))
+        let reader = ResourceObservationClient(config: config, pools: ProcessExecutor(script: adapter), queues: nil)
+        let turn = Turnstile()
+        let host = ControlServiceHost(observer: IdleStudio(), pause: { await turn.wait() }, resources: reader)
+        let before = try fingerprint(root)
+        let attached = try await host.attach()
+        let first = try #require(attached.snapshot.history?.places.first)
+        #expect(first.pool == "numbered" && first.slot == "slot-1")
+        let seen = try #require(first.spans.last { $0.state != "unknown" })
+        #expect(seen.state == "held" && seen.holder == "S-51 history label" && seen.processID == pid)
+        await turn.release()
+        let second = await eventually { (try? await host.snapshot(attached.client).freshness?.first { $0.source == SourceAge.pools }?.sequence) == 2 }
+        #expect(second)
+        #expect(try fingerprint(root) == before)
+        await host.stopObserving(); await turn.finish()
+    }
+
+    // MARK: The replay and its export
+
+    @Test func theDayReplayListsEachSlotsHoldersWithTheUnobservedSpansUnknown() throws {
+        let export = try HoldHistoryReplay.run(fixtureURL("history-day.jsonl"))
+        #expect(export.version == 1 && export.clockNanoseconds == 86_400 * second && export.windowSeconds == 86400)
+        #expect(export.places.map { "\($0.pool)#\($0.place)" } == ["numbered#1", "numbered#2", "numbered#3", "gate#1"])
+        #expect(export.places.allSatisfy { $0.from == -86400 })
+        // Not running until 02:00, the read failing from 10:00 to 11:00 and the Mac asleep from 14:00 to 16:00: unknown.
+        #expect(spans(export, "numbered", 1) == ["unknown -86400.0…-79200.0", "held verify app#4101 -79200.0…-50415.0",
+                                                 "unknown -50415.0…-46800.0", "idle -46800.0…-36015.0", "unknown -36015.0…-28800.0",
+                                                 "held verify app#4104 -28800.0…0.0"])
+        #expect(spans(export, "numbered", 2) == ["unknown -86400.0…-79200.0", "idle -79200.0…-57615.0", "unknown -57615.0…-57600.0",
+                                                 "held coverage sweep#4202 -57600.0…-50415.0", "unknown -50415.0…-46800.0",
+                                                 "held coverage sweep#4202 -46800.0…-36015.0", "unknown -36015.0…-28800.0", "idle -28800.0…0.0"])
+        #expect(spans(export, "numbered", 3) == ["unknown -86400.0…-79200.0", "idle -79200.0…-50415.0", "unknown -50415.0…-46800.0",
+                                                 "unconfirmed pre-push check#4303 -46800.0…-36015.0", "unknown -36015.0…-28800.0",
+                                                 "idle -28800.0…0.0"])
+        #expect(spans(export, "gate", 1) == ["unknown -86400.0…-79200.0", "idle -79200.0…-57615.0", "unknown -57615.0…-57600.0",
+                                             "held merge queue runner#4301 -57600.0…-50415.0", "unknown -50415.0…-46800.0",
+                                             "idle -46800.0…-36015.0", "unknown -36015.0…-28800.0", "held merge queue runner#4302 -28800.0…0.0"])
+        // Every place's spans tile its window exactly: no gap, no overlap.
+        for place in export.places {
+            #expect(place.spans.first?.from == place.from && place.spans.last?.to == 0)
+            #expect(zip(place.spans, place.spans.dropFirst()).allSatisfy { $0.to == $1.from })
+        }
+        // Two exports of one replay are the same bytes.
+        let url = fixtureURL("history-day.jsonl")
+        #expect(try HoldHistoryReplay.run(url).json() == HoldHistoryReplay.run(url).json())
+        // Public values only: no path, no host, no identifier.
+        let text = String(decoding: try export.json(), as: UTF8.self)
+        #expect(!text.contains("/") && !text.contains("machine") && !text.contains("boot"))
+    }
+
+    @Test func theReplayRefusesWhatItCannotReadAndTreatsAnUnsupportedReportAsAFailedRead() throws {
+        let held = try JSONSerialization.jsonObject(with: try rawReport([a]))
+        var unsupported = try #require(held as? [String: Any]); unsupported["api"] = "other-v9"
+        let restart = try HoldHistoryReplay.run(lines: try lines([
+            ["from": 0, "to": 10, "every": 5, "pools": held], ["at": 15, "restart": true], ["at": 20, "pools": held],
+            ["at": 25, "pools": unsupported], ["at": 30, "pools": held], ["clock": 30],
+        ]) + [Data(), Data("  ".utf8)])
+        // The restart forgets the morning; the unsupported report is a failed read between two sightings.
+        #expect(spans(restart) == ["unknown -86400.0…-10.0", "held verify app#101 -10.0…-10.0", "unknown -10.0…0.0", "held verify app#101 0.0…0.0"])
+        let failedLine = try HoldHistoryReplay.run(lines: try lines([
+            ["at": 0, "pools": held], ["at": 5, "failed": "adapterFailed"], ["at": 10, "pools": held], ["clock": 10],
+        ]))
+        #expect(spans(failedLine) == ["unknown -86400.0…-10.0", "held verify app#101 -10.0…-10.0", "unknown -10.0…0.0", "held verify app#101 0.0…0.0"])
+
+        #expect(throws: HoldHistoryReplay.Failure.noClock) { try HoldHistoryReplay.run(lines: try lines([["at": 0, "pools": held]])) }
+        #expect(throws: HoldHistoryReplay.Failure.unreadable) { try HoldHistoryReplay.run(URL(fileURLWithPath: "/nonexistent/history.jsonl")) }
+        let refused: [(Data, Int)] = [
+            (Data("not json".utf8), 1),
+            (try JSONSerialization.data(withJSONObject: ["at": 0]), 1),
+            (try JSONSerialization.data(withJSONObject: ["at": 0, "pools": held, "failed": "adapterFailed"]), 1),
+            (try JSONSerialization.data(withJSONObject: ["at": -1, "pools": held]), 1),
+            (try JSONSerialization.data(withJSONObject: ["at": 0, "from": 0, "pools": held]), 1),
+            (try JSONSerialization.data(withJSONObject: ["from": 10, "to": 0, "every": 5, "pools": held]), 1),
+            (try JSONSerialization.data(withJSONObject: ["from": 0, "to": 10, "every": 0, "pools": held]), 1),
+            (try JSONSerialization.data(withJSONObject: ["from": 0, "to": 1_000_000, "every": 1, "pools": held]), 1),
+            (try JSONSerialization.data(withJSONObject: ["at": 0, "pools": "text"]), 1),
+            (try JSONSerialization.data(withJSONObject: ["clock": "noon"]), 1),
+        ]
+        for (line, number) in refused {
+            #expect(throws: HoldHistoryReplay.Failure.malformed(line: number), Comment(rawValue: String(decoding: line, as: UTF8.self))) {
+                try HoldHistoryReplay.run(lines: [line, try JSONSerialization.data(withJSONObject: ["clock": 0])])
+            }
+        }
+    }
+
+    @Test func theLauncherTakesAHistoryReplayOnlyForTheHistoryExport() throws {
+        let file = fixtureURL("history-day.jsonl").path
+        let options = try PreviewOptions.parse(["--history-replay", file, "--capture-format", "history-json", "--capture", "/tmp/h.json"])
+        #expect(options.historyReplay?.path == file && options.captureFormat == .historyJSON)
+        // The export of the service's day also comes from an observed source or the service.
+        #expect(try PreviewOptions.parse(["--observe", "live", "--capture-format", "history-json", "--capture", "-"]).captureFormat == .historyJSON)
+        #expect(try PreviewOptions.parse(["--service", "live", "--capture-format", "history-json", "--capture", "-"]).observe == nil)
+        let refused: [[String]] = [
+            ["--history-replay", "relative.jsonl", "--capture-format", "history-json", "--capture", "-"],
+            ["--history-replay", file, "--capture-format", "history-json"],
+            ["--history-replay", file, "--capture", "-"],
+            ["--history-replay", file, "--capture-format", "inspector-json", "--capture", "-"],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--observe", "live"],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--service", "live"],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--fixture", "active"],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--freshness-replay", file],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--pairing-replay", file],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--destination", "overview"],
+            ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--link-state", "/s.json"],
+            ["--capture-format", "history-json", "--capture", "-"],
+            ["--capture-format", "history-json", "--capture", "-", "--freshness-replay", file],
+            ["--observe", "live", "--capture-format", "history-json"],
+        ]
+        for arguments in refused {
+            #expect(throws: PreviewError.self, Comment(rawValue: arguments.joined(separator: " "))) { try PreviewOptions.parse(arguments) }
+        }
+    }
+
+    @Test func theHistoryCaptureWritesTheReplaysExportOrTheServicesDay() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s51-capture-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = fixtureURL("history-day.jsonl")
+        let out = directory.appendingPathComponent("history.json")
+        let options = try PreviewOptions.parse(["--history-replay", fixture.path, "--capture-format", "history-json", "--capture", out.path])
+        try NativeCapture.write(options, service: nil)
+        #expect(try Data(contentsOf: out) == HoldHistoryReplay.run(fixture).json())
+
+        // From the service: the snapshot's own day, or a refusal when the service keeps none.
+        var history = HoldHistory()
+        history.record(try good([a]), receivedAt: t0)
+        var snapshot = ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved)
+        snapshot.history = history.export(now: t0)
+        let live = directory.appendingPathComponent("live.json")
+        let observed = try PreviewOptions.parse(["--observe", "live", "--capture-format", "history-json", "--capture", live.path])
+        try NativeCapture.write(observed, service: .connected(snapshot))
+        #expect(try Data(contentsOf: live) == snapshot.history?.json())
+        snapshot.history = nil
+        #expect(throws: PreviewError.self) { try NativeCapture.write(observed, service: .connected(snapshot)) }
+    }
+}

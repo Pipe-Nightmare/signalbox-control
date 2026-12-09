@@ -132,6 +132,9 @@ struct ServiceChanges: Codable, Equatable {
     var work: [OwnedWorkRecord]
     /// Each source's age when this reply was made.
     var freshness: [SourceAge]
+    /// Who held each place over the last day when this reply was made (S-51): every pools read moves it, changed or
+    /// not, so it travels whole beside the ages. Absent from an older service, and from one not observing the pools.
+    var history: HoldHistory.Export? = nil
 }
 
 /// The native model's copy of the service. Changes are applied in order and once; anything lost,
@@ -205,6 +208,7 @@ struct SnapshotReconciler {
         for event in changes.events { _ = apply(event) }
         snapshot?.revision = changes.revision; snapshot?.admission = changes.admission
         snapshot?.clients = changes.clients; snapshot?.work = changes.work; snapshot?.freshness = changes.freshness
+        snapshot?.history = changes.history
         return .applied
     }
 

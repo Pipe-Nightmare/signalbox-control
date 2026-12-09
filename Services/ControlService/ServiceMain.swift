@@ -67,6 +67,9 @@ struct ServiceSnapshot: Codable, Equatable {
     var freshness: [SourceAge]? = nil
     /// The newest journal event this snapshot includes, for a client that then asks only for changes.
     var cursor: UInt64? = nil
+    /// Who held each numbered and reserved place over the last day, when this service observes the pools (S-51).
+    /// Absent otherwise, and from an older service.
+    var history: HoldHistory.Export? = nil
 }
 
 struct ServiceAttachment: Codable, Equatable { let client: UUID; let snapshot: ServiceSnapshot }
@@ -114,6 +117,8 @@ actor ControlServiceHost: ServiceEndpoint {
     private var lastLink: LinkSnapshot?
     private let resources: (any ResourceObserving)?
     private var resourceReading: ResourceReading?
+    /// Every pools reading this service life has had, as intervals per place (S-51). In memory only: a new life starts empty.
+    private var history = HoldHistory()
     private let devices: (any DeviceObserving)?
     private var deviceReading: PhysicalDeviceContent?
     private var publisher: Task<Void, Never>?
@@ -223,7 +228,8 @@ actor ControlServiceHost: ServiceEndpoint {
         let changed = reading != resourceReading
         if changed, resourceReading != nil { revision += 1 }
         resourceReading = reading
-        note(SourceEvent.resources, change: changed ? .resources(reading) : nil)
+        let received = note(SourceEvent.resources, change: changed ? .resources(reading) : nil)
+        history.record(reading.resources, receivedAt: received)
     }
     private func publish(_ content: PhysicalDeviceContent) {
         let changed = content != deviceReading
@@ -231,10 +237,11 @@ actor ControlServiceHost: ServiceEndpoint {
         note(SourceEvent.devices, change: changed ? .devices(content) : nil)
     }
     /// One read came back now: its source's age starts again if it was a good one, and the journal says what changed.
-    private func note(_ source: String, change: SourceEvent.Change?) {
+    @discardableResult private func note(_ source: String, change: SourceEvent.Change?) -> UInt64 {
         let received = monotonic.nowNanoseconds()
         ledger.record(read: source, studio: studio, resources: resourceReading, devices: deviceReading, receivedAt: received)
         journal.append(source: source, change: change, receivedAt: received)
+        return received
     }
     private func current() -> ServiceSnapshot {
         // The link is read now, never remembered: a request, an approval made by another process and
@@ -250,7 +257,8 @@ actor ControlServiceHost: ServiceEndpoint {
         return ServiceSnapshot(epoch: epoch, revision: revision, admission: admission, clients: clients.count,
                                work: order.compactMap { id in work[id].map { OwnedWorkRecord(id: id, finished: $0.isFinished) } },
                                studio: studio, link: reading, resources: resourceReading, devices: deviceReading,
-                               freshness: ledger.ages(now: now), cursor: journal.head)
+                               freshness: ledger.ages(now: now), cursor: journal.head,
+                               history: resources == nil ? nil : history.export(now: now))
     }
     func changes(_ client: UUID, after cursor: UInt64) async throws -> ServiceChanges {
         guard clients.contains(client) else { throw ServiceError.unknownClient }
@@ -258,7 +266,7 @@ actor ControlServiceHost: ServiceEndpoint {
         let events = journal.events(after: cursor)
         return ServiceChanges(epoch: epoch, after: cursor, head: journal.head, events: events ?? [], snapshotRequired: events == nil,
                               revision: now.revision, admission: now.admission, clients: now.clients, work: now.work,
-                              freshness: now.freshness ?? [])
+                              freshness: now.freshness ?? [], history: now.history)
     }
     /// Attached UI count; a refused peer never adds to it.
     func snapshotClientCount() -> Int { clients.count }

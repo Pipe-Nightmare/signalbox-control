@@ -136,7 +136,10 @@ struct PreviewOptions: Equatable {
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
     /// `motion-json` writes what changed between `--motion-from` and the current reading.
-    enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json", motionJSON = "motion-json" }
+    /// `history-json` writes who held each place over the last day (S-51).
+    enum CaptureFormat: String, Equatable {
+        case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json", motionJSON = "motion-json", historyJSON = "history-json"
+    }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`: changes one
     /// Worker in the pairing store file, prints the outcome and opens no window. The code is what a
     /// person read from the Worker's screen; it is never taken from this Mac.
@@ -160,6 +163,9 @@ struct PreviewOptions: Equatable {
     /// Replays a recorded journal through the tail reader and the reconciler, at the clock the file
     /// names. It reads that one file and nothing else.
     var freshnessReplay: URL? = nil
+    /// `--history-replay <absolute .jsonl>`: timed pools readings fed through `HoldHistory` on the file's own clock, for
+    /// a `history-json` capture (S-51). It reads that one file and nothing else.
+    var historyReplay: URL? = nil
     /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
     /// and which a capture renders or exports. Without it a capture is the card as it was before S-04.
     var destination: Destination? = nil
@@ -209,6 +215,7 @@ struct PreviewOptions: Equatable {
         var linkStandIn = false
         var destination: Destination?
         var freshnessReplay: URL?
+        var historyReplay: URL?
         var format = CaptureFormat.png
         var appearance: CaptureAppearance?
         var captureSize: CaptureSize?
@@ -265,6 +272,8 @@ struct PreviewOptions: Equatable {
                 readinessReplay = try absolute(value)
             case "--freshness-replay":
                 freshnessReplay = try absolute(value)
+            case "--history-replay":
+                historyReplay = try absolute(value)
             case "--transfer-fixture":
                 guard TransferReplay.scenarios.contains(value) else { throw PreviewError.invalidArguments }
                 transferFixture = value
@@ -401,6 +410,17 @@ struct PreviewOptions: Equatable {
                                       || pairingStore != nil || format == .devicesJSON) {
             throw PreviewError.invalidArguments
         }
+        // A history replay is its own source with its own clock, and is only ever exported: nothing else is read beside it.
+        if historyReplay != nil && (capture == nil || format != .historyJSON || observe != nil || service || fixtureGiven || pairingReplay != nil
+                                    || readinessReplay != nil || transferFixture != nil || partitionFixture != nil || recoveryFixture != nil
+                                    || gateFixture != nil || linkIdentity != nil || linkReplay || linkLive || linkState != nil || pairingVerb != nil
+                                    || pairingHelp || pairingStore != nil || freshnessReplay != nil) {
+            throw PreviewError.invalidArguments
+        }
+        // The history export is the service's day of holders: a history replay, an observed source or the service, captured.
+        if format == .historyJSON && (capture == nil || (historyReplay == nil && observe == nil && !service) || linkState != nil || linkLive) {
+            throw PreviewError.invalidArguments
+        }
         // An injected queue report stands in for the queue report: descriptors beside it would never be read.
         if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
         // An injected device report stands in for the device report: a lease root beside it would never be read.
@@ -483,7 +503,7 @@ struct PreviewOptions: Equatable {
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
-                    freshnessReplay: freshnessReplay, destination: destination, appearance: appearance ?? .unspecified,
+                    freshnessReplay: freshnessReplay, historyReplay: historyReplay, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? .standard,
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip)
     }

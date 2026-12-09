@@ -380,6 +380,11 @@ private extension CaptureAppearance {
     /// With `--motion-elapsed` it is the service as that many seconds later would find it. With `--motion-from`
     /// the pools it shows are compared with that earlier report, for the picture and for `motion-json`.
     static func write(_ options: PreviewOptions, service read: ConnectionState?) throws {
+        // A history replay has no service to read: its export is the day the file's own readings make (S-51).
+        if let replay = options.historyReplay, let destination = options.capture {
+            try emit(try HoldHistoryReplay.run(replay).json(), to: destination)
+            return
+        }
         guard let destination = options.capture, let read else { return }
         let state = PoolMotion.elapsed(read, seconds: options.motionPoint.elapsed)
         let content = CardContent.service(state).showing(options.destination)
@@ -387,6 +392,10 @@ private extension CaptureAppearance {
         let data: Data
         if options.captureFormat == .motionJSON {
             data = try PoolMotion.Export(changes, point: options.motionPoint, frames: options.motionStrip).json()
+        } else if options.captureFormat == .historyJSON {
+            // The day of holders the service keeps. A service that does not observe the pools has none to give.
+            guard case .connected(let snapshot) = state, let history = snapshot.history else { throw PreviewError.invalidArguments }
+            data = try history.json()
         } else if options.captureFormat == .devicesJSON {
             // The physical devices as the overview shows them beneath the host, whichever part is in front.
             data = try (content.devices ?? .notObserved).json()
