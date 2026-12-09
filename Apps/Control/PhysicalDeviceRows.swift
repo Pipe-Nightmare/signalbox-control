@@ -165,8 +165,9 @@ struct PhysicalDeviceRows: View {
     static let renderedTicketLimit = 2
     @Environment(\.dynamicTypeSize) private var size
     /// Measured on the 1100 by 760 card in body text (S-36): what is left beneath the shortest host card, so that the
-    /// footer stays inside the bottom margin, and what each further line of that card takes away.
-    static func renderHeight(hostLines: Int) -> CGFloat { 272 - 36 * CGFloat(hostLines) }
+    /// footer stays inside the bottom margin, and what each further line of that card takes away. Since S-37 the host is on
+    /// the surface with no card around it, which starts the devices 48 points higher (measured: row 345 to row 297).
+    static func renderHeight(hostLines: Int) -> CGFloat { 320 - 36 * CGFloat(hostLines) }
     /// A row's height in a render at the default text size: its three lines, then one line a ticket and one for those left out.
     static func renderCost(_ device: PhysicalDeviceContent.Device) -> CGFloat {
         63 + 18 * CGFloat(min(device.waiting.count, renderedTicketLimit) + (device.waiting.count > renderedTicketLimit ? 1 : 0))
@@ -302,9 +303,15 @@ struct PhysicalDeviceRows: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("devices.title"))
     }
+    /// The space either side of the hairline between two devices, as between two pools: a device's own lines are 2 apart (S-37).
+    static let rowGap: CGFloat = ResourceRows.poolGap
     private func rows(_ devices: [PhysicalDeviceContent.Device]) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(devices) { device in row(device) }
+        // The devices on the surface, one after another, a hairline between each two and none around any.
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(devices.enumerated()), id: \.element.id) { index, device in
+                if index > 0 { Hairline().padding(.vertical, Self.rowGap) }
+                row(device)
+            }
         }
     }
     private func row(_ device: PhysicalDeviceContent.Device) -> some View {
@@ -314,7 +321,9 @@ struct PhysicalDeviceRows: View {
                 if let lease = PhysicalDeviceContent.tile(device) {
                     RoundedRectangle(cornerRadius: 2)
                         .fill(lease == LeasePresentation.available.rawValue ? Color.clear : ResourceRows.tint(lease))
-                        .overlay(RoundedRectangle(cornerRadius: 2).stroke(ResourceRows.tint(lease), lineWidth: 1))
+                        // Inside its own square: with no row inset since S-37 it stands on the column's edge, and a stroke centred
+                        // on that edge would cross into the card's margin.
+                        .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(ResourceRows.tint(lease), lineWidth: 1))
                         .frame(width: 9, height: 9).accessibilityHidden(true)
                 }
                 // Aliases and device names are display data from the source, shown verbatim.
@@ -348,10 +357,8 @@ struct PhysicalDeviceRows: View {
                     .foregroundStyle(Palette.secondaryText.color).padding(.leading, 12)
             }
         }
-        .padding(.horizontal, 8).padding(.vertical, 3)
+        // Straight on the surface, the column's whole width: no box, no inset (S-37).
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.hairline.color, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityText(device, language: language))
     }

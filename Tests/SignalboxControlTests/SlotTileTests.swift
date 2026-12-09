@@ -84,10 +84,71 @@ private func wait(_ id: String, for pool: String = "numbered", age: Int? = 30, s
     QueuesContent.Wait(id: id, kind: "resource", lane: "q", pool: pool, lanePosition: 1, ahead: 0, ageSeconds: age, workload: "build", alsoNeeds: nil,
                        admission: "slot", state: state, liveness: "live", reason: nil, reasonSource: "not_recorded", holders: [])
 }
-/// The ghosts drawn in a capture: patches of the surface colour a tile's size, set inside a row. The card's own
-/// surface is one patch far wider than any tile.
+/// The ghosts drawn in a capture, found by their dashed outlines. Until S-37 a ghost was a patch of the surface inside a
+/// row's box; with the boxes gone its inside and the card around it are one surface, joined through the gaps in its
+/// dashes. So a ghost is a top edge and a bottom edge about a tile's height apart, each a row of short dashes with the
+/// bare surface between them, joined by a dashed side at each end. A held tile is filled and a free one's outline is
+/// solid, so neither is a ghost. The patch spans the outline, its edge rows included; its pixel count is not counted.
 private func ghostsDrawn(_ capture: Capture, _ appearance: CaptureAppearance) throws -> [Capture.Patch] {
-    try capture.tiles(try #require(Palette.surface.value(in: appearance))).filter { $0.wide <= 400 && $0.high <= Int(SlotTile.height) + 2 }
+    let surface = try #require(Palette.surface.value(in: appearance))
+    let target = try capture.colour(0, 0), data = try #require(capture.bitmap.bitmapData)
+    try #require(Capture.steps(target, surface) <= 1, "the capture's corner is the surface")
+    let samples = capture.bitmap.samplesPerPixel, rowBytes = capture.bitmap.bytesPerRow
+    let corner = (0..<3).map { Int(data[$0]) }
+    func ink(_ x: Int, _ y: Int) -> Bool { (0..<3).contains { abs(Int(data[y * rowBytes + x * samples + $0]) - corner[$0]) > 6 } }
+    /// A row's runs of dashes: ink at most four pixels long, bare at most three, alternating for at least 40 pixels.
+    func dashes(_ y: Int) -> [ClosedRange<Int>] {
+        var segments: [(ink: Bool, from: Int, to: Int)] = []
+        for x in 0..<capture.width {
+            let on = ink(x, y)
+            if let last = segments.last, last.ink == on { segments[segments.count - 1].to = x } else { segments.append((on, x, x)) }
+        }
+        var runs: [ClosedRange<Int>] = [], start: Int?, end = 0, gaps = 0
+        func close() { if let first = start, end - first >= 40, gaps >= 6 { runs.append(first...end) }; start = nil; gaps = 0 }
+        for (index, segment) in segments.enumerated() {
+            let length = segment.to - segment.from + 1
+            if segment.ink {
+                if length <= 4 { if start == nil { start = segment.from }; end = segment.to } else { close() }
+            } else if start != nil, length <= 3, index + 1 < segments.count {
+                gaps += 1
+            } else { close() }
+        }
+        close()
+        return runs
+    }
+    let rows = (0..<capture.height).map(dashes)
+    func overlaps(_ one: ClosedRange<Int>, _ other: ClosedRange<Int>) -> Bool { one.overlaps(other) && min(one.upperBound, other.upperBound) - max(one.lowerBound, other.lowerBound) > one.count / 2 }
+    var found: [Capture.Patch] = []
+    let tall = Int(SlotTile.height)
+    for (top, runs) in rows.enumerated() {
+        for run in runs where top == 0 || !rows[top - 1].contains(where: { overlaps($0, run) }) {
+            // The bottom edge's last row, about a tile's height below.
+            let lowest = top + tall - 4, highest = min(capture.height - 1, top + tall + 3)
+            guard lowest <= highest, let bottom = (lowest...highest).last(where: { y in rows[y].contains { overlaps($0, run) } }) else { continue }
+            // The sides: going out from each end of the run of dashes, the first column that is itself dashed down its middle. The
+            // words inside are not dashed, and the next tile's edge is further out than the ghost's own.
+            guard bottom - top > 12 else { continue }
+            let middle = Array((top + 6)...(bottom - 6))
+            func dashed(_ x: Int) -> Bool {
+                guard x >= 0, x < capture.width else { return false }
+                var marks = 0, length = 0, last: Bool?
+                for y in middle {
+                    let on = ink(x, y)
+                    if on == last { length += 1 } else {
+                        // A dash is at most seven pixels where a gap between two is blended away; a gap is at most three.
+                        if let was = last, length > (was ? 7 : 3), !(was == false && marks == 0) { return false }
+                        if on { marks += 1 }
+                        last = on; length = 1
+                    }
+                }
+                return marks >= 3 && !(last == true && length > 7)
+            }
+            guard let left = (run.lowerBound - 14...run.lowerBound).reversed().first(where: dashed),
+                  let right = (run.upperBound...run.upperBound + 14).first(where: dashed) else { continue }
+            found.append(Capture.Patch(left: left, top: top, right: right, bottom: bottom, pixels: 0))
+        }
+    }
+    return found
 }
 /// One view drawn by itself, in the light values unless said, at the width it is given and the height it asks for.
 @MainActor private func drawn<Content: View>(_ view: Content, width: CGFloat, appearance: CaptureAppearance = .light) throws -> Capture {
@@ -535,7 +596,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let hollowBelow = try away(before, x, lower, behind)
         #expect(Capture.steps(behind, held) > 20 && hollowBelow <= 1)
 
-        let midway = try Capture(NativeCapture.png(overview(full), appearance: .dark, point: at(0.5), changes: changes))
+        let midwayPng = try NativeCapture.png(overview(full), appearance: .dark, point: at(0.5), changes: changes)
+        Attachment.record(Attachment(midwayPng, named: "slot-fill-midway-dark.png"))
+        let midway = try Capture(midwayPng)
         let lowerPixel = try midway.colour(x, lower), upperPixel = try midway.colour(x, upper)
         #expect(Capture.steps(lowerPixel, held) <= 1, Comment(rawValue: lowerPixel.hex))
         #expect(Capture.steps(upperPixel, behind) <= 1, Comment(rawValue: upperPixel.hex))
@@ -546,9 +609,12 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // fill the rounded corners a moving tile keeps; so near an edge it is measured on slot-6 of the reading before, the
         // same tile in the same line of a pool that was open.
         let sixth = try #require(try before.tiles(held).filter { abs($0.top - tile.top) <= 1 }.max { $0.left < $1.left })
+        // Since S-37 a tile's width is not whole points, so slot-5 and slot-6 are drawn a different fraction of a pixel wide: a
+        // column near an edge is matched on slot-6 at the same distance from that same edge.
         func whole(_ column: Int) throws -> Int {
-            let nearEdge = column - tile.left <= Int(SlotTile.corner) + 1 || tile.right - column <= Int(SlotTile.corner) + 1
-            return try filled(nearEdge ? before : after, x: nearEdge ? sixth.left + column - tile.left : column, from: edge, through: tile.bottom + 1, held)
+            let nearLeft = column - tile.left <= Int(SlotTile.corner) + 1, nearRight = tile.right - column <= Int(SlotTile.corner) + 1
+            let matched = nearLeft ? sixth.left + column - tile.left : nearRight ? sixth.right - (tile.right - column) : column
+            return try filled(nearLeft || nearRight ? before : after, x: matched, from: edge, through: tile.bottom + 1, held)
         }
         let middle = (tile.left + tile.right) / 2
         for column in [x, middle, tile.right - 3] {
@@ -912,7 +978,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(ResourceRows.ghosts(six, waits: forty + (1...9).map { wait("g-\($0)", for: "gate") }).last?.status == "+35 more")
 
         // Drawn at the overview's width: six held tiles on one line and, under them, five ghosts and the fold.
-        let rows = try drawn(ResourceRows(content: shown([six]), waits: forty), width: 588)
+        // On the surface, as the overview draws it: since S-37 no row has a box of its own to stand on.
+        let rows = try drawn(ResourceRows(content: shown([six]), waits: forty).background(Palette.surface.color), width: 588)
         let held = try rows.tiles(try #require(Palette.held.value(in: .light)))
         let behind = try ghostsDrawn(rows, .light)
         #expect(held.count == 6 && behind.count == 6, Comment(rawValue: "\(held) \(behind)"))

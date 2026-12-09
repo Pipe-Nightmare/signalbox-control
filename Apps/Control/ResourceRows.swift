@@ -553,6 +553,10 @@ struct ResourceRows: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("pools.title"))
     }
+    /// The space either side of the hairline between two pools. A pool's own lines are `poolSpacing` apart, so its name,
+    /// meter and tiles sit closer to each other than to the next pool, with no box to hold them together (S-37).
+    static let poolGap: CGFloat = 4
+    static let poolSpacing: CGFloat = 2
     private var rows: some View {
         let words = Self.headline(content, language: language)
         return VStack(alignment: .leading, spacing: 4) {
@@ -561,7 +565,13 @@ struct ResourceRows: View {
                 Label(unknown, systemImage: Self.unknownSymbol).typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(content.pools) { pool in row(pool, headline: pool.id == content.headlinePool?.id ? words : nil) }
+            // The pools on the surface, one after another, a hairline between each two and none around any.
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(content.pools.enumerated()), id: \.element.id) { index, pool in
+                    if index > 0 { Hairline().padding(.vertical, Self.poolGap) }
+                    row(pool, headline: pool.id == content.headlinePool?.id ? words : nil)
+                }
+            }
         }
     }
     /// Every meter is this wide, whatever its pool holds, so a pool's name line keeps its room for words.
@@ -585,7 +595,7 @@ struct ResourceRows: View {
         // Where the waiting stands behind the row it is not counted again in the sentence. What is spoken keeps it.
         let counted = !Self.standsBehind(pool, waits: waits)
         let unread = pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: Self.poolSpacing) {
             // One line: the pool, its class and how full it is. The sentence wraps before any of it is cut. Where the text is
             // too large for even that, the line breaks after the name, and then after the figure, so nothing is cut (S-36).
             ViewThatFits(in: .horizontal) {
@@ -620,10 +630,8 @@ struct ResourceRows: View {
             // A closed pool's places are one track; what waits behind it is never joined to it.
             if !tiles.isEmpty || !ghosts.isEmpty { SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool)) }
         }
-        .padding(.horizontal, 8).padding(.vertical, 3)
+        // Straight on the surface, the column's whole width: no box, no inset (S-37).
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.hairline.color, lineWidth: 0.5))
         .accessibilityElement(children: .contain)
     }
     /// The numbered pool leads with the headline: the one large text, and the only text in the numeral style.

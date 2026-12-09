@@ -18,6 +18,29 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
     CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
                                                    resources: ResourceReading(resources: resources, queues: .notObserved)))).showing(.overview)
 }
+/// What the overview replay passes the launcher, less its capture: the four fixture reports and these pools in front.
+private func replay(_ pools: String) -> [String] {
+    let fixture = { repository.appendingPathComponent("Tests/Fixtures/" + $0).path }
+    return ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture(pools), "--queues-snapshot", fixture("queues-mixed.json"),
+            "--devices-snapshot", fixture("devices-mixed.json"), "--destination", "overview"]
+}
+/// The overview the launcher captures of that replay, read through the isolated service it builds: host, pools, waits and devices.
+@MainActor private func replayed(_ pools: String) async throws -> CardContent {
+    let host = try #require(PreviewOptions.parse(replay(pools)).observe).isolatedService()
+    let state = await ServiceConnection(endpoint: host).fetch()
+    await host.stopObserving()
+    guard case .connected = state else { throw PreviewError.renderingFailed }
+    return CardContent.service(state).showing(.overview)
+}
+/// The colour every pool row, device row and the host card were filled with until S-37, as a capture in an appearance draws it.
+private func boxFill(_ appearance: CaptureAppearance) throws -> Palette.Value {
+    var found: NSColor?
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        found = NSColor.controlBackgroundColor.usingColorSpace(.sRGB)
+    }
+    let colour = try #require(found)
+    return Palette.Value(red: Double(colour.redComponent), green: Double(colour.greenComponent), blue: Double(colour.blueComponent))
+}
 private func value(_ hex: String) -> Palette.Value {
     let parts = stride(from: 0, to: 6, by: 2).map { offset -> Double in
         let start = hex.index(hex.startIndex, offsetBy: offset + 1)
@@ -81,6 +104,21 @@ struct Capture {
     }
     static func steps(_ one: Palette.Value, _ other: Palette.Value) -> Int {
         [abs(one.red - other.red), abs(one.green - other.green), abs(one.blue - other.blue)].map { Int(($0 * 255).rounded()) }.max() ?? 0
+    }
+    /// Whether a pixel is one colour, within one step, read from the bitmap's own bytes: for reading many pixels at once.
+    func matcher(_ colour: Palette.Value) throws -> (Int, Int) -> Bool {
+        let target = try stored(colour)
+        let data = try #require(bitmap.bitmapData)
+        let samples = bitmap.samplesPerPixel, rowBytes = bitmap.bytesPerRow
+        return { x, y in
+            let offset = y * rowBytes + x * samples
+            return abs(Int(data[offset]) - target[0]) <= 1 && abs(Int(data[offset + 1]) - target[1]) <= 1 && abs(Int(data[offset + 2]) - target[2]) <= 1
+        }
+    }
+    /// The rows a line of one colour crosses from one edge of these columns to the other: every pixel of the row between them that colour.
+    func lines(_ colour: Palette.Value, across columns: Range<Int>) throws -> [Int] {
+        let matches = try matcher(colour)
+        return (0..<height).filter { y in columns.allSatisfy { matches($0, y) } }
     }
     /// The four corners of the card, a few pixels in from each edge.
     func corners() throws -> [Palette.Value] {
@@ -332,5 +370,138 @@ struct Capture {
                 }
             }
         }
+    }
+
+    // MARK: One surface parted by hairlines (S-37)
+
+    /// The two columns of the wide card, in pixels: the host and its devices, and the pools.
+    private static func columns(_ size: CaptureSize) -> (host: Range<Int>, pools: Range<Int>) {
+        let layout = CardLayout(size: size.size), margin = Int(CardLayout.margin)
+        return (margin..<margin + Int(layout.hostColumn), margin + Int(layout.hostColumn + CardLayout.gap)..<size.width - margin)
+    }
+    /// A frame tall enough for every pool and device row of the replay, so that each gap between them is in the picture.
+    private static let whole = CaptureSize(width: 1100, height: 1300)
+
+    @Test func theOverviewIsOneSurfaceWithAHairlineBetweenEachTwoPoolsAndDevicesAndNoBoxAroundAnyRow() async throws {
+        for name in ["pools-full.json", "pools-partial.json"] {
+            let content = try await replayed(name)
+            let resources = try #require(content.resources), devices = try #require(content.devices)
+            #expect(resources.pools.count == 8 && devices.devices.count == 5, Comment(rawValue: name))
+            for appearance in CaptureAppearance.allCases {
+                let note = Comment(rawValue: "\(name) \(appearance)")
+                let png = try NativeCapture.png(content, appearance: appearance, size: Self.whole)
+                Attachment.record(Attachment(png, named: "surface-\(name.replacingOccurrences(of: ".json", with: ""))-\(appearance.rawValue).png"))
+                let capture = try Capture(png), columns = Self.columns(Self.whole)
+                let surface = try #require(Palette.surface.value(in: appearance)), hairline = try #require(Palette.hairline.value(in: appearance))
+                // Nothing is filled in the colour the rows and the host card were boxed in: not one patch a tile's size.
+                let fill = try boxFill(appearance)
+                let boxes = try capture.tiles(fill)
+                #expect(Capture.steps(fill, surface) > 1 && boxes.isEmpty, Comment(rawValue: "\(note) \(boxes.count) boxes"))
+                // Between each two pools exactly one hairline, one pixel high, crossing the pools column from edge to edge.
+                let poolLines = try capture.lines(hairline, across: columns.pools)
+                #expect(poolLines.count == resources.pools.count - 1, Comment(rawValue: "\(note) \(poolLines)"))
+                #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
+                // In the host's column: the line under the host's name, the one between the host and its devices, and one between each
+                // two devices. Every device fits this frame.
+                let hostLines = try capture.lines(hairline, across: columns.host)
+                #expect(hostLines.count == 2 + devices.devices.count - 1, Comment(rawValue: "\(note) \(hostLines)"))
+                // Where a row's border was drawn, a few points above and below its content, is the surface: every row of the gap
+                // next to a hairline, edge to edge, the column's two edges included, where a box's sides and rounded corners stood.
+                let bare = try capture.matcher(surface)
+                for (line, column) in poolLines.map({ ($0, columns.pools) }) + hostLines.dropFirst().map({ ($0, columns.host) }) {
+                    let gap = Int(ResourceRows.poolGap) - 1
+                    for y in Array(line - gap..<line) + Array(line + 1...line + gap) {
+                        #expect(column.allSatisfy { bare($0, y) }, Comment(rawValue: "\(note) row \(y) by the hairline at \(line)"))
+                    }
+                }
+            }
+        }
+    }
+
+    @Test func insideAPoolItsLinesSitCloserThanTheNextPool() async throws {
+        // Without boxes the grouping is the spacing: a pool's own lines are nearer each other than the hairline gap to the next pool.
+        #expect(ResourceRows.poolSpacing < 2 * ResourceRows.poolGap + Hairline.thickness)
+        #expect(SlotTile.spacing < 2 * ResourceRows.poolGap + Hairline.thickness)
+        #expect(PhysicalDeviceRows.rowGap == ResourceRows.poolGap)
+        for name in ["pools-full.json", "pools-partial.json"] {
+            let png = try NativeCapture.png(try await replayed(name), appearance: .dark, size: Self.whole)
+            let capture = try Capture(png), pools = Self.columns(Self.whole).pools
+            let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
+            let lines = try capture.lines(try #require(Palette.hairline.value(in: .dark)), across: pools)
+            try #require(lines.count == 7, Comment(rawValue: "\(name) \(lines)"))
+            // The rows something is drawn on in the pools column, hairlines aside.
+            let drawn = (0..<capture.height).filter { y in !lines.contains(y) && pools.contains { !bare($0, y) } }
+            // Each pool with a hairline on either side: the widest run of bare rows between two drawn ones within it.
+            var inside = 0
+            for (above, below) in zip(lines, lines.dropFirst()) {
+                let rows = drawn.filter { above < $0 && $0 < below }
+                try #require(!rows.isEmpty, Comment(rawValue: "\(name) between \(above) and \(below)"))
+                inside = max(inside, zip(rows, rows.dropFirst()).map { $1 - $0 - 1 }.max() ?? 0)
+            }
+            // Across each hairline: the bare rows from the last thing drawn above it to the first below, the hairline counted.
+            let between = try lines.map { line in
+                let up = try #require(drawn.last { $0 < line }), down = try #require(drawn.first { $0 > line })
+                return down - up - 1
+            }
+            let least = try #require(between.min())
+            #expect(inside > 0 && inside < least, Comment(rawValue: "\(name) inside \(inside), between \(between)"))
+        }
+    }
+
+    @Test func theOuterMarginIs24PointsOnAllFourSidesOfTheDefaultCapture() throws {
+        // The default capture of an overview that fits it: the full fixture's pools with no queue or device read.
+        let content = overview(try pools("pools-full.json"))
+        let png = try NativeCapture.png(content, appearance: .dark)
+        Attachment.record(Attachment(png, named: "surface-margin-full-dark.png"))
+        let capture = try Capture(png), margin = Int(CardLayout.margin)
+        #expect(capture.width == 1100 && capture.height == 760 && margin == 24)
+        let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
+        // Nothing is drawn in the margin: the band along each edge is the bare surface.
+        let inner = margin..<(capture.width - margin), high = margin..<(capture.height - margin)
+        for y in 0..<capture.height {
+            for x in 0..<capture.width where !inner.contains(x) || !high.contains(y) {
+                if !bare(x, y) { Issue.record(Comment(rawValue: "drawn at \(x),\(y) inside the margin")); return }
+            }
+        }
+        // And the card reaches it on the left, the top and the right: the mark at the left and top, a hairline at the right.
+        #expect(high.contains { !bare(margin, $0) } && inner.contains { !bare($0, margin) } && high.contains { !bare(capture.width - margin - 1, $0) })
+        // At the bottom the footer is the last thing drawn, inside the margin.
+        let last = try #require(high.last { y in inner.contains { !bare($0, y) } })
+        #expect(last > capture.height - margin - 40, Comment(rawValue: "last drawn row \(last)"))
+    }
+
+    @Test func outsideTheTilesTheOverviewDrawsNoBoxAroundARow() throws {
+        // The three files that draw the overview's rows put nothing behind them but the surface, and border nothing: what parts
+        // them is the hairline. A tile keeps its own rounded shape; it is the picture, and it lives in SlotTile.swift.
+        let boxed = try Regex(#"controlBackgroundColor|in:\s*RoundedRectangle|\.background\(\s*RoundedRectangle|\.(stroke|strokeBorder)\(\s*Palette\.hairline|Divider\(\)"#)
+        for name in ["StudioCard.swift", "ResourceRows.swift", "PhysicalDeviceRows.swift"] {
+            let text = try String(contentsOf: repository.appendingPathComponent("Apps/Control/" + name), encoding: .utf8)
+            let found = text.matches(of: boxed).map { String(text[$0.range]) }
+            #expect(found.isEmpty, Comment(rawValue: "\(name) \(found)"))
+            #expect(text.contains("Hairline()"), Comment(rawValue: name))
+        }
+        // The scan sees what it is for: each way a row was boxed before S-37, and not the meter's marks or the logo's corners.
+        for line in [".background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))",
+                     ".overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.hairline.color, lineWidth: 0.5))", "Divider()",
+                     ".background(RoundedRectangle(cornerRadius: 8).fill(x))"] {
+            #expect(line.contains(boxed), Comment(rawValue: line))
+        }
+        for line in ["RoundedRectangle(cornerRadius: 1).fill(look.fill).overlay(RoundedRectangle(cornerRadius: 1).strokeBorder(look.edge, lineWidth: 0.5))",
+                     ".clipShape(RoundedRectangle(cornerRadius: 7))", ".background(Palette.surface.color)"] {
+            #expect(!line.contains(boxed), Comment(rawValue: line))
+        }
+    }
+
+    @Test func aHairlineAddsNoString() throws {
+        // A hairline is drawn, never read or spoken: no language's catalog holds its name, and it looks no word up.
+        for language in languages {
+            for key in ["Hairline", "hairline"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
+            }
+        }
+        let card = try String(contentsOf: repository.appendingPathComponent("Apps/Control/StudioCard.swift"), encoding: .utf8)
+        let start = try #require(card.range(of: "struct Hairline: View {")), end = try #require(card[start.upperBound...].range(of: "\n}\n"))
+        let hairline = card[start.lowerBound..<end.upperBound]
+        #expect(hairline.contains(".accessibilityHidden(true)") && !hairline.contains("Text(") && !hairline.contains("PreviewStrings") && !hairline.contains("Label("))
     }
 }

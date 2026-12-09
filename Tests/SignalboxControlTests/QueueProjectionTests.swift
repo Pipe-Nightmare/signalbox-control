@@ -477,10 +477,10 @@ private func write(_ text: String, to url: URL) throws {
         // Drawn: the figure is large, so the numbered row with one is taller than the same row without;
         // the unknown state is small, and each small line under the figure is a line of small text.
         /// The pools column drawn with one pool of a reading and nothing else.
-        func height(_ reading: ResourceRowsContent, pool index: Int = 0) throws -> CGFloat {
+        func height(_ reading: ResourceRowsContent, pool index: Int = 0, width: CGFloat = 588) throws -> CGFloat {
             var one = reading
             one.pools = [reading.pools[index]]
-            let renderer = ImageRenderer(content: ResourceRows(content: one).frame(width: 588))
+            let renderer = ImageRenderer(content: ResourceRows(content: one).frame(width: width))
             renderer.scale = 1
             return try #require(renderer.nsImage).size.height
         }
@@ -493,8 +493,10 @@ private func write(_ text: String, to url: URL) throws {
         #expect((6...26).contains(withFigure - withoutFigure), Comment(rawValue: "\(withFigure) \(withoutFigure)"))
         #expect((8...18).contains(withLine - withFigure), Comment(rawValue: "\(withFigure) \(withLine)"))
         // A meter is beside its pool's name and adds no line: a reserved pool's row is as tall with places held as with none.
-        let meterless = try height(content(try pools("pools-unavailable.json")), pool: 2)
-        let metered = try height(full, pool: 2)
+        // Drawn wide enough that neither pool's words wrap. Since S-37 a row has the column's whole width, and at 588 the two
+        // rows then differed by 22 points, a line of words less than the line of tiles: which sentence wraps is not the meter.
+        let meterless = try height(content(try pools("pools-unavailable.json")), pool: 2, width: 900)
+        let metered = try height(full, pool: 2, width: 900)
         #expect((SlotTile.height...(SlotTile.height + 6)).contains(metered - meterless), Comment(rawValue: "\(metered) \(meterless)"))
         for (name, shown) in [("partial", partial), ("full", full), ("unconfirmed", twice), ("last-known", kept), ("unavailable", unreadable),
                               ("uncapped", uncapped), ("not-observed", ResourceRowsContent.notObserved)] {

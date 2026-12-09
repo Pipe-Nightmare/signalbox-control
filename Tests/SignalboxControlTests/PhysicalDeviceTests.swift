@@ -695,16 +695,17 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         #expect(Set(states).count == 8 && states.allSatisfy { $0.count > 10_000 })
         // A capture shows the devices that fit beneath the host card and says how many it left out; a taller
         // host card leaves less room, a card with any device shows the first, and the window's scrolling form shows every row.
-        // Since S-36 a row is body text and taller: three of the blocked fixture's four rows fit above the bottom margin.
+        // Since S-36 a row is body text and taller: three of the blocked fixture's four rows fit above the bottom margin. Since S-37
+        // the host has no card around it and the devices start 48 points higher, so all four fit again.
         let room = PhysicalDeviceRows.renderHeight(hostLines: 0)
-        #expect(PhysicalDeviceRows.fitted(blocked, height: room) == 3 && PhysicalDeviceRows.fitted(mixed, height: room) == 3)
+        #expect(PhysicalDeviceRows.fitted(blocked, height: room) == 4 && PhysicalDeviceRows.fitted(mixed, height: room) == 3)
         // Larger text makes every row taller by body text's step, so fewer fit the same room.
         #expect(PhysicalDeviceRows.fitted(mixed, height: room, scale: TypeScale.step(.accessibility5)) == 1)
         #expect(crowded.devices.count == 8 && PhysicalDeviceRows.fitted(crowded, height: room) == 3)
-        #expect(PhysicalDeviceRows.fitted(blocked, height: PhysicalDeviceRows.renderHeight(hostLines: 2)) == 2)
+        #expect(PhysicalDeviceRows.fitted(blocked, height: PhysicalDeviceRows.renderHeight(hostLines: 2)) == 3)
         #expect(PhysicalDeviceRows.fitted(blocked, height: PhysicalDeviceRows.renderHeight(hostLines: 6)) == 1)
         let unread = try shown("devices-no-lease.json")
-        #expect(PhysicalDeviceRows.fitted(unread, height: room) == 3 && PhysicalDeviceRows.fitted(.notObserved, height: room) == 0)
+        #expect(PhysicalDeviceRows.fitted(unread, height: room) == 4 && PhysicalDeviceRows.fitted(.notObserved, height: room) == 0)
         #expect(crowded.devices[0].waiting.count == 4 && crowded.devices[0].waiting.count > PhysicalDeviceRows.renderedTicketLimit)
         #expect(PhysicalDeviceRows.renderCost(crowded.devices[0]) > PhysicalDeviceRows.renderCost(blocked.devices[0]))
         // A busy host card (jobs, an age, a second note) is a taller card: the same devices, fewer rows, a different picture.
