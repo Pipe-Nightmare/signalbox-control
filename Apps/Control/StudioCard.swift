@@ -7,6 +7,7 @@ struct StudioCard: View {
     /// The space the card is laid out for, and whether it scrolls: a window scrolls its inspector; a render
     /// has no scroll view and caps its rows. Whoever shows the card gives it the frame (S-31).
     var layout = CardLayout()
+    @Environment(\.dynamicTypeSize) private var size
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
@@ -25,13 +26,13 @@ struct StudioCard: View {
                     Image("SignalboxLogo").resizable().scaledToFit()
                         .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 7))
                         .accessibilityHidden(true)
-                    Text(text("Signalbox")).font(.title2.weight(.semibold))
+                    Text(text("Signalbox")).typeStyle(.title)
                 }
                 Spacer()
                 Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(Palette.secondaryText.color)
             }
             HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).font(.headline)
+                Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).typeStyle(.title)
                 Spacer()
                 // Each source's own state and age, beside the headline so the card below keeps all its room.
                 if let ages = content.freshness, !ages.isEmpty { FreshnessStrip(ages: ages, language: language) }
@@ -57,7 +58,7 @@ struct StudioCard: View {
             } else {
                 overview
             }
-            Text(text(content.footerKey)).font(.caption).foregroundStyle(Palette.secondaryText.color)
+            Text(text(content.footerKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             Spacer()
         }
         .padding(CardLayout.margin)
@@ -65,8 +66,10 @@ struct StudioCard: View {
         // fit a render runs off the bottom: the header and the title above it stay in the picture.
         .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
                minHeight: 0, idealHeight: CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
-        // The surface and the text written on it come from one palette, whichever panel the card shows.
+        // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
+        // named for is body text (S-36).
         .foregroundStyle(Palette.text.color)
+        .typeStyle(.body)
         .background(Palette.surface.color)
         .accessibilityLabel(text(content.accessibilityKey))
     }
@@ -124,15 +127,24 @@ struct StudioCard: View {
     /// The device section at its smallest: its title and how many devices it holds, in the words its own first line uses.
     private func deviceCount(_ devices: PhysicalDeviceContent) -> some View {
         HStack(alignment: .firstTextBaseline) {
-            Label(text("devices.title"), systemImage: "ipad.and.iphone").font(.headline)
+            Label(text("devices.title"), systemImage: "ipad.and.iphone").typeStyle(.title)
             Spacer()
             if !devices.devices.isEmpty {
-                Text(ResourceText.count("devices.count", devices.devices.count, language: language)).font(.caption2).monospacedDigit()
+                Text(ResourceText.count("devices.count", devices.devices.count, language: language)).typeStyle(.body)
                     .foregroundStyle(Palette.secondaryText.color)
             }
         }
         .accessibilityElement(children: .combine)
     }
+    /// The host's state in words: what is known, and the note under it.
+    private var hostWords: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(text(content.detailKey)).typeStyle(.body)
+            Text(text(content.noteKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+        }
+    }
+    /// The least width the host's words keep beside its state at the default text size. It grows with the text.
+    static let hostWordsRoom: CGFloat = 160
     /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
     private var hostLines: Int {
         (content.jobCount != nil ? 1 : 0) + (content.ageSeconds != nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
@@ -141,39 +153,50 @@ struct StudioCard: View {
     private var overview: some View {
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .firstTextBaseline) {
-                    Label(text("Mac Studio"), systemImage: "desktopcomputer").font(.title3.weight(.semibold))
+                    Label(text("Mac Studio"), systemImage: "desktopcomputer").typeStyle(.title)
                     Spacer()
                     Text(text("Controller")).foregroundStyle(Palette.secondaryText.color)
                 }
                 Divider()
-                HStack(spacing: 12) {
-                    Image(systemName: content.symbol).font(.title3).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(text(content.detailKey)).font(.system(size: 14, weight: .medium))
-                        Text(text(content.noteKey)).font(.caption).foregroundStyle(Palette.secondaryText.color)
+                // The state beside its words; where the text is too large for the words to keep a readable width beside
+                // it, the state goes under them (S-36).
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        Image(systemName: content.symbol).typeStyle(.title).accessibilityHidden(true)
+                        hostWords.frame(minWidth: 0, idealWidth: TypeScale.scaled(Self.hostWordsRoom, size), alignment: .leading)
+                        Spacer()
+                        Text(text(content.statusKey)).typeStyle(.body)
                     }
-                    Spacer()
-                    Text(text(content.statusKey)).font(.callout.weight(.medium))
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(systemName: content.symbol).typeStyle(.title).accessibilityHidden(true)
+                            hostWords
+                        }
+                        Text(text(content.statusKey)).typeStyle(.body)
+                    }
                 }.frame(minHeight: 48).accessibilityElement(children: .combine)
                 if let count = content.jobCount {
-                    Text(PreviewStrings.jobs(count, language: language)).font(.caption).monospacedDigit().foregroundStyle(Palette.secondaryText.color)
+                    Text(PreviewStrings.jobs(count, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
                 // Lease labels are display data from the source, shown verbatim and never executed.
                 if content.inspector == nil {
                     ForEach(Array(content.jobLabels.prefix(8).enumerated()), id: \.offset) { _, label in
-                        Text(verbatim: label).font(.caption).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                        Text(verbatim: label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
                 }
                 if let age = content.ageSeconds {
-                    Text(PreviewStrings.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(Palette.secondaryText.color)
+                    Text(PreviewStrings.age(age, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
                 ForEach(content.serviceNotes, id: \.self) { key in
-                    Text(text(key)).font(.caption).foregroundStyle(Palette.secondaryText.color)
+                    Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
             }
             .padding(20)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.hairline.color, lineWidth: 0.5))
+            // Its sentences keep every line they need: a card too tall for its frame runs off the bottom, and no line of
+            // the host's is given up to make room (S-36).
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -229,7 +252,7 @@ struct FreshnessStrip: View {
             ForEach(ages) { age in
                 Label(Self.label(age, language: language), systemImage: Self.symbol(age.state))
                     // A long language shrinks a little before any age is cut short.
-                    .font(.caption2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                    .typeStyle(.body).lineLimit(1).minimumScaleFactor(0.8)
                     .foregroundStyle(Self.role(age.state).color)
             }
         }
