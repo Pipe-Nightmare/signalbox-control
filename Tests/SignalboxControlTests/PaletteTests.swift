@@ -48,8 +48,16 @@ private enum Sight: String, CaseIterable {
 }
 
 /// A rendered capture, read from its own bytes. "The same colour" is within one step in 255 in every channel,
-/// because the renderer does not repeat itself to the last bit (B-08).
-private struct Capture {
+/// because the renderer does not repeat itself to the last bit (B-08). The tile tests (S-27) read captures with it too.
+struct Capture {
+    /// One connected patch of a colour: its edges, and how many of the pixels inside them are that colour.
+    struct Patch {
+        let left: Int, top: Int, right: Int, bottom: Int, pixels: Int
+        var wide: Int { right - left + 1 }
+        var high: Int { bottom - top + 1 }
+        /// A pixel of the patch that no label is drawn over: just inside its left edge, half way down.
+        var inside: (x: Int, y: Int) { (left + 2, (top + bottom) / 2) }
+    }
     let bitmap: NSBitmapImageRep
     let width: Int, height: Int
     init(_ png: Data) throws {
@@ -78,9 +86,8 @@ private struct Capture {
     func corners() throws -> [Palette.Value] {
         try [(2, 2), (width - 3, 2), (2, height - 3), (width - 3, height - 3)].map { try colour($0.0, $0.1) }
     }
-    /// The centre of every filled tile drawn in one colour: each connected patch of it that is at least six
-    /// pixels each way and no more than twelve. A 9-point tile is one; a letter drawn in the colour is not.
-    func tiles(_ colour: Palette.Value) throws -> [(x: Int, y: Int)] {
+    /// Every connected patch of one colour, whatever its size or shape.
+    func patches(_ colour: Palette.Value) throws -> [Patch] {
         let target = try stored(colour)
         let data = try #require(bitmap.bitmapData)
         let samples = bitmap.samplesPerPixel, rowBytes = bitmap.bytesPerRow
@@ -89,13 +96,14 @@ private struct Capture {
             return abs(Int(data[offset]) - target[0]) <= 1 && abs(Int(data[offset + 1]) - target[1]) <= 1 && abs(Int(data[offset + 2]) - target[2]) <= 1
         }
         var visited = [Bool](repeating: false, count: width * height)
-        var centres: [(x: Int, y: Int)] = []
+        var found: [Patch] = []
         for y in 0..<height {
             for x in 0..<width where !visited[y * width + x] && matches(x, y) {
-                var left = x, right = x, top = y, bottom = y
+                var left = x, right = x, top = y, bottom = y, pixels = 0
                 var queue = [(x, y)]
                 visited[y * width + x] = true
                 while let (px, py) = queue.popLast() {
+                    pixels += 1
                     left = min(left, px); right = max(right, px); top = min(top, py); bottom = max(bottom, py)
                     for (nx, ny) in [(px + 1, py), (px - 1, py), (px, py + 1), (px, py - 1)]
                     where nx >= 0 && nx < width && ny >= 0 && ny < height && !visited[ny * width + nx] && matches(nx, ny) {
@@ -103,11 +111,16 @@ private struct Capture {
                         queue.append((nx, ny))
                     }
                 }
-                let wide = right - left + 1, high = bottom - top + 1
-                if (6...12).contains(wide) && (6...12).contains(high) { centres.append(((left + right) / 2, (top + bottom) / 2)) }
+                found.append(Patch(left: left, top: top, right: right, bottom: bottom, pixels: pixels))
             }
         }
-        return centres
+        return found
+    }
+    /// Every filled slot tile drawn in one colour: a patch at least 40 pixels wide and 20 high, more than half
+    /// of it that colour. A letter or a device's small square is too small, and a hollow tile's outline is too
+    /// empty. A tile's label is written across it, so its middle is not its colour: read `inside`.
+    func tiles(_ colour: Palette.Value) throws -> [Patch] {
+        try patches(colour).filter { $0.wide >= 40 && $0.high >= 20 && $0.pixels * 2 > $0.wide * $0.high }
     }
 }
 
@@ -218,8 +231,8 @@ private struct Capture {
         #expect(ResourceRows.role("occupied") == .held && ResourceRows.role("available") == .freeOutline)
         #expect(ResourceRows.role("unknown") == .unconfirmed && ResourceRows.role("a word of the owner's") == .unconfirmed)
         #expect(ResourceRows.tint("occupied") == Palette.held.color && ResourceRows.tint("unknown") == Palette.unconfirmed.color)
-        // A slot's name is words: never in the held colour, which a light surface cannot carry.
-        #expect(ResourceRows.nameRole("occupied") == .text && ResourceRows.nameRole("unknown") == .unconfirmed)
+        // Words are never in the held colour, which a light surface cannot carry: a held tile's are in its own text role.
+        #expect(SlotTile.textRole(.held) == .heldText && Palette.allCases.filter { $0 != .held }.contains(SlotTile.textRole(.free)))
         // The four places: held and unconfirmed filled in their own colour, free hollow, unread tinted through.
         let held = ResourceRows.tile(.held), unconfirmed = ResourceRows.tile(.unconfirmed), free = ResourceRows.tile(.free), unread = ResourceRows.tile(.unread)
         #expect(held.fill == Palette.held.color && held.edge == Palette.held.color)
@@ -260,17 +273,17 @@ private struct Capture {
                 #expect(capture.width == 1100 && capture.height == 760)
                 // The corner pixel is the surface.
                 for corner in try capture.corners() { #expect(Capture.steps(corner, surface) <= 1, note) }
-                // One filled tile a held place, its centre pixel the held colour, and likewise the unconfirmed.
+                // One filled tile a held place, a pixel of it clear of its label the held colour, and likewise the unconfirmed.
                 let heldTiles = try capture.tiles(held), unconfirmedTiles = try capture.tiles(unconfirmed)
                 #expect(heldTiles.count == count(content, .held), note)
                 #expect(unconfirmedTiles.count == count(content, .unconfirmed), note)
                 for tile in heldTiles {
-                    let centre = try capture.colour(tile.x, tile.y)
-                    #expect(Capture.steps(centre, held) <= 1, note)
+                    let inside = try capture.colour(tile.inside.x, tile.inside.y)
+                    #expect(Capture.steps(inside, held) <= 1, note)
                 }
                 for tile in unconfirmedTiles {
-                    let centre = try capture.colour(tile.x, tile.y)
-                    #expect(Capture.steps(centre, unconfirmed) <= 1, note)
+                    let inside = try capture.colour(tile.inside.x, tile.inside.y)
+                    #expect(Capture.steps(inside, unconfirmed) <= 1, note)
                 }
                 // Nothing is filled in the colour of the hollow's outline: a free place stays hollow.
                 let outlined = try capture.tiles(try #require(Palette.freeOutline.value(in: appearance)))
@@ -282,8 +295,8 @@ private struct Capture {
         let darkCorners = try dark.corners()
         #expect(darkCorners.allSatisfy { Capture.steps($0, value("#111315")) <= 1 }, Comment(rawValue: "\(darkCorners.map(\.hex))"))
         let tile = try #require(dark.tiles(value("#FFD400")).first)
-        let centre = try dark.colour(tile.x, tile.y)
-        #expect(Capture.steps(centre, value("#FFD400")) <= 1, Comment(rawValue: centre.hex))
+        let inside = try dark.colour(tile.inside.x, tile.inside.y)
+        #expect(Capture.steps(inside, value("#FFD400")) <= 1, Comment(rawValue: inside.hex))
         // A capture that names no appearance is still the light one, in the light values.
         let plain = try Capture(NativeCapture.png(overview(full)))
         let plainHeld = try plain.tiles(try #require(Palette.held.value(in: .light))), plainDark = try plain.tiles(value("#FFD400"))
@@ -300,7 +313,7 @@ private struct Capture {
         #expect(card.contains("struct StudioCard: View {") && card.contains("struct FreshnessStrip: View {"))
         let inline = try Regex(#"\.(orange|green|blue|accentColor|red|yellow|purple|pink|separator)\b|Color\.(primary|secondary)\b|\.foregroundStyle\(\.(primary|secondary)\)|windowBackgroundColor"#)
         for (name, text) in [("StudioCard.swift", card), ("ResourceRows.swift", try source("ResourceRows.swift")),
-                             ("PhysicalDeviceRows.swift", try source("PhysicalDeviceRows.swift"))] {
+                             ("PhysicalDeviceRows.swift", try source("PhysicalDeviceRows.swift")), ("SlotTile.swift", try source("SlotTile.swift"))] {
             let found = text.matches(of: inline).map { String(text[$0.range]) }
             #expect(found.isEmpty, Comment(rawValue: "\(name) \(found)"))
             #expect(text.contains("Palette."), Comment(rawValue: name))

@@ -68,6 +68,8 @@
 		5A1D0C0E1B2C3D4E5F61012C /* QueuesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */; };
 		5A1D0C0E1B2C3D4E5F610140 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */; };
 		5A1D0C0E1B2C3D4E5F610142 /* PaletteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610144 /* SlotTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */; };
+		5A1D0C0E1B2C3D4E5F610146 /* SlotTileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610145 /* SlotTileTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610136 /* EventJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */; };
@@ -150,6 +152,8 @@
 		5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueueProjectionTests.swift; path = Tests/SignalboxControlTests/QueueProjectionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = Apps/Control/Palette.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PaletteTests.swift; path = Tests/SignalboxControlTests/PaletteTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SlotTile.swift; path = Apps/Control/SlotTile.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610145 /* SlotTileTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SlotTileTests.swift; path = Tests/SignalboxControlTests/SlotTileTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceTests.swift; path = Tests/SignalboxControlTests/PhysicalDeviceTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EventJournal.swift; path = Services/ControlService/EventJournal.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Reconciliation.swift; path = Services/ControlService/Reconciliation.swift; sourceTree = "<group>"; };
@@ -247,6 +251,8 @@
 				5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */,
 				5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */,
 				5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */,
+				5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */,
+				5A1D0C0E1B2C3D4E5F610145 /* SlotTileTests.swift */,
 				5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */,
 				5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */,
 				5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */,
@@ -422,6 +428,7 @@
 				5A1D0C0E1B2C3D4E5F61013C /* RemoteOptInPolicy.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012C /* QueuesView.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610140 /* Palette.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610144 /* SlotTile.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -448,6 +455,7 @@
 				5A1D0C0E1B2C3D4E5F61013A /* FreshnessTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61013E /* PilotPolicyTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610142 /* PaletteTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610146 /* SlotTileTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

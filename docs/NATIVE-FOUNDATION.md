@@ -765,3 +765,41 @@ set. Dark is designed first: surface `#111315`, held `#FFD400`.
 Not done here: tile size and labels (S-27), type (S-36), one surface with hairlines (S-37), the other views (S-38, S-39),
 the appearance setting (S-40), and the same palette in the Worker's menu app, which is `signalbox-worker`'s own. A rendered
 capture shows what was drawn. It is not Greg's look at it.
+
+# Each pool is a row of large tiles naming its job — S-27
+`SlotTile` draws one place of a pool: 36 points high, with two lines. A row draws one per place from
+`ResourceRowsContent.places`, in the owner's order, so the list of claim lines beside the old 9-point squares is gone and
+no count caps how many places a capture shows.
+
+| Place | First line | Second line | Fill, and the role its words are in |
+|---|---|---|---|
+| held | the holder's label as written, or "No label recorded" | its running time, then "exclusive" where it is | `held`; `heldText` |
+| unconfirmed | the label, or the slot's name where there is none | `person.fill.questionmark` and "Not confirmed" | `unconfirmed`; `surface` |
+| free | the slot's name, where its owner gives one | `square.dashed` and "Free" | hollow; `secondaryText` |
+| unread | the slot's name | `questionmark.circle` and "Not read" | `unconfirmed` at 0.3; `text` |
+
+- `SlotTile.Content` is what a tile says and `SlotTile.contents(_:language:)` makes one per place. The view draws exactly
+  that and the tests read it. `spoken` is the tile's accessibility label: the slot's name, the label whole, the time, and
+  for a holder nothing confirms the full sentence "holder not confirmed" with its age, which the tile itself has no room for.
+- A label too long for its tile is cut in the middle, because a label's start names the tool and its end names the job.
+  S-47 reads labels into parts and S-63 shows the whole label on hover.
+- A running time is `ResourceText.running`: the age every other line shows under an hour, then the two largest units,
+  "1 h 1 min", "1 d 1 h". It is whole units in words. Nothing draws a bar, a fraction or a percentage of a job.
+- Tiles in one pool are equal in width and fill their row: one holder is one wide tile, two are two halves. `SlotTileRows`
+  puts as many on a line as leaves each at least `SlotTile.minimumWidth` (88 points) and wraps the rest, padding a short
+  last line so its tiles match. At the card's width that is six to a line. It chooses with `ViewThatFits` over plain
+  stacks, because `ImageRenderer` draws no lazy container.
+- A pool's row is one line above its tiles: name, class, and the summary sentence at the right. The sentence wraps to a
+  second line before any of it is cut. It stays until S-28.
+- An allowance owns no place and has no tile. With members it lists their slot names under its line
+  (`ResourceRows.memberLine`); with none it is that one line, which reads "None of 1 in use".
+- The text on an unconfirmed tile is the `surface` role: the one colour that reads on violet in both appearances
+  (the palette already holds unconfirmed to 4.5 to 1 against it). No role was added.
+- Four strings were added in five languages: `pools.tile.free`, `pools.tile.unread`, `pools.tile.unconfirmed` and
+  `pools.allowance.empty`.
+- `Capture` in `PaletteTests.swift` is shared by the tile tests. `Capture.tiles(_:)` finds filled tiles of one colour
+  whatever their width; a label is written across a tile, so read `Patch.inside`, not its middle.
+Not done here: the headline figure (S-28), fill and drain (S-30), ghost tiles (S-32), waste (S-33), the closed track (S-35),
+parsed labels (S-47), ticking times (S-57), hover (S-63). A capture is still a fixed 1100 by 760 (S-31): with most
+summaries wrapped, as in German, French or Spanish with an earlier read kept, the pools column is 16 points taller than its
+room and the card sits 8 points high (`ISSUES.md` B-09). A rendered capture shows what was drawn. It is not Greg's look at it.

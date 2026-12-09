@@ -133,10 +133,8 @@ private func write(_ text: String, to url: URL) throws {
         #expect(numbered.held == 6 && numbered.free == 0 && numbered.waiting == 5 && numbered.waitsRecorded)
         #expect(states(numbered) == Array(repeating: "held", count: 6) && placeIDs(numbered) == buildSlots)
         #expect(ResourceRows.summary(numbered) == "6 of 6 held · 0 free · 5 waiting")
-        // Past three claims a pool lists them two to a line; every claim is still listed once.
-        #expect(ResourceRows.lines(numbered.claims).map { $0.map(\.id) } == [["slot-1", "slot-2"], ["slot-3", "slot-4"], ["slot-5", "slot-6"]])
-        #expect(ResourceRows.lines(Array(numbered.claims.prefix(5))).map(\.count) == [2, 2, 1])
-        #expect(ResourceRows.lines(Array(numbered.claims.prefix(3))).map(\.count) == [1, 1, 1] && ResourceRows.lines([]).isEmpty)
+        // Every claim is a tile, once, in the owner's order (S-27): no list of claims stands beside them.
+        #expect(SlotTile.contents(numbered).map(\.id) == numbered.claims.map(\.id) && SlotTile.contents(numbered).map(\.title) == numbered.claims.map(\.label))
         let gate = shown.pools[1]
         #expect(gate.claims.map(\.label) == ["verify-app.sh orchard-merge-queue-runner", "verify-app.sh lantern-merge-queue-runner"])
         #expect(gate.claims.allSatisfy { $0.runnerPID != nil && $0.id == "slot-gate-\($0.runnerPID ?? 0)" })
@@ -183,7 +181,7 @@ private func write(_ text: String, to url: URL) throws {
         }))
         // An allowance nobody uses still has no place of its own to draw as free.
         #expect(roomy.pools[4].free == 1 && ResourceRowsContent.places(roomy.pools[4]).isEmpty)
-        #expect(ResourceRows.summary(roomy.pools[4]) == "0 of 1 in use · 1 waiting")
+        #expect(ResourceRows.summary(roomy.pools[4]) == "None of 1 in use · 1 waiting")
         #expect(roomy.pools[0].claims.map(\.id) == ["slot-1", "slot-2", "slot-3", "slot-4", "slot-6"])
         #expect(states(roomy.pools[0]).filter { $0 == "free" }.count == roomy.pools[0].free)
         #expect(ResourceRows.summary(roomy.pools[0]) == "5 of 6 held · 1 free · 5 waiting")
@@ -919,7 +917,8 @@ private func write(_ text: String, to url: URL) throws {
         }), try queueReport())
         #expect(quiet.waits.isEmpty && quiet.resourceState == "observed")
         #expect(try png(reading.resources, quiet, .queues, "queues-no-waits") != states[4])
-        // The window's scrolling form shows every row; the capture caps long lists and says how many it left out.
+        // The window's scrolling form shows every row; the capture caps long queue lists and says how many it left out.
+        // A pool's places are never capped: each is a tile.
         let crowded = try PoolReport.decode(try changed("pools-full.json") { object in
             var waits = try #require(object["resource_waits"] as? [String: Any])
             let tickets = try rows(waits, "tickets")
@@ -947,7 +946,7 @@ private func write(_ text: String, to url: URL) throws {
         let many = queues(crowded, busy), manyRows = content(crowded)
         #expect(many.merge.map(\.items.count) == [0, 20, 2, 0, 6])
         #expect(QueuesView.itemLimits(many.merge) == [0, 9, 2, 0, 3] && QueuesView.itemLimits(many.merge).reduce(0, +) == QueuesView.renderedItemBudget)
-        #expect(manyRows.pools[7].claims.count == 12 && manyRows.pools[7].claims.count > ResourceRows.renderedClaimLimit)
+        #expect(manyRows.pools[7].claims.count == 12 && SlotTile.contents(manyRows.pools[7]).count == 12)
         #expect(manyRows.pools[0].claims.count == 5 && manyRows.pools[0].claims[0].exclusive && manyRows.pools[0].claims[1].label == nil)
         #expect(try png(manyRows, many, .overview, "overview-capped") != states[0])
         #expect(many.waits.count == 12 && many.waits.count > QueuesView.renderedWaitLimit)
