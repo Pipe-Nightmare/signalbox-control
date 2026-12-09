@@ -135,8 +135,10 @@ private func bundled(_ name: String) throws -> SecIdentity {
     }
     func host(_ link: LiveLink?, file: URL? = nil) -> ControlServiceHost {
         let gate = self.gate
+        // The host's own monotonic clock, never stepped: the Studio reading stays current however long a slow
+        // machine takes over the test, instead of going stale after 30 real seconds. Not `mono`, which tests step.
         return ControlServiceHost(observer: IdleStudio(), pause: { await gate.wait() }, link: link, linkPause: { await gate.wait() },
-                                  linkFile: file.map { LinkStateFile(url: $0) }, linkClock: clock)
+                                  linkFile: file.map { LinkStateFile(url: $0) }, linkClock: clock, monotonic: SteppedMonotonicClock())
     }
     /// The owner's command, as its own process runs it: a second endpoint on the same records file.
     func approve(_ name: String, code: String) -> PairingCommandReport {
