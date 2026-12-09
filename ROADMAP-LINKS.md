@@ -190,12 +190,13 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       "slices": [
         "S-51",
         "S-52",
-        "S-53"
+        "S-53",
+        "S-74"
       ],
       "remaining": [],
       "acceptance": {
         "state": "pending",
-        "evidence": "Greg's own look at a day of real history on the Studio; each slot's strip and the three figures match what he knows ran."
+        "evidence": "Greg's own look at a day of real history on the Studio; each slot's strip and the three figures match what he knows ran, and the strip is still full after the service restarts."
       }
     },
     {

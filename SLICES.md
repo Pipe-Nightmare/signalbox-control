@@ -19,6 +19,11 @@ row is reworded. S-34, S-61, S-67 and S-71 each wait on an open decision (D-09, 
 the pairs that can run side by side are in [LANES.md](LANES.md#interface-stream). No brief asks for a timing, and none
 handles the Reduce Motion setting.
 
+On 2026-12-09 Greg ruled D-09 to D-12 ([DECISIONS.md](DECISIONS.md)): S-61 and S-71 are cleared to be built as
+written; S-34 and S-67 no longer wait on a decision but on two shared-tooling changes named in
+[docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation); and S-74 was added
+under F-13 so the slot history survives a restart, making fifty-one interface slices.
+
 In these briefs **the overview replay** is
 `scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,
 headless, with the pools fixture the brief names (`pools-full.json` when it names none) and any option it adds.
@@ -164,6 +169,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | S-71 | Command-1 to Command-3 reach the views | Each of Command-1, Command-2 and Command-3 brings up the view D-10 assigns to it | D-10; S-66 | | CONTROL-INTEGRATION |
 | S-72 | Slot names read as what they mean | A gate slot named after a runner's process number shows as "Gate · " and that runner's project, with the raw identifier in its hover text and export | S-47; S-63; S-66 | | CONTROL-OBSERVATION |
 | S-73 | Debris and a branch that needs him each raise one notification | The attention export lists exactly one notice for a slot whose holder is gone and one for a needs-intervention branch, and none on the next unchanged reading | S-29; S-40; S-46; S-54 | | CONTROL-INTEGRATION |
+| S-74 | The slot history survives a restart | A history export taken after the service host restarts on the same history file still lists the intervals held before the restart, with the stopped span marked unknown | S-51 | | CONTROL-OBSERVATION |
 
 ### S-02 — A live Studio observation stays read only
 
@@ -1091,6 +1097,18 @@ unclaimed device carries the waste mark.
 **Out of scope** Nothing is dispatched to the device. Any change to what the gate's owner records belongs to shared
 tooling.
 
+**Status 2026-12-09** Open, waiting on shared tooling, no longer on a decision. [D-09](DECISIONS.md) is resolved with
+the option this brief already assumes: a device is marked only on a recorded waiting ticket. Read "Blocked on D-09"
+and "must be re-read against the ruling" above as settled, and the parking clause as void; D-09 in the row's Depends
+on is satisfied. The slice still cannot start, because no report records who waits for a simulator. It waits on the
+claude-config simulator-gate waiters contract in
+[docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation): `ui-test-gate.sh`
+records each process waiting for a simulator UI slot, and the pool report (`verification-fleet.py --mode pools`) then
+carries `capabilities.ui_gate_waiters: true`, the `ui-gate-ios` pool's `waits` as recorded with their tickets, and
+each ticket in `resource_waits.tickets` with `waits_for` naming that pool, its liveness and its identity. Take it only
+once that change has landed in claude-config. Copy `pools-sim-waiting.json` from the landed report's shape, never an
+invented one, and record the claude-config commit it was taken from.
+
 ### S-35 — A full pool closes into one solid track
 
 **Feature** F-12 — Utilisation as the picture, mapped in `ROADMAP-LINKS.md`. Item 7.
@@ -1616,7 +1634,13 @@ decodes. A gate place's id changes with every hold: key its history by the pool'
 `scripts/run-control.sh --history-replay <abs>/Tests/Fixtures/history-day.jsonl --capture-format history-json --capture <out>`:
 per-slot intervals, with the unobserved span marked unknown.
 
-**Out of scope** The strip is S-52 and the figures S-53. Keeping history across a restart is not cut.
+**Out of scope** The strip is S-52 and the figures S-53. Keeping the history across a restart is S-74.
+
+**Status 2026-12-09** Open. [D-12](DECISIONS.md) rules that the history survives a restart; that is S-74, built after
+this slice. Build this one in memory as written. "In memory only, which is the session's reading" now describes this
+slice's scope, not the product, and the test that a restart leaves the earlier day unknown still holds for a host with
+no store. On this date the Out of scope sentence "Keeping history across a restart is not cut." was replaced by the
+pointer to S-74. Keep the retained intervals a plain `Codable` value that S-74 can write and read back.
 
 ### S-52 — Each slot shows its last 24 hours as a strip
 
@@ -1678,6 +1702,10 @@ ranked or called a speedup, and none of it is evidence. Keep every unit explicit
 coverage line because the fixture has an unobserved span.
 
 **Out of scope** No export for other tools, no per-project breakdown, no persistence.
+
+**Status 2026-12-09** Open. "No persistence" above means this slice stores nothing itself. Since [D-12](DECISIONS.md)
+the history it summarises survives a restart through S-74; the figures need no change for that, and unknown time,
+including the span the service was stopped, still counts toward none of them.
 
 ### S-54 — The menu bar shows the build slots with the window shut
 
@@ -1926,6 +1954,12 @@ queue fades in.
 
 **Out of scope** Shortcuts are S-71. No slide or page-turn transition.
 
+**Status 2026-12-09** Open, no longer blocked on a decision. [D-10](DECISIONS.md) is resolved with the option this
+brief already assumes: the three views are what a narrow or compact window shows one at a time, and they crossfade
+there; the wide window replaces nothing and fades nothing. Build it as written once S-65 has landed (S-29 has). Read
+"Blocked on D-10" and "must be re-read against the ruling" above as settled, and the parking clause as void; D-10 in
+the row's Depends on is satisfied.
+
 ### S-62 — Status symbols move with the state they stand for
 
 **Feature** F-19 — Motion, mapped in `ROADMAP-LINKS.md`. Item 26.
@@ -2121,6 +2155,18 @@ selected. That click is Greg's look; the headless evidence is the tests.
 
 **Out of scope** No terminal or editor is opened. Publishing the path is shared tooling's change.
 
+**Status 2026-12-09** Open, waiting on shared tooling, no longer on a decision. [D-11](DECISIONS.md) is resolved with
+the option this brief already assumes: the pool report publishes each holder's working directory, and the entry is
+offered only where it does. Read "Blocked on D-11" and "must be re-read against the ruling" above as settled; D-11 in
+the row's Depends on is satisfied. The slice still cannot start, because no report carries a path. It waits on the
+claude-config holder working-directory contract in
+[docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation): the lease and gate
+owners (`build-lease.sh`, `ui-test-gate.sh`) record the claiming process's absolute working directory when a slot is
+taken, and the pool report publishes it as an optional field of the holder record. Take it only once that change has
+landed in claude-config, decode the field under the name the landed report uses rather than one guessed here, and
+record the claude-config commit. Everything else above stands, the approved-roots check and the injected revealer
+included.
+
 ### S-68 — The window resizes with its content
 
 **Feature** F-20 — Direct interaction, mapped in `ROADMAP-LINKS.md`. Item 30.
@@ -2243,6 +2289,13 @@ view. That is Greg's look; the headless evidence is the tests.
 
 **Out of scope** Arrow keys are S-70 and the crossfade S-61.
 
+**Status 2026-12-09** Open, no longer blocked on a decision. [D-10](DECISIONS.md) is resolved with the option this
+brief already assumes: in a compact or narrow window Command-1 to Command-3 show the pools, the queue and the
+inspector one at a time, and in the wide window they move keyboard focus to the pools, the queue column and the
+sidebar. Build it as written once S-66 has landed. Read "Blocked on D-10" and "must be re-read against the ruling"
+above as settled, and the parking clause as void. "The view D-10 assigns to it" in the row means exactly that mapping,
+and D-10 in its Depends on is satisfied.
+
 ### S-72 — Slot names read as what they mean
 
 **Feature** F-18 — Legible work, mapped in `ROADMAP-LINKS.md`. Item 32.
@@ -2312,6 +2365,42 @@ window.
 Greg to grant permission at the Studio himself; that is F-21's acceptance, not this slice.
 
 **Out of scope** No sound and no email. Debris is never cleared from here. Nothing is raised about a Worker.
+
+### S-74 — The slot history survives a restart
+
+**Feature** F-13 — Utilisation history, mapped in `ROADMAP-LINKS.md`. Item 4, kept across a restart by D-12.
+
+**Owns** `Services/ControlService/HoldHistory.swift` (`HoldHistoryStore`, its file and memory stores, loading at
+start); `Services/ControlService/ServiceMain.swift` (`ControlServiceHost`, `ServiceMain.run` and `isolatedService`
+take a store); `Apps/Control/ControlApp.swift` (`liveLink` opens the file); `Apps/Control/FixturePresentation.swift`
+(`--history-file`); `Tests/ControlServiceTests/HoldHistoryTests.swift`; new `Tests/Fixtures/history-resume.jsonl`,
+starting an hour after `history-day.jsonl` ends; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [history](SPEC.md#utilisation-history), amended by [D-12](DECISIONS.md). After each pools reading it takes
+in, write S-51's history to `hold-history.json` beside `link-identity.json` in the service's Application Support
+folder (found as `LiveLink.records` is): one versioned JSON document, atomic like `FileLinkIdentityRecordStore.save`,
+mode 0600, refusing a link or a file not the user's own like `FileJournalStore`, held to 24 hours and S-51's cap. The
+trap: `MonotonicClock` restarts at zero after a reboot, so the file holds wall-clock times from the injected
+`PresentationClock`, against one monotonic anchor per service life. At start, drop what is older than a day and close
+the rest at the last written time; from then to the first new reading is unknown, even if the same holder shows on
+both sides. A file undecodable, of another version, unreadable, refused or dated after now gives an unknown earlier
+day, never an idle one: the host starts and reads as usual, and its next write replaces the file. A refused write
+keeps memory only. Nothing writes a file unless `--history-file <abs>` names one or the live service runs; a replay
+takes both clocks from its fixture.
+
+**Tests** Swift Testing in `HoldHistoryTests.swift`, beside S-51's, with both clocks injected and the memory store:
+- a second host on the first's store lists its intervals unchanged, and the gap between them as unknown;
+- a second host whose monotonic clock restarts at zero, as after a reboot, places them by wall-clock time;
+- a stored day older than 24 hours adds nothing, one straddling the window keeps its part, and the cap holds;
+- garbage, another version, a truncated file, an unreadable store or a later time: unknown day, host still reading;
+- a refused write keeps the history and the next saves it; in a temporary folder the file store refuses a link;
+- with no store S-51's restart test passes; one replay twice writes identical bytes. No user-facing string is added.
+
+**Demonstrate** The S-51 replay with `--history-file <abs scratch>/hold-history.json`, then the same with
+`--history-replay <abs>/Tests/Fixtures/history-resume.jsonl`: the second export lists the first run's intervals, an
+unknown hour, then the resumed ones. Garble the file and rerun the second: an unknown earlier day, exit 0.
+
+**Out of scope** The strip (S-52) and the figures (S-53) are unchanged. Nothing older than 24 hours is kept.
 
 ---
 

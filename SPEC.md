@@ -175,12 +175,14 @@ An allowance with no member takes one line.
 
 ### Utilisation history
 
-The service retains, bounded and in memory, which holder occupied each place over the last
-24 hours, by monotonic receipt time. Each slot shows that day as a strip, and the numbered
+The service retains, bounded to the last 24 hours, which holder occupied each place, by
+monotonic receipt time, and keeps that day in a file in its own storage so that it survives a
+restart or a reboot ([D-12](DECISIONS.md)). Each slot shows that day as a strip, and the numbered
 pool states hours at full, peak occupancy and idle slot-minutes. Time the service did not
-observe is unknown: it is neither idle nor held, it is left out of every figure, and the
-figures say how much of the day they cover. History ends when the service stops, and it is
-never gate or landing evidence.
+observe, including while it was stopped, is unknown: it is neither idle nor held, it is left
+out of every figure, and the figures say how much of the day they cover. A stored day that
+cannot be read is unknown, never idle, and never stops the service. History is never gate or
+landing evidence.
 
 ### Machines and devices as tracks
 
@@ -251,6 +253,9 @@ action anywhere writes to, signals or reorders anything. The window resizes with
 from compact to wide, with no horizontal scrolling for basic content. A compact mode can
 float above other windows; it is never on by default and no launcher turns it on. Arrow keys
 move the selection across slots; Command-1 to Command-3 reach the views ([D-10](DECISIONS.md)).
+In a narrow or compact window the pools, the queue and the inspector are three views shown one
+at a time, which the shortcuts pick; in the wide window the same shortcuts move keyboard focus
+to the pools, the queue and the inspector sidebar.
 
 ### Attention
 

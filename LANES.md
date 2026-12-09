@@ -13,6 +13,10 @@ interface improvements Greg accepted that day ([D-07](DECISIONS.md), [D-08](DECI
 F-01 to F-11. The new slices use the same four lanes; their order, the files they must take in turn and the pairs
 that can run side by side are in [Interface stream](#interface-stream).
 
+On 2026-12-09 Greg ruled D-09 to D-12 ([DECISIONS.md](DECISIONS.md)). S-61 and S-71 no longer wait on a decision;
+S-34 and S-67 wait on shared-tooling handoffs named in [docs/INTEGRATION.md](docs/INTEGRATION.md); and S-74, which
+keeps the slot history across a restart, was added under F-13 in CONTROL-OBSERVATION.
+
 ## Assignment and readiness
 
 | Lane | Slices | Responsibility and handoff |
@@ -22,7 +26,7 @@ that can run side by side are in [Interface stream](#interface-stream).
 | CONTROL-COORDINATION | S-07, S-08, S-09, S-10, S-11, S-13, S-14, S-19, S-20, S-21, S-22 | Pairing, readiness, exact products, dispatch, evidence, fencing, phase-two UI eligibility, and the link identity, listener, code approval and readiness transport |
 | CONTROL-PRESENTATION | S-16, S-17 | Queue-to-proof navigation, native refinement and consolidated first-look evidence |
 | CONTROL-INTEGRATION — interface stream | S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73 | Capture appearance and motion seams, the layout split, the appearance setting, the toolbar, the menu-bar item, one screen, window sizing, view shortcuts and notifications; holder of the five hub files |
-| CONTROL-OBSERVATION — interface stream | S-25, S-28, S-33, S-34, S-38, S-43, S-44, S-45, S-46, S-47, S-48, S-51, S-53, S-55, S-72 | Slot-keyed places, the headline figure, waste, the look and wording of observed queues and jobs, labels and slot names, device glyphs, hold history and admissions |
+| CONTROL-OBSERVATION — interface stream | S-25, S-28, S-33, S-34, S-38, S-43, S-44, S-45, S-46, S-47, S-48, S-51, S-53, S-55, S-72, S-74 | Slot-keyed places, the headline figure, waste, the look and wording of observed queues and jobs, labels and slot names, device glyphs, hold history and its file, and admissions |
 | CONTROL-COORDINATION — interface stream | S-39, S-50, S-62 | Link and replay panels, Worker tracks and the link's status symbols |
 | CONTROL-PRESENTATION — interface stream | S-26, S-27, S-30, S-32, S-35, S-36, S-37, S-42, S-49, S-52, S-56, S-57, S-58, S-59, S-60, S-61, S-63, S-64, S-66, S-67, S-70 | Palette, tiles, type and surface, tracks, the history strip, the drawing of motion, and pointer and keyboard interaction |
 
@@ -45,7 +49,7 @@ Read each selected brief's **Owns** as well: a lane cannot widen that slice's sc
 | CONTROL-COORDINATION | `Services/ControlService/PairingEndpoint.swift`, `WorkerRegistry.swift`, `ArtifactSender.swift`, `PartitionDispatch.swift`, `ResultCollector.swift`, `AttemptJournal.swift`, `Recovery.swift`, `UIEligibility.swift`, `LinkIdentity.swift`, `LinkListener.swift`, `LinkSession.swift`, `LinkReplay.swift`; `Apps/Control/PairingView.swift`, `WorkerCard.swift`, `TransferDetail.swift`, `PartitionRows.swift`, `GateDetail.swift`, `ResourceWaitDetail.swift`; named `Tests/ControlServiceTests/PairingTests.swift`, `ArtifactSenderTests.swift`, `DispatchTests.swift`, `GateEvidenceTests.swift`, `RecoveryTests.swift`, `UIEligibilityTests.swift`, `LinkIdentityTests.swift`, `LinkListenerTests.swift`, `PairingApprovalTests.swift`, `LinkSessionTests.swift`; `Tests/SignalboxControlTests/WorkerReadinessTests.swift` |
 | CONTROL-PRESENTATION | `Apps/Control/InspectorView.swift`, `ActivityView.swift`; `Tests/SignalboxControlTests/NavigationTests.swift`; `Tests/ControlCaptureTests/**`; native leaf-view refinements transferred after S-16 as described below |
 | CONTROL-INTEGRATION — interface stream | The five hub files, named here for the first time: `Apps/Control/ControlApp.swift`, `StudioCard.swift`, `FixturePresentation.swift`, `Resources/Localizable.xcstrings`, `SignalboxControl.xcodeproj/project.pbxproj`. Also `Resources/Assets.xcassets/**`, `docs/NATIVE-FOUNDATION.md`; new `Apps/Control/PoolMotion.swift`, `WindowLayout.swift`, `AppearanceSetting.swift`, `MenuBarMeter.swift`, `AttentionNotices.swift`; new `Tests/SignalboxControlTests/MotionTests.swift`, `WindowLayoutTests.swift`, `AppearanceTests.swift`, `MenuBarMeterTests.swift`, `AttentionTests.swift` |
-| CONTROL-OBSERVATION — interface stream | `Services/ControlService/ResourceObservation.swift` (unnamed until now, so it defaulted to CONTROL-INTEGRATION; it is the pool and queue report decoder and moves here); new `Services/ControlService/HoldHistory.swift`, `Apps/Control/WorkLabel.swift`; new `Tests/ControlServiceTests/HoldHistoryTests.swift`, `Tests/SignalboxControlTests/WorkLabelTests.swift`; new `Tests/Fixtures/pools-partial.json`, `pools-admitted.json`, `pools-sim-waiting.json`, `history-day.jsonl` |
+| CONTROL-OBSERVATION — interface stream | `Services/ControlService/ResourceObservation.swift` (unnamed until now, so it defaulted to CONTROL-INTEGRATION; it is the pool and queue report decoder and moves here); new `Services/ControlService/HoldHistory.swift`, `Apps/Control/WorkLabel.swift`; new `Tests/ControlServiceTests/HoldHistoryTests.swift`, `Tests/SignalboxControlTests/WorkLabelTests.swift`; new `Tests/Fixtures/pools-partial.json`, `pools-admitted.json`, `pools-sim-waiting.json`, `history-day.jsonl`, `history-resume.jsonl` |
 | CONTROL-COORDINATION — interface stream | No new file. Its existing views and `Tests/SignalboxControlTests/WorkerReadinessTests.swift` |
 | CONTROL-PRESENTATION — interface stream | `Apps/Control/InspectorView.swift` (already allocated above; S-66 creates it and S-16 extends it); new `Apps/Control/Palette.swift`, `SlotTile.swift`, `TypeScale.swift`, `InfoNotes.swift`, `MachineTracks.swift`, `HistoryStrip.swift`, `RollingNumeral.swift`, `SlotSelection.swift`; new `Tests/SignalboxControlTests/PaletteTests.swift`, `SlotTileTests.swift`, `TypeScaleTests.swift`, `InfoNotesTests.swift`, `MachineTrackTests.swift`, `HistoryStripTests.swift`, `RollingNumeralTests.swift`, `SelectionTests.swift` |
 
@@ -117,13 +121,17 @@ A pair joined by "with" may run side by side; everything else is one slice at a 
 12. S-44: one source's failure kept small.
 13. S-46 with S-63: branches that need him; the whole label on hover.
 14. S-42, S-47, S-48, S-49, S-50: info control, parsed labels, device glyphs, the Studio's track, Worker tracks.
-15. S-52, S-53, S-54: the history strip, its three figures, the menu-bar meter.
+15. S-52 with S-74, then S-53, S-54: the history strip beside the history's file; its three figures; the menu-bar
+    meter. S-74 was added on 2026-12-09 ([D-12](DECISIONS.md)); it needs only S-51, so it can run any time after S-51
+    lands, but paired here it holds up nothing.
 16. S-55 with S-57: admissions in the export; ticking times.
 17. S-56, S-58, S-60, S-62, S-64: ticket travel, rolling numerals, gradual staleness, status symbols, the copy menu.
 18. S-65, S-66, S-68, S-69, S-70, S-72, S-73: one screen, the sidebar, resizing, compact, arrow keys, slot names,
     notifications.
 19. Behind a decision, each taken once its decision is answered and its other dependencies have landed: S-34
-    (D-09), S-61 and S-71 (D-10), S-67 (D-11).
+    (D-09), S-61 and S-71 (D-10), S-67 (D-11). Since the rulings of 2026-12-09, S-61 and S-71 wait only on their
+    slices (S-65; S-66) and can be taken after step 18. S-34 and S-67 wait on shared tooling: each is taken only once
+    its handoff in [docs/INTEGRATION.md](docs/INTEGRATION.md) has landed in claude-config.
 
 S-42 is numbered before S-46 and depends on it; S-61 likewise depends on S-65. The order above already allows for both.
 
@@ -133,7 +141,8 @@ Five files are wanted by most of the stream, and all five are CONTROL-INTEGRATIO
 (26 of the 50 slices), `Apps/Control/StudioCard.swift` (24), `SignalboxControl.xcodeproj/project.pbxproj` (15),
 `Apps/Control/ControlApp.swift` (12) and `Apps/Control/FixturePresentation.swift` (11). Each is taken by one slice at
 a time: a slice whose **Owns** names a hub holds it from dispatch until it lands, and no other slice naming that hub
-runs meanwhile.
+runs meanwhile. The counts are of S-24 to S-73; S-74, added on 2026-12-09, also names `ControlApp.swift` and
+`FixturePresentation.swift`.
 
 A slice outside CONTROL-INTEGRATION gets its hub edits made the way S-19 to S-23 did, by a handoff carried in the
 brief. Its **Owns** is the request: the hub files it names, the catalog keys its Tests name, the new files that need
@@ -157,7 +166,7 @@ CONTROL-INTEGRATION item.
 At most two workers, under the test in `~/.claude/skills/_shared/agent-coordination.md` ("Run two workers when they
 cannot collide"): the two slices' named files, from Owns, Tests and Demonstrate, share nothing; neither depends on
 the other, directly or through another slice; they name no hub in common; and they are in different lanes. Checked
-against the briefs as cut, these nine pairs pass:
+against the briefs as cut, these nine pairs pass (a tenth, S-52 with S-74, was checked on 2026-12-09):
 
 | Pair | Lanes | Why they cannot collide |
 |---|---|---|
@@ -170,6 +179,7 @@ against the briefs as cut, these nine pairs pass:
 | S-43 with S-59 | Observation, Presentation | `FreshnessStrip` in `StudioCard.swift`; `SlotTile.swift` alone |
 | S-46 with S-63 | Observation, Presentation | `QueuesView.swift` and the catalog; `SlotTile.swift` and `ResourceRows.swift` |
 | S-55 with S-57 | Observation, Presentation | Report decoding and the motion export; `SlotTile.swift` alone |
+| S-52 with S-74 | Presentation, Observation | The strip, `ResourceRows.swift`, the model, the catalog and the project file; the history's store, `ServiceMain.swift`, `ControlApp.swift` and the parser. S-74 changes no type S-52 reads |
 
 Every other step is serial, because the next slice shares the catalog, the project file or `StudioCard.swift` with
 its neighbour, or needs it landed. Ten slices name no hub at all (S-25, S-30, S-38, S-55, S-56, S-57, S-59, S-60,
@@ -222,15 +232,15 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-09 — Queue-to-proof inspection | S-16 | none | pending |
 | F-10 — Reviewed native interface | S-17 | none | pending |
 | F-11 — Signed real-host rollout and local fallback | S-18 | none | pending |
-| F-12 — Utilisation as the picture | S-25, S-27, S-28, S-32, S-33, S-34, S-35 | none; S-34 waits on D-09 | pending |
-| F-13 — Utilisation history | S-51, S-52, S-53 | none | pending |
+| F-12 — Utilisation as the picture | S-25, S-27, S-28, S-32, S-33, S-34, S-35 | none; S-34 waits on the simulator-gate waiters handoff (D-09) | pending |
+| F-13 — Utilisation history | S-51, S-52, S-53, S-74 | none | pending |
 | F-14 — Machines and devices as tracks | S-48, S-49, S-50 | none | pending |
 | F-15 — Menu-bar meter | S-54 | none | pending |
 | F-16 — Dark-first palette, type and appearance | S-24, S-26, S-36, S-37, S-38, S-39, S-40 | none | pending |
 | F-17 — Quiet chrome | S-41, S-42, S-43, S-44, S-45 | none | pending |
 | F-18 — Legible work | S-46, S-47, S-72 | none | pending |
-| F-19 — Motion | S-29, S-30, S-55, S-56, S-57, S-58, S-59, S-60, S-61, S-62 | none; S-61 waits on D-10 | pending |
-| F-20 — Direct interaction | S-31, S-63, S-64, S-65, S-66, S-67, S-68, S-69, S-70, S-71 | none; S-67 waits on D-11 and S-71 on D-10 | pending |
+| F-19 — Motion | S-29, S-30, S-55, S-56, S-57, S-58, S-59, S-60, S-61, S-62 | none | pending |
+| F-20 — Direct interaction | S-31, S-63, S-64, S-65, S-66, S-67, S-68, S-69, S-70, S-71 | none; S-67 waits on the holder working-directory handoff (D-11) | pending |
 | F-21 — Attention | S-73 | none | pending |
 
 Empty remaining construction means the plan covers the promise; it means no code or

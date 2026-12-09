@@ -41,10 +41,17 @@ implementation. The umbrella mapping is ownership/provenance, never a circular r
 | landed claude-config pilot adapters | All affected shared/queue changes remotely landed, custom-verifier opt-in proven only for the selected pilot |
 | claude-config UI adapter contract | Existing Worker-local UI gate ordering/signing/results; source ready before phase-two opt-in |
 | all affected adapters landed | Fresh remote ancestry/zero-ahead proof for config and every owning queue repo before rollout/another queue |
+| claude-config simulator-gate waiters contract (D-09; S-34) | `ui-test-gate.sh` records each process waiting for a simulator UI slot as a ticket with a holder's owner-record identity (pid, process start); `verification-fleet.py --mode pools` then reports `capabilities.ui_gate_waiters: true`, the `ui-gate-ios` pool's `waits` as `recorded: true` with its `tickets`, and each one in `resource_waits.tickets` with `waits_for: "ui-gate-ios"`, liveness and identity. Read-only; gate admission and order unchanged |
+| claude-config holder working-directory contract (D-11; S-67) | `build-lease.sh` and `ui-test-gate.sh` record the claiming process's absolute working directory in the holder record when a slot is taken; `verification-fleet.py --mode pools` publishes it as an optional holder field, absent where not recorded, with a capability flag saying whether the owner records it. Read-only; no process is inspected |
 
 These proposed adapter paths and contracts must be rechecked when implemented. Current
 lease scripts, verifier, queue runners and their tests remain authoritative in their repos.
 No placeholder adapter or command is created by onboarding.
+
+The last two rows were added on 2026-12-09, when Greg ruled [D-09 and D-11](../DECISIONS.md). They are handoffs
+to `claude-config`, the tooling repository at `~/.claude`, not work for this repository: nothing here builds them,
+and S-34 and S-67 each start only once its change has landed there and the pool report a builder reads carries it.
+The field names above are the ones the report already uses; a new field's name is the tooling's to choose.
 
 ## Original umbrella coverage
 

@@ -3,7 +3,8 @@
 D-01 to D-03 record product direction supplied in the 2026-12-05 Signalbox request and retained
 in the canonical architecture. They are summaries of that direction, not invented quotes,
 new rulings or evidence of implementation. Later entries are dated rulings by Greg, quoted where his
-words were recorded. D-09, D-10 and D-11 are open; each names the slices it blocks.
+words were recorded. D-09 to D-12 were ruled on 2026-12-09 by options Greg chose in a question dialog, so
+their rulings carry the option's words, not his. No decision is open.
 
 ## D-01 · Where does control live? — RESOLVED
 
@@ -132,7 +133,11 @@ No slice adds handling for the setting and no test asserts on it.
 
 Two existing texts still name Reduce Motion and are deliberately left as written: the roadmap row F-10 ("...contrast, Reduce Motion and five locales checked") and the brief of S-17 ("...text size and Reduce Motion preserve meaningful state"). Read both as a check that every state stays legible in the still final frame and that nothing is said by motion alone. Neither is a check that the app responds to the setting.
 
-## D-09 · What tells Control that work is waiting for a simulator?
+## D-09 · What tells Control that work is waiting for a simulator? — RESOLVED
+
+> **RESOLVED 2026-12-09 by Greg: option 1, the recommended one — wait for the shared tooling to record who is waiting at the simulator gate, and mark a device only on a recorded waiting ticket. Chosen as an option in a question dialog in the tracking session; these are the option's words, not his.**
+>
+> **What was rejected and why.** Treating a full simulator gate as "work is waiting" was not chosen: a full gate with nobody behind it would mark a device as wasted. Reading it from label text such as "(simulator reserved)" was not chosen: labels are free text, so it is guesswork. Dropping the device half of item 6 was not chosen. Until the tooling records those waiters the device half is not drawn; the change it needs is a handoff in [docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation).
 
 **What it blocks:** `S-34` — marking an attached device as wasted while simulator work queues. The other half of item 6, a free build slot while tickets wait, does not depend on this and is cut as `S-33`.
 
@@ -146,7 +151,11 @@ Options:
 
 Context: the pool report states `capabilities.ui_gate_waiters: false`, and Control already carries that as pools whose waits are unrecorded (`QueuesContent.unrecordedPools`, `Pool.waitsRecorded`). The spec rule that an unrecorded wait is unknown, never none, is why the proxy options are not recommended.
 
-## D-10 · Once pools, queue and inspector share one window, what are "the views"?
+## D-10 · Once pools, queue and inspector share one window, what are "the views"? — RESOLVED
+
+> **RESOLVED 2026-12-09 by Greg: option 1, the recommended one — the three views remain what a narrow or compact window shows, one at a time: they crossfade there, and Command-1 to Command-3 pick them; in the wide window the same three shortcuts move keyboard focus to the pools, the queue and the inspector sidebar. Chosen as an option in a question dialog in the tracking session; these are the option's words, not his.**
+>
+> **What was rejected and why.** Keeping a three-way switch in the wide window as well was not chosen. Treating item 25 and the first half of item 33 as overtaken by item 29 was not chosen, so the crossfade and the view shortcuts are both built. No reason was given for either.
 
 **What it blocks:** `S-61` (views crossfade, item 25) and `S-71` (Command-1 to Command-3, item 33).
 
@@ -159,7 +168,11 @@ Options:
 
 Context: today's switch is a segmented picker over `Destination` (`overview`, `queues`, `inspector`) in the toolbar; `S-65` removes its first two entries and `S-66` the third. The spec's Activity journal (`S-16`) is not one of the three views in the list.
 
-## D-11 · Where does "reveal the worktree" get a path from?
+## D-11 · Where does "reveal the worktree" get a path from? — RESOLVED
+
+> **RESOLVED 2026-12-09 by Greg: option 1, the recommended one — the shared tooling publishes each holder's working directory in the pool report, and the action is offered only on a holder that has one. Chosen as an option in a question dialog in the tracking session; these are the option's words, not his.**
+>
+> **What was rejected and why.** Having Control read the holder process's working directory itself, by process ID, was not chosen: Control would begin inspecting other processes directly, and a reused process ID could reveal the wrong folder. Offering the action only for runs whose own metadata names a worktree was not chosen: none does today, so it would never appear. The tooling change is a handoff in [docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation).
 
 **What it blocks:** `S-67` — the reveal action of item 28. Copying the process ID does not depend on this and is cut as `S-64`.
 
@@ -171,3 +184,19 @@ Options:
 - Offer the action only for runs whose own metadata names a worktree. None does today, so the action would never appear until one does.
 
 Context: the holder record carries `identity.pid` and a start identity, decoded today as `Claim.processID`; Core's run envelope names repository, branch and commit, not a directory. Revealing a folder writes nothing, so every option stays read-only.
+
+## D-12 · Should the 24-hour slot history survive a restart of the service? — RESOLVED
+
+> **RESOLVED 2026-12-09 by Greg: "Survive restarts", the recommended option — one more slice writes the history to disk, bounded to a day, so the strip stays full across restarts and reboots. Chosen as an option in a question dialog in the tracking session; these are the option's words, not his.**
+>
+> **What was rejected and why.** "Memory only", as planned, was not chosen: the history would be kept in memory alone and the strip would empty whenever the background service restarts.
+
+**What it blocks:** nothing waits on it. It adds `S-74` under F-13, and it replaces the reading "kept in memory only" that the 2026-12-08 cut wrote into `S-51`'s brief, its Out of scope, and [Utilisation history](SPEC.md#utilisation-history).
+
+As planned, the 24-hour slot history is kept in memory, so the strip empties whenever the background service restarts. Should the history survive a restart?
+
+Options:
+- **(Recommended — the tracking session's proposal, not a ruling)** Survive restarts: one more slice writes the history to disk, bounded to a day, so the strip stays full across restarts and reboots.
+- Memory only, as planned.
+
+Context: raised in the tracking session on 2026-12-09, after the interface cut, and answered there the same day; it was never listed as open here. The history is S-51's `HoldHistory`, keyed by monotonic receipt time, which starts again at zero after a reboot, so what is written to disk has to carry wall-clock times; `S-74`'s brief says how. Time the service did not observe, including while it was stopped, stays unknown, and a stored file that cannot be read is unknown history, never an idle day.
