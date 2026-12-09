@@ -537,9 +537,16 @@ each with its own flags and no other's; the mode is named once, so a later flag 
   half-written one, which still holds its place. Capacity is read, never assumed. Only the numbered pool is the build cap
   (`buildCap`); a reserved pool is never added to it, and an allowance is Core's `logicalReservation`: members counted in their own
   pools, no claims and no tiles.
-- No fake free place. A tile is drawn for each claim and for each place the owner itself counts free. A pool whose records could
-  not be read, a pool with no known capacity, and every pool of a report kept after a failed read draw their claims only and say
-  unknown. A failed read keeps the last good report as last known with its age; it is never current.
+- No fake free place. Since S-25 a row draws `ResourceRowsContent.places(_:)`: one place per slot the owner lists, idle ones
+  included, in the owner's slot order and keyed by the slot's own name, so a tile keeps its position when a lower slot is released.
+  A place is `held`, `unconfirmed` (a holder nothing confirms, which still occupies), `free` or `unread`. A listed idle slot is
+  free only where the owner's own count offers a free place. In a pool whose records could not be read, a pool with no known
+  capacity, and every pool of a report kept after a failed read, a listed idle slot keeps its position and is drawn unread, never
+  free, and the pool says unknown. A landing gate exists only while held, so its owner lists no idle gate: its free places stand
+  after its claims, named by pool and position. A pool holding more than its capacity lists idle slots it does not count free;
+  those are not places. An allowance draws no place. Each pool carries the owner's slot names (`slots`), and the overview export
+  lists each pool's `places` in order; a reading from a service built before S-25 has no `slots` and draws its claims first, then
+  its free count. A failed read keeps the last good report as last known with its age; it is never current.
 - Queues (`Apps/Control/QueuesView.swift`). `QueuesContent.merge` always has a row for Exodrive, LVLA, Matter, Moon Cola and YIELD.
   A row is `observed` only when the report was just read, says so and carries a current publication; anything else is `unknown`
   with the report's own reason, and keeps the owner's last publication only as last known. A runner's state and each branch's state
@@ -564,7 +571,8 @@ what `--capture` renders; with `--capture-format inspector-json` the capture is 
 (`ResourceRowsContent` or `QueuesContent`, sorted keys). Without `--destination` a capture is the card as it was before this slice.
 A replay (`--observe-snapshot`) never runs the adapter: it reads pools only from `--pools-snapshot <abs file>` and queues only from
 `--queues-snapshot <abs file>`. `Tests/Fixtures/pools-full.json`, `pools-unavailable.json` and `studio-full.json` are the real
-adapter's output over a synthetic lease root; `queues-mixed.json` is written to the queue-owner contract with invented repositories.
+adapter's output over a synthetic lease root; `pools-partial.json` (S-25) is `pools-full.json` with build slot 5 idle and the
+counts adjusted; `queues-mixed.json` is written to the queue-owner contract with invented repositories.
 Not done here: queue control, capacity changes and reordering, which this app does not have; physical devices (S-05); per-source
 freshness (S-15). The pool and queue view models are built from the two reports directly and use Core's lease, claim-kind and
 queue-kind words, not `PresentationPolicy.project`: Core's records need a machine identity this app is often not given, and
