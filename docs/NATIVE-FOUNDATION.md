@@ -720,3 +720,48 @@ replay and the link state file all follow it. A new variant must make its pictur
   the same one line and are not captured in dark by a test.
 Not done here: the palette (S-26), so a dark capture shows the system's own dark colours; capture size (S-31); the app's
 appearance setting and the dark default (S-40). A rendered capture shows what was drawn. It is not Greg's look at it.
+
+# The overview wears the named palette — S-26
+`Palette` names every colour the overview draws in. A role is a case of the enum and a colour set in
+`Resources/Assets.xcassets` called `Palette` plus the role's name, with a default (light) value and a dark one. A view writes
+`Palette.held.color`; the colour follows the scheme it is drawn in, so a dark capture (S-24) and a dark window read the same
+set. Dark is designed first: surface `#111315`, held `#FFD400`.
+
+| Role | Dark | Light | Used for |
+|---|---|---|---|
+| `surface` | `#111315` | `#F6F6F3` | the card |
+| `hairline` | `#2B2F34` | `#D8D9D5` | the edge of a row or a card |
+| `text` | `#F2F3F5` | `#111315` | words on the surface |
+| `secondaryText` | `#9BA1A8` | `#5A6068` | lesser words |
+| `held` | `#FFD400` | `#EBBB00` | a held place |
+| `heldText` | `#111315` | `#111315` | words on the held colour |
+| `freeOutline` | `#6B727A` | `#7C838B` | the edge of a hollow, free place |
+| `unconfirmed` | `#B18CFF` | `#6B4FD8` | a holder nothing confirms, and an unread place |
+| `waste` | `#FF6B3D` | `#C2410C` | capacity idle while work waits (first drawn by S-33) |
+| `attention` | `#FF5C7A` | `#C81E4A` | a source or device that needs a person |
+| `stale` | `#7F9BB5` | `#4E6680` | an earlier read that was kept |
+
+- A role with no colour set has no value: `Palette.value(named:in:)` is nil and a test fails. SwiftUI would draw the missing
+  colour as nothing and say so only in a log. The same test holds the catalogue to exactly one colour set a role, each with
+  both values, and each role to the value written for the appearance it is asked in.
+- `heldText` is an eleventh role beside the ten the slice listed. Text light enough for the near-black surface has a contrast
+  of 1.3 to 1 on the yellow, so no single text colour can be written on both. S-27 writes a tile's label in it.
+- The held colour fills tiles and is never what words are written in: a held slot's name is `text`
+  (`ResourceRows.nameRole`). Yellow words cannot be read on the light surface.
+- Two measures are stated and tested. `Palette.minimumContrast` is 4.5: every role that colours words against the surface,
+  and `heldText` against `held`, in both appearances. `Palette.minimumDistance` is 40, as `Palette.Value.distance(to:)`
+  measures it (CIE L*a*b*, 100 from black to white): unconfirmed from held and from waste, in both appearances, in full
+  sight and as simulated for protanopia and deuteranopia. The least of those twelve figures is 97. Unconfirmed keeps its
+  word, and is violet because the common deficiencies leave the yellow-to-blue difference intact.
+- Converted: the card's surface and the text on it, the host card, the freshness strip, the pool rows and the device rows.
+  `StudioCard` sets the surface and `text` together for whichever panel it shows, so no panel has one palette's surface
+  under another's words. Queues and Inspector (S-38) and the link and replay panels, `LinkPanel` included (S-39), still
+  name their own colours. The boxes round each row and the host card keep `controlBackgroundColor` until S-37 removes them.
+- Where the overview said "unknown" in orange it now says which kind: `unconfirmed` for a holder, `stale` for an earlier
+  read that was kept (`ResourceRows.unreadRole`, `FreshnessStrip.role`), `attention` for a source that could not be read,
+  a device state in the way, or a waiter list that is unknown. No wording, symbol or order changed and no string was added.
+- A test reads the capture's own bytes. `NSBitmapImageRep.colorAt(x:y:)` converted to sRGB is up to 27 steps in 255 away
+  from the value in the file, which is tagged sRGB; a comparison against a palette value must not go through it.
+Not done here: tile size and labels (S-27), type (S-36), one surface with hairlines (S-37), the other views (S-38, S-39),
+the appearance setting (S-40), and the same palette in the Worker's menu app, which is `signalbox-worker`'s own. A rendered
+capture shows what was drawn. It is not Greg's look at it.

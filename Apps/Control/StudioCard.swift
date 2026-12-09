@@ -23,7 +23,7 @@ struct StudioCard: View {
                     Text(text("Signalbox")).font(.title2.weight(.semibold))
                 }
                 Spacer()
-                Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(.secondary)
+                Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(Palette.secondaryText.color)
             }
             HStack(alignment: .firstTextBaseline, spacing: 16) {
                 Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).font(.headline)
@@ -85,12 +85,14 @@ struct StudioCard: View {
             } else {
                 overview
             }
-            Text(text(content.footerKey)).font(.caption).foregroundStyle(.secondary)
+            Text(text(content.footerKey)).font(.caption).foregroundStyle(Palette.secondaryText.color)
             Spacer()
         }
         .padding(24)
         .frame(width: 1100, height: 760)
-        .background(Color(nsColor: .windowBackgroundColor))
+        // The surface and the text written on it come from one palette, whichever panel the card shows.
+        .foregroundStyle(Palette.text.color)
+        .background(Palette.surface.color)
         .accessibilityLabel(text(content.accessibilityKey))
     }
     /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
@@ -103,37 +105,37 @@ struct StudioCard: View {
                 HStack(alignment: .firstTextBaseline) {
                     Label(text("Mac Studio"), systemImage: "desktopcomputer").font(.title3.weight(.semibold))
                     Spacer()
-                    Text(text("Controller")).foregroundStyle(.secondary)
+                    Text(text("Controller")).foregroundStyle(Palette.secondaryText.color)
                 }
                 Divider()
                 HStack(spacing: 12) {
                     Image(systemName: content.symbol).font(.title3).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(text(content.detailKey)).font(.system(size: 14, weight: .medium))
-                        Text(text(content.noteKey)).font(.caption).foregroundStyle(.secondary)
+                        Text(text(content.noteKey)).font(.caption).foregroundStyle(Palette.secondaryText.color)
                     }
                     Spacer()
                     Text(text(content.statusKey)).font(.callout.weight(.medium))
                 }.frame(minHeight: 48).accessibilityElement(children: .combine)
                 if let count = content.jobCount {
-                    Text(PreviewStrings.jobs(count, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    Text(PreviewStrings.jobs(count, language: language)).font(.caption).monospacedDigit().foregroundStyle(Palette.secondaryText.color)
                 }
                 // Lease labels are display data from the source, shown verbatim and never executed.
                 if content.inspector == nil {
                     ForEach(Array(content.jobLabels.prefix(8).enumerated()), id: \.offset) { _, label in
-                        Text(verbatim: label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(verbatim: label).font(.caption).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
                 }
                 if let age = content.ageSeconds {
-                    Text(PreviewStrings.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                    Text(PreviewStrings.age(age, language: language)).font(.caption).monospacedDigit().foregroundStyle(Palette.secondaryText.color)
                 }
                 ForEach(content.serviceNotes, id: \.self) { key in
-                    Text(text(key)).font(.caption).foregroundStyle(.secondary)
+                    Text(text(key)).font(.caption).foregroundStyle(Palette.secondaryText.color)
                 }
             }
             .padding(20)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.separator, lineWidth: 0.5))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Palette.hairline.color, lineWidth: 0.5))
     }
 }
 
@@ -175,13 +177,22 @@ struct FreshnessStrip: View {
         default: "questionmark.circle"
         }
     }
+    /// The palette role a source's state is drawn in: current is quiet, stale is the stale role, and a source
+    /// that could not be read, or whose state is not one of ours, asks for attention.
+    static func role(_ state: String) -> Palette {
+        switch state {
+        case SourceAge.current: .secondaryText
+        case SourceAge.stale: .stale
+        default: .attention
+        }
+    }
     var body: some View {
         HStack(spacing: 14) {
             ForEach(ages) { age in
                 Label(Self.label(age, language: language), systemImage: Self.symbol(age.state))
                     // A long language shrinks a little before any age is cut short.
                     .font(.caption2).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(age.state == SourceAge.current ? Color.secondary : Color.orange)
+                    .foregroundStyle(Self.role(age.state).color)
             }
         }
         .accessibilityElement(children: .ignore)

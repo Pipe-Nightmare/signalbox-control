@@ -268,7 +268,8 @@ struct PhysicalDeviceRows: View {
           claimText(device, language: language), waitText(device, language: language)] as [String?]).compactMap { $0 }.joined(separator: ", ")
     }
     /// Attached is plain, because attached is not ready; every other state is a thing in the way.
-    static func tint(_ state: String) -> Color { state == "attached" ? .secondary : .orange }
+    static func role(_ state: String) -> Palette { state == "attached" ? .secondaryText : .attention }
+    static func tint(_ state: String) -> Color { role(state).color }
 
     var body: some View {
         let shown = scrolling ? content.devices : Array(content.devices.prefix(Self.fitted(content, height: renderHeight, language: language)))
@@ -277,18 +278,18 @@ struct PhysicalDeviceRows: View {
                 Label(text("devices.title"), systemImage: "ipad.and.iphone").font(.headline)
                 Spacer()
                 if !content.devices.isEmpty {
-                    Text(ResourceText.count("devices.count", content.devices.count, language: language)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    Text(ResourceText.count("devices.count", content.devices.count, language: language)).font(.caption2).monospacedDigit().foregroundStyle(Palette.secondaryText.color)
                 }
             }
             ForEach(Self.statusLines(content, language: language), id: \.self) { line in
-                Text(verbatim: line.text).font(.caption2).foregroundStyle(line.warning ? Color.orange : Color.secondary)
+                Text(verbatim: line.text).font(.caption2).foregroundStyle((line.warning ? Palette.attention : .secondaryText).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if scrolling { ScrollView { rows(shown) } } else { rows(shown) }
             if content.devices.count > shown.count {
-                Text(ResourceText.count("gate.more", content.devices.count - shown.count, language: language)).font(.caption2).foregroundStyle(.secondary)
+                Text(ResourceText.count("gate.more", content.devices.count - shown.count, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color)
             }
-            Text(text("devices.note")).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text("devices.note")).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -311,39 +312,39 @@ struct PhysicalDeviceRows: View {
                 }
                 // Aliases and device names are display data from the source, shown verbatim.
                 Text(verbatim: Self.title(device)).font(.caption.weight(.semibold)).lineLimit(1)
-                if let detail = Self.detail(device) { Text(verbatim: detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+                if let detail = Self.detail(device) { Text(verbatim: detail).font(.caption2).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
                 Spacer(minLength: 4)
                 Text(verbatim: Self.stateWord(device.state, language: language)).font(.caption2.weight(.semibold))
                     .foregroundStyle(Self.tint(device.state)).fixedSize()
             }
-            Text(verbatim: Self.facts(device, language: language)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(verbatim: Self.facts(device, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // The label gives way first: who waits is never the part cut short.
                 Text(verbatim: Self.claimText(device, language: language)).lineLimit(1)
-                    .foregroundStyle(device.lease == LeasePresentation.unknown.rawValue ? Color.orange : Color.primary)
-                if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+                    .foregroundStyle((device.lease == LeasePresentation.unknown.rawValue ? Palette.unconfirmed : .text).color)
+                if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(Palette.secondaryText.color).fixedSize() }
                 Spacer(minLength: 4)
                 Text(verbatim: Self.waitText(device, language: language))
-                    .foregroundStyle(device.waitingState == "unknown" ? Color.orange : Color.secondary).fixedSize()
+                    .foregroundStyle((device.waitingState == "unknown" ? Palette.attention : .secondaryText).color).fixedSize()
             }.font(.caption2)
             ForEach(Array(tickets.enumerated()), id: \.offset) { _, ticket in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if let position = ticket.position { Text(verbatim: String(position)).monospaced().foregroundStyle(.secondary).fixedSize() }
+                    if let position = ticket.position { Text(verbatim: String(position)).monospaced().foregroundStyle(Palette.secondaryText.color).fixedSize() }
                     Text(verbatim: ticket.label.flatMap { $0.isEmpty ? nil : $0 } ?? text("pools.claim.unlabelled")).lineLimit(1)
-                    if ticket.state != "waiting" { Text(text("devices.ticket.unknown")).foregroundStyle(.orange).fixedSize() }
+                    if ticket.state != "waiting" { Text(text("devices.ticket.unknown")).foregroundStyle(Palette.attention.color).fixedSize() }
                     Spacer(minLength: 4)
-                    if let age = ticket.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+                    if let age = ticket.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(Palette.secondaryText.color).fixedSize() }
                 }.font(.caption2).padding(.leading, 12)
             }
             if device.waiting.count > tickets.count {
                 Text(ResourceText.count("gate.more", device.waiting.count - tickets.count, language: language)).font(.caption2)
-                    .foregroundStyle(.secondary).padding(.leading, 12)
+                    .foregroundStyle(Palette.secondaryText.color).padding(.leading, 12)
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.hairline.color, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityText(device, language: language))
     }

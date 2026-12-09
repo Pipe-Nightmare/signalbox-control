@@ -251,16 +251,24 @@ struct ResourceRows: View {
         let width = claims.count > 3 ? 2 : 1
         return stride(from: 0, to: claims.count, by: width).map { Array(claims[$0..<min($0 + width, claims.count)]) }
     }
-    static func tint(_ lease: String) -> Color {
+    /// The palette role a lease is drawn in: held, the outline of a free place, or a holder nothing confirms.
+    static func role(_ lease: String) -> Palette {
         switch lease {
-        case LeasePresentation.occupied.rawValue: .accentColor
-        case LeasePresentation.available.rawValue: .secondary
-        default: .orange
+        case LeasePresentation.occupied.rawValue: .held
+        case LeasePresentation.available.rawValue: .freeOutline
+        default: .unconfirmed
         }
     }
+    static func tint(_ lease: String) -> Color { role(lease).color }
+    /// A slot's name beside its claim. A held slot's name is plain text: the held colour fills tiles and is
+    /// never what words are written in, because it cannot be read on a light surface.
+    static func nameRole(_ lease: String) -> Palette { lease == LeasePresentation.occupied.rawValue ? .text : role(lease) }
+    /// What a line saying the pools are not current is drawn in: stale for an earlier read that was kept,
+    /// attention for one that could not be read at all.
+    static func unreadRole(_ content: ResourceRowsContent) -> Palette { content.lastKnown ? .stale : .attention }
 
     /// How a place is drawn: only a free place is hollow. An unread one is tinted through in the colour
-    /// of the unknown, so a place nothing current vouches for is never taken for an empty one.
+    /// of the unconfirmed, so a place nothing current vouches for is never taken for an empty one.
     static func tile(_ state: ResourceRowsContent.Place.State) -> (fill: Color, edge: Color) {
         switch state {
         case .held: (tint(LeasePresentation.occupied.rawValue), tint(LeasePresentation.occupied.rawValue))
@@ -274,11 +282,11 @@ struct ResourceRows: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(text("pools.title"), systemImage: "square.grid.3x2").font(.headline)
             if let status = Self.statusLine(content, language: language) {
-                Label(status, systemImage: "questionmark.circle").font(.caption).foregroundStyle(.orange)
+                Label(status, systemImage: "questionmark.circle").font(.caption).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if scrolling { ScrollView { rows } } else { rows }
-            Text(text("pools.note")).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text("pools.note")).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -294,7 +302,7 @@ struct ResourceRows: View {
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(verbatim: ResourceText.pool(pool.id, language: language)).font(.caption.weight(.semibold)).lineLimit(1)
-                Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).font(.caption2).foregroundStyle(.secondary)
+                Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color)
                 Spacer()
                 HStack(spacing: 2) {
                     // Keyed by the slot: a tile is the same tile after another place is released.
@@ -308,7 +316,7 @@ struct ResourceRows: View {
                 }.accessibilityHidden(true)
             }
             Text(verbatim: Self.summary(pool, language: language) + " · " + ResourceText.origin(pool.capacityOrigin, language: language))
-                .font(.caption2).monospacedDigit().foregroundStyle(pool.state == "available" ? Color.secondary : Color.orange).lineLimit(1)
+                .font(.caption2).monospacedDigit().foregroundStyle((pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)).color).lineLimit(1)
             // A pool with more than three claims lists them two to a line, so a full pool still fits a capture.
             ForEach(Array(Self.lines(claims).enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 14) {
@@ -317,26 +325,26 @@ struct ResourceRows: View {
                 }
             }
             if pool.claims.count > claims.count {
-                Text(ResourceText.count("gate.more", pool.claims.count - claims.count, language: language)).font(.caption2).foregroundStyle(.secondary)
+                Text(ResourceText.count("gate.more", pool.claims.count - claims.count, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color)
             }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Palette.hairline.color, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityText(pool, language: language))
     }
     private func claimLine(_ claim: ResourceRowsContent.Claim) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: claim.id).monospaced().foregroundStyle(Self.tint(claim.lease)).fixedSize()
+            Text(verbatim: claim.id).monospaced().foregroundStyle(Self.nameRole(claim.lease).color).fixedSize()
             // Labels are display data from the source, shown verbatim and never executed.
             Text(verbatim: claim.label ?? text("pools.claim.unlabelled")).lineLimit(1)
             // The label gives way first: that a holder is not confirmed is never the part cut short.
-            if claim.lease != LeasePresentation.occupied.rawValue { Text(text("pools.claim.unknown")).foregroundStyle(.orange).fixedSize() }
-            if claim.exclusive { Text(text("pools.claim.exclusive")).foregroundStyle(.secondary).fixedSize() }
+            if claim.lease != LeasePresentation.occupied.rawValue { Text(text("pools.claim.unknown")).foregroundStyle(Palette.unconfirmed.color).fixedSize() }
+            if claim.exclusive { Text(text("pools.claim.exclusive")).foregroundStyle(Palette.secondaryText.color).fixedSize() }
             Spacer(minLength: 4)
-            if let age = claim.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(.secondary).fixedSize() }
+            if let age = claim.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).monospacedDigit().foregroundStyle(Palette.secondaryText.color).fixedSize() }
         }.font(.caption2)
     }
 }
