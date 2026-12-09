@@ -86,10 +86,23 @@ final class ServiceConnection: @unchecked Sendable {
 
 @MainActor final class ServiceModel: ObservableObject {
     @Published private(set) var state = ConnectionState.connecting
+    /// The reading before `state`: what the last refresh replaced. Nil until there has been one. With `state`
+    /// it is the pair a motion is drawn between (S-29), and it is replaced at every refresh, so the same
+    /// reading delivered twice is a pair with no change in it.
+    private(set) var before: ConnectionState?
     nonisolated let connection: ServiceConnection
     init(connection: ServiceConnection) { self.connection = connection }
     var content: CardContent { CardContent.service(state) }
-    func refresh() async { state = await connection.fetch() }
+    /// What the pools show to have changed between the reading before and this one, each as the window shows it.
+    var changes: PoolMotion.Changes {
+        PoolMotion.changes(from: before.flatMap { CardContent.service($0).resources }, to: content.resources)
+    }
+    func refresh() async {
+        let next = await connection.fetch()
+        // The earlier reading is set first: whoever is told of the new state finds the pair whole.
+        before = state
+        state = next
+    }
     func run(every interval: Duration = .seconds(2)) async {
         while !Task.isCancelled {
             await refresh()

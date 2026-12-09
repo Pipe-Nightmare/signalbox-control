@@ -261,6 +261,8 @@ struct ServiceStudioView: View {
         let content = model.content
         let shown = Self.shown(content, requested: requested, picked: picked).destination
         StudioCard(content: Self.shown(content, requested: requested, picked: picked), scrolling: true)
+            // What changed since the reading before (S-29). The point stays at rest until a view animates it.
+            .environment(\.poolChanges, model.changes)
             .toolbar {
                 // Offered only when the source observes pools or queues; otherwise the card is as it was.
                 if content.resources != nil || content.queues != nil {

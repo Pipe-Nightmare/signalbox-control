@@ -57,6 +57,8 @@ enum PreviewError: Error {
     case invalidPairingCommand
     /// `--appearance` was not followed by one of its accepted words; the launcher answers with `CaptureAppearance.usage`.
     case invalidAppearance
+    /// `--motion-from` named a file that is not a supported pools report: the capture fails and writes nothing.
+    case motionReadingUnreadable
 }
 /// The appearance a capture is drawn in. The words are the ones the Worker launcher takes for the same option.
 enum CaptureAppearance: String, CaseIterable, Equatable {
@@ -131,7 +133,8 @@ struct PreviewOptions: Equatable {
     var linkReports = false
     /// `png` renders the card; `inspector-json` writes the inspector view model that card shows.
     var captureFormat: CaptureFormat = .png
-    enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json" }
+    /// `motion-json` writes what changed between `--motion-from` and the current reading.
+    enum CaptureFormat: String, Equatable { case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json", motionJSON = "motion-json" }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`: changes one
     /// Worker in the pairing store file, prints the outcome and opens no window. The code is what a
     /// person read from the Worker's screen; it is never taken from this Mac.
@@ -161,6 +164,18 @@ struct PreviewOptions: Equatable {
     /// `--appearance light|dark`: the appearance a `--capture` picture is drawn in. Without it a capture is
     /// `CaptureAppearance.unspecified`. It is a capture option only: it does not choose the window's appearance.
     var appearance = CaptureAppearance.unspecified
+    /// `--motion-from <absolute pools report>`: the reading before the one this capture reads. The two are
+    /// compared, and the places that filled and drained are given to the picture and to `motion-json`.
+    var motionFrom: URL? = nil
+    /// `--motion-at <0…1>`: how far through the change the picture is drawn. Without it a capture is the final frame.
+    var motionAt: Double? = nil
+    /// `--motion-elapsed <seconds>`: how long after the reading the picture is drawn. It is also added to every source's age.
+    var motionElapsed: Double? = nil
+    /// `--motion-strip <n>`: the picture is n frames side by side, from the start of the change to the point
+    /// named, each labelled with its point. At most `MotionStripMetrics.mostFrames`.
+    var motionStrip: Int? = nil
+    /// The point a capture is drawn at: rest unless an option names another.
+    var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
         var fixture = StudioFixture.unreadable
         var capture: URL?
@@ -191,6 +206,10 @@ struct PreviewOptions: Equatable {
         var freshnessReplay: URL?
         var format = CaptureFormat.png
         var appearance: CaptureAppearance?
+        var motionFrom: URL?
+        var motionAt: Double?
+        var motionElapsed: Double?
+        var motionStrip: Int?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -199,6 +218,13 @@ struct PreviewOptions: Equatable {
         func uuid(_ value: String) throws -> UUID {
             guard let id = UUID(uuidString: value) else { throw PreviewError.invalidArguments }
             return id
+        }
+        /// A plain decimal number, zero or more: digits with at most one point, and nothing a person would not type.
+        func decimal(_ value: String) throws -> Double {
+            guard value.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), let number = Double(value), number.isFinite else {
+                throw PreviewError.invalidArguments
+            }
+            return number
         }
         var index = 0
         while index < arguments.count {
@@ -323,6 +349,19 @@ struct PreviewOptions: Equatable {
             case "--appearance":
                 guard let parsed = CaptureAppearance(rawValue: value) else { throw PreviewError.invalidAppearance }
                 appearance = parsed
+            case "--motion-from":
+                motionFrom = try absolute(value)
+            case "--motion-at":
+                let point = try decimal(value)
+                guard point <= 1 else { throw PreviewError.invalidArguments }
+                motionAt = point
+            case "--motion-elapsed":
+                motionElapsed = try decimal(value)
+            case "--motion-strip":
+                guard value.allSatisfy({ $0.isASCII && $0.isNumber }), let frames = Int(value), (1...MotionStripMetrics.mostFrames).contains(frames) else {
+                    throw PreviewError.invalidArguments
+                }
+                motionStrip = frames
             case "--machine-id":
                 observe = observe ?? ObserveOptions(); observe?.machine = try uuid(value)
             case "--boot-id":
@@ -333,6 +372,12 @@ struct PreviewOptions: Equatable {
         }
         // An appearance is how a capture is drawn: with no capture it would be read by nothing.
         if appearance != nil && capture == nil { throw PreviewError.invalidArguments }
+        // A motion is a change between two readings of an observed source or the service, drawn by a capture:
+        // with no capture nothing would read it, and no other source has a reading of the pools to compare.
+        let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON
+        if motion && (capture == nil || (observe == nil && !service) || linkState != nil) { throw PreviewError.invalidArguments }
+        // The motion export says what changed since the reading before: without one there is nothing to say.
+        if format == .motionJSON && motionFrom == nil { throw PreviewError.invalidArguments }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
         // A destination is a part of the live window: it needs an observed source, the service or a replayed journal.
@@ -426,7 +471,8 @@ struct PreviewOptions: Equatable {
                     gateEvidence: gateEvidence, linkIdentity: linkIdentity, linkReplay: linkReplay, linkReports: linkReports, captureFormat: format,
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
-                    freshnessReplay: freshnessReplay, destination: destination, appearance: appearance ?? .unspecified)
+                    freshnessReplay: freshnessReplay, destination: destination, appearance: appearance ?? .unspecified,
+                    motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

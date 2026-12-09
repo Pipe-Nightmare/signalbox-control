@@ -292,17 +292,34 @@ private extension CaptureAppearance {
     /// SwiftUI styles follow the colour scheme in the environment. An AppKit colour or a catalog image may follow
     /// the current drawing appearance instead, which is this Mac's own setting unless it is named. A capture names
     /// both, for the render and for the encoding, so a surface can never be drawn for one and its text for the other.
-    static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified) throws -> Data {
-        let renderer = ImageRenderer(content: StudioCard(content: content, language: language)
-            .environment(\.colorScheme, appearance.colorScheme))
+    ///
+    /// A capture is one still: `point` and `changes` say which still of a motion it is (S-29). Left out, it is the
+    /// final frame, which is what a view that reads neither draws in any case.
+    static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
+                    point: MotionPoint = .rest, changes: PoolMotion.Changes = .none) throws -> Data {
+        try render(StudioCard(content: content, language: language).environment(\.motionPoint, point).environment(\.poolChanges, changes),
+                   appearance: appearance)
+    }
+    /// The card drawn once at each of `points`, side by side in that order, each frame labelled with its point
+    /// in a band above it. Every frame is the whole card: the strip is as many cards wide as it has points.
+    static func strip(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
+                      points: [MotionPoint], changes: PoolMotion.Changes = .none) throws -> Data {
+        try render(MotionStrip(points: points, changes: changes) { StudioCard(content: content, language: language) }, appearance: appearance)
+    }
+    private static func render(_ view: some View, appearance: CaptureAppearance) throws -> Data {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, appearance.colorScheme))
         renderer.scale = 1
         var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
         appearance.drawing.performAsCurrentDrawingAppearance { encoded = Result { try encode(renderer.nsImage) } }
         return try encoded.get()
     }
-    /// The picture every `write` below makes: no capture leaves the appearance it was asked for out.
-    private static func picture(_ content: CardContent, for options: PreviewOptions) throws -> Data {
-        try png(content, appearance: options.appearance)
+    /// The picture every `write` below makes: no capture leaves the appearance it was asked for out, nor the
+    /// point of a motion it was asked for. With `--motion-strip` it is that many frames, the last at the point.
+    private static func picture(_ content: CardContent, for options: PreviewOptions, changes: PoolMotion.Changes = .none) throws -> Data {
+        guard let frames = options.motionStrip else {
+            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes)
+        }
+        return try strip(content, appearance: options.appearance, points: PoolMotion.points(to: options.motionPoint, frames: frames), changes: changes)
     }
     static func encode(_ image: NSImage?) throws -> Data {
         guard let image,
@@ -314,11 +331,17 @@ private extension CaptureAppearance {
         return data
     }
     /// A capture of the service route: the card exactly as the window renders it, or its inspector JSON.
-    static func write(_ options: PreviewOptions, service state: ConnectionState?) throws {
-        guard let destination = options.capture, let state else { return }
+    /// With `--motion-elapsed` it is the service as that many seconds later would find it. With `--motion-from`
+    /// the pools it shows are compared with that earlier report, for the picture and for `motion-json`.
+    static func write(_ options: PreviewOptions, service read: ConnectionState?) throws {
+        guard let destination = options.capture, let read else { return }
+        let state = PoolMotion.elapsed(read, seconds: options.motionPoint.elapsed)
         let content = CardContent.service(state).showing(options.destination)
+        let changes = try options.motionFrom.map { PoolMotion.changes(from: try PoolMotion.reading($0), to: content.resources) } ?? .none
         let data: Data
-        if options.captureFormat == .devicesJSON {
+        if options.captureFormat == .motionJSON {
+            data = try PoolMotion.Export(changes, point: options.motionPoint, frames: options.motionStrip).json()
+        } else if options.captureFormat == .devicesJSON {
             // The physical devices as the overview shows them beneath the host, whichever part is in front.
             data = try (content.devices ?? .notObserved).json()
         } else if options.captureFormat == .inspectorJSON {
@@ -332,7 +355,7 @@ private extension CaptureAppearance {
                 data = try inspector.json()
             }
         } else {
-            data = try picture(content, for: options)
+            data = try picture(content, for: options, changes: changes)
         }
         try emit(data, to: destination)
     }

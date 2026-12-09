@@ -803,3 +803,48 @@ Not done here: the headline figure (S-28), fill and drain (S-30), ghost tiles (S
 parsed labels (S-47), ticking times (S-57), hover (S-63). A capture is still a fixed 1100 by 760 (S-31): with most
 summaries wrapped, as in German, French or Spanish with an earlier read kept, the pools column is 16 points taller than its
 room and the card sits 8 points high (`ISSUES.md` B-09). A rendered capture shows what was drawn. It is not Greg's look at it.
+
+# A capture can show any point of a change between two readings — S-29
+The seam every motion slice is built and tested on. `ImageRenderer` draws one still and runs no animation, so a motion is a
+pure function of the reading before, the reading now and a point, which a capture and the window both evaluate. No view reads
+the point yet: every frame is drawn as the final frame until S-30.
+
+- `PoolMotion.changes(from:to:)` compares two `ResourceRowsContent` by `Place.id` and returns `PoolMotion.Changes`: the places
+  that `filled` and the places that `drained`, each a pool id and a place id, in the pools' order and then the owner's.
+  `filled(_:in:)` and `drained(_:in:)` ask about one place.
+- It never invents a change. A place is occupied when it is held or when a holder nothing confirms sits in it. A reading kept
+  after a failed read, a pool either reading could not read, a pool only one reading has and a place either reading shows as
+  unread all yield nothing. An allowance owns no place and never appears.
+- A holder replaced in one place is a drain and a fill of that place. Two readings show that only by two different process ids;
+  where either reading names no process the holder is taken to be the same one.
+- A landing gate's slot is listed only while it is held, so a gate taken is a fill of a place the reading before did not list,
+  and its unnamed free place (`gate#2`) is never a change.
+- `MotionPoint` is `progress` (0 at the start of the change, 1 at its end) and `elapsed` (seconds since the reading now was
+  received). `MotionPoint.rest` is progress 1, elapsed 0. A view reads `@Environment(\.motionPoint)` and
+  `@Environment(\.poolChanges)`; both default to rest and to no change.
+- `ServiceModel.before` is the state the last refresh replaced, and `ServiceModel.changes` compares it with the current one, each
+  as the window shows it. The same reading delivered twice is a pair with no change. `ServiceStudioView` puts those changes in
+  the card's environment; the point stays at rest there until a view animates it.
+
+| Option | Takes | Does |
+|---|---|---|
+| `--motion-from` | an absolute path to a pools report | The reading before. It is compared with the pools the capture reads |
+| `--motion-at` | 0 to 1 | The progress the picture is drawn at. Without it, 1 |
+| `--motion-elapsed` | seconds, 0 or more | The time since the reading. It is also added to every source's age |
+| `--motion-strip` | 1 to 12 | That many frames side by side, evenly from progress 0 to the point named |
+| `--capture-format motion-json` | needs `--motion-from` | Writes `filled`, `drained`, the `point` and each frame's point |
+
+- All five need `--capture` and an observed source or the service. Anything else is exit 2, as for any wrong argument:
+  a point outside 0 to 1, a relative path, a strip of 0 or of more than 12, a number written any way but plain digits.
+- A file `--motion-from` names that is not a supported pools report fails the capture with exit 1 and writes nothing, whatever
+  the format. A capture told what to compare with never quietly compares with nothing.
+- A strip is `MotionStrip`: each frame is the whole 1100 by 760 card with a 28-point band added above it holding its label, so
+  five frames are 5500 by 788 and a frame's own pixels are the capture's. A label is the frame's progress in whole hundredths,
+  in digits only ("0", "25", "50", "75", "100"), so it reads the same in every language and no string was added.
+- `--motion-elapsed` ages each source by the freshness contract's own rule (`SourceLedger`): at 30 seconds a source is stale and
+  its panel is shown as an earlier read, at 60 unavailable. A source with no age stays as it was. A reading that has gone
+  stale this way is compared with nothing, so a strip drawn 30 seconds late shows no fill.
+- A capture with no motion option is the capture it was before, and equals one at `--motion-at 1`.
+Not done here: the fill and drain (S-30), admissions (S-55), ticking times (S-57), rolling numerals (S-58), gradual staleness
+(S-60), crossfades (S-61) and status symbols (S-62), each of which reads this seam. No slice handles the Reduce Motion
+setting (D-08). A rendered capture shows what was drawn. It is not Greg's look at it.
