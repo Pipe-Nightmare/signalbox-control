@@ -7,10 +7,15 @@ import Testing
 // Each pool is a row of large tiles naming its job (S-27): a held tile says its holder's label and its
 // running time, every other tile says its state in a symbol and a word, every place is drawn however many
 // there are, and an allowance with no member is one line. The pictures are read from their own bytes.
+//
+// A place taken since the reading before fills and one released drains (S-30): where a tile is in that
+// travel is a pure function of a progress, a capture draws it at any point, and at the end the tile is
+// the tile as it is always drawn.
 
 private typealias Pool = ResourceRowsContent.Pool
 private typealias Claim = ResourceRowsContent.Claim
 private typealias Place = ResourceRowsContent.Place
+private typealias Changes = PoolMotion.Changes
 
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 private let languages = ["en", "es", "de", "fr", "ja"]
@@ -53,6 +58,67 @@ private func shown(_ pools: [Pool]) -> ResourceRowsContent {
 private func laid(_ top: Palette.Value, over under: Palette.Value, opacity: Double) -> Palette.Value {
     Palette.Value(red: top.red * opacity + under.red * (1 - opacity), green: top.green * opacity + under.green * (1 - opacity),
                   blue: top.blue * opacity + under.blue * (1 - opacity))
+}
+/// A point of a travel, with no time passed since the reading.
+private func at(_ progress: Double) -> MotionPoint { MotionPoint(progress: progress, elapsed: 0) }
+/// How many pixels of one column, between two rows, are a colour: how high a tile is filled there.
+private func filled(_ capture: Capture, x: Int, from top: Int, through bottom: Int, _ colour: Palette.Value) throws -> Int {
+    try (top...bottom).filter { try away(capture, x, $0, colour) <= 1 }.count
+}
+/// A tile is not placed on whole pixels, so its first and last rows are blended with what is around it: a
+/// filled part's height in whole rows of its colour can be two short of the true height. "About" allows that.
+private func about(_ measured: Int, _ fraction: Double, of whole: Int) -> Bool {
+    abs(Double(measured) - fraction * Double(whole)) <= 2
+}
+/// How far one pixel is from a colour, in steps of its furthest channel.
+private func away(_ capture: Capture, _ x: Int, _ y: Int, _ colour: Palette.Value) throws -> Int {
+    Capture.steps(try capture.colour(x, y), colour)
+}
+/// The largest step in any channel between a region of one picture and the same-sized region of another.
+/// Two renders of one card can sit one step apart in a few pixels (B-08), so "the same picture" is at most one.
+private func largestStep(_ one: Capture, from origin: (x: Int, y: Int) = (0, 0), _ other: Capture, wide: Int, high: Int) throws -> Int {
+    let mine = try #require(one.bitmap.bitmapData), theirs = try #require(other.bitmap.bitmapData)
+    try #require(origin.x + wide <= one.width && origin.y + high <= one.height && wide <= other.width && high <= other.height)
+    var largest = 0
+    for y in 0..<high {
+        for x in 0..<wide {
+            let here = (origin.y + y) * one.bitmap.bytesPerRow + (origin.x + x) * one.bitmap.samplesPerPixel
+            let there = y * other.bitmap.bytesPerRow + x * other.bitmap.samplesPerPixel
+            for channel in 0..<3 { largest = max(largest, abs(Int(mine[here + channel]) - Int(theirs[there + channel]))) }
+        }
+    }
+    return largest
+}
+/// The fifth tile of the first line of held tiles: slot-5 of the numbered pool, where it is held.
+private func fifth(_ capture: Capture, _ colour: Palette.Value) throws -> Capture.Patch {
+    let held = try capture.tiles(colour)
+    let top = try #require(held.map(\.top).min())
+    let line = held.filter { $0.top == top }.sorted { $0.left < $1.left }
+    try #require(line.count == 6)
+    return line[4]
+}
+/// A service that hands out the readings it was given, one a fetch, and then has none left.
+private final class Readings: ServiceEndpoint, @unchecked Sendable {
+    private let lock = NSLock()
+    private var left: [ServiceSnapshot]
+    private let client = UUID()
+    init(_ readings: [ResourceRowsContent]) {
+        let epoch = UUID()
+        left = readings.enumerated().map {
+            ServiceSnapshot(epoch: epoch, revision: UInt64($0.offset + 1), admission: .open, clients: 1, work: [], studio: .notObserved,
+                            resources: ResourceReading(resources: $0.element, queues: .notObserved))
+        }
+    }
+    private func next() throws -> ServiceSnapshot {
+        try lock.withLock {
+            guard !left.isEmpty else { throw ServiceError.unavailable }
+            return left.removeFirst()
+        }
+    }
+    func attach() async throws -> ServiceAttachment { ServiceAttachment(client: client, snapshot: try next()) }
+    func snapshot(_ client: UUID) async throws -> ServiceSnapshot { try next() }
+    func detach(_ client: UUID) async {}
+    func drain(_ client: UUID) async throws -> ServiceSnapshot { throw ServiceError.unavailable }
 }
 
 @Suite(.serialized) @MainActor struct SlotTileTests {
@@ -110,17 +176,17 @@ private func laid(_ top: Palette.Value, over under: Palette.Value, opacity: Doub
         let full = try pools("pools-full.json"), partial = try pools("pools-partial.json")
         // Free: hollow, naming its slot.
         let free = SlotTile.contents(partial.pools[0])[4]
-        #expect(free == SlotTile.Content(id: "slot-5", state: .free, title: "slot-5", titleIsIdentifier: true, symbol: "square.dashed",
+        #expect(free == SlotTile.Content(id: "slot-5", pool: "numbered", state: .free, title: "slot-5", titleIsIdentifier: true, symbol: "square.dashed",
                                          status: "Free", spoken: "slot-5, Free"))
         // Unconfirmed: its own symbol and word, with its label; the sentence the word stands for is spoken in full, with its age.
         let unconfirmed = SlotTile.contents(full.pools[7])[5]
-        #expect(unconfirmed == SlotTile.Content(id: "ios-6", state: .unconfirmed, title: "verify-app.sh ghost", titleIsIdentifier: false,
+        #expect(unconfirmed == SlotTile.Content(id: "ios-6", pool: "ui-gate-ios", state: .unconfirmed, title: "verify-app.sh ghost", titleIsIdentifier: false,
                                                 symbol: "person.fill.questionmark", status: "Not confirmed",
                                                 spoken: "ios-6, holder not confirmed, verify-app.sh ghost, 50 min"))
         // Unread: the unknown symbol, its word and the slot's name; no holder's label, because nothing current names one.
         let kept = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
         let unread = SlotTile.contents(kept.pools[0])[4]
-        #expect(unread == SlotTile.Content(id: "slot-5", state: .unread, title: "slot-5", titleIsIdentifier: true, symbol: "questionmark.circle",
+        #expect(unread == SlotTile.Content(id: "slot-5", pool: "numbered", state: .unread, title: "slot-5", titleIsIdentifier: true, symbol: "questionmark.circle",
                                            status: "Not read", spoken: "slot-5, Not read"))
         #expect(SlotTile.contents(kept.pools[0]).map(\.state) == [.held, .held, .held, .held, .unread, .held])
 
@@ -337,5 +403,277 @@ private func laid(_ top: Palette.Value, over under: Palette.Value, opacity: Doub
             pictures.append(png)
         }
         #expect(Set(pictures).count == 5 && pictures.allSatisfy { $0.count > 10_000 })
+    }
+
+    // MARK: Fill and drain (S-30)
+
+    @Test func theFillRisesAlongASpringAndADrainIsTheSameRunBackwards() {
+        // Empty at the start, exactly full at the end, and part of the way between.
+        #expect(SlotTile.fillFraction(0) == 0 && SlotTile.fillFraction(1) == 1)
+        let half = SlotTile.fillFraction(0.5)
+        #expect(half > 0 && half < 1)
+        // Midway the tile is visibly part-filled, not all but full: a spring does most of its travel early.
+        #expect((0.5...0.85).contains(half), Comment(rawValue: "\(half)"))
+        // It rises all the way and never passes full.
+        let steps = (0...200).map { SlotTile.fillFraction(Double($0) / 200) }
+        #expect(zip(steps, steps.dropFirst()).allSatisfy { $0 < $1 } && steps.allSatisfy { (0...1).contains($0) })
+        // It has stopped by the end: the last hundredth of the travel moves it less than a thousandth of the tile.
+        #expect(1 - SlotTile.fillFraction(0.99) < 0.001 && SlotTile.fillFraction(0.01) > 0)
+        // A point outside the travel is its nearer end, and a point that is no number is the start.
+        #expect(SlotTile.fillFraction(-0.5) == 0 && SlotTile.fillFraction(1.5) == 1 && SlotTile.fillFraction(.nan) == 0)
+
+        // The drain mirrors it: full at the start, exactly empty at the end, the same curve run backwards.
+        #expect(SlotTile.drainFraction(0) == 1 && SlotTile.drainFraction(1) == 0)
+        #expect(SlotTile.drainFraction(0.5) > 0 && SlotTile.drainFraction(0.5) < 1)
+        for step in 0...200 {
+            let progress = Double(step) / 200
+            #expect(SlotTile.drainFraction(progress) == SlotTile.fillFraction(1 - progress), Comment(rawValue: "\(progress)"))
+            #expect(SlotTile.level(.fill, progress) == SlotTile.fillFraction(progress) && SlotTile.level(.drain, progress) == SlotTile.drainFraction(progress))
+        }
+
+        // The words wait for the first half of the travel and are whole at its end.
+        for step in 0...100 { #expect(SlotTile.labelOpacity(Double(step) / 200) == 0, Comment(rawValue: "\(step)")) }
+        #expect(SlotTile.labelOpacity(1) == 1 && SlotTile.labelOpacity(0.75) == 0.5)
+        let strengths = (0...200).map { SlotTile.labelOpacity(Double($0) / 200) }
+        #expect(zip(strengths, strengths.dropFirst()).allSatisfy { $0 <= $1 } && strengths.allSatisfy { (0...1).contains($0) })
+        #expect(SlotTile.labelOpacity(-1) == 0 && SlotTile.labelOpacity(2) == 1)
+
+        // A capture names a point and drives nothing: the point is where the tile is.
+        #expect(SlotTile.progress(given: 0.5, position: 0, target: 0) == 0.5 && SlotTile.progress(given: 1, position: 0, target: 0) == 1)
+        #expect(SlotTile.progress(given: 0, position: 0, target: 0) == 0 && SlotTile.progress(given: 0.25, position: 3, target: 3) == 0.25)
+        // In the window the point is the end and the tile's own position travels from one whole number to the next.
+        #expect(SlotTile.progress(given: 1, position: 0, target: 1) == 0 && SlotTile.progress(given: 1, position: 0.5, target: 1) == 0.5)
+        #expect(SlotTile.progress(given: 1, position: 1, target: 1) == 1 && SlotTile.progress(given: 1, position: 2.25, target: 3) == 0.25)
+        // Never outside the travel, whatever it is given.
+        #expect(SlotTile.progress(given: 1, position: 0, target: 2) == 0 && SlotTile.progress(given: 1, position: 4, target: 3) == 1)
+        #expect(SlotTile.progress(given: 1.5, position: 0, target: 0) == 1 && SlotTile.progress(given: -1, position: 0, target: 0) == 0)
+        // A travel in the window is over before the next read, two seconds later, can start another.
+        #expect(SlotTile.travelSeconds > 0 && SlotTile.travelSeconds < 2)
+    }
+
+    @Test func midwayThroughAFillTheLowerPartOfTheTileIsTheHeldColourAndTheUpperPartIsStillHollow() throws {
+        let partial = try pools("pools-partial.json"), full = try pools("pools-full.json")
+        let changes = PoolMotion.changes(from: partial, to: full)
+        #expect(changes == Changes(filled: [PoolMotion.Place(pool: "numbered", place: "slot-5")], drained: []))
+        let held = try #require(Palette.held.value(in: .dark))
+        // Where slot-5's tile is, from the reading in which it is held; and the same card before it was taken.
+        let after = try Capture(NativeCapture.png(overview(full), appearance: .dark))
+        let before = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
+        let tile = try fifth(after, held)
+        let x = tile.left + 3, lower = tile.bottom - 3, upper = tile.top + 3
+        // What is behind a hollow tile: the same pixel of the free tile the reading before drew.
+        let behind = try before.colour(x, upper)
+        let hollowBelow = try away(before, x, lower, behind)
+        #expect(Capture.steps(behind, held) > 20 && hollowBelow <= 1)
+
+        let midway = try Capture(NativeCapture.png(overview(full), appearance: .dark, point: at(0.5), changes: changes))
+        let lowerPixel = try midway.colour(x, lower), upperPixel = try midway.colour(x, upper)
+        #expect(Capture.steps(lowerPixel, held) <= 1, Comment(rawValue: lowerPixel.hex))
+        #expect(Capture.steps(upperPixel, behind) <= 1, Comment(rawValue: upperPixel.hex))
+        // It is filled from its lower edge to the height the spring gives, across its whole width.
+        // The tile's own pixels run one row above and below the patch of whole rows: its blended edge.
+        let edge = tile.top - 1
+        for column in [x, (tile.left + tile.right) / 2, tile.right - 3] {
+            let whole = try filled(after, x: column, from: edge, through: tile.bottom + 1, held)
+            let high = try filled(midway, x: column, from: edge, through: tile.bottom + 1, held)
+            #expect(about(high, SlotTile.fillFraction(0.5), of: whole) && high < whole - 4, Comment(rawValue: "\(column) \(high) \(whole)"))
+            // Its upper edge is still the free tile's outline, as the reading before drew it.
+            let upperEdge = try away(midway, column, edge, try before.colour(column, edge))
+            #expect(upperEdge <= 1, Comment(rawValue: "\(column) \(upperEdge)"))
+        }
+        // No word is drawn yet: the filled part is one colour and so is the hollow part.
+        for row in (tile.top + 2)...(tile.bottom - 2) {
+            let first = try midway.colour(x, row)
+            let marked = try stride(from: tile.left + 3, through: tile.right - 3, by: 1).filter { try away(midway, $0, row, first) > 1 }
+            #expect(marked.isEmpty, Comment(rawValue: "\(row) \(marked)"))
+        }
+        // Every other tile is where it was and as it was: only the place that changed moves.
+        let others = try midway.tiles(held).filter { $0.high >= Int(SlotTile.height) - 1 }
+        let whole = try after.tiles(held).count
+        #expect(others.count == whole - 1)
+        #expect(try largestStep(midway, after, wide: tile.left - 2, high: 760) <= 1)
+
+        // Frame by frame it rises, and it ends full with its label: the strip the demonstration makes.
+        let strip = try NativeCapture.strip(overview(full), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: changes)
+        Attachment.record(Attachment(strip, named: "slot-fill-strip-five-dark.png"))
+        let frames = try Capture(strip), band = Int(MotionStripMetrics.labelHeight)
+        #expect(frames.width == 5 * 1100 && frames.height == 760 + band)
+        let heights = try (0..<5).map { try filled(frames, x: $0 * 1100 + x, from: band + edge, through: band + tile.bottom + 1, held) }
+        let fullHigh = try filled(after, x: x, from: edge, through: tile.bottom + 1, held)
+        let rising = (0..<5).map { SlotTile.fillFraction(Double($0) / 4) }
+        #expect(heights.first == 0 && heights.last == fullHigh && zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, Comment(rawValue: "\(heights)"))
+        #expect(zip(heights, rising).allSatisfy { about($0, $1, of: fullHigh) }, Comment(rawValue: "\(heights) \(fullHigh)"))
+        // Empty at the start: the hollow outline and nothing in it.
+        let emptyEdge = try away(frames, x, band + edge, try before.colour(x, edge)), emptyInside = try away(frames, x, band + lower, behind)
+        #expect(emptyEdge <= 1 && emptyInside <= 1, Comment(rawValue: "\(emptyEdge) \(emptyInside)"))
+        // The label is only in the later frames: across the filled part, the third frame is one colour and the last is not.
+        func written(_ frame: Int) throws -> Int {
+            try stride(from: tile.left + 3, through: tile.right - 3, by: 1).filter { column in
+                try ((tile.top + 14)...(tile.bottom - 3)).contains { try away(frames, frame * 1100 + column, band + $0, held) > 1 }
+            }.count
+        }
+        let midwayWords = try written(2), lastWords = try written(4)
+        #expect(midwayWords == 0 && lastWords > 10, Comment(rawValue: "\(midwayWords) \(lastWords)"))
+        // The last frame is the plain capture of the later reading.
+        #expect(try largestStep(frames, from: (4 * 1100, band), after, wide: 1100, high: 760) <= 1)
+
+        // A holder nothing confirms that arrives fills in its own colour, not the held one.
+        let unconfirmed = try #require(Palette.unconfirmed.value(in: .dark))
+        let was = shown([pool([claim("ios-1", "job")], id: "ui-gate-ios", slots: ["ios-1", "ios-2"], free: 1)])
+        let now = shown([pool([claim("ios-1", "job"), claim("ios-2", "ghost", confirmed: false)], id: "ui-gate-ios")])
+        let arrived = PoolMotion.changes(from: was, to: now)
+        #expect(arrived == Changes(filled: [PoolMotion.Place(pool: "ui-gate-ios", place: "ios-2")], drained: []))
+        let ghost = try #require(try Capture(NativeCapture.png(overview(now), appearance: .dark)).tiles(unconfirmed).first)
+        let arriving = try Capture(NativeCapture.png(overview(now), appearance: .dark, point: at(0.5), changes: arrived))
+        let ghostWhole = try filled(try Capture(NativeCapture.png(overview(now), appearance: .dark)), x: ghost.left + 3, from: ghost.top - 1, through: ghost.bottom + 1, unconfirmed)
+        let ghostHigh = try filled(arriving, x: ghost.left + 3, from: ghost.top - 1, through: ghost.bottom + 1, unconfirmed)
+        let ghostLower = try away(arriving, ghost.left + 3, ghost.bottom - 3, unconfirmed)
+        let ghostInHeld = try filled(arriving, x: ghost.left + 3, from: ghost.top, through: ghost.bottom, held)
+        #expect(about(ghostHigh, SlotTile.fillFraction(0.5), of: ghostWhole) && ghostLower <= 1 && ghostInHeld == 0, Comment(rawValue: "\(ghostHigh) \(ghostLower) \(ghostInHeld)"))
+        // The confirmed holder beside it did not move.
+        let confirmed = try arriving.tiles(held).count
+        #expect(confirmed == 1)
+    }
+
+    @Test func theEndOfATravelIsTheTileAsItIsAlwaysDrawnAndADrainEndsInTheHollowFreeTile() throws {
+        let partial = try pools("pools-partial.json"), full = try pools("pools-full.json")
+        let taken = PoolMotion.changes(from: partial, to: full), released = PoolMotion.changes(from: full, to: partial)
+        #expect(released == Changes(filled: [], drained: [PoolMotion.Place(pool: "numbered", place: "slot-5")]))
+        // The frame at the end of a change is the plain capture of the later reading, in both appearances and both directions.
+        for appearance in CaptureAppearance.allCases {
+            for (reading, changes) in [(full, taken), (partial, released)] {
+                let plain = try Capture(NativeCapture.png(overview(reading), appearance: appearance))
+                let end = try Capture(NativeCapture.png(overview(reading), appearance: appearance, point: at(1), changes: changes))
+                let apart = try largestStep(end, plain, wide: 1100, high: 760)
+                #expect(apart <= 1, Comment(rawValue: "\(appearance) \(changes) \(apart)"))
+            }
+        }
+        // So what the tile says at the end is what it always says: a state is in its words and its symbol, never only in the movement.
+        let filledTile = SlotTile.contents(full.pools[0])[4], drainedTile = SlotTile.contents(partial.pools[0])[4]
+        #expect(SlotTile.travel(filledTile, taken) == .fill && filledTile.state == .held && filledTile.title == "verify-app.sh harbour-ios (simulator reserved)")
+        #expect(filledTile.status == "40 min" && filledTile.spoken == "slot-5, verify-app.sh harbour-ios (simulator reserved), 40 min")
+        #expect(SlotTile.travel(drainedTile, released) == .drain && drainedTile.state == .free && drainedTile.symbol == "square.dashed")
+        #expect(drainedTile.status == "Free" && drainedTile.spoken == "slot-5, Free")
+
+        // A drain, frame by frame: full of the held colour, part-filled midway, and hollow with its words at the end.
+        let held = try #require(Palette.held.value(in: .dark)), outline = try #require(Palette.freeOutline.value(in: .dark))
+        let tile = try fifth(try Capture(NativeCapture.png(overview(full), appearance: .dark)), held)
+        let x = tile.left + 3
+        let strip = try NativeCapture.strip(overview(partial), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: released)
+        Attachment.record(Attachment(strip, named: "slot-drain-strip-five-dark.png"))
+        let frames = try Capture(strip), band = Int(MotionStripMetrics.labelHeight)
+        let heights = try (0..<5).map { try filled(frames, x: $0 * 1100 + x, from: band + tile.top - 1, through: band + tile.bottom + 1, held) }
+        let whole = try filled(try Capture(NativeCapture.png(overview(full), appearance: .dark)), x: x, from: tile.top - 1, through: tile.bottom + 1, held)
+        let falling = (0..<5).map { SlotTile.drainFraction(Double($0) / 4) }
+        // Full at the start (its blended lower edge is drawn over the hollow outline, so up to two rows short), empty at the end, falling between.
+        #expect(heights.last == 0 && zip(heights, heights.dropFirst()).allSatisfy { $0 >= $1 } && heights[1] > heights[3], Comment(rawValue: "\(heights)"))
+        #expect(zip(heights, falling).allSatisfy { about($0, $1, of: whole) } && heights[2] > 0 && heights[2] < whole - 4, Comment(rawValue: "\(heights) \(whole)"))
+        // The last frame is the plain capture of the reading in which the place is free, and its outline is the free tile's.
+        let plain = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
+        let lastApart = try largestStep(frames, from: (4 * 1100, band), plain, wide: 1100, high: 760)
+        let freeEdge = try away(plain, x + 20, tile.top, outline)
+        #expect(lastApart <= 1 && freeEdge <= 1, Comment(rawValue: "\(lastApart) \(freeEdge)"))
+        // The free tile's words are there at the end and not at the start: the first frame's tile is one colour inside.
+        func written(_ frame: Int, on ground: Palette.Value) throws -> Int {
+            try stride(from: tile.left + 3, through: tile.right - 3, by: 1).filter { column in
+                try ((tile.top + 3)...(tile.bottom - 3)).contains { try away(frames, frame * 1100 + column, band + $0, ground) > 1 }
+            }.count
+        }
+        let behind = try plain.colour(x, tile.top + 2)
+        let firstWords = try written(0, on: held), lastWords = try written(4, on: behind)
+        #expect(firstWords == 0 && lastWords > 10, Comment(rawValue: "\(firstWords) \(lastWords)"))
+
+        // The window's own drive draws the frame a capture draws at the same progress: one function, two callers.
+        let moving = SlotTile(content: filledTile).environment(\.poolChanges, taken)
+        for progress in [0.0, 0.25, 0.5, 0.75] {
+            let captured = try drawn(moving.environment(\.motionPoint, at(progress)), width: 92)
+            let driven = try drawn(SlotFace(content: filledTile, travel: .fill, given: 1, target: 3, position: 2 + progress), width: 92)
+            #expect(captured.width == 92 && captured.height == Int(SlotTile.height) && driven.width == 92 && driven.height == captured.height)
+            let apart = try largestStep(driven, captured, wide: 92, high: Int(SlotTile.height))
+            #expect(apart <= 1, Comment(rawValue: "\(progress) \(apart)"))
+        }
+        // At the end of the drive, and with no travel at all, it is the tile as it is always drawn; midway it is not.
+        let rest = try drawn(SlotTile(content: filledTile), width: 92)
+        func apart<Other: View>(_ view: Other, _ other: Capture) throws -> Int { try largestStep(try drawn(view, width: 92), other, wide: 92, high: Int(SlotTile.height)) }
+        let driveEnded = try apart(SlotFace(content: filledTile, travel: .fill, given: 1, target: 3, position: 3), rest)
+        let noTravel = try apart(SlotFace(content: filledTile, travel: nil, given: 0.5, target: 0, position: 0), rest)
+        let captureEnded = try apart(moving.environment(\.motionPoint, at(1)), rest)
+        let captureMidway = try apart(moving.environment(\.motionPoint, at(0.5)), rest)
+        #expect(driveEnded <= 1 && noTravel <= 1 && captureEnded <= 1 && captureMidway > 20, Comment(rawValue: "\(driveEnded) \(noTravel) \(captureEnded) \(captureMidway)"))
+        // A tile whose place did not change is at rest at every point.
+        let first = SlotTile.contents(full.pools[0])[0]
+        let unmoved = try apart(SlotTile(content: first).environment(\.poolChanges, taken).environment(\.motionPoint, at(0.5)), try drawn(SlotTile(content: first), width: 92))
+        #expect(unmoved <= 1 && SlotTile.travel(first, taken) == nil)
+        // A drained tile driven by the window is the capture's too, and midway it is not yet the free tile.
+        let leaving = SlotTile(content: drainedTile).environment(\.poolChanges, released).environment(\.motionPoint, at(0.5))
+        let drivenOut = SlotFace(content: drainedTile, travel: .drain, given: 1, target: 1, position: 0.5)
+        let sameDrain = try apart(drivenOut, try drawn(leaving, width: 92)), notYetFree = try apart(drivenOut, try drawn(SlotTile(content: drainedTile), width: 92))
+        #expect(sameDrain <= 1 && notYetFree > 20, Comment(rawValue: "\(sameDrain) \(notYetFree)"))
+    }
+
+    @Test func aReadingDeliveredTwiceMovesATileOnceAndAPoolThatWasNotReadMovesNone() async throws {
+        let partial = try pools("pools-partial.json"), full = try pools("pools-full.json")
+        /// Every tile the pair of readings moves, as pool, place and direction.
+        func travels(_ content: ResourceRowsContent?, _ changes: Changes) -> [String] {
+            (content?.pools ?? []).flatMap { SlotTile.contents($0) }.compactMap { tile in
+                SlotTile.travel(tile, changes).map { "\(tile.pool) \(tile.id) \($0)" }
+            }
+        }
+        // The window's own model, read five times: free, taken, the same again, released, the same again.
+        let model = ServiceModel(connection: ServiceConnection(endpoint: Readings([partial, full, full, partial, partial])))
+        var seen: [[String]] = [], told: [SlotTile.Travel?] = []
+        for _ in 0..<5 {
+            await model.refresh()
+            seen.append(travels(model.content.resources, model.changes))
+            let tiles = SlotTile.contents(try #require(model.content.resources).pools[0])
+            told.append(SlotTile.travel(tiles[4], model.changes))
+        }
+        #expect(seen == [[], ["numbered slot-5 fill"], [], ["numbered slot-5 drain"], []])
+        // What slot-5's tile is shown, read by read, and whether each step starts a travel: one fill and one drain, each once.
+        #expect(told == [nil, .fill, nil, .drain, nil])
+        #expect(zip(told, told.dropFirst()).map { SlotTile.starts(from: $0, to: $1) } == [true, false, true, false])
+        // A travel starts when a change appears or turns into the other, and never when it goes or stays.
+        #expect(SlotTile.starts(from: nil, to: .fill) && SlotTile.starts(from: nil, to: .drain) && SlotTile.starts(from: .fill, to: .drain))
+        #expect(!SlotTile.starts(from: .fill, to: nil) && !SlotTile.starts(from: nil, to: nil) && !SlotTile.starts(from: .fill, to: .fill))
+
+        // A pool that was not read moves nothing: an earlier read that was kept is compared with nothing.
+        let kept = full.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        #expect(PoolMotion.changes(from: partial, to: kept) == .none && travels(kept, PoolMotion.changes(from: partial, to: kept)).isEmpty)
+        #expect(PoolMotion.changes(from: kept, to: full) == .none)
+        let plain = try Capture(NativeCapture.png(overview(kept), appearance: .dark))
+        let midway = try Capture(NativeCapture.png(overview(kept), appearance: .dark, point: at(0.5), changes: PoolMotion.changes(from: partial, to: kept)))
+        let keptApart = try largestStep(midway, plain, wide: 1100, high: 760)
+        #expect(keptApart <= 1)
+        // A place that is not read never moves, whatever it is told changed.
+        let slot = PoolMotion.Place(pool: "numbered", place: "slot-5")
+        let both = Changes(filled: [slot], drained: [slot])
+        let unread = SlotTile.contents(partial.lastKnown(reason: "adapterFailed", ageSeconds: 90).pools[0])[4]
+        #expect(unread.state == .unread && SlotTile.travel(unread, both) == nil)
+        // A change that does not agree with what the reading shows moves nothing: a free place did not fill, a held one did not drain.
+        let free = SlotTile.contents(partial.pools[0])[4], heldTile = SlotTile.contents(full.pools[0])[4]
+        #expect(SlotTile.travel(free, Changes(filled: [slot], drained: [])) == nil && SlotTile.travel(heldTile, Changes(filled: [], drained: [slot])) == nil)
+        // A holder replaced in one place is both a drain and a fill of it: the tile shows the new holder arriving.
+        #expect(SlotTile.travel(heldTile, both) == .fill && SlotTile.travel(free, both) == .drain)
+        // The same slot name in another pool is another place, and no change at all is no travel.
+        #expect(SlotTile.travel(heldTile, Changes(filled: [PoolMotion.Place(pool: "gate", place: "slot-5")], drained: [])) == nil)
+        #expect(SlotTile.travel(heldTile, .none) == nil && SlotTile.travel(free, .none) == nil)
+        // Every tile knows its pool, which a change names beside the place.
+        for pool in full.pools { #expect(SlotTile.contents(pool).allSatisfy { $0.pool == pool.id }) }
+        // A holder nothing confirms that arrives is a fill too.
+        let ghost = SlotTile.content(Place(id: "ios-2", state: .unconfirmed), in: pool([claim("ios-2", "ghost", confirmed: false)], id: "ui-gate-ios"))
+        #expect(SlotTile.travel(ghost, Changes(filled: [PoolMotion.Place(pool: "ui-gate-ios", place: "ios-2")], drained: [])) == .fill)
+    }
+
+    @Test func aTravelAddsNoString() throws {
+        // The words on a tile are the same words whether or not it is moving: a travel is drawn, never worded.
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/SlotTile.swift"), encoding: .utf8)
+        let keys = Set(source.matches(of: try Regex(#""pools\.[a-z.]+""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
+        #expect(keys == ["pools.tile.unconfirmed", "pools.tile.free", "pools.tile.unread", "pools.claim.exclusive", "pools.claim.unlabelled", "pools.claim.unknown"])
+        // A direction's name is the code's: no language's catalog holds it.
+        for language in languages {
+            for name in ["fill", "drain", "travel"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
+            }
+        }
     }
 }

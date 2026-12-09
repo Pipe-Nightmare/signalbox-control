@@ -11,6 +11,13 @@ import SwiftUI
 //
 // A running time is a duration in words. It is never a bar, a fraction or a percentage: nothing here
 // knows how long a job should take.
+//
+// A place taken since the reading before fills, and one released drains (S-30). The colour rises through
+// the tile from its lower edge, and the words of the state the tile ends in follow over the second half
+// of the travel. Where a tile is in its travel is a pure function of a progress from 0 to 1: a capture
+// evaluates it at the point it names and the window drives the same function from an animation of its
+// own, started when a reading shows the change. At the end of the travel the tile is exactly the tile
+// drawn with no travel at all, so nothing is said only by the movement.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -18,6 +25,8 @@ struct SlotTile: View {
     struct Content: Equatable, Identifiable {
         /// The place's own id, so a tile is the same tile after another place is released.
         let id: String
+        /// The pool the place is in: a change between two readings names both.
+        let pool: String
         let state: Place.State
         /// The first line: the holder's label as written, or the slot's own name where there is no
         /// label to show. Nil for a free place its owner gives no name.
@@ -84,22 +93,22 @@ struct SlotTile: View {
         case .held:
             let title = label ?? text("pools.claim.unlabelled")
             let facts = [time, exclusive].compactMap { $0 }
-            return Content(id: place.id, state: .held, title: title, titleIsIdentifier: false, symbol: nil,
+            return Content(id: place.id, pool: pool.id, state: .held, title: title, titleIsIdentifier: false, symbol: nil,
                            status: facts.isEmpty ? nil : facts.joined(separator: " · "),
                            spoken: ([place.id, title] + facts).joined(separator: ", "))
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full.
-            return Content(id: place.id, state: .unconfirmed, title: label ?? place.id, titleIsIdentifier: label == nil,
+            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: label ?? place.id, titleIsIdentifier: label == nil,
                            symbol: symbol(.unconfirmed), status: word,
                            spoken: [place.id, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "))
         case .free:
             // An owner that names no slot for a free place has no name to show: the id is then this app's own key.
             let name = (pool.slots ?? []).contains(place.id) ? place.id : nil
-            return Content(id: place.id, state: .free, title: name, titleIsIdentifier: true, symbol: symbol(.free), status: word,
+            return Content(id: place.id, pool: pool.id, state: .free, title: name, titleIsIdentifier: true, symbol: symbol(.free), status: word,
                            spoken: [name, word].compactMap { $0 }.joined(separator: ", "))
         case .unread:
             // A slot nothing current vouches for has a name and no holder to label it with.
-            return Content(id: place.id, state: .unread, title: place.id, titleIsIdentifier: true, symbol: symbol(.unread), status: word,
+            return Content(id: place.id, pool: pool.id, state: .unread, title: place.id, titleIsIdentifier: true, symbol: symbol(.unread), status: word,
                            spoken: [place.id, word].compactMap { $0 }.joined(separator: ", "))
         }
     }
@@ -113,10 +122,102 @@ struct SlotTile: View {
         return stride(from: 0, to: tiles.count, by: width).map { Array(tiles[$0..<min($0 + width, tiles.count)]) }
     }
 
+    // MARK: Travel
+
+    /// Which way a place is travelling between the reading before and this one.
+    enum Travel: Equatable { case fill, drain }
+
+    /// How long the window takes over one travel. Shorter than the time between two reads, so a travel has
+    /// ended before the next reading can start another.
+    static let travelSeconds = 0.6
+
+    /// The travel two readings show for a tile's place, or none. Only a place the reading now shows occupied
+    /// fills and only one it shows free drains, so a change that does not agree with what is drawn moves
+    /// nothing. A holder replaced in one place is the new holder arriving. A place not read never moves.
+    static func travel(_ content: Content, _ changes: PoolMotion.Changes) -> Travel? {
+        switch content.state {
+        case .held, .unconfirmed: changes.filled(content.id, in: content.pool) ? .fill : nil
+        case .free: changes.drained(content.id, in: content.pool) ? .drain : nil
+        case .unread: nil
+        }
+    }
+    /// Whether the window starts a travel when what the readings show for a tile changes. A travel starts
+    /// when one appears or turns into the other. It does not start when the change goes, which is the same
+    /// reading delivered again, or when a tile is first drawn, which is the window opening on a state.
+    static func starts(from old: Travel?, to new: Travel?) -> Bool { new != nil && new != old }
+
+    /// The spring: how much of a tile is filled at each point of a fill. It is the first swing of a spring
+    /// let go at empty, ended where the spring turns and scaled so that point is full. It is 0 at progress 0
+    /// and exactly 1 at progress 1, where it has stopped moving, and it rises all the way between: it does
+    /// not pass full and come back.
+    static func fillFraction(_ progress: Double) -> Double {
+        guard progress > 0 else { return 0 }
+        guard progress < 1 else { return 1 }
+        let damping = 0.6
+        // The spring turns half a swing after it is let go: that is progress 1.
+        let swing = Double.pi
+        let natural = swing / (1 - damping * damping).squareRoot()
+        func position(_ time: Double) -> Double {
+            1 - exp(-damping * natural * time) * (cos(swing * time) + damping * natural / swing * sin(swing * time))
+        }
+        return position(progress) / position(1)
+    }
+    /// A drain is the fill run backwards: full at progress 0 and exactly empty at progress 1.
+    static func drainFraction(_ progress: Double) -> Double { fillFraction(1 - progress) }
+    /// How much of the tile, from its lower edge, is drawn occupied at a point of a travel.
+    static func level(_ travel: Travel, _ progress: Double) -> Double {
+        switch travel {
+        case .fill: fillFraction(progress)
+        case .drain: drainFraction(progress)
+        }
+    }
+    /// How strongly a tile's words are drawn at a point of its travel: not at all through the first half,
+    /// then rising evenly to whole at the end.
+    static func labelOpacity(_ progress: Double) -> Double { min(1, max(0, (progress - 0.5) * 2)) }
+    /// Where a tile is in its travel. A capture names a point and drives nothing, so the point is the
+    /// answer. In the window the point is always the end, and the tile's own animation carries `position`
+    /// from the travel before (`target` less one) to `target`.
+    static func progress(given: Double, position: Double, target: Int) -> Double {
+        let driven = 1 - (Double(target) - position)
+        return min(1, max(0, min(given, driven)))
+    }
+
     let content: Content
+    @Environment(\.motionPoint) private var point
+    @Environment(\.poolChanges) private var changes
+    /// The travel this tile's own animation is showing. It is kept here because the change that started it
+    /// is gone from the environment at the next read, which may come before the travel ends.
+    @State private var driven: Travel?
+    /// How many travels this tile has started. Each is one step of the animated position.
+    @State private var runs = 0
 
     var body: some View {
-        let look = ResourceRows.tile(content.state)
+        let shown = Self.travel(content, changes)
+        SlotFace(content: content, travel: driven ?? shown, given: point.progress, target: runs, position: Double(runs))
+            .onChange(of: shown) { old, new in
+                guard Self.starts(from: old, to: new) else { return }
+                driven = new
+                // Even in time: the spring is in the function the face draws with, not in the animation.
+                withAnimation(.linear(duration: Self.travelSeconds)) { runs += 1 }
+            }
+    }
+}
+
+/// One tile at one point of its travel, or at rest. `position` is what an animation moves; everything
+/// drawn comes from `SlotTile.progress`, `level` and `labelOpacity`, which a capture evaluates as well.
+struct SlotFace: View, Animatable {
+    let content: SlotTile.Content
+    let travel: SlotTile.Travel?
+    /// The progress the environment names: a capture's point, and the end in the window.
+    let given: Double
+    let target: Int
+    var position: Double
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    private var words: some View {
         VStack(alignment: .leading, spacing: 1) {
             if let title = content.title {
                 // The middle gives way: a label's start names the tool and its end names the job.
@@ -131,12 +232,38 @@ struct SlotTile: View {
                 }.font(.caption2)
             }
         }
-        .foregroundStyle(Self.textRole(content.state).color)
+        .foregroundStyle(SlotTile.textRole(content.state).color)
         .padding(.horizontal, 6)
-        .frame(minWidth: Self.minimumWidth, idealWidth: Self.minimumWidth, maxWidth: .infinity,
-               minHeight: Self.height, maxHeight: Self.height, alignment: .leading)
-        .background(look.fill, in: RoundedRectangle(cornerRadius: Self.corner))
-        .overlay(RoundedRectangle(cornerRadius: Self.corner).strokeBorder(look.edge, lineWidth: 1))
+        .frame(minWidth: SlotTile.minimumWidth, idealWidth: SlotTile.minimumWidth, maxWidth: .infinity,
+               minHeight: SlotTile.height, maxHeight: SlotTile.height, alignment: .leading)
+    }
+    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: SlotTile.corner) }
+
+    var body: some View {
+        let progress = SlotTile.progress(given: given, position: position, target: target)
+        let look = ResourceRows.tile(content.state)
+        Group {
+            if let travel, progress < 1 {
+                // Part of the way: the hollow tile, and over its lower part the occupied one. What fills is
+                // drawn as the tile will be; what drains is drawn as a held place.
+                let level = SlotTile.height * SlotTile.level(travel, progress)
+                let occupied = travel == .fill ? look : ResourceRows.tile(.held)
+                let hollow = ResourceRows.tile(.free)
+                words.opacity(SlotTile.labelOpacity(progress))
+                    .background {
+                        outline.fill(occupied.fill).mask(alignment: .bottom) { Rectangle().frame(height: level) }
+                    }
+                    .overlay {
+                        outline.strokeBorder(hollow.edge, lineWidth: 1)
+                        outline.strokeBorder(occupied.edge, lineWidth: 1).mask(alignment: .bottom) { Rectangle().frame(height: level) }
+                    }
+            } else {
+                // At rest, and at the end of every travel: the tile as it is always drawn.
+                words
+                    .background(look.fill, in: outline)
+                    .overlay(outline.strokeBorder(look.edge, lineWidth: 1))
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.spoken)
     }
