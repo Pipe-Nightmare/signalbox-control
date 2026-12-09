@@ -3,6 +3,9 @@ import SwiftUI
 // refused, the concrete reason before anything was sent. It renders `TransferContent`, the same value the
 // JSON export carries, so a capture and its export cannot disagree. No compilation, simulator, receiver
 // or gate claim appears: progress is bytes the transport consumed.
+//
+// Drawn like the overview (S-39): on the card's one surface with a hairline before the rows, words in the four type
+// styles and colours from the palette's roles. The bar is drawn in roles too, and shows counted bytes, never time.
 struct TransferPanel: View {
     let content: TransferContent
     var language = "en"
@@ -12,11 +15,12 @@ struct TransferPanel: View {
         String(format: text(key), locale: Locale(identifier: language), arguments: arguments)
     }
     var refused: Bool { content.stage == "refused" }
-    private var tint: Color {
-        switch content.stage {
-        case "sent": .green
-        case "refused": .orange
-        default: .blue
+    /// Sent is plain, a refusal asks for attention, and a transfer under way is quiet.
+    static func role(_ stage: String) -> Palette {
+        switch stage {
+        case "sent": .text
+        case "refused": .attention
+        default: .secondaryText
         }
     }
     /// The localization key for the concrete reason; never a generic "failed".
@@ -29,70 +33,80 @@ struct TransferPanel: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(text("transfer.title")).font(.headline)
+            Text(text("transfer.title")).typeStyle(.title)
+            Hairline()
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Label { Text(verbatim: content.partition).font(.callout.weight(.semibold)).monospaced() } icon: {
+                    Label { Text(verbatim: content.partition).typeStyle(.title) } icon: {
                         Image(systemName: "shippingbox").accessibilityHidden(true)
                     }
                     Spacer()
-                    Text(text("transfer.stage." + content.stage)).font(.caption2.weight(.medium)).foregroundStyle(tint)
+                    Text(text("transfer.stage." + content.stage)).foregroundStyle(Self.role(content.stage).color)
                 }
-                Text(format("transfer.product", content.candidate, content.plan, content.configuration)).font(.caption2).monospaced()
-                Text(format("transfer.digests", content.manifestDigest, content.provenanceDigest)).font(.caption2).monospaced().foregroundStyle(.secondary)
+                Text(format("transfer.product", content.candidate, content.plan, content.configuration)).typeStyle(.identifier)
+                Text(format("transfer.digests", content.manifestDigest, content.provenanceDigest)).typeStyle(.identifier)
+                    .foregroundStyle(Palette.secondaryText.color)
                 if !refused || content.sentBytes > 0 {
                     if content.totalBytes > 0 {
-                        // A drawn bar: ImageRenderer cannot render a ProgressView.
-                        Capsule().fill(Color.secondary.opacity(0.2)).frame(height: 6)
-                            .overlay(alignment: .leading) {
-                                GeometryReader { proxy in
-                                    Capsule().fill(tint)
-                                        .frame(width: proxy.size.width * min(1, Double(content.sentBytes) / Double(content.totalBytes)))
-                                }
-                            }
-                            .accessibilityHidden(true)
+                        DrawnBar(fraction: Double(content.sentBytes) / Double(content.totalBytes), fill: Self.role(content.stage), height: 6)
                     }
                     Text(format("transfer.progress", content.sentMembers, content.members, content.sentBytes, content.totalBytes))
-                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.secondaryText.color)
                 }
                 if !refused {
                     Text(format("transfer.declared", content.symbolicLinks, content.executableFiles, content.signedPaths.count))
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.secondaryText.color)
                     ForEach(content.signedPaths, id: \.self) { path in
-                        Label { Text(verbatim: path).monospaced() } icon: { Image(systemName: "checkmark.seal").accessibilityHidden(true) }
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Label { Text(verbatim: path).typeStyle(.identifier) } icon: { Image(systemName: "checkmark.seal").accessibilityHidden(true) }
+                            .foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
                 }
                 if let key = reasonKey {
-                    Label(text(key), systemImage: "exclamationmark.octagon").font(.caption).foregroundStyle(.orange)
+                    Label(text(key), systemImage: "exclamationmark.octagon").foregroundStyle(Palette.attention.color)
                     if let path = content.refusalPath {
-                        Text(verbatim: path).font(.caption2).monospaced().foregroundStyle(.secondary).lineLimit(1)
+                        Text(verbatim: path).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
-                    Text(text(content.sentBytes == 0 ? "transfer.nothing" : "transfer.partial")).font(.caption2).foregroundStyle(.secondary)
+                    Text(text(content.sentBytes == 0 ? "transfer.nothing" : "transfer.partial")).foregroundStyle(Palette.secondaryText.color)
                 }
             }
-            .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(accessibilityText)
+            if !content.rows.isEmpty { Hairline() }
             ForEach(Array(content.rows.prefix(Self.renderedRowLimit)), id: \.path) { row in
                 HStack {
-                    Text(verbatim: row.path).monospaced().lineLimit(1)
+                    Text(verbatim: row.path).lineLimit(1)
                     Spacer()
-                    Text(verbatim: row.digest).monospaced().foregroundStyle(.secondary)
-                }.font(.caption2)
+                    Text(verbatim: row.digest).foregroundStyle(Palette.secondaryText.color)
+                }.typeStyle(.identifier)
             }
             if content.rows.count > Self.renderedRowLimit {
                 Text(format("transfer.more", content.rows.count - Self.renderedRowLimit))
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .foregroundStyle(Palette.secondaryText.color)
             }
-            Text(text("transfer.note")).font(.caption).foregroundStyle(.secondary)
+            Text(text("transfer.note")).foregroundStyle(Palette.secondaryText.color)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("transfer.title"))
+    }
+}
+
+/// A bar of real counts, drawn because `ImageRenderer` cannot render a `ProgressView`: a track in the hairline role and
+/// the counted part in the role it is given. It never stands for elapsed time. The partition rows draw the same bar.
+struct DrawnBar: View {
+    /// The counted part, from 0 to 1; anything beyond is drawn as full or empty.
+    let fraction: Double
+    let fill: Palette
+    let height: CGFloat
+    var body: some View {
+        Capsule().fill(Palette.hairline.color).frame(height: height)
+            .overlay(alignment: .leading) {
+                GeometryReader { proxy in
+                    Capsule().fill(fill.color).frame(width: proxy.size.width * min(1, max(0, fraction)))
+                }
+            }
+            .accessibilityHidden(true)
     }
 }
 extension CardContent {

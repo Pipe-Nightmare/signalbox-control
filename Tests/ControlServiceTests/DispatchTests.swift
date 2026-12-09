@@ -523,7 +523,8 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         #expect(PartitionPanel.accessibilityText(shown, language: "de").hasPrefix("unit-services, Fehlgeschlagen"))
         let refused = try #require(row(try PartitionReplay.run("refused"), "unit-a"))
         #expect(PartitionPanel.accessibilityText(refused) == "unit-a, Refused, nothing assigned, This repository is not enabled for partition dispatch")
-        #expect(PartitionPanel.tint("executed") == .green && PartitionPanel.tint("running") == .blue && PartitionPanel.tint("failed") == .orange)
+        // S-39: the stage colours are palette roles; the green, blue and orange they replace stay three apart.
+        #expect(PartitionPanel.role("executed") == .text && PartitionPanel.role("running") == .secondaryText && PartitionPanel.role("failed") == .attention)
         var many = failed
         many.rows = (0..<9).map { index in
             PartitionRow(partition: "p\(index)", location: "local", host: "", candidate: "c", plan: "p", configuration: "d", manifestDigest: "abc",

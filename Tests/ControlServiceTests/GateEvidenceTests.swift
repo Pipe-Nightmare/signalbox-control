@@ -750,7 +750,8 @@ private func object(_ data: Data?) throws -> [String: Any] {
         #expect(GatePanel.accessibilityText(try #require(failed.notices.first)) == "A test failed, attempt record, unit-journal")
         let changed = try GateReplay.run("changed", evidence: bench.evidence, aggregator: VerifierDouble())
         #expect(changed.notices.map { GatePanel.accessibilityText($0, language: "fr") }.contains("Les preuves concernent un autre candidat ou produit, preuves brutes, unit-residual"))
-        #expect(GatePanel.tint("yes") == .green && GatePanel.tint("complete") == .green && GatePanel.tint("failed") == .red && GatePanel.tint("notEstablished") == .orange)
+        // S-39: the colours are palette roles; the green, red and orange they replace stay three apart.
+        #expect(GatePanel.role("yes") == .text && GatePanel.role("complete") == .text && GatePanel.role("failed") == .attention && GatePanel.role("notEstablished") == .unconfirmed)
         // More partitions and reasons than fit are counted, not dropped silently.
         let rows = (0..<9).map { GatePartitionEvidence(partition: "p\($0)", configuration: "Debug", residual: false, generation: 1, state: "unableToVerify",
                                                       received: 2, read: 1, executed: 3, failed: 1, skipped: 1, rawDigest: "abc") }

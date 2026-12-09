@@ -1,8 +1,12 @@
+import AppKit
 import SwiftUI
 
 // Worker pairing: one native row per Worker with its approval state, then the endpoint's recent
 // outcomes as typed, translated messages. The exported view model (`PairingContent`) is what this
 // renders, so a capture and its JSON cannot disagree. Public values only: never a credential.
+//
+// Drawn like the overview (S-39): on the card's one surface, rows parted by a hairline and not boxed, words in
+// the four type styles and colours from the palette's roles. A state keeps its word; a refusal keeps its symbol.
 struct PairingView: View {
     let content: PairingContent
     var language = "en"
@@ -14,57 +18,76 @@ struct PairingView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(text("pairing.title")).font(.headline)
-            if let identity = content.identity { LinkIdentityRow(identity: identity, language: language) }
+            Text(text("pairing.title")).typeStyle(.title)
+            if let identity = content.identity { Hairline(); LinkIdentityRow(identity: identity, language: language) }
             if let link = content.link {
                 Label(Self.listening(link, language: language),
-                      systemImage: "antenna.radiowaves.left.and.right").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                      systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Palette.secondaryText.color)
             }
             if content.storeUnreadable {
-                Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle")
-                    .font(.callout).foregroundStyle(.orange)
+                Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle").foregroundStyle(Palette.attention.color)
             }
             // What the owner's command just did, in its own words: it names the Worker or the reason.
             if let command = content.command {
                 Label(command.message(language: language), systemImage: command.succeeded ? "checkmark.seal" : "xmark.octagon")
-                    .font(.callout).foregroundStyle(command.succeeded ? .green : .orange).fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(Self.commandRole(command.succeeded).color).fixedSize(horizontal: false, vertical: true)
             }
             if content.workers.isEmpty {
-                Text(text("pairing.empty")).foregroundStyle(.secondary)
+                Text(text("pairing.empty")).foregroundStyle(Palette.secondaryText.color)
             }
             ForEach(Array(content.workers.prefix(Self.renderedRowLimit))) { worker in
+                Hairline()
                 WorkerPairingRow(worker: worker, language: language)
             }
             if !content.events.isEmpty {
-                Text(text("pairing.events")).font(.subheadline.weight(.semibold))
+                Hairline()
+                Text(text("pairing.events")).typeStyle(.title)
                 ForEach(Array(content.events.suffix(Self.renderedRowLimit).enumerated()), id: \.offset) { _, event in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: event.outcome == "accepted" ? "checkmark.circle" : "xmark.octagon")
-                            .foregroundStyle(event.outcome == "accepted" ? .green : .red).accessibilityHidden(true)
+                        Image(systemName: Self.eventSymbol(event.outcome))
+                            .foregroundStyle(Self.eventRole(event.outcome).color).accessibilityHidden(true)
                         // A caller refused before it named a Worker has no name to show.
-                        if !event.host.isEmpty { Text(verbatim: event.host).monospaced() }
+                        if !event.host.isEmpty { Text(verbatim: event.host).typeStyle(.identifier) }
                         Text(text(event.messageKey)).lineLimit(2)
-                        if let operation = event.operation { Text(verbatim: operation).monospaced().foregroundStyle(.secondary) }
-                    }.font(.caption).accessibilityElement(children: .combine)
+                        if let operation = event.operation { Text(verbatim: operation).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color) }
+                    }.accessibilityElement(children: .combine)
                 }
             }
             // Fixture peers are a replay's claim; a panel showing this Mac's real identity, a listener or the records file makes its own.
             Text(text(content.link.map { "link." + $0.source + ".note" }
                       ?? (content.command != nil ? "pairing.command.note" : content.identity == nil ? "pairing.note" : "identity.note")))
-                .font(.caption).foregroundStyle(.secondary)
+                .foregroundStyle(Palette.secondaryText.color)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("pairing.title"))
     }
+    /// An endpoint event's symbol: accepted, or refused with the refusal's own octagon.
+    static func eventSymbol(_ outcome: String) -> String { outcome == "accepted" ? "checkmark.circle" : "xmark.octagon" }
+    /// An accepted caller is plain; a refused one asks for attention.
+    static func eventRole(_ outcome: String) -> Palette { outcome == "accepted" ? .text : .attention }
+    /// What the owner's command did: done is plain, refused asks for attention.
+    static func commandRole(_ succeeded: Bool) -> Palette { succeeded ? .text : .attention }
 }
 
 struct WorkerPairingRow: View {
     let worker: PairingContent.Row
     let language: String
+    @Environment(\.dynamicTypeSize) private var size
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
-    private var tint: Color {
-        switch worker.state { case "approved": .green; case "pending": .blue; default: .orange }
+    /// Approved is plain, a request still open is quiet, and an ended, lapsed or revoked one asks for attention.
+    static func role(_ state: String) -> Palette {
+        switch state { case "approved": .text; case "pending": .secondaryText; default: .attention }
+    }
+    /// The code's size: the system's third title, as it has always been, because a person reads it aloud. It is the
+    /// identifier style's monospace at that size, and it follows the text size as the four styles do.
+    static func codePointSize(_ size: DynamicTypeSize = .large) -> CGFloat {
+        NSFont.preferredFont(forTextStyle: .title3).pointSize * TypeScale.step(size)
+    }
+    static func codeFont(_ size: DynamicTypeSize = .large) -> Font {
+        let font: Font = size == .large ? .system(.title3, design: TypeStyle.identifier.design, weight: .semibold)
+                                        : .system(size: codePointSize(size), weight: .semibold, design: TypeStyle.identifier.design)
+        return font.monospacedDigit()
     }
     private var lapse: String? {
         worker.codeLapsesInSeconds.map { String(format: text("pairing.code.lapses"), locale: Locale(identifier: language), $0) }
@@ -81,35 +104,32 @@ struct WorkerPairingRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(verbatim: worker.host).font(.callout.weight(.semibold)).monospaced()
+                Text(verbatim: worker.host).typeStyle(.identifier)
                 Spacer()
-                Text(text("pairing.state." + worker.state)).font(.caption2.weight(.medium)).foregroundStyle(tint)
+                Text(text("pairing.state." + worker.state)).foregroundStyle(Self.role(worker.state).color)
             }
             HStack(spacing: 10) {
-                Text(text("pairing.fingerprint")).foregroundStyle(.secondary)
-                Text(verbatim: worker.fingerprint).monospaced()
+                Text(text("pairing.fingerprint")).foregroundStyle(Palette.secondaryText.color)
+                Text(verbatim: worker.fingerprint).typeStyle(.identifier)
                 // An approval has no end date: only the request before it was short-lived.
                 if worker.state == "approved" { Text(text("pairing.approved.lasting")) }
                 Text(text(worker.hasCredentialReference ? "pairing.credential.stored" : "pairing.credential.none"))
-            }.font(.caption2).lineLimit(1)
+            }.lineLimit(1)
             // The code the Worker shows for the same request. It is compared, never trusted by itself.
             // A command's panel leaves the code out and still says how long and how many tries remain.
             if !open.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     if let code = worker.code {
-                        Text(text("pairing.code")).font(.caption2).foregroundStyle(.secondary)
-                        Text(verbatim: code).font(.title3.weight(.semibold)).monospaced()
+                        Text(text("pairing.code")).foregroundStyle(Palette.secondaryText.color)
+                        Text(verbatim: code).font(Self.codeFont(size))
                     }
-                    if let lapse { Text(lapse).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
-                    if let attempts { Text(attempts).font(.caption2).monospacedDigit().foregroundStyle(.secondary) }
+                    if let lapse { Text(lapse).foregroundStyle(Palette.secondaryText.color) }
+                    if let attempts { Text(attempts).foregroundStyle(Palette.secondaryText.color) }
                 }
-                if let field { Text(field).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                if let field { Text(field).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true) }
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text("pairing.state." + worker.state) + ", " + worker.host)
         .accessibilityValue(Text(verbatim: open.isEmpty ? (worker.state == "approved" ? text("pairing.approved.lasting") : "")
@@ -124,37 +144,36 @@ struct LinkIdentityRow: View {
     let language: String
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     private var stateKey: String { identity.isReady ? "identity.state.ready" : "identity.state.setup" }
+    /// A usable identity is plain; one still being set up asks for attention.
+    static func role(ready: Bool) -> Palette { ready ? .text : .attention }
     private func line(_ key: String, _ value: String) -> some View {
         HStack(spacing: 10) {
-            Text(text(key)).foregroundStyle(.secondary)
-            Text(verbatim: value).monospaced()
-        }.font(.caption2).lineLimit(1)
+            Text(text(key)).foregroundStyle(Palette.secondaryText.color)
+            Text(verbatim: value).typeStyle(.identifier)
+        }.lineLimit(1)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Text(text("identity.title")).font(.callout.weight(.semibold))
+                Text(text("identity.title")).typeStyle(.title)
                 Spacer()
-                Text(text(stateKey)).font(.caption2.weight(.medium)).foregroundStyle(identity.isReady ? .green : .orange)
+                Text(text(stateKey)).foregroundStyle(Self.role(ready: identity.isReady).color)
             }
             if let fingerprint = identity.fingerprint {
-                Text(text("identity.fingerprint")).font(.caption2).foregroundStyle(.secondary)
-                Text(verbatim: fingerprint).font(.caption2).monospaced().lineLimit(1).minimumScaleFactor(0.6)
+                Text(text("identity.fingerprint")).foregroundStyle(Palette.secondaryText.color)
+                Text(verbatim: fingerprint).typeStyle(.identifier).lineLimit(1).minimumScaleFactor(0.6)
             }
             if let installation = identity.installation { line("identity.installation", installation) }
             if let instance = identity.instance { line("identity.instance", instance) }
             if let key = identity.messageKey {
-                Text(text(key)).font(.caption).fixedSize(horizontal: false, vertical: true)
+                Text(text(key)).fixedSize(horizontal: false, vertical: true)
             }
             if let key = identity.errorKey {
-                Label(text(key), systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange)
+                Label(text(key), systemImage: "exclamationmark.triangle").foregroundStyle(Palette.attention.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text("identity.title") + ", " + text(stateKey))
         .accessibilityValue(Text(verbatim: identity.fingerprint ?? identity.messageKey.map(text) ?? ""))

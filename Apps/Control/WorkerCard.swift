@@ -5,6 +5,9 @@ import SwiftUI
 // this renders, so a capture and its JSON cannot disagree. Public values only. A Worker whose reports
 // came over the link listener (S-22) also says whether its link is up, what machine it reported, and
 // that this Mac has sent it no requirements, which is why it cannot be ready yet.
+//
+// Drawn like the overview (S-39): cards sit on the card's one surface parted by hairlines, words are in the four
+// type styles, and colours are the palette's roles. A state is told apart by its own symbol and word, never by colour alone.
 struct WorkersPanel: View {
     let content: WorkerContent
     var language = "en"
@@ -13,20 +16,22 @@ struct WorkersPanel: View {
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(text("worker.title")).font(.headline)
+            Text(text("worker.title")).typeStyle(.title)
             if let link = content.link {
                 Label(PairingView.listening(link, language: language),
-                      systemImage: "antenna.radiowaves.left.and.right").font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                      systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Palette.secondaryText.color)
             }
-            if content.workers.isEmpty { Text(text("worker.empty")).foregroundStyle(.secondary) }
+            if content.workers.isEmpty { Text(text("worker.empty")).foregroundStyle(Palette.secondaryText.color) }
             ForEach(Array(content.workers.prefix(Self.renderedRowLimit))) { row in
+                Hairline()
                 WorkerCard(row: row, language: language)
             }
+            Hairline()
             Text(String(format: PreviewStrings.text("worker.places", language: language),
                         locale: Locale(identifier: language), content.capacity.workerPlaces))
-                .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                .foregroundStyle(Palette.secondaryText.color)
             // Fixture Workers are a replay's claim; cards that came through a listener say which one.
-            Text(text(WorkersPanel.noteKey(content))).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Text(text(WorkersPanel.noteKey(content))).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
@@ -38,14 +43,33 @@ struct WorkerCard: View {
     let row: WorkerCardRow
     let language: String
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
-    private var tint: Color {
-        switch row.state {
-        case "ready": .green
-        case "busy": .blue
-        case "paused", "draining": .yellow
-        default: .orange
+    /// The role a state's word is drawn in. Ready and busy are plain, paused and draining quiet, stale the stale role, an
+    /// unread report unconfirmed, and a Worker in the way of work asks for attention. Two states may share a role; no two
+    /// share a symbol or a word.
+    static func role(_ state: String) -> Palette {
+        switch state {
+        case "ready", "busy": .text
+        case "paused", "draining": .secondaryText
+        case "stale": .stale
+        case "unknown": .unconfirmed
+        default: .attention
         }
     }
+    /// Each state's own symbol, beside its word. A state this app has no word for is shown as unknown.
+    static func symbol(_ state: String) -> String {
+        switch state {
+        case "ready": "checkmark.circle"
+        case "busy": "gearshape.2"
+        case "paused": "pause.circle"
+        case "draining": "hourglass"
+        case "stale": "clock.badge.exclamationmark"
+        case "unavailable": "exclamationmark.triangle"
+        case "setupBlocked": "wrench.and.screwdriver"
+        default: "questionmark.circle"
+        }
+    }
+    /// A link that answers is plain; one lost, stale or not connected asks for attention.
+    static func linkRole(_ link: String) -> Palette { link == "linked" ? .text : .attention }
     /// Concrete reasons, in the order the Worker reported them; never a generic "not ready".
     var reasons: [String] {
         var keys = row.blockers.map { "readiness.blocker." + $0 }
@@ -72,37 +96,34 @@ struct WorkerCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Label { Text(verbatim: row.host).font(.callout.weight(.semibold)).monospaced() } icon: {
+                Label { Text(verbatim: row.host).typeStyle(.identifier) } icon: {
                     Image(systemName: "laptopcomputer").accessibilityHidden(true)
                 }
                 Spacer()
-                Text(text("worker.state." + row.state)).font(.caption2.weight(.medium)).foregroundStyle(tint)
+                Label(text("worker.state." + row.state), systemImage: Self.symbol(row.state)).foregroundStyle(Self.role(row.state).color)
             }
             HStack(spacing: 10) {
-                if let linkKey { Text(text(linkKey)).foregroundStyle(row.link == "linked" ? .green : .orange) }
+                if let linkKey, let link = row.link { Text(text(linkKey)).foregroundStyle(Self.linkRole(link).color) }
                 Text(text(row.acceptsNewWork ? "worker.accepts" : "worker.refuses"))
                 Text(text("worker.power." + row.power))
-                if let age = row.ageSeconds { Text(PreviewStrings.age(age, language: language)).monospacedDigit() }
+                if let age = row.ageSeconds { Text(PreviewStrings.age(age, language: language)) }
                 ForEach(row.places, id: \.pool) { place in
-                    Text(verbatim: place.pool + " ×\(place.count)").monospaced()
+                    Text(verbatim: place.pool + " ×\(place.count)").typeStyle(.identifier)
                 }
-            }.font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            if let machine { Text(verbatim: machine).font(.caption2).monospaced().foregroundStyle(.secondary).lineLimit(1) }
+            }.foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+            if let machine { Text(verbatim: machine).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
             if row.state == "stale" || row.state == "unavailable", let last = row.lastKnownState {
-                Text(String(format: text("worker.lastKnown"), text("worker.state." + last))).font(.caption2).foregroundStyle(.secondary)
+                Text(String(format: text("worker.lastKnown"), text("worker.state." + last))).foregroundStyle(Palette.secondaryText.color)
             }
             ForEach(reasons, id: \.self) { key in
-                Label(text(key), systemImage: "exclamationmark.circle").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                Label(text(key), systemImage: "exclamationmark.circle").foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             }
             if let requirementsKey {
-                Label(text(requirementsKey), systemImage: "info.circle").font(.caption2).foregroundStyle(.secondary)
+                Label(text(requirementsKey), systemImage: "info.circle").foregroundStyle(Palette.secondaryText.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
     }

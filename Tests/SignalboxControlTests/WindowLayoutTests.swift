@@ -253,7 +253,8 @@ private struct Drawn {
         let pairing = CardContent.pairing(try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json"))))
         let panel = try Drawn(NativeCapture.png(pairing, appearance: .dark, size: narrow))
         let pairingGap = try Drawn(NativeCapture.png(pairing, appearance: .dark)).gap(around: 475)
-        #expect(pairingGap?.contains(475) == true && pairingGap?.upperBound == 486, Comment(rawValue: "\(String(describing: pairingGap))"))
+        // S-39: the pairing rows have no box, so nothing is drawn at 487 where its border stood; the gap is the columns' own, as the overview's.
+        #expect(pairingGap == 464...487, Comment(rawValue: "\(String(describing: pairingGap))"))
         #expect(panel.gap(around: 24 + Int(CardLayout(size: narrow.size).hostColumn) + 12) == nil)
         #expect((119..<160).contains { panel.ink(700, $0) })
     }

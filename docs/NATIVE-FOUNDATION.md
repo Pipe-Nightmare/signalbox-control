@@ -997,3 +997,21 @@ in and a new life begins from what the store kept.
   `history-day.jsonl` ends, after a reboot: its monotonic clock starts at zero and its wall clock at that day's end plus an
   hour. No user-facing string was added.
 Not done here: the strip (S-52) and the figures (S-53). Nothing older than 24 hours is kept.
+
+# The link and replay panels match the overview — S-39
+The pairing, Worker readiness, transfer, partition (and recovery) and gate panels, and `LinkPanel` in `StudioCard.swift`,
+are drawn the way S-26, S-36 and S-37 draw the overview. No wording, order or export changed, and no string was added.
+- One surface. No row, card or summary is boxed or filled any more. A section and each row in it are parted by a
+  `Hairline`; the card's surface shows through.
+- Four type styles. Titles are panel, section, partition and verdict names. Body is everything said in words. Identifiers
+  are short machine ids, fingerprints, digests, paths, ports and the product lines made of them. Lesser facts take the
+  secondary text role, not smaller type. The pairing code is the one exception to size: the identifier style's monospace
+  at the third title's size it always had (`WorkerPairingRow.codePointSize`), scaled with the text size like the styles.
+- Colour roles, one function a vocabulary (`role(_:)`, with `tint(_:)` kept as its colour where tests or views call it).
+  What was green is `text`, blue `secondaryText`, red `attention`. What was orange is `attention` for a refusal or a
+  thing in the way, `unconfirmed` where it meant not established or not yet known (gate claims, recovery), and `stale`
+  for a stale Worker. The drawn bars (`DrawnBar`) have a `hairline` track and a fill in the stage's role, and count bytes.
+- Symbols. Each Worker state has its own symbol beside its word (`WorkerCard.symbol`), and each of the gate's four claims
+  its own (`GatePanel.symbol`): Tests passed, Gate passed, Landed and Accepted differ by word and symbol, so a shared
+  state role never makes two claims look alike. Refusals keep their octagon.
+Not done here: Worker tracks (S-50), the antenna's motion (S-62), the dark default (S-40).

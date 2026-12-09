@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SignalboxCore
+import SwiftUI
 import Testing
 @testable import SignalboxControl
 
@@ -54,6 +55,87 @@ private func temp(_ name: String) -> URL {
 }
 private let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
     .appendingPathComponent("Fixtures/readiness-replay.json")
+
+// MARK: - The link and replay panels as the overview draws (S-39)
+private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+/// The five panels and the link panel, each as its capture draws it: every scenario its launcher option offers.
+@MainActor private func panelCards() throws -> [(name: String, card: CardContent)] {
+    let fixtures = fixtureURL.deletingLastPathComponent()
+    let pairing = try PairingReplay.run(PairingReplay.load(fixtures.appendingPathComponent("pairing-replay.json")))
+    let workers = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+    let scratch = temp("transfer").resolvingSymlinksInPath()
+    defer { try? FileManager.default.removeItem(at: scratch) }
+    var cards: [(String, CardContent)] = [("pairing", .pairing(pairing)), ("readiness", .workers(workers))]
+    for name in TransferReplay.scenarios {
+        let root = scratch.appendingPathComponent(name)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        cards.append(("transfer-" + name, .transfer(try TransferReplay.run(name, scratch: root))))
+    }
+    cards += try PartitionReplay.scenarios.map { ("partition-" + $0, CardContent.partition(try PartitionReplay.run($0))) }
+    cards += try RecoveryReplay.scenarios.map { ("recovery-" + $0, CardContent.partition(try RecoveryReplay.run($0))) }
+    cards += try gateContents().map { ("gate-" + $0.verdict, CardContent.gate($0)) }
+    cards.append(("link", CardContent.linkState(try linkPanel(pairing: pairing, workers: workers), studio: .connecting)))
+    return cards
+}
+/// Gate details as the gate replay exports them, one a verdict: a failure, a complete set, and one that cannot be verified.
+private func gateContents() throws -> [GateContent] {
+    func gate(_ verdict: String, code: Int, tests: String, state: String, notices: String, receipt: String = "") throws -> GateContent {
+        let json = """
+        {"label": "replay fixture", "candidate": "0123456789ab", "plan": "Unit", "run": "44444444", "verdict": "\(verdict)",
+         "verdictCode": \(code), "testsPassed": "\(tests)", "gatePassed": "notEstablished", "landed": "notEstablished",
+         "accepted": "notEstablished", "handoff": "notOffered", "fullGateProof": false, "passStampWritten": false, \(receipt)
+         "partitions": [{"partition": "unit-a", "configuration": "Debug", "residual": false, "generation": 1, "state": "\(state)",
+                         "received": 1, "read": 1, "executed": 21, "failed": \(state == "failed" ? 1 : 0), "skipped": 0, "rawDigest": "7628e2f32c47"},
+                        {"partition": "unit-residual", "configuration": "Debug", "residual": true, "generation": 2, "state": "\(state)",
+                         "received": 1, "read": 1, "executed": 9, "failed": 0, "skipped": 1, "rawDigest": null}],
+         "notices": [\(notices)]}
+        """
+        return try JSONDecoder().decode(GateContent.self, from: Data(json.utf8))
+    }
+    return [try gate("failed", code: 1, tests: "failed", state: "failed",
+                     notices: #"{"family": "failure", "source": "authority", "code": "testFailure", "partition": "unit-a"}"#),
+            try gate("complete", code: 0, tests: "yes", state: "complete", notices: "",
+                     receipt: #""receipt": {"api": "v1", "requestDigest": "aa11", "reportDigest": "bb22", "partitions": 2, "executed": 30, "skipped": 1},"#),
+            try gate("unableToVerify", code: 2, tests: "unknown", state: "unableToVerify",
+                     notices: #"{"family": "missing", "source": "control", "code": "missing", "partition": "unit-residual"}"#)]
+}
+/// A link that is listening, with this Mac's identity, the readiness replay's cards and the pairing replay's requests and events.
+private func linkPanel(pairing: PairingContent, workers: WorkerContent) throws -> LinkPanelContent {
+    let identity = LinkIdentityContent(.ready(LinkIdentity(fingerprint: try PublicKeyFingerprint(sha256: hexA), machine: peer(9).machine,
+                                                           instanceID: peer(9).instanceID, startCounter: 1, certificate: Data())))
+    return LinkPanelContent(link: LinkSnapshot(state: "listening", port: 52002, startCounter: 1, error: nil, identity: identity,
+                                               pairing: pairing, workers: workers))
+}
+/// The column a panel is drawn in, beside the host, in a wide capture of this size.
+private func panelColumn(_ size: CaptureSize) -> Range<Int> {
+    let layout = CardLayout(size: size.size), margin = Int(CardLayout.margin)
+    return margin + Int(layout.hostColumn + CardLayout.gap)..<size.width - margin
+}
+/// A colour AppKit gives for an appearance, as a capture in that appearance draws it.
+private func system(_ colour: NSColor, _ appearance: CaptureAppearance) throws -> Palette.Value {
+    var found: NSColor?
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        found = colour.usingColorSpace(.sRGB)
+    }
+    let value = try #require(found)
+    return Palette.Value(red: Double(value.redComponent), green: Double(value.greenComponent), blue: Double(value.blueComponent))
+}
+/// The source a scan reads: a view file whole, or the link panel alone out of the card's file.
+private func viewSource(_ name: String) throws -> String {
+    let file = try String(contentsOf: repository.appendingPathComponent("Apps/Control/" + name), encoding: .utf8)
+    guard name == "StudioCard.swift" else { return file }
+    let start = try #require(file.range(of: "struct LinkPanel: View {")), end = try #require(file.range(of: "private extension CaptureAppearance {"))
+    return String(file[start.lowerBound..<end.lowerBound])
+}
+/// One view drawn alone, dark, as a capture draws.
+@MainActor private func rendered<Content: View>(_ view: Content) throws -> Capture {
+    let renderer = ImageRenderer(content: view.fixedSize().environment(\.colorScheme, .dark))
+    renderer.scale = 1
+    var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+    try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+    return try Capture(encoded.get())
+}
+@MainActor private func width<Content: View>(_ view: Content) throws -> Int { try rendered(view).width }
 
 @Suite(.serialized) @MainActor struct WorkerReadinessTests {
     // MARK: Setup blockers
@@ -439,5 +521,139 @@ private let fixtureURL = URL(fileURLWithPath: #filePath).deletingLastPathCompone
         #expect(WorkerCard(row: stale, language: "es").accessibilityText.hasPrefix("Desactualizado, 10000015"))
         let wrapped = CardContent.workers(WorkerContent(workers: [stale], capacity: CapacityGrouping(studioPlaces: nil, rows: [stale])))
         #expect(wrapped.workers?.workers == [stale] && wrapped.jobCount == nil && wrapped.statusKey == "Unknown")
+    }
+
+    // MARK: The link and replay panels match the overview (S-39)
+    @Test func eachLinkAndReplayPanelIsOnTheOverviewsSurfaceWithNoBoxAndNoSystemColour() throws {
+        let surface = try #require(Palette.surface.value(in: .dark))
+        let box = try system(.controlBackgroundColor, .dark)
+        let systems = try [("orange", NSColor.systemOrange), ("green", .systemGreen), ("blue", .systemBlue), ("red", .systemRed), ("yellow", .systemYellow)]
+            .map { ($0.0, try system($0.1, .dark)) }
+        #expect(Capture.steps(box, surface) > 1)
+        let cards = try panelCards()
+        #expect(cards.count == 2 + TransferReplay.scenarios.count + PartitionReplay.scenarios.count + RecoveryReplay.scenarios.count + 3 + 1)
+        let column = panelColumn(.standard)
+        for (name, card) in cards {
+            let png = try NativeCapture.png(card, appearance: .dark)
+            if ["pairing", "readiness", "transfer-progress", "partition-plan", "recovery-restarted", "gate-failed", "link"].contains(name) {
+                Attachment.record(Attachment(png, named: "panel-\(name)-dark.png"))
+            }
+            let capture = try Capture(png), note = Comment(rawValue: name)
+            // The card's corners are the near-black surface.
+            #expect(try capture.corners().allSatisfy { Capture.steps($0, surface) <= 1 }, note)
+            // No row or summary is boxed in the colour the panels' rows used to be filled with.
+            #expect(try capture.tiles(box).isEmpty, note)
+            // Nothing in the panel's column is drawn in a system colour: every colour there is a role.
+            for (colour, value) in systems {
+                let matches = try capture.matcher(value)
+                let found = (100..<capture.height).reduce(0) { count, y in count + column.filter { matches($0, y) }.count }
+                #expect(found == 0, Comment(rawValue: "\(name) \(colour) \(found)"))
+            }
+        }
+        // The tests see what they are for: a box in the old fill, and a system orange, are each found where drawn.
+        let boxed = try rendered(Rectangle().fill(Color(nsColor: .controlBackgroundColor)).frame(width: 60, height: 30))
+        #expect(try boxed.tiles(box).count == 1)
+        let orange = try rendered(Rectangle().fill(Color(nsColor: .systemOrange)).frame(width: 60, height: 30))
+        let isOrange = try orange.matcher(try system(.systemOrange, .dark))
+        #expect(isOrange(30, 15))
+    }
+    @Test func rowsArePartedByAHairlineAcrossThePanelColumn() throws {
+        let tall = CaptureSize(width: 1100, height: 2400)
+        let hairline = try #require(Palette.hairline.value(in: .dark))
+        let workers = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let shown = min(workers.workers.count, WorkersPanel.renderedRowLimit)
+        let readiness = try Capture(NativeCapture.png(CardContent.workers(workers), appearance: .dark, size: tall))
+        Attachment.record(Attachment(try NativeCapture.png(CardContent.workers(workers), appearance: .dark, size: tall), named: "panel-readiness-tall-dark.png"))
+        // One above each card and one under the last, before the places line.
+        let lines = try readiness.lines(hairline, across: panelColumn(tall))
+        #expect(shown >= 2 && lines.count == shown + 1, Comment(rawValue: "\(lines)"))
+        #expect(zip(lines, lines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(lines)"))
+        // Every other panel parts its rows the same way.
+        for (name, card) in try panelCards() where name != "readiness" {
+            let found = try Capture(NativeCapture.png(card, appearance: .dark, size: tall)).lines(hairline, across: panelColumn(tall))
+            #expect(!found.isEmpty, Comment(rawValue: "\(name) \(found)"))
+        }
+    }
+    @Test func eachWorkerStateKeepsADistinctSymbolAndWord() {
+        let named = ["ready", "busy", "paused", "draining", "stale", "setupBlocked"]
+        let states = WorkerEligibility.allCases.map(\.rawValue)
+        #expect(Set(named).isSubset(of: Set(states)))
+        #expect(Set(states.map(WorkerCard.symbol)).count == states.count)
+        for language in ["en", "es", "de", "fr", "ja"] {
+            let words = states.map { PreviewStrings.text("worker.state." + $0, language: language) }
+            #expect(Set(words).count == states.count && !words.contains { $0.hasPrefix("worker.state.") }, Comment(rawValue: language))
+        }
+        // A state with no word of ours is shown as unknown is, and each state's colour is a role: stale its own, the rest by kind.
+        #expect(WorkerCard.symbol("a new state") == WorkerCard.symbol("unknown"))
+        #expect(WorkerCard.role("ready") == .text && WorkerCard.role("stale") == .stale && WorkerCard.role("setupBlocked") == .attention)
+        #expect(WorkerCard.role("paused") == .secondaryText && WorkerCard.role("unknown") == .unconfirmed && WorkerCard.role("unavailable") == .attention)
+        #expect(WorkerCard.linkRole("linked") == .text && WorkerCard.linkRole("lost") == .attention)
+    }
+    @Test func theFourProofStatesInTheGateDetailDifferPairwiseByWordAndSymbol() throws {
+        let gate = try #require(gateContents().first)
+        let claims = GatePanel.claims(gate).map(\.key)
+        #expect(claims == ["gate.claim.tests", "gate.claim.gate", "gate.claim.landed", "gate.claim.accepted"])
+        #expect(Set(claims.map(GatePanel.symbol)).count == 4)
+        for language in ["en", "es", "de", "fr", "ja"] {
+            let words = claims.map { PreviewStrings.text($0, language: language) }
+            #expect(Set(words).count == 4 && !words.contains { $0.hasPrefix("gate.claim.") }, Comment(rawValue: language))
+        }
+        // A state's role says what the state is, and the three kinds of state stay apart.
+        #expect(Set(["yes", "failed", "notEstablished"].map(GatePanel.role)).count == 3)
+        #expect(GatePanel.role("complete") == GatePanel.role("yes") && GatePanel.role("unknown") == GatePanel.role("notEstablished"))
+    }
+    @Test func eachStateTakesARoleAndEveryRefusalAsksForAttention() {
+        #expect(TransferPanel.role("sent") == .text && TransferPanel.role("refused") == .attention && TransferPanel.role("sending") == .secondaryText)
+        #expect(Set(["approved", "pending", "revoked"].map(WorkerPairingRow.role)).count == 3 && WorkerPairingRow.role("lapsed") == .attention)
+        #expect(PairingView.eventRole("accepted") == .text && PairingView.eventRole("refused") == .attention)
+        #expect(PairingView.eventSymbol("accepted") != PairingView.eventSymbol("refused") && PairingView.commandRole(false) == .attention)
+        #expect(LinkIdentityRow.role(ready: true) == .text && LinkIdentityRow.role(ready: false) == .attention)
+        for stage in PartitionStage.allCases {
+            let expected: Palette = stage == .executed ? .text
+                : [.running, .admitted, .transferring, .waitingAdmission, .assigned].contains(stage) ? .secondaryText : .attention
+            #expect(PartitionPanel.role(stage.rawValue) == expected, Comment(rawValue: stage.rawValue))
+        }
+        #expect(Set(["reconciled", "refused", "waiting"].map(PartitionPanel.recoveryRole)).count == 3)
+    }
+    @Test func thePairingCodeKeepsTheIdentifierStyleAndItsPresentSize() throws {
+        // The third title's size, as before, and larger than any other identifier, because a person reads it aloud.
+        #expect(WorkerPairingRow.codePointSize() == NSFont.preferredFont(forTextStyle: .title3).pointSize)
+        #expect(WorkerPairingRow.codePointSize() > TypeScale.pointSize(.identifier))
+        #expect(WorkerPairingRow.codePointSize(.accessibility5) > WorkerPairingRow.codePointSize())
+        // Monospace, digits and letters alike.
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            let font = WorkerPairingRow.codeFont(size)
+            #expect(try width(Text(verbatim: "111111").font(font)) == width(Text(verbatim: "888888").font(font)))
+            #expect(try width(Text(verbatim: "IIIIII").font(font)) == width(Text(verbatim: "WWWWWW").font(font)))
+        }
+        #expect(try width(Text(verbatim: "IIIIII").font(.title3)) != width(Text(verbatim: "WWWWWW").font(.title3)))
+    }
+    @Test func theFiveViewFilesAndTheLinkPanelNameNoInlineColourAndNoFontSize() throws {
+        // A word boundary is not used: by Unicode's rules "secondary.opacity" is one word, so `\b` would let it through.
+        let inline = try Regex(#"\.(orange|green|blue|accentColor|red|yellow|purple|pink|separator)(?![A-Za-z0-9_])|Color\.(primary|secondary)(?![A-Za-z0-9_])|\.foregroundStyle\(\.(primary|secondary)\)|windowBackgroundColor|controlBackgroundColor|RoundedRectangle\("#)
+        let size = try Regex(#"size:\s*[0-9]"#)
+        let files = ["PairingView.swift", "WorkerCard.swift", "TransferDetail.swift", "PartitionRows.swift", "GateDetail.swift", "StudioCard.swift"]
+        for name in files {
+            let source = try viewSource(name), note = Comment(rawValue: name)
+            let found = source.matches(of: inline).map { String(source[$0.range]) }
+            #expect(found.isEmpty, Comment(rawValue: "\(name) \(found)"))
+            #expect(source.firstMatch(of: size) == nil && !source.contains(".caption2") && !source.contains(".font(."), note)
+            #expect(source.contains(".typeStyle(") && source.contains("Palette."), note)
+        }
+        #expect(try viewSource("StudioCard.swift").hasPrefix("struct LinkPanel: View {"))
+        // The scan sees what it is for.
+        #expect("x.foregroundStyle(.orange)".contains(inline) && "Color.secondary.opacity(0.2)".contains(inline) && !"parts.joined(separator: x)".contains(inline)
+                && "Color.red.opacity(0.5)".contains(inline) && !"Palette.secondaryText.color".contains(inline) && !"x.redacted".contains(inline))
+        #expect("x.font(.system(size: 14))".firstMatch(of: size) != nil && "minimumScaleFactor(0.6)".firstMatch(of: size) == nil)
+    }
+    @Test func theConversionAddsNoString() {
+        // The symbols and roles are the code's: no language's catalog holds one, and every word the panels say still resolves.
+        let symbols = WorkerEligibility.allCases.map { WorkerCard.symbol($0.rawValue) }
+            + ["gate.claim.tests", "gate.claim.gate", "gate.claim.landed", "gate.claim.accepted"].map(GatePanel.symbol)
+        for language in ["en", "es", "de", "fr", "ja"] {
+            for key in symbols {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
+            }
+        }
     }
 }

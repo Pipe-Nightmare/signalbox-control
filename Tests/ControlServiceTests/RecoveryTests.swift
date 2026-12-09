@@ -859,8 +859,9 @@ private final class ProbeEndpoint: PartitionEndpoint {
                 == "Not reconciled yet: nothing is assigned, The run's candidate is not confirmed yet, Claims kept unavailable: unit-residual#1")
         let refused = try #require(try RecoveryReplay.run("damaged").recovery)
         #expect(PartitionPanel.accessibilityText(refused) == "Recovery refused: nothing is assigned, The attempt journal is damaged and is not trusted")
-        #expect(PartitionPanel.recoveryTint("reconciled") == .green && PartitionPanel.recoveryTint("keptFailure") == .red && PartitionPanel.recoveryTint("refused") == .red)
-        #expect(PartitionPanel.recoveryTint("unavailable") == .orange && PartitionPanel.recoveryTint("waiting") == .orange)
+        // S-39: the colours are palette roles; the green, red and orange they replace stay three apart.
+        #expect(PartitionPanel.recoveryRole("reconciled") == .text && PartitionPanel.recoveryRole("keptFailure") == .attention && PartitionPanel.recoveryRole("refused") == .attention)
+        #expect(PartitionPanel.recoveryRole("unavailable") == .unconfirmed && PartitionPanel.recoveryRole("waiting") == .unconfirmed)
         // More attempts and machines than a render has room for, a torn journal, a pause and a changed candidate.
         var content = try RecoveryReplay.run("recovered")
         let many = (1...9).map { index in

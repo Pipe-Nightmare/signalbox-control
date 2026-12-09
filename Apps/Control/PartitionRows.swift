@@ -3,6 +3,9 @@ import SwiftUI
 // holds (or does not hold) a Studio simulator place, and the identities its collected result is bound to.
 // It renders `PartitionContent`, the same value the JSON export carries, so a capture and its export cannot
 // disagree. A stage never claims more than the attempt reported; none of it is a gate or a landing.
+//
+// Drawn like the overview (S-39): rows on the card's one surface parted by hairlines, words in the four type styles,
+// colours from the palette's roles. A refusal keeps its octagon and its words.
 struct PartitionPanel: View {
     let content: PartitionContent
     var language = "en"
@@ -23,13 +26,15 @@ struct PartitionPanel: View {
     private func format(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: text(key), locale: Locale(identifier: language), arguments: arguments)
     }
-    static func tint(_ stage: String) -> Color {
+    /// Executed is plain, a stage still under way is quiet, and every other end asks for attention.
+    static func role(_ stage: String) -> Palette {
         switch PartitionStage(rawValue: stage) {
-        case .executed?: .green
-        case .running?, .admitted?, .transferring?, .waitingAdmission?, .assigned?: .blue
-        default: .orange
+        case .executed?: .text
+        case .running?, .admitted?, .transferring?, .waitingAdmission?, .assigned?: .secondaryText
+        default: .attention
         }
     }
+    static func tint(_ stage: String) -> Color { role(stage).color }
     static func accessibilityText(_ row: PartitionRow, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
         var parts = [row.partition, text("partition.stage." + row.stage)]
@@ -40,32 +45,37 @@ struct PartitionPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: content.recovery == nil ? 10 : 6) {
             if let recovery = content.recovery {
-                Text(text("recovery.title")).font(.headline)
+                Text(text("recovery.title")).typeStyle(.title)
+                Hairline()
                 account(recovery)
             } else {
-                Text(text("partition.title")).font(.headline)
+                Text(text("partition.title")).typeStyle(.title)
             }
-            Text(format("partition.held", content.studioSimulatorsHeld)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+            Text(format("partition.held", content.studioSimulatorsHeld)).foregroundStyle(Palette.secondaryText.color)
             ForEach(Self.shownRows(content)) { row in
+                Hairline()
                 card(row)
             }
             if content.rows.count > rowLimit {
-                Text(format("partition.more", content.rows.count - rowLimit)).font(.caption2).foregroundStyle(.secondary)
+                Text(format("partition.more", content.rows.count - rowLimit)).foregroundStyle(Palette.secondaryText.color)
             }
-            Text(text(content.recovery == nil ? "partition.note" : "recovery.note")).font(.caption).foregroundStyle(.secondary)
+            Text(text(content.recovery == nil ? "partition.note" : "recovery.note")).foregroundStyle(Palette.secondaryText.color)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text(content.recovery == nil ? "partition.title" : "recovery.title"))
     }
     // MARK: Recovery after a restart
-    static func recoveryTint(_ state: String) -> Color {
+    /// Settled is plain, a refusal or a kept failure asks for attention, and anything still uncertain is unconfirmed:
+    /// the three stay apart as the green, red and orange they replace did.
+    static func recoveryRole(_ state: String) -> Palette {
         switch state {
-        case "reconciled", "kept", "released", "current": .green
-        case "refused", "keptFailure": .red
-        default: .orange
+        case "reconciled", "kept", "released", "current": .text
+        case "refused", "keptFailure": .attention
+        default: .unconfirmed
         }
     }
+    static func recoveryTint(_ state: String) -> Color { recoveryRole(state).color }
     /// The whole account in one sentence: its state, what still blocks new work and every uncertain claim.
     static func accessibilityText(_ recovery: RecoveryContent, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
@@ -88,24 +98,24 @@ struct PartitionPanel: View {
     private func account(_ recovery: RecoveryContent) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(text("recovery.state." + recovery.state)).font(.callout.weight(.semibold)).foregroundStyle(Self.recoveryTint(recovery.state))
+                Text(text("recovery.state." + recovery.state)).typeStyle(.title).foregroundStyle(Self.recoveryTint(recovery.state))
                 if let refusal = recovery.refusal {
-                    Label(text("recovery.refusal." + refusal), systemImage: "exclamationmark.octagon").font(.caption).foregroundStyle(.red)
+                    Label(text("recovery.refusal." + refusal), systemImage: "exclamationmark.octagon").foregroundStyle(Palette.attention.color)
                     if let detail = recovery.refusalDetail {
-                        Text(verbatim: detail).font(.caption2).monospaced().foregroundStyle(.secondary)
+                        Text(verbatim: detail).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color)
                     }
-                    Text(format("recovery.epoch.refused", Int(recovery.epoch))).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                    Text(format("recovery.epoch.refused", Int(recovery.epoch))).foregroundStyle(Palette.secondaryText.color)
                 } else {
                     Text(format("recovery.epoch", Int(recovery.epoch), Int(recovery.previousEpoch ?? 0), recovery.records))
-                        .font(.caption2).monospacedDigit().foregroundStyle(.secondary)
-                    if recovery.tornTail { Text(text("recovery.torn")).font(.caption2).foregroundStyle(.secondary) }
+                        .foregroundStyle(Palette.secondaryText.color)
+                    if recovery.tornTail { Text(text("recovery.torn")).foregroundStyle(Palette.secondaryText.color) }
                     if recovery.candidate == "confirmed", let tree = recovery.candidateTree {
-                        Text(format("recovery.candidate.confirmed", tree)).font(.caption2).foregroundStyle(.secondary)
+                        Text(format("recovery.candidate.confirmed", tree)).foregroundStyle(Palette.secondaryText.color)
                     } else {
-                        Text(text("recovery.candidate." + recovery.candidate)).font(.caption2).foregroundStyle(.orange)
+                        Text(text("recovery.candidate." + recovery.candidate)).foregroundStyle(Palette.unconfirmed.color)
                     }
                     if recovery.admission != "accepting" {
-                        Text(text("recovery.admission." + recovery.admission)).font(.caption2).foregroundStyle(.orange)
+                        Text(text("recovery.admission." + recovery.admission)).foregroundStyle(Palette.unconfirmed.color)
                     }
                 }
             }
@@ -114,109 +124,96 @@ struct PartitionPanel: View {
             ForEach(Array(recovery.attempts.prefix(Self.renderedAttemptLimit))) { attempt in
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
-                        Text(format("recovery.attempt", attempt.reference, Int(attempt.epoch), attempt.host)).font(.caption2.weight(.semibold)).monospaced()
+                        Text(format("recovery.attempt", attempt.reference, Int(attempt.epoch), attempt.host)).typeStyle(.identifier)
                         Spacer()
-                        Text(text("partition.stage." + attempt.stage)).font(.caption2).foregroundStyle(Self.tint(attempt.stage))
+                        Text(text("partition.stage." + attempt.stage)).foregroundStyle(Self.tint(attempt.stage))
                     }
                     HStack(spacing: 6) {
                         Text(text("recovery.disposition." + attempt.disposition)).foregroundStyle(Self.recoveryTint(attempt.disposition))
                         Text(text("recovery.claim." + attempt.claim)).foregroundStyle(Self.recoveryTint(attempt.claim))
                         if let passed = attempt.passed, let failed = attempt.failed, let skipped = attempt.skipped {
-                            Text(format("partition.counts", passed, failed, skipped)).monospacedDigit().foregroundStyle(.secondary)
+                            Text(format("partition.counts", passed, failed, skipped)).foregroundStyle(Palette.secondaryText.color)
                         }
-                    }.font(.caption2).lineLimit(1)
+                    }.lineLimit(1)
                     if let evidence = attempt.evidence {
-                        Label { Text(verbatim: evidence).monospaced() } icon: { Image(systemName: "link").accessibilityHidden(true) }
-                            .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        Label { Text(verbatim: evidence).typeStyle(.identifier) } icon: { Image(systemName: "link").accessibilityHidden(true) }
+                            .foregroundStyle(Palette.secondaryText.color).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.accessibilityText(attempt, language: language))
             }
             if recovery.attempts.count > Self.renderedAttemptLimit {
-                Text(format("recovery.more", recovery.attempts.count - Self.renderedAttemptLimit)).font(.caption2).foregroundStyle(.secondary)
+                Text(format("recovery.more", recovery.attempts.count - Self.renderedAttemptLimit)).foregroundStyle(Palette.secondaryText.color)
             }
             ForEach(Array(recovery.workers.prefix(Self.renderedWorkerLimit))) { worker in
                 VStack(alignment: .leading, spacing: 1) {
                     HStack {
-                        Label { Text(format("recovery.worker", worker.host)).monospaced() } icon: { Image(systemName: "desktopcomputer").accessibilityHidden(true) }
+                        Label { Text(format("recovery.worker", worker.host)).typeStyle(.identifier) } icon: { Image(systemName: "desktopcomputer").accessibilityHidden(true) }
                         Spacer()
                         Text(text("recovery.worker." + worker.state)).foregroundStyle(Self.recoveryTint(worker.state))
-                    }.font(.caption2)
+                    }
                     if !worker.retainedClaims.isEmpty {
-                        Text(format("recovery.claims", worker.retainedClaims.joined(separator: ", "))).font(.caption2).foregroundStyle(.orange).lineLimit(1)
+                        Text(format("recovery.claims", worker.retainedClaims.joined(separator: ", "))).foregroundStyle(Palette.unconfirmed.color).lineLimit(1)
                     }
                 }
                 .accessibilityElement(children: .combine)
             }
             if recovery.workers.count > Self.renderedWorkerLimit {
-                Text(format("recovery.more", recovery.workers.count - Self.renderedWorkerLimit)).font(.caption2).foregroundStyle(.secondary)
+                Text(format("recovery.more", recovery.workers.count - Self.renderedWorkerLimit)).foregroundStyle(Palette.secondaryText.color)
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
     }
     private func card(_ row: PartitionRow) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
-                Label { Text(verbatim: row.partition).font(.callout.weight(.semibold)).monospaced() } icon: {
+                Label { Text(verbatim: row.partition).typeStyle(.title) } icon: {
                     Image(systemName: row.location == "remote" ? "network" : "desktopcomputer").accessibilityHidden(true)
                 }
-                Text(text("partition.location." + row.location)).font(.caption2).foregroundStyle(.secondary)
+                Text(text("partition.location." + row.location)).foregroundStyle(Palette.secondaryText.color)
                 Spacer()
-                Text(text("partition.stage." + row.stage)).font(.caption2.weight(.medium)).foregroundStyle(Self.tint(row.stage))
+                Text(text("partition.stage." + row.stage)).foregroundStyle(Self.tint(row.stage))
             }
-            Text(format("partition.product", row.candidate, row.plan, row.configuration)).font(.caption2).monospaced()
+            Text(format("partition.product", row.candidate, row.plan, row.configuration)).typeStyle(.identifier)
             if row.generation > 0 {
-                Text(format("partition.generation", Int(row.generation), row.manifestDigest)).font(.caption2).monospaced().foregroundStyle(.secondary)
+                Text(format("partition.generation", Int(row.generation), row.manifestDigest)).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color)
                 if !row.earlierGenerations.isEmpty {
                     Text(format("partition.earlier", row.earlierGenerations.map(String.init).joined(separator: ", ")))
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .foregroundStyle(Palette.secondaryText.color)
                 }
             }
             if let sent = row.transferSent, let total = row.transferTotal, total > 0 {
-                // A drawn bar: ImageRenderer cannot render a ProgressView.
-                Capsule().fill(Color.secondary.opacity(0.2)).frame(height: 5)
-                    .overlay(alignment: .leading) {
-                        GeometryReader { proxy in
-                            Capsule().fill(Self.tint(row.stage)).frame(width: proxy.size.width * min(1, Double(sent) / Double(total)))
-                        }
-                    }
-                    .accessibilityHidden(true)
-                Text(format("partition.transfer", sent, total)).font(.caption2).monospacedDigit().foregroundStyle(.secondary)
+                DrawnBar(fraction: Double(sent) / Double(total), fill: Self.role(row.stage), height: 5)
+                Text(format("partition.transfer", sent, total)).foregroundStyle(Palette.secondaryText.color)
             }
             if let admission = row.admission {
                 if admission == "waiting", let position = row.admissionPosition, let order = row.admissionOrder {
-                    Text(format("partition.queue", Int(position), Int(order))).font(.caption2).foregroundStyle(.secondary)
+                    Text(format("partition.queue", Int(position), Int(order))).foregroundStyle(Palette.secondaryText.color)
                 } else {
-                    Text(text("partition.admission." + admission)).font(.caption2).foregroundStyle(.secondary)
+                    Text(text("partition.admission." + admission)).foregroundStyle(Palette.secondaryText.color)
                 }
             }
             if row.generation > 0 {
-                Text(text(row.holdsStudioSimulator ? "partition.holds" : "partition.noHold")).font(.caption2).foregroundStyle(.secondary)
+                Text(text(row.holdsStudioSimulator ? "partition.holds" : "partition.noHold")).foregroundStyle(Palette.secondaryText.color)
             }
             if let passed = row.passed, let failed = row.failed, let skipped = row.skipped {
-                Text(format("partition.counts", passed, failed, skipped)).font(.caption2).monospacedDigit()
+                Text(format("partition.counts", passed, failed, skipped))
             }
             if let evidence = row.evidence {
-                Label { Text(format("partition.evidence", evidence.reference, evidence.manifestDigest, evidence.owner)).monospaced() }
+                Label { Text(format("partition.evidence", evidence.reference, evidence.manifestDigest, evidence.owner)).typeStyle(.identifier) }
                     icon: { Image(systemName: "link").accessibilityHidden(true) }
-                    .font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    .foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             }
             if row.generation > 0 {
-                Text(text("partition.cleanup." + row.cleanup)).font(.caption2).foregroundStyle(.secondary)
+                Text(text("partition.cleanup." + row.cleanup)).foregroundStyle(Palette.secondaryText.color)
             }
             if let notice = row.notice {
-                Label(text("partition.refusal." + notice.family), systemImage: "exclamationmark.octagon").font(.caption).foregroundStyle(.orange)
-                Text(verbatim: notice.detail).font(.caption2).monospaced().foregroundStyle(.secondary)
+                Label(text("partition.refusal." + notice.family), systemImage: "exclamationmark.octagon").foregroundStyle(Palette.attention.color)
+                Text(verbatim: notice.detail).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color)
             }
         }
-        .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator, lineWidth: 0.5))
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityText(row, language: language))
     }
