@@ -26,6 +26,12 @@ import SwiftUI
 // A free place while recorded work waits for its pool is waste (S-33): the same hollow tile, outlined and
 // worded in the waste role, with its own symbol and the words `ResourceRows.waste` gives. It travels as any
 // free place does, and the hollow it drains into is that marked tile.
+//
+// A closed pool's places are one track (S-35, `ResourceRowsContent.closed`): each gap between two places on a
+// line is filled in the held colour, so the row reads as one solid bar, and every tile keeps its own words. What
+// waits behind the pool is never joined to it. When the pool closes between two readings the gaps close with
+// the last place's fill, on the same progress and the same spring; at rest, and at the end of that change, the
+// row is simply closed. Nothing else moves, glows or sounds.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -297,6 +303,70 @@ struct SlotFace: View, Animatable {
     }
 }
 
+// MARK: The closed track (S-35)
+
+extension SlotTile {
+    /// Whether two readings show a closed pool closing: a place of it filled that was not occupied before. A holder
+    /// replaced in one place (a drain and a fill of it) is no closing, and neither is a pool that is not closed now.
+    static func closes(_ pool: String, closed: Bool, changes: PoolMotion.Changes) -> Bool {
+        closed && changes.filled.contains { $0.pool == pool && !changes.drained.contains($0) }
+    }
+    /// How far the gaps of a pool's row are closed: 0 for a pool that is open, 1 for one closed at rest, and while it
+    /// closes the fill of its last place at that point, so the gaps close with it and are shut where it is full.
+    static func closure(closed: Bool, closing: Bool, progress: Double) -> Double {
+        guard closed else { return 0 }
+        return closing ? fillFraction(progress) : 1
+    }
+    /// How wide a gap between two places is drawn: the spacing open, nothing closed, and narrowing between.
+    static func gap(_ closure: Double) -> CGFloat { spacing * CGFloat(1 - min(1, max(0, closure))) }
+    /// What joins a place to the next on its line, from and to, measured from the place's trailing edge. Nothing for a
+    /// row that is open. While closing, only the gap is filled, from this side, so a place still filling stays hollow
+    /// above its level. Closed, the joint reaches a corner's width into both places, under their rounded corners.
+    static func joint(_ closure: Double) -> (from: CGFloat, to: CGFloat)? {
+        guard closure > 0 else { return nil }
+        guard closure < 1 else { return (-corner, spacing + corner) }
+        return (0, spacing - gap(closure))
+    }
+}
+
+/// The joint behind one place, filling the gap to the next place on its line when the pool is closed. It is there
+/// whether the pool is closed or not, so that in the window the gap can close from open: there the joint's own
+/// position is animated over a travel's length, and a capture names its point instead, as a tile does.
+struct TrackJoint: View {
+    let pool: String
+    let closed: Bool
+    @Environment(\.motionPoint) private var point
+    @Environment(\.poolChanges) private var changes
+
+    var body: some View {
+        let closing = SlotTile.closes(pool, closed: closed, changes: changes)
+        // Only a closing moves: a pool that opens, or closes with no place filled, is drawn as it now is.
+        JointFace(closed: closed, closing: closing, given: point.progress, position: closed ? 1 : 0)
+            .animation(closing ? .linear(duration: SlotTile.travelSeconds) : nil, value: closed)
+            .accessibilityHidden(true)
+    }
+}
+
+/// One joint at one point of a closing, or at rest. `position` is what the window's animation moves.
+struct JointFace: View, Animatable {
+    let closed: Bool
+    let closing: Bool
+    /// The progress the environment names: a capture's point, and the end in the window.
+    let given: Double
+    var position: Double
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+
+    var body: some View {
+        if let joint = SlotTile.joint(SlotTile.closure(closed: closed, closing: closing, progress: min(given, position))) {
+            // Set against the place's trailing edge and moved out by its far end: it spans from `from` to `to`.
+            Rectangle().fill(ResourceRows.tile(.held).fill).frame(width: joint.to - joint.from).offset(x: joint.to)
+        }
+    }
+}
+
 // MARK: Ghosts (S-32)
 
 extension SlotTile {
@@ -368,10 +438,12 @@ struct GhostTile: View {
 /// narrower than a label can be read in. A capture has no lazy container to draw with, so the lines are
 /// plain stacks: the arrangement with the most tiles to a line that fits is chosen from them, and a short
 /// last line is padded so its tiles are as wide as every other. What waits for the pool follows its last
-/// place, in the same lines and at the same width.
+/// place, in the same lines and at the same width. A closed pool's places on a line are joined into one track.
 struct SlotTileRows: View {
     let tiles: [SlotTile.Content]
     var ghosts: [SlotTile.Ghost] = []
+    /// The pool is closed (S-35): its places are joined, and nothing behind them is.
+    var closed = false
 
     /// One tile of the row: a place, or a ghost behind the places.
     enum Entry: Identifiable {
@@ -386,6 +458,12 @@ struct SlotTileRows: View {
         }
     }
     static func entries(_ tiles: [SlotTile.Content], _ ghosts: [SlotTile.Ghost]) -> [Entry] { tiles.map(Entry.place) + ghosts.map(Entry.ghost) }
+    /// Whether the entry at an index of a line is a place followed on that line by another place: only there is a gap a
+    /// closed track fills. The last place on a line, a place before a ghost and a ghost are never joined.
+    static func joined(_ line: [Entry], at index: Int) -> Bool {
+        guard index + 1 < line.count, case .place = line[index], case .place = line[index + 1] else { return false }
+        return true
+    }
 
     var body: some View {
         let count = tiles.count + ghosts.count
@@ -399,9 +477,13 @@ struct SlotTileRows: View {
         VStack(alignment: .leading, spacing: SlotTile.spacing) {
             ForEach(Array(SlotTile.lines(Self.entries(tiles, ghosts), perLine: perLine).enumerated()), id: \.offset) { _, line in
                 HStack(spacing: SlotTile.spacing) {
-                    ForEach(line) { entry in
+                    ForEach(Array(line.enumerated()), id: \.element.id) { index, entry in
                         switch entry {
-                        case .place(let content): SlotTile(content: content)
+                        case .place(let content):
+                            // Behind a place, the joint to the next one: drawn under both, it is covered by the tiles but for the gap.
+                            SlotTile(content: content).background(alignment: .trailing) {
+                                if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed) }
+                            }
                         case .ghost(let ghost): GhostTile(ghost: ghost)
                         }
                     }

@@ -273,9 +273,10 @@ struct Capture {
                 #expect(capture.width == 1100 && capture.height == 760)
                 // The corner pixel is the surface.
                 for corner in try capture.corners() { #expect(Capture.steps(corner, surface) <= 1, note) }
-                // One filled tile a held place, a pixel of it clear of its label the held colour, and likewise the unconfirmed.
+                // One filled tile a held place, a pixel of it clear of its label the held colour, and likewise the unconfirmed. A
+                // closed pool's places are one track (S-35), one patch of the held colour.
                 let heldTiles = try capture.tiles(held), unconfirmedTiles = try capture.tiles(unconfirmed)
-                #expect(heldTiles.count == count(content, .held), note)
+                #expect(heldTiles.count == heldPatches(content), note)
                 #expect(unconfirmedTiles.count == count(content, .unconfirmed), note)
                 for tile in heldTiles {
                     let inside = try capture.colour(tile.inside.x, tile.inside.y)
@@ -300,7 +301,7 @@ struct Capture {
         // A capture that names no appearance is still the light one, in the light values.
         let plain = try Capture(NativeCapture.png(overview(full)))
         let plainHeld = try plain.tiles(try #require(Palette.held.value(in: .light))), plainDark = try plain.tiles(value("#FFD400"))
-        #expect(plainHeld.count == 16 && plainDark.isEmpty)
+        #expect(plainHeld.count == heldPatches(full) && plainHeld.count == 10 && plainDark.isEmpty)
     }
 
     @Test func theConvertedViewsNameNoInlineColour() throws {

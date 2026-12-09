@@ -249,13 +249,14 @@ private struct Drawn {
     }
 
     @Test func aCompactOverviewGivesThePoolsTheWholeWidthAndPutsAnUnreadDeviceSectionUnderThem() throws {
-        // Built in memory, reading no file: one pool of twelve held places, and no device read.
+        // Built in memory, reading no file: one pool of twelve held places, and no device read. Its capacity is one more than it
+        // lists, so it is not closed (S-35) and each of its tiles is its own patch to count.
         let claims = (1...12).map {
             ResourceRowsContent.Claim(id: "slot-\($0)", lease: "occupied", label: "job \($0)", liveness: "live", ageSeconds: 60, workload: nil,
                                       reason: nil, exclusive: false, processID: nil, runnerPID: nil)
         }
         let pool = ResourceRowsContent.Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: "available",
-                                            capacity: 12, capacityOrigin: "configuration", held: 12, unknown: 0, free: 0, claims: claims,
+                                            capacity: 13, capacityOrigin: "configuration", held: 12, unknown: 0, free: 0, claims: claims,
                                             slots: claims.map(\.id), members: [], waitsRecorded: true, waiting: 0)
         let resources = ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: [pool])
         var content = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,

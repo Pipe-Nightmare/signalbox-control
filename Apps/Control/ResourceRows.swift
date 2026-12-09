@@ -33,6 +33,13 @@ import SwiftUI
 // wait"), never how long or whose fault. Where the owner records why a ticket is not admitted, that reason
 // follows the words. Unknown is not waiting, so a pool whose waits are unrecorded, or that was not read now,
 // marks nothing. The mark changes no count: the headline, meters and free counts are what they were.
+//
+// A pool that is read now, whose capacity is known and above zero, and whose every place is held by a confirmed
+// holder is closed (S-35): the gaps between its tiles close and its row reads as one solid track in the held
+// colour, and a small word and symbol beside its name say "full", so the state is not said by shape alone. A
+// holder nothing confirms, a free or unread place, an unknown capacity, a kept read, an allowance and a pool of
+// capacity zero each leave it open. Reserved pools close by the same rule on their own places. The headline is
+// not affected, and nothing is celebrated.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -198,6 +205,17 @@ struct ResourceRowsContent: Codable, Equatable {
             && (pool.waiting ?? 0) > 0
     }
 
+    /// Whether a pool is closed (S-35): read now, its capacity known and above zero, and every place of at least that
+    /// many held by a holder its owner's own test calls live. A holder nothing confirms occupies its place without the
+    /// pool being known to be fully used, so it leaves the pool open, as does any free or unread place, an unknown
+    /// capacity, a read kept after a failed one (never read now), an allowance, which owns no place, and capacity zero.
+    static func closed(_ pool: Pool) -> Bool {
+        guard pool.claimKind != ResourceClaimKind.logicalReservation.rawValue, pool.state == "available", pool.held != nil,
+              let capacity = pool.capacity, capacity > 0 else { return false }
+        let places = places(pool)
+        return places.count >= capacity && places.allSatisfy { $0.state == .held }
+    }
+
     /// The pool the headline counts: the numbered one, and the first if an owner ever lists two.
     var headlinePool: Pool? { pools.first { $0.poolClass == "numbered" } }
 
@@ -229,7 +247,7 @@ struct ResourceRowsContent: Codable, Equatable {
     }
 
     /// Sorted keys so two exports of one state are byte-identical. The export is this content as the
-    /// service sends it, with the `headline`, and each pool's `places` and `meter`, beside the fields they are drawn from.
+    /// service sends it, with the `headline`, and each pool's `places`, `meter` and `closed`, beside the fields they are drawn from.
     func json() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
@@ -237,13 +255,14 @@ struct ResourceRowsContent: Codable, Equatable {
     }
     private struct Export: Encodable {
         struct Row: Encodable {
-            enum Key: CodingKey { case places, meter }
+            enum Key: CodingKey { case places, meter, closed }
             let pool: Pool
             func encode(to encoder: Encoder) throws {
                 try pool.encode(to: encoder)
                 var derived = encoder.container(keyedBy: Key.self)
                 try derived.encode(ResourceRowsContent.places(pool), forKey: .places)
                 try derived.encodeIfPresent(ResourceRowsContent.meter(pool), forKey: .meter)
+                try derived.encode(ResourceRowsContent.closed(pool), forKey: .closed)
             }
         }
         enum Key: CodingKey { case state, reason, lastKnown, ageSeconds, headline, pools }
@@ -375,6 +394,16 @@ struct ResourceRows: View {
         return (ResourceText.count("pools.tile.wasted", waiting, language: language), reasons)
     }
 
+    // MARK: Closed (S-35)
+
+    /// The symbol beside a closed pool's name, before its word.
+    static let fullSymbol = "checkmark.circle.fill"
+    /// The word beside a closed pool's name, so a full pool is said in words and not by the shape of its row alone.
+    /// Nil for a pool that is not closed.
+    static func full(_ pool: ResourceRowsContent.Pool, language: String = "en") -> String? {
+        ResourceRowsContent.closed(pool) ? PreviewStrings.text("pools.full", language: language) : nil
+    }
+
     /// Why nothing current is shown, or nil when the pools are current.
     static func statusLine(_ content: ResourceRowsContent, language: String = "en") -> String? {
         // Last known with no age: the read cannot be dated, and no age is made up for it.
@@ -467,13 +496,15 @@ struct ResourceRows: View {
     static func headlineSymbol(_ words: HeadlineWords) -> String? {
         words.figure == nil ? unknownSymbol : words.lastKnown != nil ? lastKnownSymbol : nil
     }
+    /// A pool's line as it is spoken: its name, its class, "full" where it is closed, then how full it is.
     static func accessibilityText(_ pool: ResourceRowsContent.Pool, language: String = "en") -> String {
-        [ResourceText.pool(pool.id, language: language), ResourceText.poolClass(pool.poolClass, language: language),
-         summary(pool, language: language)].joined(separator: ", ")
+        ([ResourceText.pool(pool.id, language: language), ResourceText.poolClass(pool.poolClass, language: language), full(pool, language: language),
+          summary(pool, language: language)] as [String?]).compactMap { $0 }.joined(separator: ", ")
     }
-    /// The numbered pool's line as it is spoken: its name, the headline in words, then who waits.
+    /// The numbered pool's line as it is spoken: its name, "full" where it is closed, the headline in words, then who waits.
     static func accessibilityText(_ pool: ResourceRowsContent.Pool, _ words: HeadlineWords, language: String = "en") -> String {
-        ([ResourceText.pool(pool.id, language: language), ResourceText.poolClass(pool.poolClass, language: language), words.spoken]
+        (([ResourceText.pool(pool.id, language: language), ResourceText.poolClass(pool.poolClass, language: language), full(pool, language: language),
+           words.spoken] as [String?]).compactMap { $0 }
          + after(pool, unknownClaims: words.figure == nil, language: language)).joined(separator: ", ")
     }
     /// The places that use an allowance, by their own slot names, or nil where there is none to list:
@@ -565,6 +596,14 @@ struct ResourceRows: View {
                 Text(verbatim: ResourceText.pool(pool.id, language: language)).font(.caption.weight(.semibold)).lineLimit(1).fixedSize()
                 // Half the line's own spacing either side, so the meter costs the words beside it little room.
                 if ResourceRowsContent.meter(pool) != nil { meter(pool).padding(.horizontal, -3) }
+                // A closed pool says so beside its name, quietly: the same small size as its class, in the row's text.
+                if let full = Self.full(pool, language: language) {
+                    HStack(spacing: 2) {
+                        Image(systemName: Self.fullSymbol).accessibilityHidden(true)
+                        Text(verbatim: full).lineLimit(1)
+                    }
+                    .font(.caption2.weight(.semibold)).foregroundStyle(Palette.text.color).fixedSize()
+                }
                 Text(verbatim: ResourceText.poolClass(pool.poolClass, language: language)).font(.caption2).foregroundStyle(Palette.secondaryText.color).fixedSize()
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     // An unknown headline is small, with a symbol: it is never the largest text here.
@@ -588,7 +627,8 @@ struct ResourceRows: View {
                 Text(verbatim: members).font(.caption2.monospaced()).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             }
             // Behind the last place, what waits for the pool: in the same lines as the places, never among them.
-            if !tiles.isEmpty || !ghosts.isEmpty { SlotTileRows(tiles: tiles, ghosts: ghosts) }
+            // A closed pool's places are one track; what waits behind it is never joined to it.
+            if !tiles.isEmpty || !ghosts.isEmpty { SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool)) }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
         .frame(maxWidth: .infinity, alignment: .leading)

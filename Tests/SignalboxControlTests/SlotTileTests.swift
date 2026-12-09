@@ -14,6 +14,10 @@ import Testing
 //
 // Work waiting for a pool stands behind its last place as ghost tiles (S-32), in the owner's order, folded
 // past the most drawn into one exact count, and never counted as a place.
+//
+// A full pool closes into one solid track (S-35): with every place held by a confirmed holder its gaps are the
+// held colour and a word says "full"; anything less leaves it open. A closed row is one patch of the held colour
+// in a capture, so a test that means its places splits the track into them (`split`).
 
 private typealias Pool = ResourceRowsContent.Pool
 private typealias Claim = ResourceRowsContent.Claim
@@ -39,9 +43,11 @@ private func claim(_ id: String, _ label: String?, age: Int? = 60, confirmed: Bo
     Claim(id: id, lease: confirmed ? "occupied" : "unknown", label: label, liveness: confirmed ? "live" : "absent", ageSeconds: age,
           workload: nil, reason: nil, exclusive: exclusive, processID: nil, runnerPID: nil)
 }
-/// A pool of places: its claims, the slots its owner lists (its claims' own unless said), and its free count.
-private func pool(_ claims: [Claim], id: String = "numbered", poolClass: String = "numbered", slots: [String]? = nil, free: Int? = 0) -> Pool {
-    Pool(id: id, poolClass: poolClass, claimKind: "physical", owner: "build-lease", state: "available", capacity: claims.count + (free ?? 0),
+/// A pool of places: its claims, the slots its owner lists (its claims' own unless said), and its free count. Its capacity
+/// is its places unless said: one more than it lists keeps a pool of held places open (S-35), so each tile is its own patch.
+private func pool(_ claims: [Claim], id: String = "numbered", poolClass: String = "numbered", slots: [String]? = nil, free: Int? = 0,
+                  capacity: Int? = nil) -> Pool {
+    Pool(id: id, poolClass: poolClass, claimKind: "physical", owner: "build-lease", state: "available", capacity: capacity ?? claims.count + (free ?? 0),
          capacityOrigin: "configuration", held: claims.count, unknown: 0, free: free, claims: claims, slots: slots ?? claims.map(\.id),
          members: [], waitsRecorded: true, waiting: 0)
 }
@@ -64,6 +70,15 @@ private func reading(_ name: String) throws -> (report: PoolReport, pools: Resou
     return (report, ResourceRowsContent(report, failure: nil, ageSeconds: nil),
             QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
 }
+/// A fixture with its pools edited as the owner's JSON, read as one read of the service gives it.
+private func edited(_ name: String, _ edit: (inout [[String: Any]]) throws -> Void) throws -> ResourceRowsContent {
+    let url = repository.appendingPathComponent("Tests/Fixtures/" + name)
+    var object = try #require(JSONSerialization.jsonObject(with: try Data(contentsOf: url)) as? [String: Any])
+    var all = try #require(object["pools"] as? [[String: Any]])
+    try edit(&all)
+    object["pools"] = all
+    return ResourceRowsContent(try PoolReport.decode(try JSONSerialization.data(withJSONObject: object)), failure: nil, ageSeconds: nil)
+}
 /// A ticket waiting for a pool, in the owner's words.
 private func wait(_ id: String, for pool: String = "numbered", age: Int? = 30, state: String = "waiting") -> QueuesContent.Wait {
     QueuesContent.Wait(id: id, kind: "resource", lane: "q", pool: pool, lanePosition: 1, ahead: 0, ageSeconds: age, workload: "build", alsoNeeds: nil,
@@ -74,12 +89,14 @@ private func wait(_ id: String, for pool: String = "numbered", age: Int? = 30, s
 private func ghostsDrawn(_ capture: Capture, _ appearance: CaptureAppearance) throws -> [Capture.Patch] {
     try capture.tiles(try #require(Palette.surface.value(in: appearance))).filter { $0.wide <= 400 && $0.high <= Int(SlotTile.height) + 2 }
 }
-/// One view drawn by itself, in the light values, at the width it is given and the height it asks for.
-@MainActor private func drawn<Content: View>(_ view: Content, width: CGFloat) throws -> Capture {
-    let renderer = ImageRenderer(content: view.frame(width: width).environment(\.colorScheme, .light))
+/// One view drawn by itself, in the light values unless said, at the width it is given and the height it asks for.
+@MainActor private func drawn<Content: View>(_ view: Content, width: CGFloat, appearance: CaptureAppearance = .light) throws -> Capture {
+    let renderer = ImageRenderer(content: view.frame(width: width).environment(\.colorScheme, appearance == .dark ? .dark : .light))
     renderer.scale = 1
     var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
-    try #require(NSAppearance(named: .aqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        encoded = Result { try NativeCapture.encode(renderer.nsImage) }
+    }
     return try Capture(try encoded.get())
 }
 /// One colour laid over another at an opacity, as a tinted tile is over what is behind it.
@@ -104,26 +121,46 @@ private func away(_ capture: Capture, _ x: Int, _ y: Int, _ colour: Palette.Valu
 }
 /// The largest step in any channel between a region of one picture and the same-sized region of another.
 /// Two renders of one card can sit one step apart in a few pixels (B-08), so "the same picture" is at most one.
-private func largestStep(_ one: Capture, from origin: (x: Int, y: Int) = (0, 0), _ other: Capture, wide: Int, high: Int) throws -> Int {
+private func largestStep(_ one: Capture, from origin: (x: Int, y: Int) = (0, 0), _ other: Capture, at start: (x: Int, y: Int) = (0, 0),
+                         wide: Int, high: Int) throws -> Int {
     let mine = try #require(one.bitmap.bitmapData), theirs = try #require(other.bitmap.bitmapData)
-    try #require(origin.x + wide <= one.width && origin.y + high <= one.height && wide <= other.width && high <= other.height)
+    try #require(origin.x + wide <= one.width && origin.y + high <= one.height && start.x + wide <= other.width && start.y + high <= other.height)
     var largest = 0
     for y in 0..<high {
         for x in 0..<wide {
             let here = (origin.y + y) * one.bitmap.bytesPerRow + (origin.x + x) * one.bitmap.samplesPerPixel
-            let there = y * other.bitmap.bytesPerRow + x * other.bitmap.samplesPerPixel
+            let there = (start.y + y) * other.bitmap.bytesPerRow + (start.x + x) * other.bitmap.samplesPerPixel
             for channel in 0..<3 { largest = max(largest, abs(Int(mine[here + channel]) - Int(theirs[there + channel]))) }
         }
     }
     return largest
 }
+/// A closed track's places (S-35): its equal parts, with the spacing between them. Tiles are not on whole pixels, so
+/// an edge found this way can be a pixel from the true one.
+private func split(_ track: Capture.Patch, into count: Int) -> [Capture.Patch] {
+    let spacing = Double(SlotTile.spacing), wide = (Double(track.wide) - Double(count - 1) * spacing) / Double(count)
+    return (0..<count).map { index in
+        let left = Double(track.left) + Double(index) * (wide + spacing)
+        return Capture.Patch(left: Int(left.rounded()), top: track.top, right: Int((left + wide).rounded()) - 1, bottom: track.bottom,
+                             pixels: Int(wide) * track.high)
+    }
+}
+/// The places of one line of held tiles, left to right: the tiles of an open pool, or the parts of a closed pool's track.
+private func places(_ held: [Capture.Patch], onLineAt top: Int, count: Int) -> [Capture.Patch] {
+    let line = held.filter { abs($0.top - top) <= 1 }.sorted { $0.left < $1.left }
+    return line.count == 1 && count > 1 ? split(line[0], into: count) : line
+}
 /// The fifth tile of the first line of held tiles: slot-5 of the numbered pool, where it is held.
 private func fifth(_ capture: Capture, _ colour: Palette.Value) throws -> Capture.Patch {
     let held = try capture.tiles(colour)
-    let top = try #require(held.map(\.top).min())
-    let line = held.filter { $0.top == top }.sorted { $0.left < $1.left }
+    let line = places(held, onLineAt: try #require(held.map(\.top).min()), count: 6)
     try #require(line.count == 6)
     return line[4]
+}
+/// How many patches of the held colour an overview capture at the default width draws for these pools: one for each held
+/// place of an open pool, and one track for a closed pool (S-35), every closed pool of the fixtures fitting one line there.
+func heldPatches(_ content: ResourceRowsContent) -> Int {
+    content.pools.map { ResourceRowsContent.closed($0) ? 1 : ResourceRowsContent.places($0).filter { $0.state == .held }.count }.reduce(0, +)
 }
 /// A service that hands out the readings it was given, one a fetch, and then has none left.
 private final class Readings: ServiceEndpoint, @unchecked Sendable {
@@ -279,7 +316,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
     }
 
     @Test func aPoolWithTwelveHeldPlacesDrawsTwelveTiles() throws {
-        let twelve = pool((1...12).map { claim("ios-\($0)", "verify-app.sh job \($0)", age: 60 * $0) }, id: "ui-gate-ios")
+        // One more place of capacity than it lists keeps it open, so each of its tiles is its own patch (S-35 closes a full one).
+        let twelve = pool((1...12).map { claim("ios-\($0)", "verify-app.sh job \($0)", age: 60 * $0) }, id: "ui-gate-ios", capacity: 13)
         let tiles = SlotTile.contents(twelve)
         #expect(tiles.count == 12 && tiles.map(\.id) == (1...12).map { "ios-\($0)" } && tiles.allSatisfy { $0.state == .held })
         // The lines they are drawn in: a fixed number to a line and the rest on the last. No count leaves a place out.
@@ -306,8 +344,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             #expect(first == second, note)
         }
         // Tiles fill their row: a pool of two is two equal tiles as wide together as a line of six, and one holder is one tile.
-        let mixed = try Capture(NativeCapture.png(overview(shown([twelve, pool([claim("g-1", "a"), claim("g-2", "b")], id: "gate"),
-                                                                  pool([claim("u-1", "c")], id: "ui")])), appearance: .dark))
+        let mixed = try Capture(NativeCapture.png(overview(shown([twelve, pool([claim("g-1", "a"), claim("g-2", "b")], id: "gate", capacity: 3),
+                                                                  pool([claim("u-1", "c")], id: "ui", capacity: 2)])), appearance: .dark))
         let all = try mixed.tiles(try #require(Palette.held.value(in: .dark)))
         let lineTops = Set(all.map(\.top)).sorted()
         #expect(all.count == 15 && lineTops.count == 4, Comment(rawValue: "\(all)"))
@@ -320,18 +358,19 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
 
         // A row too narrow for six wraps to more lines before any tile is narrower than its least width.
         let narrow = try drawn(ResourceRows(content: shown([pool([claim("a", "one"), claim("b", "two"), claim("c", "three"), claim("d", "four"),
-                                                                 claim("e", "five"), claim("f", "six")])])), width: 220)
+                                                                 claim("e", "five"), claim("f", "six")], capacity: 7)])), width: 220)
         let wrapped = try narrow.tiles(try #require(Palette.held.value(in: .light)))
         #expect(wrapped.count == 6 && Set(wrapped.map(\.top)).count == 3 && wrapped.allSatisfy { $0.wide >= Int(SlotTile.minimumWidth) },
                 Comment(rawValue: "\(wrapped)"))
-        // The two fixtures draw a tile a place: every held place, and the one nothing confirms.
+        // The two fixtures draw a tile a place: every held place, and the one nothing confirms. The places of a closed pool are
+        // drawn as one track (S-35), so each closed pool is one patch of the held colour.
         for name in ["pools-full.json", "pools-partial.json"] {
             let content = try pools(name)
             let places = content.pools.flatMap(ResourceRowsContent.places)
             let capture = try Capture(NativeCapture.png(overview(content), appearance: .dark))
             let heldDrawn = try capture.tiles(try #require(Palette.held.value(in: .dark))).count
             let unconfirmedDrawn = try capture.tiles(try #require(Palette.unconfirmed.value(in: .dark))).count
-            #expect(heldDrawn == places.filter { $0.state == .held }.count, Comment(rawValue: name))
+            #expect(heldDrawn == heldPatches(content), Comment(rawValue: name))
             #expect(unconfirmedDrawn == places.filter { $0.state == .unconfirmed }.count, Comment(rawValue: name))
             let said = content.pools.map { SlotTile.contents($0).count }.reduce(0, +)
             #expect(said == places.count && places.count == 17)
@@ -375,7 +414,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let long = "verify-app.sh " + (1...30).map { "orchard-ios-\($0)" }.joined(separator: " ") + " S-12"
         #expect(long.count > 400)
         let labels = [long, "S-140", "coverage sweep", "b", "c", "d"]
-        let row = pool(labels.enumerated().map { claim("slot-\($0.offset + 1)", $0.element, age: 540) })
+        // Kept open by one more place of capacity than it lists, so each tile is its own patch (S-35).
+        let row = pool(labels.enumerated().map { claim("slot-\($0.offset + 1)", $0.element, age: 540) }, capacity: 7)
         let tile = SlotTile.contents(row)[0]
         // What the tile says is the whole label, and so is what is spoken; only the drawing cuts it.
         #expect(tile.title == long && tile.spoken == "slot-1, \(long), 9 min" && tile.spoken.contains("orchard-ios-17"))
@@ -394,7 +434,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let widths = held.map(\.wide)
         #expect(Set(held.map(\.top)).count == 1 && (widths.max() ?? 0) - (widths.min() ?? 0) <= 1, Comment(rawValue: "\(held)"))
         // The same row with every label short is laid out the same: the long label moved nothing.
-        let plain = pool(["a", "S-140", "coverage sweep", "b", "c", "d"].enumerated().map { claim("slot-\($0.offset + 1)", $0.element, age: 540) })
+        let plain = pool(["a", "S-140", "coverage sweep", "b", "c", "d"].enumerated().map { claim("slot-\($0.offset + 1)", $0.element, age: 540) }, capacity: 7)
         let other = try Capture(NativeCapture.png(overview(shown([plain])), appearance: .dark)).tiles(try #require(Palette.held.value(in: .dark)))
         let lefts: [Int] = held.map(\.left).sorted(), otherLefts: [Int] = other.map(\.left).sorted()
         let otherWidths: [Int] = other.map(\.wide).sorted()
@@ -502,8 +542,16 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // It is filled from its lower edge to the height the spring gives, across its whole width.
         // The tile's own pixels run one row above and below the patch of whole rows: its blended edge.
         let edge = tile.top - 1
+        // How high the tile is at rest, column by column. In the reading after, its pool is a closed track (S-35), whose joints
+        // fill the rounded corners a moving tile keeps; so near an edge it is measured on slot-6 of the reading before, the
+        // same tile in the same line of a pool that was open.
+        let sixth = try #require(try before.tiles(held).filter { abs($0.top - tile.top) <= 1 }.max { $0.left < $1.left })
+        func whole(_ column: Int) throws -> Int {
+            let nearEdge = column - tile.left <= Int(SlotTile.corner) + 1 || tile.right - column <= Int(SlotTile.corner) + 1
+            return try filled(nearEdge ? before : after, x: nearEdge ? sixth.left + column - tile.left : column, from: edge, through: tile.bottom + 1, held)
+        }
         for column in [x, (tile.left + tile.right) / 2, tile.right - 3] {
-            let whole = try filled(after, x: column, from: edge, through: tile.bottom + 1, held)
+            let whole = try whole(column)
             let high = try filled(midway, x: column, from: edge, through: tile.bottom + 1, held)
             #expect(about(high, SlotTile.fillFraction(0.5), of: whole) && high < whole - 4, Comment(rawValue: "\(column) \(high) \(whole)"))
             // Its upper edge is still the free tile's outline, as the reading before drew it.
@@ -516,11 +564,20 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let marked = try stride(from: tile.left + 3, through: tile.right - 3, by: 1).filter { try away(midway, $0, row, first) > 1 }
             #expect(marked.isEmpty, Comment(rawValue: "\(row) \(marked)"))
         }
-        // Every other tile is where it was and as it was: only the place that changed moves.
-        let others = try midway.tiles(held).filter { $0.high >= Int(SlotTile.height) - 1 }
-        let whole = try after.tiles(held).count
-        #expect(others.count == whole - 1)
-        #expect(try largestStep(midway, after, wide: tile.left - 2, high: 760) <= 1)
+        // Every other tile is where it was and as it was: only the place that changed moves, and the gaps of its pool, which
+        // close with it (S-35). Above and below its line, and inside each of the four tiles before it, nothing differs.
+        let line = (top: tile.top - 2, bottom: tile.bottom + 2)
+        #expect(try largestStep(midway, after, wide: tile.left - 2, high: line.top) <= 1)
+        #expect(try largestStep(midway, from: (0, line.bottom), after, at: (0, line.bottom), wide: tile.left - 2, high: 760 - line.bottom) <= 1)
+        let track = try #require(try after.tiles(held).first { abs($0.top - tile.top) <= 1 })
+        for before in split(track, into: 6).prefix(4) {
+            let inner = (x: before.left + Int(SlotTile.corner) + 1, y: before.top)
+            let apart = try largestStep(midway, from: inner, after, at: inner, wide: before.wide - 2 * Int(SlotTile.corner) - 2, high: before.high)
+            #expect(apart <= 1, Comment(rawValue: "\(before) \(apart)"))
+        }
+        // While the gaps close, the four tiles before it stand apart, each whole with the part of the gap it has closed.
+        let apartNow = try midway.tiles(held).filter { abs($0.top - tile.top) <= 1 && $0.high >= Int(SlotTile.height) - 1 && $0.left < tile.left - 10 }
+        #expect(apartNow.count == 4 && apartNow.allSatisfy { $0.wide <= tile.wide + Int(SlotTile.spacing) + 1 }, Comment(rawValue: "\(apartNow)"))
 
         // Frame by frame it rises, and it ends full with its label: the strip the demonstration makes.
         let strip = try NativeCapture.strip(overview(full), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: changes)
@@ -528,10 +585,10 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let frames = try Capture(strip), band = Int(MotionStripMetrics.labelHeight)
         #expect(frames.width == 5 * 1100 && frames.height == 760 + band)
         let heights = try (0..<5).map { try filled(frames, x: $0 * 1100 + x, from: band + edge, through: band + tile.bottom + 1, held) }
-        let fullHigh = try filled(after, x: x, from: edge, through: tile.bottom + 1, held)
+        let fullHigh = try filled(after, x: x, from: edge, through: tile.bottom + 1, held), openHigh = try whole(x)
         let rising = (0..<5).map { SlotTile.fillFraction(Double($0) / 4) }
         #expect(heights.first == 0 && heights.last == fullHigh && zip(heights, heights.dropFirst()).allSatisfy { $0 < $1 }, Comment(rawValue: "\(heights)"))
-        #expect(zip(heights, rising).allSatisfy { about($0, $1, of: fullHigh) }, Comment(rawValue: "\(heights) \(fullHigh)"))
+        #expect(zip(heights, rising).allSatisfy { about($0, $1, of: openHigh) }, Comment(rawValue: "\(heights) \(openHigh) \(fullHigh)"))
         // Empty at the start: the hollow outline and nothing in it.
         let emptyEdge = try away(frames, x, band + edge, try before.colour(x, edge)), emptyInside = try away(frames, x, band + lower, behind)
         #expect(emptyEdge <= 1 && emptyInside <= 1, Comment(rawValue: "\(emptyEdge) \(emptyInside)"))
@@ -593,7 +650,11 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         Attachment.record(Attachment(strip, named: "slot-drain-strip-five-dark.png"))
         let frames = try Capture(strip), band = Int(MotionStripMetrics.labelHeight)
         let heights = try (0..<5).map { try filled(frames, x: $0 * 1100 + x, from: band + tile.top - 1, through: band + tile.bottom + 1, held) }
-        let whole = try filled(try Capture(NativeCapture.png(overview(full), appearance: .dark)), x: x, from: tile.top - 1, through: tile.bottom + 1, held)
+        // How high a held tile at rest is at that column, on slot-6 of the reading in which the pool is open: in the full reading
+        // the pool is a closed track (S-35), whose joints fill the rounded corners a moving tile keeps.
+        let open = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
+        let sixth = try #require(try open.tiles(held).filter { abs($0.top - tile.top) <= 1 }.max { $0.left < $1.left })
+        let whole = try filled(open, x: sixth.left + 3, from: tile.top - 1, through: tile.bottom + 1, held)
         let falling = (0..<5).map { SlotTile.drainFraction(Double($0) / 4) }
         // Full at the start (its blended lower edge is drawn over the hollow outline, so up to two rows short), empty at the end, falling between.
         #expect(heights.last == 0 && zip(heights, heights.dropFirst()).allSatisfy { $0 >= $1 } && heights[1] > heights[3], Comment(rawValue: "\(heights)"))
@@ -747,14 +808,15 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let ghosts = try ghostsDrawn(capture, appearance)
             let note = Comment(rawValue: "\(appearance) \(ghosts)")
             let tops = Set(held.map(\.top)).sorted()
-            let first = held.filter { $0.top == tops[0] }.sorted { $0.left < $1.left }
+            // Both pools are full, so each is one closed track (S-35): their places are its parts.
+            let first = places(held, onLineAt: tops[0], count: 6)
             try #require(first.count == 6, note)
             let behind = ghosts.filter { $0.top > first[0].bottom && $0.top < first[0].bottom + Int(SlotTile.height) }.sorted { $0.left < $1.left }
             #expect(behind.count == 5, note)
             for (ghost, tile) in zip(behind, first) {
                 #expect(abs(ghost.left - tile.left) <= 2 && abs(ghost.wide - tile.wide) <= 2, Comment(rawValue: "\(appearance) \(ghost) \(tile)"))
             }
-            let gates = held.filter { $0.top == tops[1] }.sorted { $0.left < $1.left }
+            let gates = places(held, onLineAt: tops[1], count: 2)
             let gateGhost = ghosts.filter { abs($0.top - gates[0].top) <= 2 }
             #expect(gates.count == 2 && gateGhost.count == 1, note)
             if let ghost = gateGhost.first, gates.count == 2 {
@@ -832,7 +894,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
     }
 
     @Test func fortyWaitingTicketsDrawTheMostAndOneTileWithTheExactRest() throws {
-        let six = pool((1...6).map { claim("slot-\($0)", "job \($0)") })
+        // One more place of capacity than it lists keeps it open (S-35), so each held tile is its own patch to count.
+        let six = pool((1...6).map { claim("slot-\($0)", "job \($0)") }, capacity: 7)
         let forty = (1...40).map { wait("t-\($0)") }
         let ghosts = ResourceRows.ghosts(six, waits: forty)
         // The most drawn, in order, then one tile whose count is the rest exactly.
@@ -882,8 +945,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             }
             let marksWith = try marks(with), marksWithout = try marks(without)
             #expect(marksWith == marksWithout && marksWith >= 4, Comment(rawValue: "\(appearance) \(marksWith) \(marksWithout)"))
+            // Sixteen held places, the six of the numbered pool and the two of the gates each one closed track (S-35).
             let tilesWith = try with.tiles(heldColour).count, tilesWithout = try without.tiles(heldColour).count
-            #expect(tilesWith == 16 && tilesWithout == 16)
+            #expect(tilesWith == heldPatches(full.pools) && tilesWithout == tilesWith && tilesWith == 10, Comment(rawValue: "\(tilesWith) \(tilesWithout)"))
             // A ticket's ghost is the surface at its centre: outlined, never filled.
             let ghosts = try ghostsDrawn(with, appearance)
             let tickets = ghosts.filter { $0.top < (ghosts.map(\.top).min() ?? 0) + 4 }
@@ -922,5 +986,230 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let png = try NativeCapture.png(overview(full.pools, queues: full.queues), language: language, appearance: .dark)
             Attachment.record(Attachment(png, named: "ghost-tiles-full-\(language).png"))
         }
+    }
+
+    // MARK: The closed track (S-35)
+
+    @Test func aFullPoolIsClosedAndOneHolderNothingConfirmsLeavesItOpen() throws {
+        let full = try pools("pools-full.json"), partial = try pools("pools-partial.json")
+        // Every place held by a confirmed holder: the full fixture's numbered pool is closed, and the partial one's, with a
+        // slot free, is not. Reserved pools close by the same rule on their own places; the simulator gate, with a holder
+        // nothing confirms, and the allowances, which own no place, do not.
+        #expect(full.pools.map(\.id) == ["numbered", "gate", "ui", "interactive", "render", "gate-render", "ui-gate-macos", "ui-gate-ios"])
+        #expect(full.pools.map(ResourceRowsContent.closed) == [true, true, true, true, false, false, true, false])
+        #expect(partial.pools.map(ResourceRowsContent.closed) == [false, true, true, true, false, false, true, false])
+        // One numbered holder its owner's own test does not call live: it still occupies its place, so the headline still
+        // reads six of six, and the pool is not closed, because it is not known to be fully used.
+        let doubted = try edited("pools-full.json") { pools in
+            var slots = try #require(pools[0]["slots"] as? [[String: Any]])
+            slots[5]["state"] = "unknown"
+            pools[0]["slots"] = slots
+        }
+        #expect(ResourceRowsContent.places(doubted.pools[0]).map(\.state) == [.held, .held, .held, .held, .held, .unconfirmed])
+        #expect(!ResourceRowsContent.closed(doubted.pools[0]) && ResourceRows.headline(doubted).figure == "6 of 6" && doubted.headline.unconfirmed == 1)
+        // Closing does not touch the headline: the same figure, from the numbered pool alone.
+        #expect(full.headline == ResourceRowsContent.Headline(state: .current, occupied: 6, capacity: 6, unconfirmed: 0, ageSeconds: nil, reason: nil))
+        #expect(ResourceRows.headline(full).figure == "6 of 6" && ResourceRows.headline(full).unconfirmed == nil)
+
+        // A last-known full reading, an unknown capacity, capacity zero and an allowance are each not closed.
+        let kept = full.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        #expect(kept.headline.state == .lastKnown && kept.headline.occupied == 6 && kept.pools.allSatisfy { !ResourceRowsContent.closed($0) })
+        let six = (1...6).map { claim("slot-\($0)", "job \($0)") }
+        func numbered(capacity: Int?, held: Int?, free: Int?, state: String = "available", claims: [Claim] = six) -> Pool {
+            Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: state, capacity: capacity,
+                 capacityOrigin: "configuration", held: held, unknown: 0, free: free, claims: claims, slots: claims.map(\.id), members: [],
+                 waitsRecorded: true, waiting: 0)
+        }
+        let uncapped = numbered(capacity: nil, held: 6, free: nil)
+        #expect(ResourceRowsContent.places(uncapped).allSatisfy { $0.state == .held } && !ResourceRowsContent.closed(uncapped))
+        #expect(!ResourceRowsContent.closed(numbered(capacity: 0, held: 0, free: 0, claims: [])))
+        // Capacity zero is never full, even with a holder over it.
+        #expect(!ResourceRowsContent.closed(numbered(capacity: 0, held: 1, free: 0, claims: [claim("slot-1", "over")])))
+        #expect(!ResourceRowsContent.closed(allowance(members: ["slot-3"], capacity: 1)) && !ResourceRowsContent.closed(full.pools[4]))
+        #expect(ResourceRowsContent.places(full.pools[4]).isEmpty && full.pools[4].free == 0)
+        // Nor is a pool with a free or an unread place, one its owner did not count, one not read now, or one listing fewer
+        // places than its capacity. The same six held places with nothing of that kind are closed.
+        #expect(ResourceRowsContent.closed(numbered(capacity: 6, held: 6, free: 0)) && ResourceRowsContent.closed(pool(six)))
+        #expect(!ResourceRowsContent.closed(pool(six, free: 1)) && !ResourceRowsContent.closed(pool(six, capacity: 7)))
+        let unread = pool(six, slots: six.map(\.id) + ["slot-7"], free: nil)
+        #expect(ResourceRowsContent.places(unread).last?.state == .unread && !ResourceRowsContent.closed(unread))
+        #expect(!ResourceRowsContent.closed(numbered(capacity: 6, held: nil, free: 0)) && !ResourceRowsContent.closed(numbered(capacity: 6, held: 6, free: nil, state: "unknown")))
+        // A pool holding more than its capacity, every place confirmed, is full.
+        #expect(ResourceRowsContent.closed(numbered(capacity: 5, held: 6, free: 0)))
+
+        // Said in words beside the name, and spoken: "full" for a closed pool and nothing for an open one.
+        #expect(ResourceRows.full(full.pools[0]) == "Full" && ResourceRows.full(full.pools[1]) == "Full")
+        #expect(ResourceRows.full(partial.pools[0]) == nil && ResourceRows.full(doubted.pools[0]) == nil && ResourceRows.full(full.pools[4]) == nil)
+        #expect(ResourceRows.accessibilityText(full.pools[1]).hasPrefix("Landing gates, Reserved, Full, 2 of 2 held · 0 free"))
+        #expect(ResourceRows.accessibilityText(full.pools[0], ResourceRows.headline(full)).hasPrefix("Build slots, Numbered, Full, "))
+        #expect(ResourceRows.accessibilityText(partial.pools[0], ResourceRows.headline(partial)) == "Build slots, Numbered, 5 of 6 build slots in use, 5 waiting")
+        #expect(!ResourceRows.accessibilityText(full.pools[7]).contains("Full"))
+
+        // The export carries `closed` for every pool, true or false, beside the places it is read from.
+        let rows = try #require((JSONSerialization.jsonObject(with: try full.json()) as? [String: Any])?["pools"] as? [[String: Any]])
+        #expect(rows.map { $0["closed"] as? Bool } == [true, true, true, true, false, false, true, false])
+        let partialRows = try #require((JSONSerialization.jsonObject(with: try partial.json()) as? [String: Any])?["pools"] as? [[String: Any]])
+        #expect(partialRows.map { $0["closed"] as? Bool } == [false, true, true, true, false, false, true, false])
+        let keptRows = try #require((JSONSerialization.jsonObject(with: try kept.json()) as? [String: Any])?["pools"] as? [[String: Any]])
+        #expect(keptRows.allSatisfy { $0["closed"] as? Bool == false })
+        // It is derived, like the places: read back, the export is the content it came from.
+        #expect(try JSONDecoder().decode(ResourceRowsContent.self, from: try full.json()) == full)
+    }
+
+    @Test func theGapsOfAClosedRowAreTheHeldColourAndOfAnOpenRowTheSurfaceAndWhatWaitsIsNeverJoined() throws {
+        let full = try reading("pools-full.json")
+        let tiles = SlotTile.contents(full.pools.pools[0])
+        let surface = try #require(Palette.surface.value(in: .dark)), held = try #require(Palette.held.value(in: .dark))
+        func row(_ closed: Bool) throws -> Capture {
+            try drawn(SlotTileRows(tiles: tiles, closed: closed).background(Palette.surface.color), width: 588, appearance: .dark)
+        }
+        let open = try row(false), closed = try row(true)
+        // Open, six tiles stand apart; closed, they are one track from the first tile's left edge to the last one's right.
+        let apart = try open.tiles(held).sorted { $0.left < $1.left }, track = try closed.tiles(held)
+        try #require(apart.count == 6, Comment(rawValue: "\(apart)"))
+        #expect(track.count == 1 && abs((track.first?.left ?? 0) - apart[0].left) <= 1 && abs((track.first?.right ?? 0) - apart[5].right) <= 1,
+                Comment(rawValue: "\(track) \(apart)"))
+        // Between two tiles, from the first row clear of the edge's blend to the last, the closed row is the held colour; the
+        // open row's gap is the surface.
+        for (one, next) in zip(apart, apart.dropFirst()) {
+            let gap = (one.right + 1)..<next.left
+            #expect(gap.count >= 2, Comment(rawValue: "\(one) \(next)"))
+            let notHeld = try gap.flatMap { x in try ((one.top + 1)...(one.bottom - 1)).filter { try away(closed, x, $0, held) > 1 }.map { (x, $0) } }
+            #expect(notHeld.isEmpty, Comment(rawValue: "\(one) \(next) \(notHeld.prefix(5))"))
+            let openGap = try away(open, (one.right + next.left) / 2, (one.top + one.bottom) / 2, surface)
+            #expect(openGap <= 1, Comment(rawValue: "\(one) \(next) \(openGap)"))
+        }
+        // Each tile keeps its own words: inside it, clear of its rounded corners, the closed row is the open row.
+        for tile in apart {
+            let inner = (x: tile.left + Int(SlotTile.corner) + 1, y: tile.top)
+            let same = try largestStep(closed, from: inner, open, at: inner, wide: tile.wide - 2 * Int(SlotTile.corner) - 2, high: tile.high)
+            #expect(same <= 1, Comment(rawValue: "\(tile) \(same)"))
+        }
+
+        // In the overview, both appearances: the numbered row is one track and its five ghosts stand under it, apart; the
+        // gates' two places are one track and their ghost follows it, apart; an open pool's tiles stay apart.
+        for appearance in [CaptureAppearance.dark, .light] {
+            let colour = try #require(Palette.held.value(in: appearance))
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance)
+            Attachment.record(Attachment(png, named: "closed-track-full-\(appearance.rawValue).png"))
+            let capture = try Capture(png)
+            let patches = try capture.tiles(colour), ghosts = try ghostsDrawn(capture, appearance)
+            let note = Comment(rawValue: "\(appearance) \(patches)")
+            #expect(patches.count == heldPatches(full.pools) && patches.count == 10, note)
+            let tops = Set(patches.map(\.top)).sorted()
+            let numberedTrack = try #require(patches.first { $0.top == tops[0] }, note)
+            #expect(patches.filter { $0.top == tops[0] }.count == 1 && numberedTrack.wide >= 6 * Int(SlotTile.minimumWidth) + 5 * Int(SlotTile.spacing), note)
+            let under = ghosts.filter { $0.top > numberedTrack.bottom && $0.top < numberedTrack.bottom + Int(SlotTile.height) }
+            #expect(under.count == 5 && under.allSatisfy { $0.top >= numberedTrack.bottom + 2 }, Comment(rawValue: "\(appearance) \(under)"))
+            let gateTrack = try #require(patches.first { $0.top == tops[1] }, note)
+            let gateGhost = try #require(ghosts.first { abs($0.top - gateTrack.top) <= 2 }, Comment(rawValue: "\(appearance) \(ghosts)"))
+            #expect(patches.filter { $0.top == tops[1] }.count == 1 && gateTrack.wide >= 2 * Int(SlotTile.minimumWidth) + Int(SlotTile.spacing), note)
+            // Between the gates' track and their ghost nothing is the held colour: what waits is not joined to the places.
+            let middle = (gateTrack.top + gateTrack.bottom) / 2
+            let joined = try ((gateTrack.right + 1)..<gateGhost.left).filter { try away(capture, $0, middle, colour) <= 1 }
+            #expect(gateGhost.left > gateTrack.right + 1 && joined.isEmpty, Comment(rawValue: "\(appearance) \(gateTrack) \(gateGhost) \(joined)"))
+            // The simulator gate, with a holder nothing confirms, is open: five held tiles apart on their line.
+            let simulators = patches.filter { $0.top == tops.last }
+            #expect(simulators.count == 5 && simulators.allSatisfy { $0.wide < 2 * Int(SlotTile.minimumWidth) }, note)
+        }
+
+        // A closed pool too large for one line is one track on each of its lines: twelve held places, six to a line.
+        let twelve = pool((1...12).map { claim("ios-\($0)", "verify-app.sh job \($0)", age: 60 * $0) }, id: "ui-gate-ios")
+        #expect(ResourceRowsContent.closed(twelve))
+        let lines = try Capture(NativeCapture.png(overview(shown([twelve])), appearance: .dark)).tiles(held)
+        #expect(lines.count == 2 && Set(lines.map(\.top)).count == 2 && lines.allSatisfy { $0.wide >= 6 * Int(SlotTile.minimumWidth) + 5 * Int(SlotTile.spacing) },
+                Comment(rawValue: "\(lines)"))
+    }
+
+    @Test func midwayThroughTheClosingTheGapIsNarrowerThanOpenAndWiderThanClosed() throws {
+        let partial = try pools("pools-partial.json"), full = try pools("pools-full.json")
+        let taken = PoolMotion.changes(from: partial, to: full)
+        // The numbered pool closes with slot-5's fill. The gates, full in both readings, do not close again; nor does a pool
+        // that is not closed now, or a holder replaced in a pool that was already full.
+        #expect(SlotTile.closes("numbered", closed: true, changes: taken) && !SlotTile.closes("gate", closed: true, changes: taken))
+        #expect(!SlotTile.closes("numbered", closed: false, changes: taken) && !SlotTile.closes("numbered", closed: true, changes: .none))
+        let slot = PoolMotion.Place(pool: "numbered", place: "slot-5")
+        #expect(!SlotTile.closes("numbered", closed: true, changes: Changes(filled: [slot], drained: [slot])))
+        #expect(SlotTile.closes("numbered", closed: true, changes: Changes(filled: [slot], drained: [PoolMotion.Place(pool: "numbered", place: "slot-2")])))
+        // How far the gaps are closed: not at all for an open pool, wholly at rest, and while closing, the last place's fill.
+        #expect(SlotTile.closure(closed: false, closing: true, progress: 1) == 0 && SlotTile.closure(closed: true, closing: false, progress: 0) == 1)
+        for step in 0...20 {
+            let progress = Double(step) / 20
+            #expect(SlotTile.closure(closed: true, closing: true, progress: progress) == SlotTile.fillFraction(progress), Comment(rawValue: "\(progress)"))
+        }
+        let half = SlotTile.closure(closed: true, closing: true, progress: 0.5)
+        #expect(SlotTile.gap(0) == SlotTile.spacing && SlotTile.gap(1) == 0 && SlotTile.gap(half) > 0 && SlotTile.gap(half) < SlotTile.spacing)
+        #expect(SlotTile.gap(-1) == SlotTile.spacing && SlotTile.gap(2) == 0)
+        // The joint: nothing while open; while closing, only the part of the gap that is shut, from the place's own edge; closed,
+        // the whole gap and a corner's width into each place.
+        #expect(SlotTile.joint(0) == nil && SlotTile.joint(-0.5) == nil)
+        let midJoint = try #require(SlotTile.joint(half)), shut = try #require(SlotTile.joint(1))
+        #expect(midJoint.from == 0 && abs(midJoint.to - (SlotTile.spacing - SlotTile.gap(half))) < 0.0001)
+        #expect(shut.from == -SlotTile.corner && shut.to == SlotTile.spacing + SlotTile.corner && SlotTile.joint(1.5)?.to == shut.to)
+        // Only a place followed on its line by another place is joined: never the last place, nor one before a ghost, nor a ghost.
+        let gates = SlotTileRows.entries(SlotTile.contents(full.pools[1]), ResourceRows.ghosts(full.pools[1], waits: [wait("g", for: "gate")]))
+        #expect((0..<gates.count).map { SlotTileRows.joined(gates, at: $0) } == [true, false, false])
+        #expect(!SlotTileRows.joined([], at: 0) && !SlotTileRows.joined(gates, at: 7))
+
+        // Drawn, dark: the gap between slot-1 and slot-2 is open at the start of the closing, narrower midway, and shut at its end.
+        let tiles = SlotTile.contents(full.pools[0]), held = try #require(Palette.held.value(in: .dark))
+        func row(_ closed: Bool, at point: MotionPoint = .rest, changes: Changes = .none) throws -> Capture {
+            try drawn(SlotTileRows(tiles: tiles, closed: closed).background(Palette.surface.color)
+                        .environment(\.poolChanges, changes).environment(\.motionPoint, point), width: 588, appearance: .dark)
+        }
+        let open = try row(false), start = try row(true, at: at(0), changes: taken), midway = try row(true, at: at(0.5), changes: taken)
+        let end = try row(true, at: at(1), changes: taken), closed = try row(true)
+        let apart = try open.tiles(held).sorted { $0.left < $1.left }
+        try #require(apart.count == 6, Comment(rawValue: "\(apart)"))
+        let one = apart[0], next = apart[1], middle = (one.top + one.bottom) / 2
+        func gap(_ capture: Capture) throws -> Int { try ((one.right - 1)...(next.left + 1)).filter { try away(capture, $0, middle, held) > 1 }.count }
+        let gaps = try [open, start, midway, end, closed].map(gap)
+        #expect(gaps[0] >= 3 && gaps[1] == gaps[0] && gaps[2] > 0 && gaps[2] < gaps[0] && gaps[3] == 0 && gaps[4] == 0, Comment(rawValue: "\(gaps)"))
+        // Every gap closes together, with the same width midway.
+        let midwayGaps = try zip(apart, apart.dropFirst()).map { pair in
+            try ((pair.0.right - 1)...(pair.1.left + 1)).filter { try away(midway, $0, middle, held) > 1 }.count
+        }
+        #expect(midwayGaps.allSatisfy { $0 > 0 && $0 < gaps[0] }, Comment(rawValue: "\(midwayGaps)"))
+        // At its start the closing is the open row, but for slot-5, which has not begun to fill; at its end it is the closed row.
+        #expect(try largestStep(start, open, wide: apart[4].left - 2, high: open.height) <= 1)
+        #expect(try largestStep(end, closed, wide: closed.width, high: closed.height) <= 1)
+        // The window's own drive draws the joint a capture draws at the same point: its animated position is the progress.
+        func joint<Joint: View>(_ view: Joint) throws -> Capture {
+            try drawn(Color.clear.frame(width: 40, height: SlotTile.height).background(alignment: .trailing) { view }.padding(.trailing, 20)
+                        .background(Palette.surface.color), width: 60, appearance: .dark)
+        }
+        let restJoint = try joint(JointFace(closed: true, closing: false, given: 1, position: 1))
+        for progress in [0.25, 0.5, 0.75] {
+            let captured = try joint(TrackJoint(pool: "numbered", closed: true).environment(\.poolChanges, taken).environment(\.motionPoint, at(progress)))
+            let driven = try joint(JointFace(closed: true, closing: true, given: 1, position: progress))
+            let same = try largestStep(driven, captured, wide: 60, high: Int(SlotTile.height)), notYet = try largestStep(driven, restJoint, wide: 60, high: Int(SlotTile.height))
+            #expect(same <= 1 && notYet > 20, Comment(rawValue: "\(progress) \(same) \(notYet)"))
+        }
+        // At the end of the drive it is the joint at rest, and an open pool's joint draws nothing at any point.
+        let ended = try largestStep(try joint(JointFace(closed: true, closing: true, given: 1, position: 1)), restJoint, wide: 60, high: Int(SlotTile.height))
+        let openJoint = try joint(JointFace(closed: false, closing: false, given: 0.5, position: 0.5))
+        let nothing = try (0..<60).filter { try away(openJoint, $0, Int(SlotTile.height) / 2, try #require(Palette.surface.value(in: .dark))) > 1 }
+        #expect(ended <= 1 && nothing.isEmpty, Comment(rawValue: "\(ended) \(nothing)"))
+        // A pool already full, read again, does not move: at any point it is the closed row.
+        #expect(try largestStep(try row(true, at: at(0.5)), closed, wide: closed.width, high: closed.height) <= 1)
+
+        // The overview, frame by frame, for a look: the gaps close as slot-5 fills, and the last frame is the plain capture.
+        let strip = try NativeCapture.strip(overview(full), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: taken)
+        Attachment.record(Attachment(strip, named: "closed-track-closing-strip-dark.png"))
+        let plain = try Capture(NativeCapture.png(overview(full), appearance: .dark))
+        #expect(try largestStep(try Capture(strip), from: (4 * 1100, Int(MotionStripMetrics.labelHeight)), plain, wide: 1100, high: 760) <= 1)
+    }
+
+    @Test func fullExistsInEveryLanguageAndItsSymbolIsOneTheSystemDraws() throws {
+        let words = ["en": "Full", "es": "Completo", "de": "Voll", "fr": "Complet", "ja": "満杯"]
+        let full = try reading("pools-full.json"), partial = try pools("pools-partial.json")
+        for language in languages {
+            #expect(PreviewStrings.bundle(language).localizedString(forKey: "pools.full", value: "MISSING", table: nil) == words[language], Comment(rawValue: language))
+            #expect(ResourceRows.full(full.pools.pools[0], language: language) == words[language] && ResourceRows.full(partial.pools[0], language: language) == nil)
+            #expect(ResourceRows.accessibilityText(full.pools.pools[1], language: language).contains(words[language] ?? "MISSING"), Comment(rawValue: language))
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), language: language, appearance: .dark)
+            Attachment.record(Attachment(png, named: "closed-track-full-dark-\(language).png"))
+        }
+        #expect(NSImage(systemSymbolName: ResourceRows.fullSymbol, accessibilityDescription: nil) != nil)
     }
 }
