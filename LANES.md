@@ -27,8 +27,8 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, B-08 (CONTROL-INTEGRATION); S-46, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
-(CONTROL-COORDINATION); S-63, S-64, S-60 (CONTROL-PRESENTATION).
+Ready now: S-65, B-08 (CONTROL-INTEGRATION); S-46 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+(CONTROL-COORDINATION); S-63, S-56, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
@@ -55,12 +55,11 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54.
 ### CONTROL-OBSERVATION
 
 Local observation and its decoders, the pools, queues, devices and job identity views until S-16, work labels,
-hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-47, S-48, S-51, S-53, S-74.
+hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-47, S-48, S-51, S-53, S-55, S-74.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 1 | S-46 — A branch that needs him no longer looks queued | ready | — |
-| 3 | S-55 — The motion export names the ticket admitted to a slot | ready | — |
 | 6 | S-72 — Slot names read as what they mean | waits | S-63 and S-66 (CONTROL-PRESENTATION) |
 | 7 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 8 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
@@ -93,7 +92,7 @@ S-37, S-49, S-52, S-57, S-58, S-59.
 | 1 | S-63 — Resting on a tile shows its whole label | ready | — |
 | 2 | S-66 — Selecting a slot opens its job in a sidebar | waits | S-65 (CONTROL-INTEGRATION); take it as soon as S-65 lands |
 | 5 | S-42 — Standing disclaimers wait behind an info control | waits | S-46 (CONTROL-OBSERVATION) |
-| 6 | S-56 — An admitted ticket travels from the queue into its slot | waits | S-55 (CONTROL-OBSERVATION) |
+| 6 | S-56 — An admitted ticket travels from the queue into its slot | ready | — |
 | 8 | S-64 — A tile's menu copies its holder's process ID | ready | — |
 | 9 | S-60 — Stale data loses its colour by degrees | ready | — |
 | 10 | S-70 — Arrow keys move the selection across slots | waits | S-66 |

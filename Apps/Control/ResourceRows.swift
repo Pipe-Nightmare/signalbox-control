@@ -68,6 +68,8 @@ struct ResourceRowsContent: Codable, Equatable {
         let processID: Int32?
         /// The merge-queue runner a landing-gate place is keyed by.
         let runnerPID: Int32?
+        /// When the holder's process started, in the owner's own text, where its record says (S-55).
+        var processStart: String? = nil
     }
     /// One place in a pool's row. A tile is drawn per place, in this order, and `id` is its identity.
     struct Place: Codable, Equatable, Identifiable {
@@ -162,7 +164,7 @@ struct ResourceRowsContent: Codable, Equatable {
                 return Claim(id: slot.id, lease: (live ? LeasePresentation.occupied : .unknown).rawValue, label: holder?.label,
                              liveness: holder?.liveness, ageSeconds: holder?.ageSeconds.map { Int($0) }, workload: holder?.workload,
                              reason: holder?.reason, exclusive: holder?.exclusive ?? false, processID: holder?.identity?.pid,
-                             runnerPID: slot.runnerPid)
+                             runnerPID: slot.runnerPid, processStart: holder?.identity?.processStart?.value)
             }
             // A listed idle slot keeps its position only while the owner's own count has room for it: a pool
             // holding more than its capacity lists idle slots it does not count free. With no count, all stay.

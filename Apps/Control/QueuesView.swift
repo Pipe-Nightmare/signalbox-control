@@ -115,6 +115,10 @@ struct QueuesContent: Codable, Equatable {
         let reasonSource: String
         /// Who holds the pool it waits for: each claim's label, or its slot name when it has none.
         let holders: [String]
+        /// The waiting process and when it started, where the ticket's record names them (S-55). They tie the ticket
+        /// to the place it is admitted to (`PoolMotion.admissions`) and are never shown.
+        var processID: Int32? = nil
+        var processStart: String? = nil
     }
     struct Lane: Codable, Equatable, Identifiable {
         let id: String
@@ -179,7 +183,8 @@ struct QueuesContent: Codable, Equatable {
                  lanePosition: ticket.lanePosition.flatMap(Self.place), ahead: ticket.ahead, ageSeconds: ticket.ageSeconds.map { Int($0) + (poolAgeSeconds ?? 0) },
                  workload: ticket.workload, alsoNeeds: ticket.alsoNeeds, admission: ticket.admission, state: ticket.state,
                  liveness: ticket.liveness, reason: ticket.blocker?.value, reasonSource: ticket.blockerSource ?? "not_recorded",
-                 holders: holders[ticket.waitsFor] ?? [])
+                 holders: holders[ticket.waitsFor] ?? [], processID: ticket.identity?.value?.pid,
+                 processStart: ticket.identity?.value?.processStart?.value)
         }
         unrecordedPools = (pools?.pools ?? []).filter { !$0.waits.recorded }.map(\.id)
     }

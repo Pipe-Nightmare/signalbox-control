@@ -8,7 +8,8 @@ import SwiftUI
 //
 // `PoolMotion.changes` names what two readings show to have changed and never invents a change: a place is
 // compared only where both readings read its pool, and a place either reading could not vouch for says
-// nothing. `MotionPoint` says where in the change a frame is. Both travel in the SwiftUI environment and
+// nothing. Given both readings' waiting tickets it also names the fills that are admissions (S-55): a ticket
+// that waited before and whose own process holds the filled place now. `MotionPoint` says where in the change a frame is. Both travel in the SwiftUI environment and
 // both default to rest, which is the still final frame, so a view that reads neither draws as it always did.
 
 /// Where in a motion a frame is drawn.
@@ -30,12 +31,22 @@ enum PoolMotion {
         let pool: String
         let place: String
     }
+    /// A ticket that waited in the reading before and now holds the place it was admitted to (S-55).
+    struct Admission: Codable, Equatable, Hashable {
+        /// The owner's ticket name.
+        let ticket: String
+        let pool: String
+        let place: String
+    }
     /// What changed between two readings. A holder replaced in one place is in both lists.
     struct Changes: Codable, Equatable {
         /// Places not occupied in the reading before and occupied now, in the pools' and the owner's order.
         var filled: [Place] = []
         /// Places occupied in the reading before and not occupied now.
         var drained: [Place] = []
+        /// Filled places the readings tie to the ticket that waited for them, in the order of `filled`. Only a
+        /// comparison that was given both readings' tickets names any.
+        var admissions: [Admission] = []
         static let none = Changes()
         var isEmpty: Bool { filled.isEmpty && drained.isEmpty }
         func filled(_ place: String, in pool: String) -> Bool { filled.contains(Place(pool: pool, place: place)) }
@@ -90,14 +101,57 @@ enum PoolMotion {
         return changes
     }
 
-    /// The reading before, from a pools report file. A file that is not a supported pools report is an error:
-    /// a capture that was told what to compare with never quietly compares with nothing.
-    static func reading(_ file: URL) throws -> ResourceRowsContent {
+    /// The places that filled and drained between two readings, and the admissions among the fills.
+    static func changes(from before: ResourceReading?, to now: ResourceReading?) -> Changes {
+        var changes = changes(from: before?.resources, to: now?.resources)
+        changes.admissions = admissions(changes.filled, from: before, to: now)
+        return changes
+    }
+
+    /// Resource waits that say what is so now: read just now, not kept after a failed read.
+    private static func current(_ queues: QueuesContent) -> Bool { queues.resourceState == "observed" && !queues.resourceLastKnown }
+
+    /// The fills that are admissions, joined on process identity (S-55). A ticket is admitted to a place when it
+    /// waited for that place's pool in the reading before and waits no more, the place filled between the two
+    /// readings, and the place's holder now has the ticket's process ID and, where both records give one, the same
+    /// process start, so a reused process ID is no admission. Anything short of that is a plain fill and a vanished
+    /// ticket: an ID missing on either side, resource waits either reading could not read now, or holders whose IDs
+    /// match no ticket. A ticket that would pair with two places, or a place with two tickets, pairs with none, so
+    /// each ticket and each place is in at most one admission.
+    static func admissions(_ filled: [Place], from before: ResourceReading?, to now: ResourceReading?) -> [Admission] {
+        guard let before, let now, !filled.isEmpty, current(before.queues), current(now.queues) else { return [] }
+        let waiting = Set(now.queues.waits.map(\.id))
+        var seen = Set<String>()
+        let gone = before.queues.waits.filter { seen.insert($0.id).inserted && !waiting.contains($0.id) && $0.processID != nil }
+        func holder(_ place: Place) -> ResourceRowsContent.Claim? {
+            now.resources.pools.first { $0.id == place.pool }?.claims.first { $0.id == place.place }
+        }
+        func joins(_ ticket: QueuesContent.Wait, _ place: Place) -> Bool {
+            guard ticket.pool == place.pool, let claim = holder(place), let process = claim.processID, process == ticket.processID else { return false }
+            guard let held = claim.processStart, let waited = ticket.processStart else { return true }
+            return held == waited
+        }
+        let pairs = filled.flatMap { place in gone.filter { joins($0, place) }.map { (ticket: $0.id, place: place) } }
+        let tickets = Dictionary(pairs.map { ($0.ticket, 1) }, uniquingKeysWith: +)
+        let places = Dictionary(pairs.map { ($0.place, 1) }, uniquingKeysWith: +)
+        return pairs.filter { tickets[$0.ticket] == 1 && places[$0.place] == 1 }
+            .map { Admission(ticket: $0.ticket, pool: $0.place.pool, place: $0.place.place) }
+    }
+
+    /// The reading before, pools and waits both, from a pools report file. A file that is not a supported pools
+    /// report is an error, as for `reading`.
+    static func resourceReading(_ file: URL) throws -> ResourceReading {
         guard let data = try? Data(contentsOf: file), let report = try? PoolReport.decode(data), report.isSupported else {
             throw PreviewError.motionReadingUnreadable
         }
-        return ResourceRowsContent(report, failure: nil, ageSeconds: nil)
+        return ResourceReading(resources: ResourceRowsContent(report, failure: nil, ageSeconds: nil),
+                               queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil,
+                                                     queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
     }
+
+    /// The reading before, from a pools report file. A file that is not a supported pools report is an error:
+    /// a capture that was told what to compare with never quietly compares with nothing.
+    static func reading(_ file: URL) throws -> ResourceRowsContent { try resourceReading(file).resources }
 
     /// The points a strip's frames are drawn at: evenly from the start of the change to `point`. One frame is `point` itself.
     static func points(to point: MotionPoint, frames: Int) -> [MotionPoint] {
@@ -118,15 +172,16 @@ enum PoolMotion {
         return .connected(snapshot)
     }
 
-    /// What `--capture-format motion-json` writes: the changes, the point the capture was asked for, and the
-    /// point of each frame a picture of it would hold.
+    /// What `--capture-format motion-json` writes: the changes with their admissions, the point the capture was
+    /// asked for, and the point of each frame a picture of it would hold.
     struct Export: Codable, Equatable {
         var filled: [Place]
         var drained: [Place]
+        var admissions: [Admission]
         var point: MotionPoint
         var frames: [MotionPoint]
         init(_ changes: Changes, point: MotionPoint, frames: Int?) {
-            filled = changes.filled; drained = changes.drained; self.point = point
+            filled = changes.filled; drained = changes.drained; admissions = changes.admissions; self.point = point
             self.frames = PoolMotion.points(to: point, frames: frames ?? 1)
         }
         /// Sorted keys so two exports of one pair of readings are byte-identical.

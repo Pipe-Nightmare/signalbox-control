@@ -278,7 +278,8 @@ extension QueuesContent {
         kept.waits = waits.map { wait in
             Wait(id: wait.id, kind: wait.kind, lane: wait.lane, pool: wait.pool, lanePosition: wait.lanePosition, ahead: wait.ahead,
                  ageSeconds: wait.ageSeconds.map { $0 + moved }, workload: wait.workload, alsoNeeds: wait.alsoNeeds, admission: wait.admission,
-                 state: wait.state, liveness: wait.liveness, reason: wait.reason, reasonSource: wait.reasonSource, holders: wait.holders)
+                 state: wait.state, liveness: wait.liveness, reason: wait.reason, reasonSource: wait.reasonSource, holders: wait.holders,
+                 processID: wait.processID, processStart: wait.processStart)
         }
         return kept
     }

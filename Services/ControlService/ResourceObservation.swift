@@ -18,7 +18,12 @@ struct PoolReport: Decodable, Equatable {
     static let api = "configured-pool-snapshot-v1"
     struct Source: Decodable, Equatable { let status: String; let reason: String? }
     struct Capacity: Decodable, Equatable { let value: Int?; let origin: String }
-    struct HolderIdentity: Decodable, Equatable { let pid: Int32? }
+    /// The process a holder's or a waiting ticket's record names. Its start is the owner's own text, compared only
+    /// for equality, and anything but text is carried as nothing.
+    struct HolderIdentity: Decodable, Equatable {
+        let pid: Int32?
+        let processStart: Lenient<String>?
+    }
     struct Holder: Decodable, Equatable {
         let state: String
         let liveness: String?
@@ -73,6 +78,9 @@ struct PoolReport: Decodable, Equatable {
         /// Null from the owner today. Anything but text is carried as nothing rather than guessed at.
         let blocker: Lenient<String>?
         let blockerSource: String?
+        /// The waiting process (S-55). The report belongs to shared tooling, so it is never required: one that is
+        /// missing, null or not an identity is nothing, and the rest of the ticket decodes as before.
+        let identity: Lenient<HolderIdentity>?
     }
     struct ResourceWaits: Decodable, Equatable { let lanes: [Lane]; let tickets: [Ticket] }
     let schemaVersion: Int
