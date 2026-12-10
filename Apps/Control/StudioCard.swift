@@ -650,7 +650,8 @@ private extension CaptureAppearance {
         guard let destination = options.capture, let read else { return }
         let state = PoolMotion.elapsed(read, seconds: options.motionPoint.elapsed)
         let content = CardContent.service(state).showing(options.destination)
-        let changes = try options.motionFrom.map { PoolMotion.changes(from: try PoolMotion.reading($0), to: content.resources) } ?? .none
+        let now = content.resources.map { ResourceReading(resources: $0, queues: content.queues ?? .notObserved) }
+        let changes = try options.motionFrom.map { PoolMotion.changes(from: try PoolMotion.resourceReading($0), to: now) } ?? .none
         let data: Data
         if options.captureFormat == .menubarPNG {
             // The menu-bar meter as the item draws it, on a light and a dark bar (S-54). It makes no status item.
