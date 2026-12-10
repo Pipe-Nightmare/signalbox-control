@@ -40,6 +40,11 @@ struct QueuesContent: Codable, Equatable {
                                        "adapterFailed", "schemaUnsupported", "notReported", "notObserved",
                                        "stale", "unavailable", "clockBeforeReceipt"]
     static let lanes: Set<String> = ["q-short", "q-front", "q", "q-gate"]
+    /// The runner state words that mean Greg must act on the branch (S-46). This is the only definition: the queues
+    /// view and S-73's notices both read it, and no word joins it without a ruling. Every other word, one this app
+    /// has never seen included, stays neutral and is shown as itself.
+    static let attentionStates: Set<String> = ["needs-intervention", "conflict"]
+    static func needsAttention(_ state: String) -> Bool { attentionStates.contains(state) }
 
     struct MergeItem: Codable, Equatable {
         /// Core's queue kind: always `merge` here.
@@ -52,6 +57,23 @@ struct QueuesContent: Codable, Equatable {
         let detail: String?
         /// Nil while the owner publishes no order, or publishes one that is not a positive number. Never worked out here.
         let position: Int?
+        /// True when `state` is on `QueuesContent.attentionStates` (S-46). Always worked out from the state, never
+        /// read back from an export, so an older snapshot without it still reads and the list stays the one definition.
+        let needsAttention: Bool
+
+        init(kind: String, branch: String, submittedCommit: String?, state: String, detail: String?, position: Int?) {
+            self.kind = kind; self.branch = branch; self.submittedCommit = submittedCommit
+            self.state = state; self.detail = detail; self.position = position
+            needsAttention = QueuesContent.needsAttention(state)
+        }
+        private enum CodingKeys: String, CodingKey { case kind, branch, submittedCommit, state, detail, position, needsAttention }
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(kind: try values.decode(String.self, forKey: .kind), branch: try values.decode(String.self, forKey: .branch),
+                      submittedCommit: try values.decodeIfPresent(String.self, forKey: .submittedCommit),
+                      state: try values.decode(String.self, forKey: .state), detail: try values.decodeIfPresent(String.self, forKey: .detail),
+                      position: try values.decodeIfPresent(Int.self, forKey: .position))
+        }
     }
     struct MergeQueue: Codable, Equatable, Identifiable {
         var id: String { owner }
@@ -235,6 +257,18 @@ struct QueuesView: View {
         guard !queue.items.isEmpty, queue.items.allSatisfy({ $0.position == nil }) else { return nil }
         return PreviewStrings.text("queues.position.unpublished", language: language)
     }
+    /// The symbol an item that needs him carries beside its owner's word, and its queue's count beside its name (S-46).
+    static let attentionSymbol = "exclamationmark.circle"
+    /// What a branch that needs him carries beside its owner's word: the symbol and a short gloss, never in its place.
+    /// Nil for every other branch, which stays neutral.
+    static func attentionMark(_ item: QueuesContent.MergeItem, language: String = "en") -> (symbol: String, text: String)? {
+        item.needsAttention ? (attentionSymbol, PreviewStrings.text("queues.attention.gloss", language: language)) : nil
+    }
+    /// How many of a queue's branches need him, said under its name so a long queue still tells. None at none.
+    static func attentionCount(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
+        let count = queue.items.filter(\.needsAttention).count
+        return count == 0 ? nil : ResourceText.count("queues.attention.count", count, language: language)
+    }
     /// How many branches the runner read from the remote, or that it is not known.
     static func membership(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
@@ -273,12 +307,14 @@ struct QueuesView: View {
     }
     /// A queue's header as it is spoken: the queue-wide facts, each once.
     static func accessibilityText(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
-        ([ownerName(queue.owner)] + [staleMark(queue, language: language)].compactMap { $0 } + [status(queue, language: language)]
+        ([ownerName(queue.owner)] + [staleMark(queue, language: language), attentionCount(queue, language: language)].compactMap { $0 }
+            + [status(queue, language: language)]
             + [orderLine(queue, language: language)].compactMap { $0 } + [membership(queue, language: language)]).joined(separator: ", ")
     }
     /// A branch's row as it is spoken: only what is its own, never the queue-wide sentence its header says.
     static func accessibilityText(_ item: QueuesContent.MergeItem, in queue: QueuesContent.MergeQueue, language: String = "en") -> String {
-        ([item.branch, stateWord(item)] + [position(item, in: queue, language: language)].compactMap { $0 }).joined(separator: ", ")
+        ([item.branch, stateWord(item)] + [attentionMark(item, language: language)?.text, position(item, in: queue, language: language)].compactMap { $0 })
+            .joined(separator: ", ")
     }
     static func accessibilityText(_ wait: QueuesContent.Wait, language: String = "en") -> String {
         [place(wait, language: language), holders(wait, language: language), waitReason(wait, language: language)].joined(separator: ", ")
@@ -288,8 +324,8 @@ struct QueuesView: View {
     // a titled section, its branches parted by hairlines; the resource waits are one section, its tickets parted the same way.
     // No box is drawn behind or around any row. What each colour meant before is kept by a role: a queue that is not current
     // is stale when it shows its last word and needs attention when it shows none, as the overview's pools are; a ticket whose
-    // state is not `waiting` keeps its look apart; ordinary waiting and every runner's state word stay neutral (S-46 colours
-    // needs-intervention and conflict on purpose).
+    // state is not `waiting` keeps its look apart; ordinary waiting stays neutral, and so does every runner's state word except
+    // those on `QueuesContent.attentionStates`, which take the attention role with a symbol and a gloss (S-46).
 
     /// The role a queue's status line is written in.
     static func statusRole(_ queue: QueuesContent.MergeQueue) -> Palette {
@@ -299,8 +335,8 @@ struct QueuesView: View {
     static func unreadRole(_ content: QueuesContent) -> Palette { content.resourceLastKnown ? .stale : .attention }
     /// The role of a ticket's reason line: neutral while it is waiting, apart when the owner cannot say it is.
     static func waitRole(_ wait: QueuesContent.Wait) -> Palette { wait.state == "waiting" ? .secondaryText : .attention }
-    /// The role a branch's state word is written in: one for every word, until S-46.
-    static func stateRole(_ item: QueuesContent.MergeItem) -> Palette { .text }
+    /// The role a branch's state word is written in: attention for a word on the list, the same neutral role for every other.
+    static func stateRole(_ item: QueuesContent.MergeItem) -> Palette { item.needsAttention ? .attention : .text }
     /// A branch's state word as the view writes it: the runner's own word, whatever the language.
     static func stateWord(_ item: QueuesContent.MergeItem) -> String { item.state }
 
@@ -350,6 +386,9 @@ struct QueuesView: View {
                         if let mark = Self.staleMark(queue, language: language) {
                             Label(mark, systemImage: Self.staleSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
                         }
+                        if let count = Self.attentionCount(queue, language: language) {
+                            Label(count, systemImage: Self.attentionSymbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
+                        }
                         Text(verbatim: Self.status(queue, language: language)).typeStyle(.body)
                             .foregroundStyle((queue.lastKnown ? Palette.secondaryText : Self.statusRole(queue)).color).lineLimit(2)
                         if let order = Self.orderLine(queue, language: language) {
@@ -366,6 +405,10 @@ struct QueuesView: View {
                                 // Branch names and runner states are display data from the source, shown verbatim.
                                 Text(verbatim: item.branch).typeStyle(.identifier).lineLimit(1)
                                 Text(verbatim: Self.stateWord(item)).typeStyle(.body).foregroundStyle(Self.stateRole(item).color)
+                                // Beside the owner's word, never in its place (S-46).
+                                if let mark = Self.attentionMark(item, language: language) {
+                                    Label(mark.text, systemImage: mark.symbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
+                                }
                                 Spacer()
                                 if let place = Self.position(item, in: queue, language: language) {
                                     Text(verbatim: place).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
