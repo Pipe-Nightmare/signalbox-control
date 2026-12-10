@@ -1080,3 +1080,18 @@ Not done here: a failed source's small state (S-44), gradual loss of colour (S-6
 - Seven strings were added in five languages (`source.state.lastKnown`, `source.state.unread`, `source.state.aged`,
   `Connected`, `service.connected`, `sources.unread.title`, `sources.unread.detail`). No launcher option or seam was added.
 Not done here: gradual loss of colour (S-60), notifications (S-73), Greg's look at the running window.
+# Resting on a tile shows its whole label — S-63
+- `SlotTile.help(_:in:reason:language:)` is what resting the pointer on a tile shows, on one line: a held or unconfirmed
+  holder's whole label in its state's words ("Held by: …", "Holder on record, not confirmed: …"), then the raw slot
+  identifier, the pool, the running time and "exclusive" where known. A free place gives its slot and "Free", or the
+  waste's count where it is wasted; an unread one gives its slot, "Not read" and the source's reason
+  (`ResourceRows.unreadReason`). A ghost (`SlotTile.Ghost.help`) gives its pool, and a ticket's whole name and its place
+  in the owner's order.
+- `RestingText` applies the one text as both `.help` and the accessibility hint, as verbatim text, so the keyboard and
+  VoiceOver reach it with no pointer. Nothing in it is a link or runs.
+- Source text is never translated or tidied. `SlotTile.escaped` writes each control character, line or paragraph
+  separator and bidirectional override or isolate as its escape (`\n`, `\t`, `\u{1B}`, `\u{202E}`), so the text is one line.
+- The overview export (`--capture-format inspector-json`) carries `help` beside each place's `id` and `state`. The text
+  is composed from catalog keys that already existed (`SlotTile.helpKeys`); no string, launcher option or seam was added.
+Not done here: selecting a tile (S-66), its menu (S-64), humanised slot names (S-72), Greg's look at the hover in the
+running window.

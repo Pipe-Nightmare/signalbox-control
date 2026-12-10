@@ -40,6 +40,9 @@ import SwiftUI
 // holder nothing confirms, a free or unread place, an unknown capacity, a kept read, an allowance and a pool of
 // capacity zero each leave it open. Reserved pools close by the same rule on their own places. The headline is
 // not affected, and nothing is celebrated.
+//
+// Resting the pointer on a tile shows its whole text (S-63, `SlotTile.help`). An unread tile gives the source's reason,
+// `unreadReason`, and the export carries each place's `help` beside its state.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -248,25 +251,43 @@ struct ResourceRowsContent: Codable, Equatable {
 
     /// Sorted keys so two exports of one state are byte-identical. The export is this content as the
     /// service sends it, with the `headline`, and each pool's `places`, `meter` and `closed`, beside the fields they are drawn from.
-    func json() throws -> Data {
+    /// Each place carries its `help` (S-63), the text resting the pointer on its tile shows, in `language`.
+    func json(language: String = "en") throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        return try encoder.encode(Export(content: self))
+        return try encoder.encode(Export(content: self, language: language))
     }
     private struct Export: Encodable {
+        /// A place as it is exported: the place, and what resting on its tile shows.
+        struct Shown: Encodable {
+            enum Key: CodingKey { case help }
+            let place: Place
+            let help: String
+            func encode(to encoder: Encoder) throws {
+                try place.encode(to: encoder)
+                var derived = encoder.container(keyedBy: Key.self)
+                try derived.encode(help, forKey: .help)
+            }
+        }
         struct Row: Encodable {
             enum Key: CodingKey { case places, meter, closed }
             let pool: Pool
+            let content: ResourceRowsContent
+            let language: String
             func encode(to encoder: Encoder) throws {
                 try pool.encode(to: encoder)
                 var derived = encoder.container(keyedBy: Key.self)
-                try derived.encode(ResourceRowsContent.places(pool), forKey: .places)
+                let reason = ResourceRows.unreadReason(content, pool, language: language)
+                try derived.encode(ResourceRowsContent.places(pool).map {
+                    Shown(place: $0, help: SlotTile.help($0, in: pool, reason: reason, language: language))
+                }, forKey: .places)
                 try derived.encodeIfPresent(ResourceRowsContent.meter(pool), forKey: .meter)
                 try derived.encode(ResourceRowsContent.closed(pool), forKey: .closed)
             }
         }
         enum Key: CodingKey { case state, reason, lastKnown, ageSeconds, headline, pools }
         let content: ResourceRowsContent
+        let language: String
         func encode(to encoder: Encoder) throws {
             var fields = encoder.container(keyedBy: Key.self)
             try fields.encode(content.state, forKey: .state)
@@ -274,7 +295,7 @@ struct ResourceRowsContent: Codable, Equatable {
             try fields.encode(content.lastKnown, forKey: .lastKnown)
             try fields.encodeIfPresent(content.ageSeconds, forKey: .ageSeconds)
             try fields.encode(content.headline, forKey: .headline)
-            try fields.encode(content.pools.map(Row.init), forKey: .pools)
+            try fields.encode(content.pools.map { Row(pool: $0, content: content, language: language) }, forKey: .pools)
         }
     }
 }
@@ -355,26 +376,30 @@ struct ResourceRows: View {
     static func ghosts(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]?, language: String = "en") -> [SlotTile.Ghost] {
         guard standsBehind(pool, waits: waits) else { return [] }
         let text = { PreviewStrings.text($0, language: language) }
+        // Resting on a ghost names its pool first (S-63): a ghost stands behind its pool, and the words alone do not say which.
+        let name = ResourceText.pool(pool.id, language: language)
+        func help(_ parts: [String?]) -> String { SlotTile.escaped(([name] + parts).compactMap { $0 }.joined(separator: SlotTile.helpSeparator)) }
         guard pool.waitsRecorded else {
             let words = text("pools.ghost.unrecorded")
             return [SlotTile.Ghost(kind: .unrecorded, id: pool.id + "#unrecorded", pool: pool.id, title: nil,
-                                   symbol: SlotTile.ghostSymbol(.unrecorded), status: words, spoken: words)]
+                                   symbol: SlotTile.ghostSymbol(.unrecorded), status: words, spoken: words, help: help([words]))]
         }
         let tickets = (waits ?? []).filter { $0.pool == pool.id }
         var ghosts = tickets.prefix(SlotTile.mostGhosts).map { wait -> SlotTile.Ghost in
             let age = wait.ageSeconds.map { ResourceText.age($0, language: language) }
             let waiting = wait.state == "waiting"
+            let place = QueuesView.place(wait, language: language), unsure = waiting ? nil : text("queues.wait.unknown")
             // The ticket's name is the only label its owner gives it: shown as written and never executed.
             return SlotTile.Ghost(kind: .ticket, id: wait.id, pool: pool.id, title: wait.id,
                                   symbol: waiting ? SlotTile.ghostSymbol(.ticket) : SlotTile.unsureTicketSymbol, status: age,
-                                  spoken: [wait.id, QueuesView.place(wait, language: language), age, waiting ? nil : text("queues.wait.unknown")]
-                                      .compactMap { $0 }.joined(separator: ", "))
+                                  spoken: [wait.id, place, age, unsure].compactMap { $0 }.joined(separator: ", "),
+                                  help: SlotTile.escaped([wait.id, name, place, age, unsure].compactMap { $0 }.joined(separator: SlotTile.helpSeparator)))
         }
         let rest = tickets.count - ghosts.count
         if rest > 0 {
             let words = ResourceText.count("pools.ghost.more", rest, language: language)
             ghosts.append(SlotTile.Ghost(kind: .more, id: pool.id + "#more", pool: pool.id, title: nil,
-                                         symbol: SlotTile.ghostSymbol(.more), status: words, spoken: words))
+                                         symbol: SlotTile.ghostSymbol(.more), status: words, spoken: words, help: help([words])))
         }
         return ghosts
     }
@@ -415,6 +440,13 @@ struct ResourceRows: View {
         if content.lastKnown { return ResourceText.named("pools.lastKnown", ResourceText.age(content.ageSeconds ?? 0, language: language), language: language) }
         guard content.state != "observed" else { return nil }
         return PreviewStrings.text("pools.reason." + (content.reason ?? "adapterFailed"), language: language)
+    }
+    /// Why a pool's places are not read, as its unread tiles give it when the pointer rests on them (S-63): the pools' own
+    /// sentence where the whole read is not current, else that this pool was not read or its capacity is not known.
+    static func unreadReason(_ content: ResourceRowsContent, _ pool: ResourceRowsContent.Pool, language: String = "en") -> String? {
+        if let line = statusLine(content, language: language) { return line }
+        if pool.state != "available" { return PreviewStrings.text("pools.state.unknown", language: language) }
+        return pool.capacity == nil ? PreviewStrings.text("pools.capacity.unknown", language: language) : nil
     }
     /// How full a pool is, in words: never a free place for a pool that could not be read. `waits` false leaves
     /// out who waits, for a pool whose waiting stands behind its row.
@@ -651,7 +683,10 @@ struct ResourceRows: View {
             }
             // Behind the last place, what waits for the pool: in the same lines as the places, never among them.
             // A closed pool's places are one track; what waits behind it is never joined to it.
-            if !tiles.isEmpty || !ghosts.isEmpty { SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool)) }
+            if !tiles.isEmpty || !ghosts.isEmpty {
+                SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool),
+                             helps: SlotTile.helps(pool, reason: Self.unreadReason(content, pool, language: language), language: language))
+            }
         }
         // Straight on the surface, the column's whole width: no box, no inset (S-37).
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -42,6 +42,12 @@ import SwiftUI
 // identifier in monospace, and the second line is body text with digits of one width. A place that is not simply
 // held carries its symbol beside its first line, so its word has the whole second line. A tile is as large as its
 // two lines need at the text size the environment names: its least width and its height grow with the text.
+//
+// Resting the pointer on a tile shows its whole text (S-63): the label as written, the raw slot identifier, the pool, the
+// state in words and the running time, on one line. A ghost gives its ticket's whole name and its place in the owner's
+// order. The same text is the tile's accessibility hint, so the keyboard and VoiceOver reach it with no pointer. It is
+// composed from words already in the catalog. Source text is never translated or tidied, only escaped where it holds a
+// control character, and the text is drawn verbatim: nothing in it is a link or runs.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -227,6 +233,8 @@ struct SlotTile: View {
     }
 
     let content: Content
+    /// What resting the pointer on the tile shows, and its accessibility hint (S-63). Nil gives neither.
+    var help: String? = nil
     /// The row's breath: what its one repeating animation moves from 0 to 1 over a period (S-59). At rest it is 0.
     var breath: Double = 0
     @Environment(\.motionPoint) private var point
@@ -241,6 +249,7 @@ struct SlotTile: View {
         let shown = Self.travel(content, changes)
         SlotFace(content: content, travel: driven ?? shown, given: point.progress, target: runs, position: Double(runs),
                  breathAt: Self.breathTime(point), breath: breath)
+            .modifier(RestingText(text: help))
             .onChange(of: shown) { old, new in
                 guard Self.starts(from: old, to: new) else { return }
                 driven = new
@@ -463,6 +472,9 @@ extension SlotTile {
         let status: String?
         /// The whole ghost in words, as it is spoken.
         let spoken: String
+        /// What resting the pointer on the ghost shows, and its accessibility hint (S-63): its pool, and a ticket's whole
+        /// name and its place in the owner's order.
+        let help: String
     }
     /// The most tickets drawn behind one pool. Past it the rest are one tile whose count is exact.
     static let mostGhosts = 5
@@ -508,6 +520,93 @@ struct GhostTile: View {
         .overlay(outline.strokeBorder(Palette.secondaryText.color, style: StrokeStyle(lineWidth: 1, dash: Self.dash)))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ghost.spoken)
+        .modifier(RestingText(text: ghost.help))
+    }
+}
+
+// MARK: Resting on a tile (S-63)
+
+extension SlotTile {
+    /// Every catalog key the resting text reads, beside the pool names, ages, lane names and waste words the rows already show.
+    /// None of them was added for it.
+    static let helpKeys = ["devices.claim.held", "devices.claim.unconfirmed", "pools.claim.unlabelled", "pools.claim.exclusive",
+                           "pools.tile.free", "pools.tile.unread", "queues.wait.unknown"]
+    /// Between the parts of the resting text, as between the facts on a tile's second line.
+    static let helpSeparator = " · "
+
+    /// What resting the pointer on one place's tile shows: the holder's whole label as written, with the state it is held
+    /// in, then the raw slot identifier, the pool, the running time and "exclusive" where they are known. A free place
+    /// gives its slot and "free", or the waste's words where it is wasted (S-33); an unread one gives its slot, "not
+    /// read" and `reason`, the source's reason. A free place its owner names no slot for has no identifier to give.
+    static func help(_ place: Place, in pool: ResourceRowsContent.Pool, reason: String? = nil, language: String = "en") -> String {
+        let text = { PreviewStrings.text($0, language: language) }
+        let claim = pool.claims.first { $0.id == place.id }
+        // Escaped before it is put in its sentence, so nothing in it can reach the sentence's own direction.
+        let label = escaped(claim?.label.flatMap { $0.isEmpty ? nil : $0 } ?? text("pools.claim.unlabelled"))
+        let time = claim?.ageSeconds.map { ResourceText.running($0, language: language) }
+        let exclusive = claim?.exclusive == true ? text("pools.claim.exclusive") : nil
+        let name = ResourceText.pool(pool.id, language: language)
+        let parts: [String?]
+        switch place.state {
+        case .held:
+            parts = [ResourceText.named("devices.claim.held", label, language: language), place.id, name, time, exclusive]
+        case .unconfirmed:
+            parts = [ResourceText.named("devices.claim.unconfirmed", label, language: language), place.id, name, time, exclusive]
+        case .free:
+            let slot = (pool.slots ?? []).contains(place.id) ? place.id : nil
+            // The waste's count, without the reasons, which need the tickets: the export has none, and the tile says them.
+            let waste = place.wasted ? ResourceRows.waste(pool, waits: nil, language: language)?.words : nil
+            parts = [slot, name, waste ?? text("pools.tile.free")]
+        case .unread:
+            parts = [place.id, name, text("pools.tile.unread"), reason]
+        }
+        return escaped(parts.compactMap { $0 }.joined(separator: helpSeparator))
+    }
+    /// The resting text of each of a pool's places, keyed by the place's id.
+    static func helps(_ pool: ResourceRowsContent.Pool, reason: String? = nil, language: String = "en") -> [String: String] {
+        Dictionary(ResourceRowsContent.places(pool).map { ($0.id, help($0, in: pool, reason: reason, language: language)) },
+                   uniquingKeysWith: { first, _ in first })
+    }
+    /// Text kept on one line and shown as it is: each control character, line or paragraph separator and bidirectional
+    /// embedding, override or isolate is written as its escape (`\n`, `\r`, `\t`, else `\u{1B}`), and nothing else changes.
+    static func escaped(_ text: String) -> String {
+        var shown = ""
+        for scalar in text.unicodeScalars {
+            switch scalar {
+            case "\n": shown += "\\n"
+            case "\r": shown += "\\r"
+            case "\t": shown += "\\t"
+            default:
+                if shownEscaped(scalar) { shown += "\\u{" + String(scalar.value, radix: 16, uppercase: true) + "}" }
+                else { shown.unicodeScalars.append(scalar) }
+            }
+        }
+        return shown
+    }
+    static func shownEscaped(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .control, .lineSeparator, .paragraphSeparator: true
+        default: (0x202A...0x202E).contains(scalar.value) || (0x2066...0x2069).contains(scalar.value)
+        }
+    }
+}
+
+/// The resting text on a tile (S-63): its help, shown when the pointer rests on it, and the same text as its accessibility
+/// hint. Both are verbatim text, never a localized key or markup.
+struct RestingText: ViewModifier {
+    let text: String?
+    /// What the modifier gives the tile: the text shown on resting and its accessibility hint, one text for both. Nil, or
+    /// empty text, gives neither.
+    var shown: (help: String, hint: String)? {
+        guard let text, !text.isEmpty else { return nil }
+        return (text, text)
+    }
+    func body(content: Content) -> some View {
+        if let shown {
+            content.help(Text(verbatim: shown.help)).accessibilityHint(Text(verbatim: shown.hint))
+        } else {
+            content
+        }
     }
 }
 
@@ -522,6 +621,8 @@ struct SlotTileRows: View {
     var ghosts: [SlotTile.Ghost] = []
     /// The pool is closed (S-35): its places are joined, and nothing behind them is.
     var closed = false
+    /// Each place's resting text, keyed by its id (S-63). A ghost carries its own.
+    var helps: [String: String] = [:]
     @Environment(\.dynamicTypeSize) private var size
     /// The row's one breath (S-59): moved from 0 to 1 a period by one repeating animation the window runs. A render runs no
     /// animation, and a whole period is no change, so a capture is drawn at its point whether this is 0 or 1.
@@ -566,7 +667,7 @@ struct SlotTileRows: View {
                         switch entry {
                         case .place(let content):
                             // Behind a place, the joint to the next one: drawn under both, it is covered by the tiles but for the gap.
-                            SlotTile(content: content, breath: breath).background(alignment: .trailing) {
+                            SlotTile(content: content, help: helps[content.id], breath: breath).background(alignment: .trailing) {
                                 if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
                             }
                         case .ghost(let ghost): GhostTile(ghost: ghost)
