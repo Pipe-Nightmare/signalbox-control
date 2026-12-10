@@ -286,7 +286,10 @@ import SwiftUI
                 else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
                 else if let partition { StudioCard(content: CardContent.partition(partition)) }
                 else if let gate { StudioCard(content: CardContent.gate(gate)) }
-                else if let freshness { StudioCard(content: CardContent.freshnessReplay(freshness).showing(options.destination), scrolling: true) }
+                else if let freshness {
+                    let content = CardContent.freshnessReplay(freshness).showing(options.destination)
+                    StudioCard(content: content, scrolling: true).headerToolbar(CardHeader(content))
+                }
                 else if let model { ServiceStudioView(model: model, requested: options.destination) }
                 else { StudioCard(presentation: FixturePresentation(options.fixture)) }
             }
@@ -313,12 +316,18 @@ struct ServiceStudioView: View {
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
         content.showing(picked ?? Destination.initial(content, requested: requested))
     }
+    /// What the toolbar says: the header of the card shown, as a render's slim line would say it (S-41).
+    static func header(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardHeader {
+        CardHeader(shown(content, requested: requested, picked: picked))
+    }
     var body: some View {
         let content = model.content
         let shown = Self.shown(content, requested: requested, picked: picked).destination
         StudioCard(content: Self.shown(content, requested: requested, picked: picked), scrolling: true)
             // What changed since the reading before (S-29). The point stays at rest until a view animates it.
             .environment(\.poolChanges, model.changes)
+            // The mark, name, connection label, view title and ages, from the card's own header (S-41).
+            .headerToolbar(Self.header(content, requested: requested, picked: picked))
             .toolbar {
                 // Offered only when the source observes pools or queues; otherwise the card is as it was.
                 if content.resources != nil || content.queues != nil {
@@ -330,6 +339,20 @@ struct ServiceStudioView: View {
             .task { await model.run() }
             // Closing the window tells the service this UI left. It never stops or cancels anything.
             .onDisappear { let connection = model.connection; Task { await connection.close() } }
+    }
+}
+extension View {
+    /// The card's header in the window's toolbar (S-41): the mark and the name leading, the connection label beside them,
+    /// the view title as the window's title and each source's age. A render has no toolbar and draws `SlimLine` instead.
+    func headerToolbar(_ header: CardHeader) -> some View {
+        navigationTitle(PreviewStrings.text(header.titleKey))
+            .toolbar {
+                ToolbarItem(placement: .navigation) { CardHeader.Mark() }
+                ToolbarItem(placement: .navigation) { CardHeader.Connection(header: header) }
+                if !header.freshness.isEmpty {
+                    ToolbarItem(placement: .status) { FreshnessStrip(ages: header.freshness) }
+                }
+            }
     }
 }
 enum LiveCapture {
