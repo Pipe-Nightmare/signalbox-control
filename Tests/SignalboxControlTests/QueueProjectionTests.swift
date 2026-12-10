@@ -1822,4 +1822,74 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
             }
         }
     }
+    // MARK: The day's use reads as three figures (S-53)
+    /// A history export of `pool`'s places, each with these spans in seconds before the clock.
+    private func history(_ pool: String, _ places: [[(String, Double, Double)]]) throws -> HoldHistory.Export {
+        let object: [String: Any] = ["version": 1, "clockNanoseconds": 0, "windowSeconds": 86_400, "places": places.enumerated().map { index, spans in
+            ["pool": pool, "poolClass": "numbered", "place": index + 1, "slot": "slot-\(index + 1)", "from": -86_400.0,
+             "spans": spans.map { ["state": $0.0, "from": $0.1, "to": $0.2] }] as [String: Any]
+        }]
+        return try JSONDecoder().decode(HoldHistory.Export.self, from: try JSONSerialization.data(withJSONObject: object))
+    }
+    @Test func theDaysThreeFiguresAreWordedWithTheirUnitsAndACoverageLineOnlyWhenPartIsUnknown() throws {
+        let shown = content(try pools())
+        let numbered = try #require(shown.headlinePool)
+        // One slot held for 23 hours, then idle a minute, then nothing read for 59 minutes.
+        let partial = try history(numbered.id, [[("held", -86_400, -3_600), ("idle", -3_600, -3_540)]])
+        let words = try #require(ResourceRows.figures(partial, pool: numbered))
+        #expect(words == ResourceRows.FigureWords(figures: "Last 24 hours: 23 hours at full · peak 1 of 1 slot · 1 idle slot-minute", none: nil,
+                                                  coverage: "These figures cover 23 hours 1 minute of the last 24 hours"))
+        #expect(words.lines.count == 2)
+        // Two slots seen all day: no coverage line, and the plural units.
+        let whole = try history(numbered.id, [[("held", -86_400, -600), ("idle", -600, 0)], [("held", -86_400, 0)]])
+        #expect(ResourceRows.figures(whole, pool: numbered) == ResourceRows.FigureWords(
+            figures: "Last 24 hours: 23 hours 50 minutes at full · peak 2 of 2 slots · 10 idle slot-minutes", none: nil, coverage: nil))
+        // Never at full is no minutes, not less than one.
+        let never = try history(numbered.id, [[("idle", -86_400, 0)], [("held", -86_400, 0)]])
+        #expect(ResourceRows.figures(never, pool: numbered)?.figures == "Last 24 hours: 0 minutes at full · peak 1 of 2 slots · 1,440 idle slot-minutes")
+        // Nothing observed yet: the words say there is no history, and no zero is shown.
+        let empty = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [])
+        let blind = try history(numbered.id, [[("unknown", -86_400, 0)]])
+        for nothing in [empty, blind] {
+            let none = try #require(ResourceRows.figures(nothing, pool: numbered))
+            #expect(none == ResourceRows.FigureWords(figures: nil, none: "No history yet", coverage: nil) && !none.lines.joined().contains("0"))
+        }
+        // Rows handed no history say nothing of it, and only the numbered pool has figures.
+        #expect(ResourceRows.figures(nil, pool: numbered) == nil && ResourceRows.figures(partial, pool: nil) == nil)
+        for pool in shown.pools where pool.poolClass != "numbered" { #expect(ResourceRows.figures(partial, pool: pool) == nil, Comment(rawValue: pool.id)) }
+    }
+    @Test func eachFiguresWordingIsPluralCorrectInFiveLanguages() throws {
+        let numbered = try #require(content(try pools()).headlinePool)
+        let forms: [String: (slot: [String], idle: [String])] = [
+            "en": (["1 slot", "2 slots"], ["1 idle slot-minute", "2 idle slot-minutes"]),
+            "es": (["1 plaza", "2 plazas"], ["1 minuto-plaza libre", "2 minutos-plaza libres"]),
+            "de": (["1 Platz", "2 Plätzen"], ["1 freie Platzminute", "2 freie Platzminuten"]),
+            "fr": (["1 place", "2 places"], ["1 minute-place libre", "2 minutes-places libres"]),
+            "ja": (["1 枠", "2 枠"], ["空き 1 枠・分", "空き 2 枠・分"]),
+        ]
+        let partial = try history(numbered.id, [[("held", -86_400, -3_600), ("idle", -3_600, -3_540)]])
+        let whole = try history(numbered.id, [[("held", -86_400, -120), ("idle", -120, 0)], [("held", -86_400, 0)]])
+        for language in languages {
+            let expected = try #require(forms[language])
+            #expect([1, 2].map { ResourceText.count("history.figures.slots", $0, language: language) } == expected.slot, Comment(rawValue: language))
+            #expect([1, 2].map { ResourceText.count("history.figures.idle", $0, language: language) } == expected.idle, Comment(rawValue: language))
+            let one = try #require(ResourceRows.figures(partial, pool: numbered, language: language))
+            let two = try #require(ResourceRows.figures(whole, pool: numbered, language: language))
+            let none = try #require(ResourceRows.figures(HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: []), pool: numbered,
+                                                         language: language))
+            let first = try #require(one.figures), second = try #require(two.figures), covered = try #require(one.coverage)
+            #expect(first.contains(expected.slot[0]) && first.contains(expected.idle[0]), Comment(rawValue: "\(language): \(first)"))
+            #expect(second.contains(expected.slot[1]) && second.contains(expected.idle[1]), Comment(rawValue: "\(language): \(second)"))
+            // Each duration is the strip's own wording, and the coverage line only where part of the day is unknown.
+            #expect(first.contains(HistoryStrip.duration(23 * 60, language: language)), Comment(rawValue: language))
+            #expect(covered.contains(HistoryStrip.duration(23 * 60 + 1, language: language)) && two.coverage == nil, Comment(rawValue: language))
+            for line in one.lines + two.lines + none.lines {
+                #expect(!line.contains("history.") && !line.contains("%"), Comment(rawValue: "\(language): \(line)"))
+            }
+            if language != "en" {
+                #expect(one != ResourceRows.figures(partial, pool: numbered) && none != ResourceRows.figures(HoldHistory.Export(
+                    clockNanoseconds: 0, windowSeconds: 86_400, places: []), pool: numbered), Comment(rawValue: language))
+            }
+        }
+    }
 }

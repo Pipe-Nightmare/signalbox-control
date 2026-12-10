@@ -206,6 +206,82 @@ struct HoldHistory: Codable, Equatable {
     }
 }
 
+// MARK: - The day's use (S-53)
+
+// Three figures for the numbered pool over the window the export covers: hours at full, peak and idle slot-minutes. They
+// are the session's reading of three words the list leaves open, and they count only time in which every one of the
+// pool's places was observed. Hours at full is the time every place was occupied; peak is the most places occupied at
+// once, stated with the places the history keeps for the pool; idle slot-minutes is the sum, over places, of the time
+// each was observed idle. Occupied includes a holder nothing confirms, as the headline counts one. Time in which any
+// place is unknown counts toward none of the three, and is what the coverage leaves out, so a quiet day and a blind day
+// cannot read alike. A reserved pool's places are never counted. Nothing here compares, ranks or is evidence.
+
+extension HoldHistory.Export {
+    /// The numbered pool's day in figures. Every time is whole milliseconds.
+    struct Summary: Equatable {
+        /// The places the history keeps for the pool: what the peak is stated with.
+        var places: Int
+        var windowMilliseconds: Int
+        /// The part of the window in which every place was observed, held, unconfirmed or idle.
+        var coveredMilliseconds: Int
+        /// Within the covered part, the time every place was occupied.
+        var fullMilliseconds: Int
+        /// Within the covered part, the most places occupied at once.
+        var peak: Int
+        /// Within the covered part, the sum over places of the time each was idle.
+        var idleSlotMilliseconds: Int
+        /// True when part of the window is not covered.
+        var hasUnknown: Bool { coveredMilliseconds < windowMilliseconds }
+        /// Whole idle slot-minutes, rounded down: never more than was observed.
+        var idleSlotMinutes: Int { idleSlotMilliseconds / 60_000 }
+    }
+
+    /// The figures for the numbered pool `pool`, or for the first numbered pool the export lists. Nil where it lists no
+    /// place of that pool.
+    func summary(pool: String? = nil) -> Summary? {
+        guard let id = pool ?? places.first(where: { $0.poolClass == "numbered" })?.pool else { return nil }
+        let kept = places.filter { $0.poolClass == "numbered" && $0.pool == id }
+        guard !kept.isEmpty else { return nil }
+        let window = max(0, windowSeconds) * 1000
+        func milliseconds(_ seconds: Double) -> Int { min(0, max(-window, Int((seconds * 1000).rounded()))) }
+        // Each place's observed stretches in order, with what the export leaves out of them unknown.
+        let observed: [[(occupied: Bool, from: Int, to: Int)]] = kept.map { place in
+            place.spans.compactMap { span in
+                let occupied: Bool
+                switch span.state {
+                case HoldHistory.Interval.State.held.rawValue, HoldHistory.Interval.State.unconfirmed.rawValue: occupied = true
+                case HoldHistory.Interval.State.idle.rawValue: occupied = false
+                default: return nil
+                }
+                let from = milliseconds(span.from), to = milliseconds(span.to)
+                return to > from ? (occupied, from, to) : nil
+            }
+        }
+        var edges: Set<Int> = [-window, 0]
+        for stretches in observed { for stretch in stretches { edges.insert(stretch.from); edges.insert(stretch.to) } }
+        let sorted = edges.sorted()
+        var summary = Summary(places: kept.count, windowMilliseconds: window, coveredMilliseconds: 0, fullMilliseconds: 0, peak: 0,
+                              idleSlotMilliseconds: 0)
+        var cursors = Array(repeating: 0, count: observed.count)
+        // Between two neighbouring edges nothing changes, so each piece is wholly known or not, full or not.
+        for (start, end) in zip(sorted, sorted.dropFirst()) {
+            var occupied = 0, known = true
+            for (index, stretches) in observed.enumerated() {
+                while cursors[index] < stretches.count, stretches[cursors[index]].to <= start { cursors[index] += 1 }
+                guard cursors[index] < stretches.count, stretches[cursors[index]].from <= start else { known = false; break }
+                if stretches[cursors[index]].occupied { occupied += 1 }
+            }
+            guard known else { continue }
+            let length = end - start
+            summary.coveredMilliseconds += length
+            summary.peak = max(summary.peak, occupied)
+            summary.idleSlotMilliseconds += length * (kept.count - occupied)
+            if occupied == kept.count { summary.fullMilliseconds += length }
+        }
+        return summary
+    }
+}
+
 // MARK: - Kept across a restart (S-74)
 
 // The monotonic clock starts again at zero after a reboot, so what is written down carries wall-clock times, from

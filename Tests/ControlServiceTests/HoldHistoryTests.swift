@@ -196,6 +196,13 @@ private func storedPlace(_ ordinal: Int, horizon: Int64? = nil, _ intervals: [Ho
     HoldHistoryFile.Place(pool: "numbered", poolClass: "numbered", ordinal: ordinal, slot: "slot-\(ordinal)", horizon: horizon, intervals: intervals)
 }
 
+/// One place of an export, with these spans in seconds before the clock (S-53).
+private func exportPlace(_ ordinal: Int, _ spans: [(String, Double, Double)], pool: String = "numbered",
+                         poolClass: String = "numbered") throws -> HoldHistory.Export.Place {
+    let object: [String: Any] = ["pool": pool, "poolClass": poolClass, "place": ordinal, "slot": "slot-\(ordinal)", "from": -86_400.0,
+                                 "spans": spans.map { ["state": $0.0, "from": $0.1, "to": $0.2] }]
+    return try JSONDecoder().decode(HoldHistory.Export.Place.self, from: try JSONSerialization.data(withJSONObject: object))
+}
 @Suite(.serialized) @MainActor struct HoldHistoryTests {
     // MARK: Intervals
 
@@ -836,5 +843,61 @@ private func storedPlace(_ ordinal: Int, horizon: Int64? = nil, _ intervals: [Ho
         // The live service keeps its history beside its identity record. Working the path out reads nothing.
         #expect(LiveLink.history.lastPathComponent == "hold-history.json")
         #expect(LiveLink.history.deletingLastPathComponent() == LiveLink.records.deletingLastPathComponent())
+    }
+    // MARK: The day's use (S-53)
+    @Test func aReplayedDayOfKnownShapeYieldsTheThreeFiguresExactly() throws {
+        // Both slots held for the first ten hours, then the second idle until four hours before the clock, then nothing read.
+        let both = try JSONSerialization.jsonObject(with: try rawReport([a, b])), one = try JSONSerialization.jsonObject(with: try rawReport([a, nil]))
+        let export = try HoldHistoryReplay.run(lines: try lines([
+            ["from": 0, "to": 36_000, "every": 15, "pools": both], ["from": 36_015, "to": 72_000, "every": 15, "pools": one], ["clock": 86_400],
+        ]))
+        let summary = try #require(export.summary())
+        // The second slot's change of holder leaves 15 seconds unknown between its last hold and its first idle reading.
+        #expect(summary == HoldHistory.Export.Summary(places: 2, windowMilliseconds: 86_400_000, coveredMilliseconds: 71_985_000,
+                                                      fullMilliseconds: 36_000_000, peak: 2, idleSlotMilliseconds: 35_985_000))
+        #expect(summary.idleSlotMinutes == 599 && summary.hasUnknown)
+        #expect(export.summary(pool: "numbered") == summary)
+        // The S-51 day: never at full, two slots at most, and its unread morning, failed hour and silent afternoon uncovered.
+        let fixture = try #require(try HoldHistoryReplay.run(fixtureURL("history-day.jsonl")).summary())
+        #expect(fixture == HoldHistory.Export.Summary(places: 3, windowMilliseconds: 86_400_000, coveredMilliseconds: 68_355_000,
+                                                      fullMilliseconds: 0, peak: 2, idleSlotMilliseconds: 118_740_000))
+        // A history with no numbered place has no figures, not zeros.
+        #expect(HoldHistory().export(now: t0).summary() == nil)
+        #expect(export.summary(pool: "gate") == nil)
+    }
+    @Test func aSpanWithOneUnknownPlaceIsLeftOutOfHoursAtFullAndOutOfIdle() throws {
+        let hour = 3_600.0, day = 86_400.0
+        // Both held for the first twelve hours; then the first is idle, while the second is unknown for six hours and idle after.
+        let export = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: Int(day), places: [
+            try exportPlace(1, [("held", -day, -12 * hour), ("idle", -12 * hour, 0)]),
+            try exportPlace(2, [("held", -day, -12 * hour), ("unknown", -12 * hour, -6 * hour), ("idle", -6 * hour, 0)]),
+        ])
+        let summary = try #require(export.summary())
+        // The six hours in which the second place is unknown count toward nothing, the first place's idle time in them included.
+        #expect(summary.coveredMilliseconds == 18 * 3_600_000 && summary.fullMilliseconds == 12 * 3_600_000)
+        #expect(summary.idleSlotMilliseconds == 2 * 6 * 3_600_000 && summary.peak == 2)
+        // Unknown before a place's first span is unknown too: a place with nothing observed leaves the whole day uncovered.
+        let blind = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: Int(day), places: [
+            try exportPlace(1, [("held", -day, 0)]), try exportPlace(2, [("unknown", -day, 0)]),
+        ])
+        #expect(try #require(blind.summary()) == HoldHistory.Export.Summary(places: 2, windowMilliseconds: 86_400_000, coveredMilliseconds: 0,
+                                                                            fullMilliseconds: 0, peak: 0, idleSlotMilliseconds: 0))
+        // A whole day observed has no unknown.
+        let seen = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: Int(day), places: [try exportPlace(1, [("idle", -day, -hour), ("held", -hour, 0)])])
+        #expect(try #require(seen.summary()).hasUnknown == false)
+    }
+    @Test func anUnconfirmedHolderCountsAsOccupiedAndAReservedPoolsHoldsChangeNothing() throws {
+        let ghost = Holder(label: "pre-push check", pid: 303, live: false)
+        var withGate = HoldHistory(), without = HoldHistory()
+        for step in 0..<4 {
+            withGate.record(try good([a, ghost], gate: b), receivedAt: t0 + UInt64(step) * 10 * second)
+            without.record(try good([a, ghost]), receivedAt: t0 + UInt64(step) * 10 * second)
+        }
+        let summary = try #require(withGate.export(now: t0 + 30 * second).summary())
+        #expect(summary == HoldHistory.Export.Summary(places: 2, windowMilliseconds: 86_400_000, coveredMilliseconds: 30_000,
+                                                      fullMilliseconds: 30_000, peak: 2, idleSlotMilliseconds: 0))
+        #expect(without.export(now: t0 + 30 * second).summary() == summary)
+        // The gate's held place is in the export, under its own pool, and is not counted.
+        #expect(withGate.export(now: t0 + 30 * second).places.contains { $0.poolClass == "reserved" && $0.spans.contains { $0.state == "held" } })
     }
 }

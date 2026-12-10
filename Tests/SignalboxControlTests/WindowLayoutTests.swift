@@ -138,8 +138,9 @@ private struct Drawn {
         // points into one or padded three below its top (496,171 before).
         let tiles = try Capture(png).tiles(try #require(Palette.held.value(in: .dark))).sorted { ($0.top, $0.left) < ($1.top, $1.left) }
         let first = try #require(tiles.first)
-        // Since S-49 the Studio's track begins with its head, the machine's name and the line, 22 points above the pools.
-        #expect(first.left == 488 && first.top == 168 - 64 + 22, Comment(rawValue: "\(first)"))
+        // Since S-49 the Studio's track begins with its head, the machine's name and the line, 22 points above the pools. Since S-53
+        // the numbered pool's day stands under its headline, above its tiles: one line of body text, "No history yet", 18 points.
+        #expect(first.left == 488 && first.top == 168 - 64 + 22 + 18, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
         // beneath it from row 345, and the bare gap before the pools column, which begins at 488. The pools column
         // ends at 725 since S-32 stood the waiting work behind its pools (702 before), and at 735 since S-36 made its
@@ -155,8 +156,9 @@ private struct Drawn {
         // Studio's track, in the pools column: under the blocks this replay leaves them room for their title and count, which
         // end at 663. Nothing under the host's own lines reaches the host column's last point, so the gap starts at 463. Since
         // S-52 each of the five lines of tiles carries its places' 24-hour strips, four points and a gap of two under it, so the
-        // title and count end 30 points lower, at 693.
-        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 693), Comment(rawValue: "\(picture.extent)"))
+        // title and count end 30 points lower, at 693. Since S-53 the line of the day's figures under the headline moves them 18
+        // points lower, to 711.
+        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 711), Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 475) == 463...487)
         let column = picture.bandStarts(columns: 24..<464)
         // The host's name and its hairline where they were, and no device row under them in the host's column.

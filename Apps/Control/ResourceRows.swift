@@ -46,6 +46,10 @@ import SwiftUI
 //
 // Under each numbered and reserved place's tile is its last 24 hours as a strip (S-52, `HistoryStrip`), from the history
 // the rows are handed. Each pool's strips are its own places', never another pool's. Rows handed no history draw none.
+//
+// Under the headline the numbered pool's day reads as three figures (S-53, `figures`): hours at full, peak and idle
+// slot-minutes, from the same history, counted only where every numbered place was observed, with a line saying how much
+// of the day that is whenever any of it is unknown. Rows handed no history say nothing of it.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -546,6 +550,39 @@ struct ResourceRows: View {
         (([words.unknown, words.lastKnown] as [String?]).compactMap { $0 } + after(pool, unknownClaims: words.figure == nil, waits: waits, language: language)
          + [ResourceText.origin(pool.capacityOrigin, language: language)]).joined(separator: " · ")
     }
+    /// The numbered pool's day in words, under the headline (S-53): the three figures on one line and, where part of the
+    /// window is unknown, how much of it they cover on the next. With nothing observed yet they say there is no history,
+    /// and no zero is shown. Rows handed no history say nothing of it.
+    struct FigureWords: Equatable {
+        /// "Last 24 hours: 3 hours 20 minutes at full · peak 3 of 3 slots · 1,240 idle slot-minutes", parted as the row's
+        /// own sentences are. Nil with no history yet.
+        let figures: String?
+        /// "No history yet", in place of the figures.
+        let none: String?
+        /// "These figures cover 22 hours 30 minutes of the last 24 hours". Nil when the whole window was observed.
+        let coverage: String?
+        var lines: [String] { ([figures ?? none, coverage] as [String?]).compactMap { $0 } }
+    }
+    static func figures(_ history: HoldHistory.Export?, pool: ResourceRowsContent.Pool?, language: String = "en") -> FigureWords? {
+        guard let history, let pool, pool.poolClass == "numbered" else { return nil }
+        let text = { PreviewStrings.text($0, language: language) }
+        func format(_ key: String, _ arguments: CVarArg...) -> String {
+            String(format: text(key), locale: Locale(identifier: language), arguments: arguments)
+        }
+        guard let summary = history.summary(pool: pool.id), summary.coveredMilliseconds > 0 else {
+            return FigureWords(figures: nil, none: text("history.figures.none"), coverage: nil)
+        }
+        let minute = 60_000
+        // Exactly no time at full is said as no minutes, not as "less than 1 minute".
+        let full = summary.fullMilliseconds == 0 ? ResourceText.count("history.minutes", 0, language: language)
+            : HistoryStrip.duration(summary.fullMilliseconds / minute, language: language)
+        let parts = [format("history.figures.full", full),
+                     format("history.figures.peak", summary.peak, ResourceText.count("history.figures.slots", summary.places, language: language)),
+                     ResourceText.count("history.figures.idle", summary.idleSlotMinutes, language: language)]
+        let coverage = summary.hasUnknown
+            ? format("history.figures.coverage", HistoryStrip.duration(summary.coveredMilliseconds / minute, language: language)) : nil
+        return FigureWords(figures: format("history.summary", parts.joined(separator: " · ")), none: nil, coverage: coverage)
+    }
     /// The symbol before that line: for a headline that is unknown or last known, never for a current figure.
     static func headlineSymbol(_ words: HeadlineWords) -> String? {
         words.figure == nil ? unknownSymbol : words.lastKnown != nil ? lastKnownSymbol : nil
@@ -681,6 +718,12 @@ struct ResourceRows: View {
             if let unconfirmed = headline?.unconfirmed, let symbol = SlotTile.symbol(.unconfirmed) {
                 Label(unconfirmed, systemImage: symbol).typeStyle(.body).foregroundStyle(Palette.unconfirmed.color)
                     .fixedSize(horizontal: false, vertical: true).accessibilityHidden(true)
+            }
+            // Under the headline, in body text: the numbered pool's day in three figures, and how much of it they cover.
+            if headline != nil, let figures = Self.figures(history, pool: pool, language: language) {
+                ForEach(figures.lines, id: \.self) { line in
+                    Text(verbatim: line).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+                }
             }
             // An allowance owns no place. Its members are places drawn in their own pools, listed here by name.
             if let members = Self.memberLine(pool) {
