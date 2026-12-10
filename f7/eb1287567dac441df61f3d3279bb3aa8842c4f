@@ -1,0 +1,21 @@
+Apps/Control/StudioCard.swift
+  s_03216135fdc922::t_27c4d96856ad69 104,108
+Resources/Localizable.xcstrings
+  s_03216135fdc922::t_88aac93219cdb9 20721-20808
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f7eb1287567dac441df61f3d3279bb3aa8842c4f",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
