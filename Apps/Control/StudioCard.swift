@@ -81,60 +81,33 @@ struct StudioCard: View {
             }
         }
     }
-    /// The overview: the pools, with the tickets waiting for them (S-32), and the physical devices of the host that observed them. Wide, a device sits
-    /// beneath its host, apart from the pools beside it. Compact, the devices go under the pools, so that neither
-    /// column is squeezed.
+    /// The overview: the host, and beside it where the card is wide, under it where it is compact, the machine tracks
+    /// (S-49). The Studio's track is its pools as block sections, with the tickets waiting for them (S-32), and its devices
+    /// hang on a branch beneath that track at every width. Each further machine's track goes under the one before it.
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 overview
                 Hairline()
-                if scrolling {
-                    ResourceRows(content: resources, language: language, scrolling: true, waits: ResourceRows.waits(content.queues))
-                    if let devices = content.devices { Hairline(); PhysicalDeviceRows(content: devices, language: language, scrolling: true) }
-                } else {
-                    // A render draws every place, so the pools take the height they need and the devices the rest:
-                    // as many rows as fit it, and the line that says how many were left out. Where not even one row
-                    // fits, the section is its title and how many devices there are, and the footer stays in the picture.
-                    ResourceRows(content: resources, language: language, waits: ResourceRows.waits(content.queues)).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
-                    if let devices = content.devices {
-                        Hairline()
-                        ViewThatFits(in: .vertical) {
-                            ForEach(CardLayout.deviceRooms(devices, within: layout.size.height, language: language), id: \.self) { room in
-                                PhysicalDeviceRows(content: devices, language: language, renderHeight: room)
-                            }
-                            deviceCount(devices)
-                        }
-                    }
-                }
+                tracks
             }
         } else {
             HStack(alignment: .top, spacing: CardLayout.gap) {
-                if let devices = content.devices {
-                    VStack(alignment: .leading, spacing: 12) {
-                        overview
-                        Hairline()
-                        PhysicalDeviceRows(content: devices, language: language, scrolling: scrolling,
-                                           renderHeight: layout.deviceRoom(hostLines: hostLines))
-                    }.frame(width: layout.hostColumn, alignment: .top)
-                } else {
-                    overview.frame(width: layout.hostColumn, alignment: .top)
-                }
-                ResourceRows(content: resources, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues))
+                overview.frame(width: layout.hostColumn, alignment: .top)
+                tracks
             }
         }
     }
-    /// The device section at its smallest: its title and how many devices it holds, in the words its own first line uses.
-    private func deviceCount(_ devices: PhysicalDeviceContent) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Label(text("devices.title"), systemImage: "ipad.and.iphone").typeStyle(.title)
-            Spacer()
-            if !devices.devices.isEmpty {
-                Text(ResourceText.count("devices.count", devices.devices.count, language: language)).typeStyle(.body)
-                    .foregroundStyle(Palette.secondaryText.color)
+    /// Every machine's track, the Studio's first. A render gives a track's devices what height the blocks leave: as many
+    /// rows as fit it and the line that says how many were left out, and where not even one fits, the branch is its title
+    /// and how many devices there are, so the footer stays in the picture.
+    private var tracks: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            ForEach(MachineTrack.tracks(content)) { track in
+                MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues),
+                                 deviceRooms: track.branch.map { CardLayout.deviceRooms($0.devices, within: layout.size.height, language: language) } ?? [])
             }
         }
-        .accessibilityElement(children: .combine)
     }
     /// What the host's state row says: the Studio's jobs, or the whole when they cannot be read (S-44).
     private var title: HostTitle { HostTitle(content) }
@@ -150,11 +123,6 @@ struct StudioCard: View {
     }
     /// The least width the host's words keep beside its state at the default text size. It grows with the text.
     static let hostWordsRoom: CGFloat = 160
-    /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
-    private var hostLines: Int {
-        (content.jobCount != nil ? 1 : 0) + (FreshnessStrip.hostAge(content) != nil && SourceState.studio(content) == nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
-            + max(0, notes.hostLines.count - 1) + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
-    }
     /// The host: its name, its state and its notes, drawn straight on the surface.
     private var overview: some View {
             VStack(alignment: .leading, spacing: 18) {
@@ -215,7 +183,7 @@ struct StudioCard: View {
                     Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
             }
-            // On the surface itself, with no card around it: what parts it from the devices beneath is a hairline (S-37).
+            // On the surface itself, with no card around it: where it is above the tracks, what parts it from them is a hairline (S-37).
             // Its sentences keep every line they need: a card too tall for its frame runs off the bottom, and no line of
             // the host's is given up to make room (S-36).
             .fixedSize(horizontal: false, vertical: true)
