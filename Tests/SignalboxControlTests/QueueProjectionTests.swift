@@ -1043,7 +1043,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         // There it is information: the branch with a place says it, and each without says it has none.
         #expect(QueuesView.orderLine(lvla) == nil)
         #expect(lvla.items.map { QueuesView.position($0, in: lvla) } == ["order not published", "place 2", "order not published", "order not published"])
-        #expect(QueuesView.accessibilityText(lvla.items[1], in: lvla) == "slice/s38-quay-lights, needs-intervention, place 2")
+        #expect(QueuesView.accessibilityText(lvla.items[1], in: lvla) == "slice/s38-quay-lights, needs-intervention, needs action, place 2")
         #expect(!QueuesView.accessibilityText(lvla).contains("order not published"))
         // Every other queue is as it was: Matter and YIELD still say it once.
         #expect(QueuesView.orderLine(mixed.merge[2]) == "order not published" && QueuesView.orderLine(mixed.merge[4]) == "order not published")
@@ -1104,14 +1104,14 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                 }
             }
         }
-        // The export is the content, which this slice does not change: the same keys, and it reads back as itself.
+        // The export is the content, which this slice does not change: the same keys (S-46 adds `needsAttention`), and it reads back as itself.
         let data = try shown.json()
         #expect(try JSONDecoder().decode(QueuesContent.self, from: data) == shown)
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let merge = try rows(object, "merge")
         let queueKeys: Set<String> = ["owner", "state", "reason", "runnerState", "lastKnown", "ageSeconds", "membershipComplete", "memberCount", "items", "ownerErrors"]
         #expect(merge.allSatisfy { Set($0.keys).isSubset(of: queueKeys) })
-        let itemKeys: Set<String> = ["kind", "branch", "submittedCommit", "state", "detail", "position"]
+        let itemKeys: Set<String> = ["kind", "branch", "submittedCommit", "state", "detail", "position", "needsAttention"]
         #expect(try merge.flatMap { try rows($0, "items") }.allSatisfy { Set($0.keys).isSubset(of: itemKeys) })
         #expect(!String(decoding: data, as: UTF8.self).contains("order not published"))
     }
@@ -1127,6 +1127,146 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
             #expect(mark.contains(ResourceText.age(20_884, language: language)) && !mark.contains("%"), Comment(rawValue: "\(language) \(mark)"))
             if language != "en" { #expect(mark != QueuesView.staleMark(yield), Comment(rawValue: language)) }
         }
+    }
+    // MARK: A branch that needs him no longer looks queued (S-46)
+    /// A queue of `states`, one branch each, as the owner lists them.
+    private func queue(_ states: [String]) -> QueuesContent.MergeQueue {
+        QueuesContent.MergeQueue(owner: "lvla", state: "observed", reason: nil, runnerState: "running", lastKnown: false, ageSeconds: 12,
+                                 membershipComplete: true, memberCount: states.count,
+                                 items: states.enumerated().map { index, state in
+                                     QueuesContent.MergeItem(kind: "merge", branch: "slice/s\(index)", submittedCommit: nil, state: state, detail: nil, position: nil)
+                                 }, ownerErrors: 0)
+    }
+    @Test func theBranchesThatNeedHimCarryTheRoleSymbolAndGlossAndTheRestDoNot() throws {
+        #expect(QueuesContent.attentionStates == ["needs-intervention", "conflict"])
+        let shown = queues(nil, try queueReport())
+        let items = shown.merge.flatMap(\.items)
+        let marked = items.filter(\.needsAttention).map(\.state)
+        #expect(marked == ["needs-intervention", "conflict"])
+        for item in items {
+            let needs = ["needs-intervention", "conflict"].contains(item.state)
+            #expect(item.needsAttention == needs && QueuesView.stateRole(item) == (needs ? .attention : .text), Comment(rawValue: item.state))
+            let mark = QueuesView.attentionMark(item)
+            #expect((mark != nil) == needs, Comment(rawValue: item.state))
+            if let mark { #expect(mark.symbol == QueuesView.attentionSymbol && mark.text == "needs action") }
+        }
+        for word in ["queued", "gating", "held"] {
+            let item = try #require(items.first { $0.state == word })
+            #expect(!item.needsAttention && QueuesView.attentionMark(item) == nil && QueuesView.stateRole(item) == .text, Comment(rawValue: word))
+        }
+        #expect(NSImage(systemSymbolName: QueuesView.attentionSymbol, accessibilityDescription: nil) != nil)
+        #expect(QueuesView.attentionSymbol != QueuesView.staleSymbol)
+    }
+    @Test func anInventedStateWordIsShownVerbatimAndNeutral() throws {
+        // A word Control has never seen, and near misses of the two on the list, are neither alarming nor hidden.
+        let odd = queue(["rebasing-again", "Conflict", "needs_intervention", "needs-intervention-soon", ""])
+        for item in odd.items {
+            #expect(!item.needsAttention && QueuesView.stateRole(item) == .text && QueuesView.attentionMark(item) == nil, Comment(rawValue: item.state))
+            #expect(QueuesView.stateWord(item) == item.state)
+            #expect(QueuesView.accessibilityText(item, in: odd).hasPrefix(item.branch + ", " + item.state))
+        }
+        #expect(QueuesView.attentionCount(odd) == nil)
+    }
+    @Test func attentionReordersNoBranch() throws {
+        let shown = queues(nil, try queueReport())
+        // The same report with every state made ordinary: the branches stand in the same order in every queue.
+        let calm = queues(nil, try QueueOwnerReport.decode(try changed("queues-mixed.json") { object in
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+                .replacingOccurrences(of: "\"needs-intervention\"", with: "\"queued\"").replacingOccurrences(of: "\"conflict\"", with: "\"queued\"")
+            object = try #require(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        }))
+        #expect(calm.merge.flatMap(\.items).allSatisfy { !$0.needsAttention })
+        #expect(shown.merge.map { $0.items.map(\.branch) } == calm.merge.map { $0.items.map(\.branch) })
+        #expect(shown.merge.map(\.owner) == calm.merge.map(\.owner))
+        // A queue whose first branch is ordinary and last needs him keeps that order.
+        #expect(queue(["queued", "held", "conflict"]).items.map(\.state) == ["queued", "held", "conflict"])
+    }
+    @Test func theGlossStandsBesideTheOwnersWordAndTheExportCarriesNeedsAttention() throws {
+        let shown = queues(nil, try queueReport())
+        let lvla = shown.merge[1], item = lvla.items[1]
+        #expect(item.state == "needs-intervention")
+        for language in languages {
+            let gloss = PreviewStrings.text("queues.attention.gloss", language: language)
+            #expect(QueuesView.stateWord(item) == "needs-intervention" && QueuesView.attentionMark(item, language: language)?.text == gloss)
+            #expect(QueuesView.accessibilityText(item, in: lvla, language: language) == "slice/s38-quay-lights, needs-intervention, " + gloss,
+                    Comment(rawValue: language))
+            if language != "en" { #expect(gloss != "needs action" && !gloss.contains("needs-intervention"), Comment(rawValue: language)) }
+        }
+        let data = try shown.json()
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let exported = try rows(object, "merge").flatMap { try rows($0, "items") }
+        #expect(exported.count == shown.mergeItemCount && exported.allSatisfy { $0["needsAttention"] is Bool })
+        #expect(exported.filter { $0["needsAttention"] as? Bool == true }.compactMap { $0["state"] as? String } == ["needs-intervention", "conflict"])
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: data) == shown)
+        // An export written before S-46 has no `needsAttention`; it still reads, and the list decides, not the file.
+        var older = object
+        older["merge"] = try rows(object, "merge").map { queue in
+            var queue = queue
+            queue["items"] = try rows(queue, "items").map { var item = $0; item["needsAttention"] = nil; return item }
+            return queue
+        }
+        let reread = try JSONDecoder().decode(QueuesContent.self, from: try JSONSerialization.data(withJSONObject: older))
+        #expect(reread == shown)
+        var lying = object
+        lying["merge"] = try rows(object, "merge").map { queue in
+            var queue = queue
+            queue["items"] = try rows(queue, "items").map { var item = $0; item["needsAttention"] = true; return item }
+            return queue
+        }
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: try JSONSerialization.data(withJSONObject: lying)) == shown)
+    }
+    @Test func theComposedLabelSaysAttentionInSymbolAndTextWithColourRemoved() throws {
+        // Take the colour away and what is left on the row is the symbol and the gloss; on an ordinary row there is neither.
+        let shown = queues(nil, try queueReport())
+        let lvla = shown.merge[1]
+        for item in lvla.items {
+            let mark = QueuesView.attentionMark(item)
+            let spoken = QueuesView.accessibilityText(item, in: lvla)
+            if item.needsAttention {
+                let mark = try #require(mark)
+                #expect(!mark.symbol.isEmpty && spoken.contains(mark.text), Comment(rawValue: spoken))
+            } else {
+                #expect(mark == nil && !spoken.contains("needs action"), Comment(rawValue: spoken))
+            }
+        }
+        #expect(QueuesView.accessibilityText(lvla).contains("1 branch needs action"))
+        // The view draws both as a label in the attention role, beside the owner's word.
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
+        #expect(source.contains("Label(mark.text, systemImage: mark.symbol).typeStyle(.body).foregroundStyle(Palette.attention.color)"))
+        #expect(source.contains("Label(count, systemImage: Self.attentionSymbol).typeStyle(.body).foregroundStyle(Palette.attention.color)"))
+        // The capture the Demonstrate step names: Queues, dark, the two branches that need him standing out.
+        var card = FixturePresentation(.active).content
+        card.queues = shown
+        let png = try NativeCapture.png(card.showing(.queues), appearance: .dark)
+        Attachment.record(Attachment(png, named: "queues-attention-dark.png"))
+        #expect(png.count > 10_000)
+    }
+    @Test func theHeaderCountIsAbsentAtNoneAndPluralCorrectAtOneAndThree() throws {
+        let none = queue(["queued", "gating", "held"]), one = queue(["queued", "conflict", "held"])
+        let three = queue(["needs-intervention", "queued", "conflict", "needs-intervention"])
+        let expected: [String: (one: String, three: String)] = [
+            "en": ("1 branch needs action", "3 branches need action"),
+            "es": ("1 rama requiere acción", "3 ramas requieren acción"),
+            "de": ("1 Branch braucht einen Eingriff", "3 Branches brauchen einen Eingriff"),
+            "fr": ("1 branche demande une action", "3 branches demandent une action"),
+            "ja": ("対応が必要なブランチ 1 件", "対応が必要なブランチ 3 件"),
+        ]
+        for language in languages {
+            let bundle = PreviewStrings.bundle(language)
+            for key in ["queues.attention.gloss", "queues.attention.count"] {
+                #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: "\(language) \(key)"))
+            }
+            let words = try #require(expected[language])
+            #expect(QueuesView.attentionCount(none, language: language) == nil)
+            #expect(QueuesView.attentionCount(one, language: language) == words.one, Comment(rawValue: language))
+            #expect(QueuesView.attentionCount(three, language: language) == words.three, Comment(rawValue: language))
+            #expect(occurrences(words.three, in: QueuesView.accessibilityText(three, language: language)) == 1)
+            #expect(!QueuesView.accessibilityText(none, language: language).contains(words.one))
+        }
+        // The count is of every branch the queue lists, not only those a capture has room for.
+        let long = queue(Array(repeating: "queued", count: 20) + ["conflict"])
+        #expect(QueuesView.attentionCount(long) == "1 branch needs action")
     }
     // MARK: Merge work and resource waits stay apart
 
@@ -1606,10 +1746,11 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let shown = queues(report, try queueReport())
         let words = shown.merge.flatMap(\.items).map(\.state)
         #expect(words == ["gating", "needs-intervention", "held", "queued", "conflict", "unknown", "queued", "defrosting"])
-        // Each runner's word is the view's word, verbatim, in every language; none is translated or tinted apart from the rest.
+        // Each runner's word is the view's word, verbatim, in every language; none is translated, and only the words that
+        // need him are tinted apart from the rest (S-46).
         for item in shown.merge.flatMap(\.items) {
             #expect(QueuesView.stateWord(item) == item.state)
-            #expect(QueuesView.stateRole(item) == .text)
+            #expect(QueuesView.stateRole(item) == (["needs-intervention", "conflict"].contains(item.state) ? .attention : .text))
         }
         #expect(Set(shown.merge.flatMap(\.items).map(QueuesView.stateWord)).count == Set(words).count)
         // A current queue is said quietly; one showing its last word is stale; one with no word at all needs attention.
@@ -1656,12 +1797,12 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
 
     @Test func matchingTheOverviewAddsNoString() throws {
         // The keys the view looks up are the ones it looked up before S-38; the dotted names it adds are symbols, not words.
-        // S-45 adds the stale mark's two keys, and its status line no longer looks up `queues.lastKnown`.
+        // S-45 adds the stale mark's two keys, and its status line no longer looks up `queues.lastKnown`. S-46 adds the attention gloss and count.
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
-        #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.errors", "queues.lane.", "queues.lane.count",
+        #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss", "queues.errors", "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
                          "queues.merge.title", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
@@ -1669,12 +1810,12 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                          "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",
                          "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown"],
                 Comment(rawValue: "\(keys.sorted())"))
-        #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "questionmark.circle"])
+        #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "exclamationmark.circle", "questionmark.circle"])
         // No word is written as a literal the catalog would be asked for.
         let literalWord = try Regex(#"(Text|Label)\(\s*""#)
         #expect(source.firstMatch(of: literalWord) == nil && "Text(\"Unknown\")".contains(literalWord))
         for language in languages {
-            for role in ["statusRole", "unreadRole", "waitRole", "stateRole", "stateWord", "queueGap"] {
+            for role in ["statusRole", "unreadRole", "waitRole", "stateRole", "stateWord", "queueGap", "attentionStates", "needsAttention"] {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: role, value: "MISSING", table: nil) == "MISSING")
             }
         }
