@@ -529,18 +529,20 @@ private func storedPlace(_ ordinal: Int, horizon: Int64? = nil, _ intervals: [Ho
         }
     }
 
-    @Test func theLauncherTakesAHistoryReplayOnlyForTheHistoryExport() throws {
+    @Test func theLauncherTakesAHistoryReplayOnlyForTheHistoryExportOrItsPicture() throws {
         let file = fixtureURL("history-day.jsonl").path
         let options = try PreviewOptions.parse(["--history-replay", file, "--capture-format", "history-json", "--capture", "/tmp/h.json"])
         #expect(options.historyReplay?.path == file && options.captureFormat == .historyJSON)
+        // A picture of the replay's day is its overview (S-52).
+        #expect(try PreviewOptions.parse(["--history-replay", file, "--appearance", "dark", "--capture", "/tmp/h.png"]).captureFormat == .png)
         // The export of the service's day also comes from an observed source or the service.
         #expect(try PreviewOptions.parse(["--observe", "live", "--capture-format", "history-json", "--capture", "-"]).captureFormat == .historyJSON)
         #expect(try PreviewOptions.parse(["--service", "live", "--capture-format", "history-json", "--capture", "-"]).observe == nil)
         let refused: [[String]] = [
             ["--history-replay", "relative.jsonl", "--capture-format", "history-json", "--capture", "-"],
             ["--history-replay", file, "--capture-format", "history-json"],
-            ["--history-replay", file, "--capture", "-"],
             ["--history-replay", file, "--capture-format", "inspector-json", "--capture", "-"],
+            ["--history-replay", file, "--history-file", "/k.json", "--capture", "-"],
             ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--observe", "live"],
             ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--service", "live"],
             ["--history-replay", file, "--capture-format", "history-json", "--capture", "-", "--fixture", "active"],

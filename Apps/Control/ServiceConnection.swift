@@ -155,6 +155,8 @@ extension CardContent {
             content.resources = snapshot.resources?.resources
             content.queues = snapshot.resources?.queues
             content.devices = snapshot.devices
+            // The day of holders, beside the pools it is about (S-52). An older service sends none, and draws no strip.
+            content.history = snapshot.history
             if let link = snapshot.link {
                 // A service that runs the link is this app's own for now (S-18 installs the real one),
                 // so quitting ends it: the card says that instead of promising a service that stays.

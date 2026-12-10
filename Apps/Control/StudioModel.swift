@@ -95,6 +95,9 @@ struct CardContent: Equatable {
     var devices: PhysicalDeviceContent? = nil
     /// Each observed source's own state and age, when the service says them (S-15).
     var freshness: [SourceAge]? = nil
+    /// Who held each numbered and reserved place over the last day, drawn as a strip under each tile (S-52). Nil where
+    /// the source keeps no history: then no strip is drawn.
+    var history: HoldHistory.Export? = nil
     /// Which part of the window the card shows. `automatic` is the card as it was before S-04.
     var destination: Destination = .automatic
 

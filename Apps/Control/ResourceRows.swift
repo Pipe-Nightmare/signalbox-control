@@ -43,6 +43,9 @@ import SwiftUI
 //
 // Resting the pointer on a tile shows its whole text (S-63, `SlotTile.help`). An unread tile gives the source's reason,
 // `unreadReason`, and the export carries each place's `help` beside its state.
+//
+// Under each numbered and reserved place's tile is its last 24 hours as a strip (S-52, `HistoryStrip`), from the history
+// the rows are handed. Each pool's strips are its own places', never another pool's. Rows handed no history draw none.
 
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
@@ -353,6 +356,8 @@ struct ResourceRows: View {
     /// The tickets waiting for these pools, from the same read, in the owner's order. Nil where the rows are
     /// handed none: each pool then counts its waiting in its sentence, as before S-32.
     var waits: [QueuesContent.Wait]? = nil
+    /// The day of holders, from the same service (S-52): a strip under each place it keeps. Nil draws no strip.
+    var history: HoldHistory.Export? = nil
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     // MARK: Waiting work (S-32)
@@ -685,7 +690,8 @@ struct ResourceRows: View {
             // A closed pool's places are one track; what waits behind it is never joined to it.
             if !tiles.isEmpty || !ghosts.isEmpty {
                 SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool),
-                             helps: SlotTile.helps(pool, reason: Self.unreadReason(content, pool, language: language), language: language))
+                             helps: SlotTile.helps(pool, reason: Self.unreadReason(content, pool, language: language), language: language),
+                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
             }
         }
         // Straight on the surface, the column's whole width: no box, no inset (S-37).

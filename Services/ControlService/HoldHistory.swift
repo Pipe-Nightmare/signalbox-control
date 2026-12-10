@@ -482,12 +482,23 @@ enum HoldHistoryReplay {
     }
 
     static func run(_ url: URL, store: (any HoldHistoryStore)? = nil) throws -> HoldHistory.Export {
-        guard let text = try? Data(contentsOf: url) else { throw Failure.unreadable }
-        return try run(lines: text.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }, store: store)
+        try replay(url, store: store).export
     }
 
     static func run(lines: [Data], store: (any HoldHistoryStore)? = nil) throws -> HoldHistory.Export {
+        try replay(lines: lines, store: store).export
+    }
+
+    /// The day the replay makes, and the pools as its last reading left them, for a picture of the replay (S-52). Nil
+    /// pools where the file has no reading.
+    static func replay(_ url: URL, store: (any HoldHistoryStore)? = nil) throws -> (export: HoldHistory.Export, pools: ResourceRowsContent?) {
+        guard let text = try? Data(contentsOf: url) else { throw Failure.unreadable }
+        return try replay(lines: text.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false).map { Data($0) }, store: store)
+    }
+
+    static func replay(lines: [Data], store: (any HoldHistoryStore)? = nil) throws -> (export: HoldHistory.Export, pools: ResourceRowsContent?) {
         var history = HoldHistory()
+        var shown: ResourceRowsContent?
         var kept: PoolReport?
         var clock: UInt64 = 0
         var exportAt: UInt64?
@@ -537,6 +548,7 @@ enum HoldHistoryReplay {
                 if let decoded = try? PoolReport.decode(report), decoded.isSupported { kept = decoded } else { failure = "schemaUnsupported" }
             }
             let content = ResourceRowsContent(kept, failure: failure, ageSeconds: nil)
+            shown = content
             if !begun, let first = times.first { begin(at: first) }
             for time in times {
                 clock = time
@@ -546,6 +558,6 @@ enum HoldHistoryReplay {
         }
         guard let exportAt else { throw Failure.noClock }
         if !begun { begin(at: exportAt) }
-        return history.export(monotonic: exportAt)
+        return (history.export(monotonic: exportAt), shown)
     }
 }
