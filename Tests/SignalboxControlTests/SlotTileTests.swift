@@ -1281,4 +1281,110 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         }
         #expect(NSImage(systemSymbolName: ResourceRows.fullSymbol, accessibilityDescription: nil) != nil)
     }
+    // MARK: Breathing (S-59)
+
+    @Test func theBreathIsOneAtRestStaysInItsNarrowBandThroughAPeriodAndReturnsToOne() {
+        #expect(SlotTile.breath(0) == 1 && SlotTile.breath(SlotTile.breathPeriod) == 1 && SlotTile.breath(3 * SlotTile.breathPeriod) == 1)
+        // Very slow and very slight: a period of several seconds, and never more than a tenth darker. Never brighter.
+        #expect(SlotTile.breathPeriod >= 6 && SlotTile.breathDepth > 0 && SlotTile.breathDepth <= 0.1)
+        let samples = stride(from: 0.0, through: SlotTile.breathPeriod, by: SlotTile.breathPeriod / 200).map(SlotTile.breath)
+        #expect(samples.allSatisfy { SlotTile.breathBand.contains($0) })
+        #expect(abs(SlotTile.breath(SlotTile.breathPeriod / 2) - SlotTile.breathBand.lowerBound) < 1e-12)
+        // It falls to the middle and rises back the same way, with no jump anywhere.
+        #expect(abs(SlotTile.breath(SlotTile.breathPeriod / 4) - SlotTile.breath(3 * SlotTile.breathPeriod / 4)) < 1e-12)
+        #expect(zip(samples, samples.dropFirst()).allSatisfy { abs($0 - $1) < SlotTile.breathDepth / 50 })
+        // Where a frame is: rest is the start, a plain capture is at its elapsed time, a strip's frames run up to it.
+        #expect(SlotTile.breathTime(.rest) == 0 && SlotTile.breathTime(MotionPoint(progress: 1, elapsed: 6)) == 6)
+        #expect(SlotTile.breathTime(MotionPoint(progress: 0.5, elapsed: 6)) == 3 && SlotTile.breathTime(MotionPoint(progress: 0, elapsed: 6)) == 0)
+    }
+    /// The held colour at the bottom of a breath, in one appearance.
+    private func dimmest(_ appearance: CaptureAppearance) throws -> Palette.Value {
+        let held = try #require(Palette.held.value(in: appearance)), factor = SlotTile.breath(SlotTile.breathPeriod / 2)
+        return Palette.Value(red: held.red * factor, green: held.green * factor, blue: held.blue * factor)
+    }
+    @Test func atTheDimmestPointTheTextOnAHeldTileStillMeetsTheContrastMinimum() throws {
+        for appearance in CaptureAppearance.allCases {
+            let text = try #require(Palette.heldText.value(in: appearance))
+            let contrast = text.contrast(with: try dimmest(appearance))
+            #expect(contrast >= Palette.minimumContrast, Comment(rawValue: "\(appearance) \(contrast)"))
+        }
+    }
+    @Test func atTheDimmestPointHeldIsStillFarFromUnconfirmedAndFromWaste() throws {
+        for appearance in CaptureAppearance.allCases {
+            let dim = try dimmest(appearance)
+            for other in [Palette.unconfirmed, .waste] {
+                let distance = dim.distance(to: try #require(other.value(in: appearance)))
+                #expect(distance > Palette.minimumDistance, Comment(rawValue: "\(appearance) \(other) \(distance)"))
+            }
+        }
+    }
+    @Test func onlyAConfirmedHeldPlaceInAPoolReadNowBreathes() throws {
+        let row = pool([claim("slot-1", "verify-app.sh alpha S-1"), claim("slot-2", "verify-app.sh beta S-2", confirmed: false)],
+                       slots: ["slot-1", "slot-2", "slot-3"], free: 1)
+        let tiles = SlotTile.contents(row)
+        #expect(tiles.map(\.state) == [.held, .unconfirmed, .free] && tiles.map(\.breathes) == [true, false, false])
+        // A read kept from before, which is what a stale source shows, draws its held places still, and so does an unread slot.
+        let kept = shown([row]).lastKnown(reason: "stale", ageSeconds: 70).pools[0]
+        let still = SlotTile.contents(kept)
+        #expect(still.first?.state == .held && still.allSatisfy { !$0.breathes })
+        let unread = SlotTile.contents(pool([claim("slot-1", "x")], slots: ["slot-1", "slot-2"], free: nil))
+        #expect(unread.map(\.state) == [.held, .unread] && unread.map(\.breathes) == [true, false])
+        let wasted = try reading("pools-partial.json").pools.pools[0]
+        let waste = SlotTile.contents(wasted).filter { $0.wasted }
+        #expect(!waste.isEmpty && waste.allSatisfy { !$0.breathes })
+        for seconds in stride(from: 0.0, through: 2 * SlotTile.breathPeriod, by: 0.25) {
+            for tile in tiles.dropFirst() + still + unread.dropFirst() + waste {
+                #expect(SlotTile.breath(tile, at: seconds) == 1, Comment(rawValue: "\(tile.id) \(seconds)"))
+            }
+            #expect(SlotTile.breath(tiles[0], at: seconds) == SlotTile.breath(seconds))
+        }
+    }
+    @Test func twoPlainCapturesOfOneFixtureAreTheSamePictureAndAWholeBreathChangesNothing() throws {
+        let content = overview(try pools("pools-full.json"))
+        let first = try NativeCapture.png(content, appearance: .dark), second = try NativeCapture.png(content, appearance: .dark)
+        // The same picture, within B-08's one step: a plain capture is at rest, so nothing breathes in it.
+        let again = try Capture(second), once = try Capture(first)
+        #expect(once.width == again.width && once.height == again.height)
+        var largest = 0
+        for y in stride(from: 0, to: once.height, by: 2) { for x in stride(from: 0, to: once.width, by: 2) {
+            largest = max(largest, Capture.steps(try once.colour(x, y), try again.colour(x, y)))
+        } }
+        #expect(largest <= 1, Comment(rawValue: "\(largest)"))
+        // A whole period later the tile is where it started; half a period in, the held colour is the band's foot.
+        let held = try #require(Palette.held.value(in: .dark))
+        let tile = try #require(try once.tiles(held).first)
+        let whole = try Capture(NativeCapture.png(content, appearance: .dark, point: MotionPoint(progress: 1, elapsed: SlotTile.breathPeriod)))
+        let half = try Capture(NativeCapture.png(content, appearance: .dark, point: MotionPoint(progress: 1, elapsed: SlotTile.breathPeriod / 2)))
+        let atWhole = try whole.colour(tile.inside.x, tile.inside.y), atHalf = try half.colour(tile.inside.x, tile.inside.y), foot = try dimmest(.dark)
+        #expect(Capture.steps(atWhole, held) <= 1, Comment(rawValue: atWhole.hex))
+        #expect(Capture.steps(atHalf, foot) <= 2, Comment(rawValue: "\(atHalf.hex) for \(foot.hex)"))
+    }
+    @Test func aStripAcrossOneBreathShowsTheHeldColourDimAndReturnAndNoStringIsAdded() throws {
+        let content = overview(try pools("pools-full.json"))
+        let points = PoolMotion.points(to: MotionPoint(progress: 1, elapsed: SlotTile.breathPeriod), frames: 5)
+        let png = try NativeCapture.strip(content, appearance: .dark, points: points)
+        Attachment.record(Attachment(png, named: "breath-strip-full-dark.png"))
+        let strip = try Capture(png), frame = CaptureSize.standard.width
+        #expect(strip.width == 5 * frame)
+        let held = try #require(Palette.held.value(in: .dark))
+        // A held tile of the first frame, which is at rest, and the same pixel of each frame after it.
+        let tile = try #require(try strip.tiles(held).filter { $0.right < frame }.first)
+        let seen = try (0..<5).map { try strip.colour(tile.inside.x + $0 * frame, tile.inside.y) }
+        let distinct = seen.reduce(into: [Palette.Value]()) { found, value in
+            if !found.contains(where: { Capture.steps($0, value) <= 1 }) { found.append(value) }
+        }
+        #expect(distinct.count >= 2, Comment(rawValue: seen.map(\.hex).joined(separator: " ")))
+        // It dims to the middle frame and comes back: the first and the last are the held colour.
+        #expect(Capture.steps(seen[0], held) <= 1 && Capture.steps(seen[4], held) <= 1, Comment(rawValue: seen.map(\.hex).joined(separator: " ")))
+        #expect(seen[2].luminance < seen[1].luminance && seen[1].luminance < seen[0].luminance, Comment(rawValue: seen.map(\.hex).joined(separator: " ")))
+        // The breath is drawn, never worded: the tile's words are the ones they were, and no catalog holds its name.
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/SlotTile.swift"), encoding: .utf8)
+        let keys = Set(source.matches(of: try Regex(#""pools\.[a-z.]+""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
+        #expect(keys == ["pools.tile.unconfirmed", "pools.tile.free", "pools.tile.unread", "pools.claim.exclusive", "pools.claim.unlabelled", "pools.claim.unknown"])
+        for language in languages {
+            for name in ["breath", "breathe", "breathing"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
+            }
+        }
+    }
 }
