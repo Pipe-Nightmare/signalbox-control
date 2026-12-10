@@ -142,7 +142,7 @@ struct StudioCard: View {
     static let hostWordsRoom: CGFloat = 160
     /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
     private var hostLines: Int {
-        (content.jobCount != nil ? 1 : 0) + (content.ageSeconds != nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
+        (content.jobCount != nil ? 1 : 0) + (FreshnessStrip.hostAge(content) != nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
             + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
     }
     /// The host: its name, its state and its notes, drawn straight on the surface.
@@ -180,7 +180,7 @@ struct StudioCard: View {
                         Text(verbatim: label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
                 }
-                if let age = content.ageSeconds {
+                if let age = FreshnessStrip.hostAge(content) {
                     Text(PreviewStrings.age(age, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
                 ForEach(content.serviceNotes, id: \.self) { key in
@@ -292,26 +292,39 @@ struct SlimLine: View {
 
 // Each observed source's own state and age (S-15): one short label a source, in the service's own
 // order. Only `current` reads as current; a source gone unread says so and says for how long, and
-// one whose age cannot be told shows no age rather than a made-up one.
+// one whose age cannot be told shows no age rather than a made-up one. A current source shows its
+// name and state alone (S-43): its age appears once it is stale or unavailable, and last-known data
+// always keeps its age, however young.
 struct FreshnessStrip: View {
     let ages: [SourceAge]
     var language = "en"
     static let sources: Set<String> = [SourceAge.studio, SourceAge.pools, SourceAge.queues, SourceAge.devices]
     static let states: Set<String> = [SourceAge.current, SourceAge.stale, SourceAge.unavailable, SourceAge.unknown]
 
+    /// The read age a source's label carries (S-43): none while it is current, its age in every other state.
+    /// The state is the service's, from monotonic receipt age; no threshold is applied here.
+    static func shownAge(_ age: SourceAge) -> Int? { age.state == SourceAge.current ? nil : age.ageSeconds }
+    /// The host card's "observed … ago" is the Studio source's read age, so it follows the same rule
+    /// ([D-14](DECISIONS.md)): hidden while the service says that source is current. A card that carries
+    /// no source ages, such as a fixture's, keeps its age as before.
+    static func hostAge(_ content: CardContent) -> Int? {
+        guard let studio = content.freshness?.first(where: { $0.source == SourceAge.studio }) else { return content.ageSeconds }
+        return studio.state == SourceAge.current ? nil : content.ageSeconds
+    }
     /// A source or state this app has a word for reads by that word; any other is shown as itself.
     static func label(_ age: SourceAge, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
         let source = sources.contains(age.source) ? text("freshness.source." + age.source) : age.source
         let state = states.contains(age.state) ? text("freshness.state." + age.state) : age.state
-        guard let seconds = age.ageSeconds else {
+        guard let seconds = shownAge(age) else {
             return String(format: text("freshness.label"), locale: Locale(identifier: language), source, state)
         }
         return String(format: text("freshness.label.aged"), locale: Locale(identifier: language), source, state, ResourceText.age(seconds, language: language))
     }
     /// The same label in full, as it is spoken: "last read 40 s ago" where the strip has room only for "40 s ago".
+    /// A current source is spoken by its name and state alone, never "zero seconds ago".
     static func spoken(_ age: SourceAge, language: String = "en") -> String {
-        guard let seconds = age.ageSeconds, sources.contains(age.source), states.contains(age.state) else { return label(age, language: language) }
+        guard let seconds = shownAge(age), sources.contains(age.source), states.contains(age.state) else { return label(age, language: language) }
         return String(format: PreviewStrings.text("freshness.label.spoken", language: language), locale: Locale(identifier: language),
                       PreviewStrings.text("freshness.source." + age.source, language: language),
                       PreviewStrings.text("freshness.state." + age.state, language: language), ResourceText.age(seconds, language: language))
