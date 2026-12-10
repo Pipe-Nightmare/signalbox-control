@@ -1162,3 +1162,24 @@ Not done here: Worker tracks (S-50), history (S-52), the queue beside the pools 
   "History replay", each place with the replay's day beneath it. With `--history-file` the replay is still export only.
 - Twelve strings were added (`history.*`); no export field changed ([D-22](../DECISIONS.md)).
 Not done here: the three figures (S-53), hover on a span, scrolling back past a day, Greg's look at the strips.
+# The menu bar shows the build slots with the window shut — S-54
+- `ServiceModel` and its refresh loop now belong to the app. `SignalboxControlApp.init` makes the one model for a live
+  source and calls `ServiceModel.start()`, which starts the loop unless one is running (`loopsStarted` stays 1). The window
+  and the menu-bar item share that model. `ServiceStudioView.opened` asks for the loop, which changes nothing when it
+  runs; `ServiceStudioView.closed` stops nothing and no longer calls `ServiceConnection.close()`, since the item is still
+  a UI of the same session. `ServiceModel.stop()` exists for tests only.
+- `MenuBarMeter` (`Apps/Control/MenuBarMeter.swift`) makes the item's segments from the numbered pool alone, in slot order:
+  held a filled bar, a holder nothing confirms a filled diamond, free a hollow bar. A numbered pool that is missing, not
+  read now, kept from an earlier read or holding an unread place is one "?" mark and never a row of empty segments. The
+  image is a non-template `NSImage` whose palette roles resolve each time the bar draws it. Its menu (`MenuBarMenu`) is
+  the headline in words, Open Signalbox Control (an open window is brought forward, else one is opened) and Quit. It is
+  spoken as "5 of 6 build slots held", then any holders nothing confirms.
+- The item is a `MenuBarExtra` inserted only when `SignalboxControlApp.showsMeter` is true: a live source (`--service`,
+  `--observe*` or `--link live`), no `--capture`, and not the app-hosted test run. A capture exits before any scene is
+  built in any case, so no capture installs an item (ISSUES.md B-05).
+- `--capture-format menubar-png` (with `--capture`, an observed source or `--service`; never with motion options or
+  `--link-state`) draws the meter on a light bar above the same meter on a dark one, each bar the palette's surface in
+  that appearance, at 2 pixels per point. It draws into a bitmap only. Every other route refuses the format.
+- Three strings were added (`menubar.spoken`, `menubar.open`, `menubar.quit`) ([D-24](../DECISIONS.md)).
+Not done here: the Worker's own item, notifications (S-73), the compact window (S-69), Greg's look at the item in the
+real menu bar.

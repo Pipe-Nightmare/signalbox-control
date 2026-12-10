@@ -618,6 +618,8 @@ private extension CaptureAppearance {
     /// The picture every `write` below makes: no capture leaves the appearance or the size it was asked for out, nor
     /// the point of a motion it was asked for. With `--motion-strip` it is that many frames, the last at the point.
     private static func picture(_ content: CardContent, for options: PreviewOptions, changes: PoolMotion.Changes = .none) throws -> Data {
+        // The meter is drawn only from a service reading (S-54); no other route draws a card in its place.
+        guard options.captureFormat != .menubarPNG else { throw PreviewError.invalidArguments }
         guard let frames = options.motionStrip else {
             return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize)
         }
@@ -650,7 +652,10 @@ private extension CaptureAppearance {
         let content = CardContent.service(state).showing(options.destination)
         let changes = try options.motionFrom.map { PoolMotion.changes(from: try PoolMotion.reading($0), to: content.resources) } ?? .none
         let data: Data
-        if options.captureFormat == .motionJSON {
+        if options.captureFormat == .menubarPNG {
+            // The menu-bar meter as the item draws it, on a light and a dark bar (S-54). It makes no status item.
+            data = try MenuBarMeter.capture(MenuBarMeter.segments(content.resources))
+        } else if options.captureFormat == .motionJSON {
             data = try PoolMotion.Export(changes, point: options.motionPoint, frames: options.motionStrip).json()
         } else if options.captureFormat == .historyJSON {
             // The day of holders the service keeps. A service that does not observe the pools has none to give.

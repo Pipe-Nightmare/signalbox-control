@@ -2,7 +2,8 @@ import Combine
 import Foundation
 import SignalboxCore
 // The app's only route to live observations: a client of the per-user service. The window owns
-// nothing that matters. Closing it detaches; the service keeps its model, supervisor and work.
+// nothing that matters. The app owns one model and its loop (S-54), which the window and the menu-bar
+// meter share; the service keeps its own model, supervisor and work whatever the app does.
 
 enum ConnectionState: Equatable {
     case connecting
@@ -76,7 +77,8 @@ final class ServiceConnection: @unchecked Sendable {
         guard let id = currentClient else { return nil }
         return try? await endpoint.drain(id)
     }
-    /// What closing the window does: tell the service this UI is gone and nothing else.
+    /// Tells the service this UI is gone and nothing else. Closing the window no longer calls it (S-54): the
+    /// menu-bar meter is still a UI of the same session.
     func close() async {
         guard let id = currentClient else { return }
         currentClient = nil
@@ -109,6 +111,20 @@ final class ServiceConnection: @unchecked Sendable {
             try? await Task.sleep(for: interval)
         }
     }
+    /// The app's one refresh loop (S-54). The app starts it, not a window: the window and the menu-bar meter both read
+    /// this model, so closing the window must not stop it and opening one must not start a second.
+    private var loop: Task<Void, Never>?
+    /// How many loops this model has started in its life: one once started, however often it is asked.
+    private(set) var loopsStarted = 0
+    var isRunning: Bool { loop.map { !$0.isCancelled } ?? false }
+    /// Starts the loop unless one is running. Asking again while it runs changes nothing.
+    func start(every interval: Duration = .seconds(2)) {
+        guard loop == nil else { return }
+        loopsStarted += 1
+        loop = Task { [weak self] in await self?.run(every: interval) }
+    }
+    /// Ends the loop. Only a test ends one: the app's runs until the app quits.
+    func stop() { loop?.cancel(); loop = nil }
 }
 
 enum ServiceCapture {

@@ -19,6 +19,10 @@ import SwiftUI
     private let partition: PartitionContent?
     private let gate: GateContent?
     private let freshness: FreshnessReplay.Result?
+    /// Whether the menu-bar meter is in the menu bar (S-54): only for a live source in a run that is not a capture or a test.
+    private let showsMeter: Bool
+    /// The window's scene identity, which the meter's Open Signalbox Control asks for.
+    static let windowID = "studio"
     init() {
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
@@ -51,6 +55,7 @@ import SwiftUI
         freshness = Self.freshness(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
+        showsMeter = Self.showsMeter(options)
         if options.capture != nil, let pairing {
             do { try NativeCapture.write(options, pairing: pairing); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
@@ -84,6 +89,13 @@ import SwiftUI
             }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
+        // The one refresh loop is the app's (S-54): the window and the menu-bar meter both read it, and no window stops it.
+        model?.start()
+    }
+    /// Whether the menu-bar item is installed. A capture never installs one (ISSUES.md B-05: no launcher surfaces
+    /// interface unasked on the Studio), the app-hosted test run never does, and a source with no service has nothing to show.
+    static func showsMeter(_ options: PreviewOptions, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        environment["XCTestConfigurationFilePath"] == nil && options.capture == nil && (options.linkLive || options.observe != nil || options.service)
     }
     /// `--link-identity create|status` creates or reports this Mac's own identity, prints it and exits; with
     /// `--capture` it also renders the pairing panel that shows it. Nobody is there to answer a Keychain
@@ -279,7 +291,7 @@ import SwiftUI
     }
 
     var body: some Scene {
-        WindowGroup("Signalbox Control") {
+        WindowGroup("Signalbox Control", id: Self.windowID) {
             Group {
                 if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
                 else if let workers { StudioCard(content: CardContent.workers(workers)) }
@@ -304,6 +316,12 @@ import SwiftUI
         }.defaultSize(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
         Settings {
             AppearanceSettingsView(store: appearanceStore)
+        }
+        // The numbered build slots with the window shut (S-54), from the same model as the window.
+        MenuBarExtra(isInserted: .constant(showsMeter)) {
+            if let model { MenuBarMenu(model: model) }
+        } label: {
+            if let model { MenuBarLabel(model: model) }
         }
     }
 }
@@ -338,10 +356,13 @@ struct ServiceStudioView: View {
                     }.pickerStyle(.segmented)
                 }
             }
-            .task { await model.run() }
-            // Closing the window tells the service this UI left. It never stops or cancels anything.
-            .onDisappear { let connection = model.connection; Task { await connection.close() } }
+            .onAppear { Self.opened(model) }
+            .onDisappear { Self.closed(model) }
     }
+    /// Opening a window starts the app's refresh loop only if nothing has yet (S-54); one already running is left alone.
+    static func opened(_ model: ServiceModel) { model.start() }
+    /// Closing a window stops nothing and detaches nothing (S-54): the menu-bar meter still reads the same model and session.
+    static func closed(_ model: ServiceModel) {}
 }
 extension View {
     /// The card's header in the window's toolbar (S-41): the mark and the name leading, the connection label beside them,
