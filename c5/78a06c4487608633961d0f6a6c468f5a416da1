@@ -1,0 +1,35 @@
+Tests/SignalboxControlTests/WorkerReadinessTests.swift
+  s_03216135fdc922::t_88aac93219cdb9 140-166,514-515,595-596,688-839
+LANES.md
+  s_03216135fdc922::t_88aac93219cdb9 30,74
+Apps/Control/WorkerCard.swift
+  s_03216135fdc922::t_a2c9cdf6c0466a 9-12
+  s_03216135fdc922::t_3b74ad8f53b2a1 28-30,32,34
+ROADMAP.md
+  s_03216135fdc922::t_88aac93219cdb9 32
+SLICES.md
+  s_03216135fdc922::t_88aac93219cdb9 148
+Apps/Control/MachineTracks.swift
+  s_03216135fdc922::t_88aac93219cdb9 75-77,113,116-150,153-158,165-166,172-173,175-179,230,239-240
+  s_03216135fdc922::t_b9ec48c3ec1a77 180,206-207,210-229,231-238,241-263
+  s_03216135fdc922::t_f1d29dc7a840a7 72-74
+  s_03216135fdc922::t_786281ac313573 181-182
+DECISIONS.md
+  s_03216135fdc922::t_88aac93219cdb9 301-309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c578a06c4487608633961d0f6a6c468f5a416da1",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
