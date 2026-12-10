@@ -137,6 +137,33 @@ private func viewSource(_ name: String) throws -> String {
 }
 @MainActor private func width<Content: View>(_ view: Content) throws -> Int { try rendered(view).width }
 
+// MARK: - Worker tracks (S-50)
+private let languages = ["en", "es", "de", "fr", "ja"]
+/// The full pool report, as the service reads it.
+private func fullPools() throws -> ResourceRowsContent {
+    ResourceRowsContent(try PoolReport.decode(Data(contentsOf: fixtureURL.deletingLastPathComponent().appendingPathComponent("pools-full.json"))),
+                        failure: nil, ageSeconds: nil)
+}
+/// The overview as the service snapshot (S-23) draws it: the full pools, and the link with these Workers where one runs.
+@MainActor private func serviceOverview(_ link: LinkSnapshot?) throws -> CardContent {
+    CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                   link: link, resources: ResourceReading(resources: try fullPools(), queues: .notObserved))))
+        .showing(.overview)
+}
+/// A Worker in one state, reporting one simulator place, three seconds ago.
+private func workerRow(_ host: String = "10000021", state: String, places: [WorkerCardRow.Place] = [WorkerCardRow.Place(pool: "simulator", count: 1)]) -> WorkerCardRow {
+    WorkerCardRow(host: host, state: state, acceptsNewWork: state == "ready", blockers: [], lease: nil, requirementsMismatched: false,
+                  lastKnownState: nil, ageSeconds: 3, power: "external", places: places)
+}
+/// One view drawn alone, dark, as a capture's bytes.
+@MainActor private func picture<Content: View>(_ view: Content) throws -> Data {
+    let renderer = ImageRenderer(content: view.frame(width: 520).fixedSize().environment(\.colorScheme, .dark))
+    renderer.scale = 1
+    var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+    try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+    return try encoded.get()
+}
+
 @Suite(.serialized) @MainActor struct WorkerReadinessTests {
     // MARK: Setup blockers
     @Test func aHealthyAdvisedWorkerWithMatchingRequirementsIsReady() {
@@ -484,7 +511,8 @@ private func viewSource(_ name: String) throws -> String {
         var keys = ["Worker readiness", "Readiness replay is not gate or landing evidence.", "worker.title", "worker.overview", "worker.empty",
                     "worker.note", "worker.accepts", "worker.refuses", "worker.lastKnown", "worker.reason.none", "worker.places",
                     "readiness.requirements.mismatched", "readiness.noreport", "readiness.lease.occupied", "readiness.lease.unknown",
-                    "readiness.lease.conflicting", "worker.power.external", "worker.power.battery", "worker.power.unknown"]
+                    "readiness.lease.conflicting", "worker.power.external", "worker.power.battery", "worker.power.unknown",
+                    "tracks.track", "tracks.block", "tracks.broken", MachineTrack.capacityKey]
         keys += WorkerEligibility.allCases.map { "worker.state." + $0.rawValue }
         keys += ReadinessBlocker.allCases.map { "readiness.blocker." + $0.rawValue }
         var renders: [Data] = []
@@ -564,7 +592,8 @@ private func viewSource(_ name: String) throws -> String {
         let shown = min(workers.workers.count, WorkersPanel.renderedRowLimit)
         let readiness = try Capture(NativeCapture.png(CardContent.workers(workers), appearance: .dark, size: tall))
         Attachment.record(Attachment(try NativeCapture.png(CardContent.workers(workers), appearance: .dark, size: tall), named: "panel-readiness-tall-dark.png"))
-        // One above each card and one under the last, before the places line.
+        // One above each Worker's track and one under the last, before the places line: the Studio's track above them, drawn
+        // by its head, is a rail and not a hairline (S-50).
         let lines = try readiness.lines(hairline, across: panelColumn(tall))
         #expect(shown >= 2 && lines.count == shown + 1, Comment(rawValue: "\(lines)"))
         #expect(zip(lines, lines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(lines)"))
@@ -655,5 +684,157 @@ private func viewSource(_ name: String) throws -> String {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
             }
         }
+    }
+
+    // MARK: Each linked Worker is a track beside the Studio's (S-50)
+    @Test func aPairedWorkerYieldsOneTrackWithThePoolsAndCountsItReported() throws {
+        let content = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let tracks = MachineTrack.workers(CardContent.workers(content))
+        #expect(tracks.map(\.id) == content.workers.map { MachineTrack.workerPrefix + $0.host }.sorted())
+        for track in tracks {
+            let row = try #require(content.workers.first { $0.host == track.name() })
+            // The Worker's own report, its pools and counts as it sent them, and nothing of the Studio's.
+            #expect(track.worker == row && track.capacity == row.places && track.capacity.map(\.count) == [1], Comment(rawValue: track.id))
+            #expect(track.blocks.isEmpty && track.allowances.isEmpty && track.branch == nil && !track.broken, Comment(rawValue: track.id))
+            #expect(track.label() == row.host + " track" && track.symbol == MachineTrack.workerSymbol)
+        }
+        // A Worker reporting two pools has one track with a block for each, its counts as reported.
+        let registry = newRegistry()
+        let two = report(capabilities: capabilities(pools: [ResourceCapacity(poolKind: "simulator", count: 1), ResourceCapacity(poolKind: "compile", count: 8)]))
+        #expect(registry.receive(frame(two), from: peer()) == .recorded)
+        let track = try #require(MachineTrack.workers(registry.content()).first)
+        #expect(MachineTrack.workers(registry.content()).count == 1)
+        #expect(track.capacity == [WorkerCardRow.Place(pool: "compile", count: 8), WorkerCardRow.Place(pool: "simulator", count: 1)])
+        #expect(track.spoken().hasSuffix("compile block, 8 places it reports, simulator block, 1 place it reports"), Comment(rawValue: track.spoken()))
+        // Through the service snapshot: the Studio's track first, then each Worker's beneath it.
+        let link = try linkPanel(pairing: PairingContent(records: [], events: [], now: start), workers: content).link
+        let overview = try serviceOverview(link)
+        let all = MachineTrack.tracks(overview)
+        #expect(all.map(\.id) == [MachineTrack.studioID] + tracks.map(\.id))
+        #expect(all.first?.worker == nil && all.dropFirst().allSatisfy { $0.worker != nil })
+        // The card draws them: the overview with its Workers is a different picture from the one without.
+        #expect(try NativeCapture.png(overview, appearance: .dark) != NativeCapture.png(try serviceOverview(nil), appearance: .dark))
+    }
+    @Test func aWorkersPlacesAreNotFreePlacesAndEnterNeitherTheHeadlineNorAnyStudioMeter() throws {
+        let content = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let link = try linkPanel(pairing: PairingContent(records: [], events: [], now: start), workers: content).link
+        let alone = MachineTrack.tracks(try serviceOverview(nil)), linked = MachineTrack.tracks(try serviceOverview(link))
+        let studio = try #require(alone.first), withWorkers = try #require(linked.first)
+        // The Studio's track is the same with Workers or without: its blocks, places, headline and every meter.
+        #expect(withWorkers == studio && withWorkers.drawn == studio.drawn)
+        #expect(ResourceRows.headline(withWorkers.drawn) == ResourceRows.headline(studio.drawn))
+        #expect(withWorkers.blocks.map { ResourceRowsContent.meter($0.pool) } == studio.blocks.map { ResourceRowsContent.meter($0.pool) })
+        #expect(withWorkers.blocks.flatMap(\.places) == studio.blocks.flatMap(\.places))
+        // A Worker's track has no place and no tile of the Studio's kind: its blocks are counts it reports, not free places.
+        let workers = Array(linked.dropFirst())
+        #expect(workers.count == content.workers.count && workers.allSatisfy { $0.blocks.isEmpty && $0.drawn.pools.isEmpty })
+        for language in languages {
+            let free = PreviewStrings.text("pools.tile.free", language: language)
+            for count in [1, 2, 6] {
+                let words = MachineTrack.capacity(WorkerCardRow.Place(pool: "simulator", count: count), language: language)
+                #expect(!words.localizedCaseInsensitiveContains(free) && words != ResourceText.count("pools.free", count, language: language),
+                        Comment(rawValue: "\(language) \(words)"))
+            }
+        }
+        // The Workers' places stay beside the Studio's, never added to them.
+        #expect(content.capacity.studioPlaces == nil && content.capacity.workerPlaces == 6)
+    }
+    @Test func eachReadinessStateKeepsItsSymbolAndWordAtTheHeadOfTheTrack() throws {
+        let states = WorkerEligibility.allCases.map(\.rawValue)
+        var pictures: [Data] = []
+        for state in states {
+            let track = MachineTrack.worker(workerRow(state: state))
+            for language in languages {
+                let word = PreviewStrings.text("worker.state." + state, language: language)
+                // The head says the host's track, then the state's word, as the card says it.
+                #expect(track.spoken(language: language).hasPrefix(track.label(language: language) + ", " + word), Comment(rawValue: "\(language) \(state)"))
+            }
+            pictures.append(try picture(MachineTrackView(track: track)))
+        }
+        // Each state draws its own head: its own symbol beside its own word.
+        #expect(Set(states.map(WorkerCard.symbol)).count == states.count && Set(pictures).count == states.count)
+        // A Worker whose requirements were never sent reads setup blocked, with this Mac's side of it, and is not available.
+        let registry = newRegistry(requirements: nil)
+        #expect(registry.receive(frame(report()), from: peer()) == .recorded)
+        registry.linked(peer().machine, true)
+        let row = try #require(registry.content().workers.first)
+        #expect(row.state == "setupBlocked" && !row.acceptsNewWork && row.requirementsSent == false && row.link == "linked")
+        let sentence = MachineTrack.worker(row).spoken(), spoken = sentence.components(separatedBy: ", ")
+        #expect(spoken.contains("Setup blocked") && !spoken.contains("Ready") && sentence.contains(PreviewStrings.text("worker.requirements.notSent")),
+                Comment(rawValue: sentence))
+        #expect(spoken.contains(PreviewStrings.text("readiness.blocker.requirementsUnknown")), Comment(rawValue: sentence))
+    }
+    @Test func aStaleOrUnavailableWorkerKeepsItsLastReportAndAge() throws {
+        let content = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let stale = try #require(MachineTrack.workers(content).first { $0.name() == "10000015" })
+        #expect(stale.worker?.state == "stale" && stale.worker?.lastKnownState == "ready" && stale.worker?.ageSeconds == 45)
+        #expect(stale.capacity == [WorkerCardRow.Place(pool: "simulator", count: 1)] && stale.lastKnown() == "Last known: Ready")
+        #expect(stale.spoken().contains("Last known: Ready, " + PreviewStrings.age(45)), Comment(rawValue: stale.spoken()))
+        // A current Worker says nothing of a last report.
+        #expect(MachineTrack.workers(content).first { $0.name() == "10000011" }?.lastKnown() == nil)
+        // The link drops: a state file left by a link that ended reads every Worker unavailable, and each track keeps its
+        // last report, its blocks and its age, ninety seconds older.
+        let panel = try linkPanel(pairing: PairingContent(records: [], events: [], now: start), workers: content)
+        let export = LinkExport(writtenAt: start, processID: 1, epoch: UUID(), revision: 1, studio: .notObserved, link: panel.link)
+        let dropped = MachineTrack.workers(CardContent.linkState(export.presented(at: start.addingTimeInterval(90)), studio: .connecting))
+        #expect(dropped.count == content.workers.count)
+        for track in dropped {
+            let before = try #require(content.workers.first { $0.host == track.name() }), note = Comment(rawValue: track.id)
+            #expect(track.worker?.state == "unavailable" && track.worker?.link == "stale" && track.worker?.acceptsNewWork == false, note)
+            #expect(track.worker?.lastKnownState == (before.lastKnownState ?? before.state) && track.capacity == before.places, note)
+            #expect(track.worker?.ageSeconds == before.ageSeconds.map { $0 + 90 } && track.lastKnown() != nil, note)
+            #expect(try !picture(MachineTrackView(track: track)).isEmpty, note)
+        }
+    }
+    @Test func pendingAndRevokedWorkersDrawNoTrackAndTwoWorkersKeepOneStableOrder() throws {
+        let endpoint = PairingEndpoint(store: MemoryPairingStore(), clock: SteppedClock(start))
+        let registry = newRegistry()
+        let pending = peer(1), member = peer(2), revoked = peer(3), other = peer(4)
+        for (worker, code) in [(member, "0A1B2C3D"), (revoked, "1B2C3D4E"), (other, "2C3D4E5F")] {
+            _ = try endpoint.enroll(worker, code: code).get(); _ = try endpoint.approve(worker.machine, code: code).get()
+            #expect(endpoint.establish(worker) == nil)
+        }
+        _ = try endpoint.enroll(pending, code: "3D4E5F6A").get()
+        for (n, worker) in [other, member, revoked].enumerated() {
+            #expect(registry.ingest(try ControlFrameCodec.encode(frame(report(), for: worker, request: n + 1)), from: worker, through: endpoint)
+                    == .success(.recorded))
+        }
+        _ = try endpoint.revoke(revoked.machine).get()
+        // The listener saw the pending Worker's lanes open: the registry holds a row for it, and it still has no track.
+        registry.linked(pending.machine, true)
+        let pairing = endpoint.content(), workers = registry.content()
+        #expect(Dictionary(uniqueKeysWithValues: pairing.workers.map { ($0.host, $0.state) })
+                == ["10000001": "pending", "10000002": "approved", "10000003": "revoked", "10000004": "approved"])
+        #expect(workers.workers.map(\.host) == ["10000001", "10000002", "10000003", "10000004"])
+        let tracks = MachineTrack.workers(workers, pairing: pairing)
+        #expect(tracks.map { $0.name() } == ["10000002", "10000004"])
+        // Through the link as the service holds it: the same two tracks, and the requests stay in the link panel.
+        let panel = try linkPanel(pairing: pairing, workers: workers)
+        #expect(MachineTrack.workers(CardContent.linkState(panel, studio: .connecting)) == tracks)
+        #expect(LinkPanel(content: panel).requests.map(\.host) == ["10000001", "10000003"])
+        // Two Workers keep one order whatever order they are listed in, and from read to read.
+        var reversed = workers
+        reversed.workers.reverse()
+        #expect(MachineTrack.workers(reversed, pairing: pairing) == tracks && MachineTrack.workers(registry.content(), pairing: pairing) == tracks)
+        #expect(Set(tracks.map(\.id)).count == tracks.count)
+    }
+    @Test func theCapacityWordingIsPluralCorrectInEveryLanguage() throws {
+        func words(_ count: Int, _ language: String) -> String {
+            MachineTrack.capacity(WorkerCardRow.Place(pool: "simulator", count: count), language: language)
+        }
+        for language in languages {
+            #expect(PreviewStrings.bundle(language).localizedString(forKey: MachineTrack.capacityKey, value: "MISSING", table: nil) != "MISSING",
+                    Comment(rawValue: language))
+            #expect(words(1, language).contains("1") && words(2, language).contains("2") && !words(2, language).contains("%"), Comment(rawValue: language))
+        }
+        #expect(words(1, "en") == "1 place it reports" && words(2, "en") == "2 places it reports" && words(0, "en") == "0 places it reports")
+        #expect(words(1, "es") == "1 plaza que declara" && words(3, "es") == "3 plazas que declara")
+        #expect(words(1, "de") == "1 Platz laut seiner Meldung" && words(2, "de") == "2 Plätze laut seiner Meldung")
+        #expect(words(1, "fr") == "1 place qu’il annonce" && words(2, "fr") == "2 places qu’il annonce")
+        #expect(words(1, "ja") == "申告された枠 1 件" && words(4, "ja") == "申告された枠 4 件")
+        // Every language draws the readiness panel's tracks in its own words.
+        let content = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let spoken = languages.map { language in MachineTrack.workers(content).map { $0.spoken(language: language) }.joined() }
+        #expect(Set(spoken).count == languages.count && !spoken.contains { $0.contains("tracks.") || $0.contains("worker.") })
     }
 }

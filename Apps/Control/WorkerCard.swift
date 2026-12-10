@@ -6,6 +6,10 @@ import SwiftUI
 // came over the link listener (S-22) also says whether its link is up, what machine it reported, and
 // that this Mac has sent it no requirements, which is why it cannot be ready yet.
 //
+// Since S-50 the readiness panel draws each Worker as a track under the Studio's (`MachineTrack.worker`), its state, symbol
+// and reasons at the head as this card gives them, and the overview draws the link's Workers the same way. The link panel
+// keeps a card per Worker beside its pairing requests.
+//
 // Drawn like the overview (S-39): cards sit on the card's one surface parted by hairlines, words are in the four
 // type styles, and colours are the palette's roles. A state is told apart by its own symbol and word, never by colour alone.
 struct WorkersPanel: View {
@@ -21,10 +25,13 @@ struct WorkersPanel: View {
                 Label(PairingView.listening(link, language: language),
                       systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Palette.secondaryText.color)
             }
+            // The Studio's track first, by its head: a readiness replay reads none of the Studio's pools, so it is drawn
+            // broken. Each paired Worker's track goes under it (S-50).
+            MachineTrackView(track: MachineTrack.studio(.notObserved, devices: nil), language: language, headOnly: true)
             if content.workers.isEmpty { Text(text("worker.empty")).foregroundStyle(Palette.secondaryText.color) }
-            ForEach(Array(content.workers.prefix(Self.renderedRowLimit))) { row in
+            ForEach(Array(MachineTrack.workers(content).prefix(Self.renderedRowLimit))) { track in
                 Hairline()
-                WorkerCard(row: row, language: language)
+                MachineTrackView(track: track, language: language)
             }
             Hairline()
             Text(String(format: PreviewStrings.text("worker.places", language: language),

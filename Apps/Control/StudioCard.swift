@@ -101,9 +101,11 @@ struct StudioCard: View {
     /// Every machine's track, the Studio's first. A render gives a track's devices what height the blocks leave: as many
     /// rows as fit it and the line that says how many were left out, and where not even one fits, the branch is its title
     /// and how many devices there are, so the footer stays in the picture.
+    /// Each paired Worker's track goes under the Studio's, parted from the one above by a hairline (S-50).
     private var tracks: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(MachineTrack.tracks(content)) { track in
+                if track.worker != nil { Hairline() }
                 MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues),
                                  deviceRooms: track.branch.map { CardLayout.deviceRooms($0.devices, within: layout.size.height, language: language) } ?? [])
             }

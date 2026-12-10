@@ -13,6 +13,13 @@ import SwiftUI
 // capacity. A track whose pools could not be read is drawn broken, with the unknown symbol and words, and no free tile.
 // Order and ids are the same from read to read: motion and selection depend on them. The Studio's track is the first;
 // a linked Worker's (S-50) goes beneath it.
+//
+// Each paired Worker is a track under the Studio's (S-50), with one block per pool it reported. A Worker reports counts,
+// not slots, so a block is the pool's name and how many places the Worker says it has, in words, with no tile and no
+// holder: it is capacity the Worker claims, never a slot seen free, and it enters neither the headline nor any meter. The
+// head of the track carries the Worker's readiness state with its symbol and word, and its reasons, as its card does. A
+// dropped link turns the track stale and then unavailable while it keeps the last report and its age (S-43's rule, from
+// the registry). A Worker whose pairing is pending, lapsed or revoked has no track: its request stays in the pairing view.
 
 struct MachineTrack: Equatable, Identifiable {
     /// One block section: one pool of places, with its places in the owner's slot order.
@@ -56,8 +63,18 @@ struct MachineTrack: Equatable, Identifiable {
     let branch: Branch?
     /// The pool read the track was made from, its state and age, so the blocks are drawn with the read's own marks.
     let source: ResourceRowsContent
+    /// The Worker this track is, as its last report left it (S-50). Nil on the Studio's track.
+    var worker: WorkerCardRow? = nil
 
     static let studioID = "studio"
+    /// A Worker's track is `worker.` and its host, so it is the same track from read to read.
+    static let workerPrefix = "worker."
+    static let workerSymbol = "laptopcomputer"
+    /// How many places a Worker says one of its pools has: "1 place it reports".
+    static let capacityKey = "tracks.worker.places"
+    /// A Worker's states whose report is no longer current, after its link dropped: the track keeps the last report, says
+    /// what it last read and how old it is, and its rail is dashed.
+    static let notCurrent: Set<String> = ["stale", "unavailable"]
     static let brokenKey = "tracks.broken"
     /// The symbol a broken track carries beside its words: the app's unknown symbol.
     static let brokenSymbol = ResourceRows.unknownSymbol
@@ -93,27 +110,76 @@ struct MachineTrack: Equatable, Identifiable {
                             blocks: ordered.filter { !isAllowance($0) }.map(Block.init), allowances: ordered.filter(isAllowance),
                             branch: devices.map(Branch.init), source: resources)
     }
-    /// The tracks a card draws, top to bottom: the Studio's, where its pools are shown. Each linked Worker's goes beneath it (S-50).
+    /// The tracks a card draws, top to bottom: the Studio's, where its pools are shown, then each paired Worker's (S-50).
     static func tracks(_ content: CardContent) -> [MachineTrack] {
         guard let resources = content.resources else { return [] }
-        return [studio(resources, devices: content.devices)]
+        return [studio(resources, devices: content.devices)] + workers(content)
+    }
+    /// One Worker's track: its report at the head, and a block for each pool it reported. It has no pool read of the
+    /// Studio's, no allowance and no branch, and it is never drawn broken: a Worker with no report says so in its state.
+    static func worker(_ row: WorkerCardRow) -> MachineTrack {
+        MachineTrack(id: workerPrefix + row.host, nameKey: row.host, symbol: workerSymbol, broken: false, blocks: [], allowances: [],
+                     branch: nil, source: .notObserved, worker: row)
+    }
+    /// The Workers that have a track, by host, whatever order they were listed in. Where the pairing rows are known, a Worker
+    /// with rows of which none is approved (pending, lapsed or revoked) has no track. A replay's Workers, which name no pairing,
+    /// were all paired to report.
+    static func workers(_ workers: WorkerContent?, pairing: PairingContent? = nil) -> [MachineTrack] {
+        guard let workers else { return [] }
+        let rows = pairing?.workers ?? []
+        let approved = Set(rows.filter { $0.state == "approved" }.map(\.host)), named = Set(rows.map(\.host))
+        return workers.workers.filter { approved.contains($0.host) || !named.contains($0.host) }
+            .sorted { $0.host < $1.host }.map(worker)
+    }
+    /// The Workers a card carries: the link's, where the service runs one, else a readiness replay's.
+    static func workers(_ content: CardContent) -> [MachineTrack] {
+        if let link = content.link { return workers(link.link.workers, pairing: link.link.pairing) }
+        return workers(content.workers, pairing: content.pairing)
+    }
+    /// A Worker's blocks: each pool it reported and how many places, in one order whatever order the report gave them.
+    var capacity: [WorkerCardRow.Place] {
+        (worker?.places ?? []).sorted { ($0.pool, $0.count) < ($1.pool, $1.count) }
+    }
+    /// A Worker's block in words: "3 places it reports". Never a free count: no slot of a Worker's is seen.
+    static func capacity(_ place: WorkerCardRow.Place, language: String = "en") -> String {
+        ResourceText.count(capacityKey, place.count, language: language)
+    }
+    /// A Worker's block as it is spoken: "simulator block, 1 place it reports".
+    static func spoken(_ place: WorkerCardRow.Place, language: String = "en") -> String {
+        ResourceText.named("tracks.block", ResourceText.pool(place.pool, language: language), language: language) + ", "
+            + capacity(place, language: language)
     }
 
+    /// What a Worker's track last read, once its report is not current: "Last known: Ready".
+    func lastKnown(language: String = "en") -> String? {
+        guard let worker, Self.notCurrent.contains(worker.state), let last = worker.lastKnownState else { return nil }
+        return String(format: PreviewStrings.text("worker.lastKnown", language: language),
+                      PreviewStrings.text("worker.state." + last, language: language))
+    }
     /// The read the blocks are drawn from: the same read, its blocks alone and in the track's order.
     var drawn: ResourceRowsContent {
         var content = source
         content.pools = blocks.map(\.pool)
         return content
     }
-    func name(language: String = "en") -> String { PreviewStrings.text(nameKey, language: language) }
+    /// The machine's name: the Studio's in each language, a Worker's host as it reported itself.
+    func name(language: String = "en") -> String { worker?.host ?? PreviewStrings.text(nameKey, language: language) }
     /// The track's own label: "Mac Studio track".
     func label(language: String = "en") -> String {
         ResourceText.named("tracks.track", name(language: language), language: language)
     }
     /// The track as it is spoken: its label, that it is not read where it is broken, then each block in order.
+    /// A Worker's track says its card's words, what it last read and how old that is once it is not current, then each block
+    /// it reported.
     func spoken(language: String = "en") -> String {
-        ([label(language: language)] + (broken ? [PreviewStrings.text(Self.brokenKey, language: language)] : [])
-         + blocks.map { $0.spoken(language: language) }).joined(separator: ", ")
+        if let worker {
+            var words = [label(language: language), WorkerCard(row: worker, language: language).accessibilityText]
+            if let last = lastKnown(language: language) { words.append(last) }
+            if let age = worker.ageSeconds { words.append(PreviewStrings.age(age, language: language)) }
+            return (words + capacity.map { Self.spoken($0, language: language) }).joined(separator: ", ")
+        }
+        return ([label(language: language)] + (broken ? [PreviewStrings.text(Self.brokenKey, language: language)] : [])
+                + blocks.map { $0.spoken(language: language) }).joined(separator: ", ")
     }
     /// An allowance's one line: its name, its class, how much of it is used and the places that use it.
     static func note(_ pool: ResourceRowsContent.Pool, language: String = "en") -> String {
@@ -137,8 +203,64 @@ struct MachineTrackView: View {
     /// The rail's thickness: thin, a line and not a fill.
     static let rail: CGFloat = 2
     static let branchIndent: CGFloat = 20
+    /// Drawn by its head alone: the readiness panel's Studio track, which reads none of the Studio's pools (S-50).
+    var headOnly = false
 
     var body: some View {
+        if let worker = track.worker {
+            workerTrack(worker)
+        } else if headOnly {
+            head
+        } else {
+            machineTrack
+        }
+    }
+    /// A Worker's track (S-50): the head with its host, its state's symbol and word, and the rail; under it what its card
+    /// says of the link, power, age and reasons; then one line per pool it reported, its name and how many places it says it
+    /// has. No tile is drawn: a Worker's place is capacity it reports, not a slot seen free.
+    private func workerTrack(_ row: WorkerCardRow) -> some View {
+        let card = WorkerCard(row: row, language: language)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
+                Label { Text(verbatim: row.host).typeStyle(.identifier) } icon: { Image(systemName: track.symbol).accessibilityHidden(true) }
+                    .foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+                Label(text("worker.state." + row.state), systemImage: WorkerCard.symbol(row.state)).typeStyle(.body)
+                    .foregroundStyle(WorkerCard.role(row.state).color).lineLimit(1).fixedSize()
+                RailLine().stroke(WorkerCard.role(row.state).color,
+                                  style: StrokeStyle(lineWidth: Self.rail, dash: MachineTrack.notCurrent.contains(row.state) ? [6, 4] : []))
+                    .frame(height: Self.rail).accessibilityHidden(true)
+            }
+            HStack(spacing: 10) {
+                if let key = card.linkKey, let link = row.link { Text(text(key)).foregroundStyle(WorkerCard.linkRole(link).color) }
+                Text(text(row.acceptsNewWork ? "worker.accepts" : "worker.refuses"))
+                Text(text("worker.power." + row.power))
+                if let age = row.ageSeconds { Text(PreviewStrings.age(age, language: language)) }
+            }.typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+            if let last = track.lastKnown(language: language) {
+                Text(last).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            }
+            ForEach(card.reasons, id: \.self) { key in
+                Label(text(key), systemImage: "exclamationmark.circle").typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+            }
+            if let key = card.requirementsKey {
+                Label(text(key), systemImage: "info.circle").typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(track.capacity, id: \.pool) { place in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: ResourceText.pool(place.pool, language: language)).typeStyle(.body)
+                    Text(MachineTrack.capacity(place, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                }
+                .padding(.leading, Self.branchIndent)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(MachineTrack.spoken(place, language: language))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(track.spoken(language: language))
+    }
+    private var machineTrack: some View {
         VStack(alignment: .leading, spacing: 12) {
             // A render draws every place, so the blocks take the height they need first; a window scrolls them.
             if scrolling { blocks } else { blocks.fixedSize(horizontal: false, vertical: true).layoutPriority(1) }
