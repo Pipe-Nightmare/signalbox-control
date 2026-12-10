@@ -1,0 +1,35 @@
+Apps/Control/SlotTile.swift
+  s_03216135fdc922::t_f97a5e02c9267b 275-279,283-286,301-302
+  s_03216135fdc922::t_fe9ed62bee7ea1 389-448,450-453,455-458,463,469-473
+  s_03216135fdc922::t_174a6ff115f25d 55-62
+  s_03216135fdc922::t_4bc48a24171878 287-299,449,454,459-462,464-468
+  s_03216135fdc922::t_3e18c615c0e9a5 161-168
+DECISIONS.md
+  s_03216135fdc922::t_4bc48a24171878 337-345
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_03216135fdc922::t_66674224341ab1 1417-1425,1428,1432-1450,1452-1453,1458-1459,1462-1464,1466-1468,1470,1472-1548
+  s_03216135fdc922::t_4bc48a24171878 1426-1427,1429-1431,1451,1454-1457,1460-1461,1465,1469,1471
+  s_03216135fdc922::t_633c95afb025c8 1416
+LANES.md
+  s_03216135fdc922::t_4bc48a24171878 31,89
+ROADMAP.md
+  s_03216135fdc922::t_4bc48a24171878 37
+SLICES.md
+  s_03216135fdc922::t_4bc48a24171878 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "896e8afa370c97ba319b1741cb2503b883513ae3",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
