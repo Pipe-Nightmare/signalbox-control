@@ -1,0 +1,40 @@
+DECISIONS.md
+  s_03216135fdc922::t_01c25b971d20f8 319-327
+LANES.md
+  s_03216135fdc922::t_01c25b971d20f8 30,59
+Services/ControlService/HoldHistory.swift
+  s_03216135fdc922::t_ea37cb5371da31 209-251,254-284
+  s_03216135fdc922::t_01c25b971d20f8 252-253
+ROADMAP.md
+  s_03216135fdc922::t_01c25b971d20f8 31
+Apps/Control/ResourceRows.swift
+  s_03216135fdc922::t_01c25b971d20f8 557-558,584
+  s_03216135fdc922::t_70fb5c171b119d 49-52
+  s_03216135fdc922::t_9675e158df34e5 553-556,559-583,585
+SLICES.md
+  s_03216135fdc922::t_01c25b971d20f8 151
+Tests/SignalboxControlTests/QueueProjectionTests.swift
+  s_03216135fdc922::t_01c25b971d20f8 1825-1894
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_03216135fdc922::t_01c25b971d20f8 141-143,159-161
+Tests/ControlServiceTests/HoldHistoryTests.swift
+  s_03216135fdc922::t_e6d7b310663b68 860-863
+  s_03216135fdc922::t_9eb608597d35c9 857-859
+  s_03216135fdc922::t_530d3fce252814 864-866
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "de538596858dbba6d246183f5ac2500696f3bf49",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
