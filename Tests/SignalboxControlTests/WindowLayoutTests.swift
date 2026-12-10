@@ -62,8 +62,8 @@ private struct Drawn {
         Box(left: (0..<wide).first { drawn(column: $0, rows: 0..<high) } ?? -1, top: (0..<high).first { drawn(row: $0, columns: 0..<wide) } ?? -1,
             right: (0..<wide).last { drawn(column: $0, rows: 0..<high) } ?? -1, bottom: (0..<high).last { drawn(row: $0, columns: 0..<wide) } ?? -1)
     }
-    /// The first column of the title's own ink, after the 32-point mark that ends at 56.
-    var titleStart: Int? { (58..<min(wide, 400)).first { drawn(column: $0, rows: 24..<56) } }
+    /// The first column of the name's own ink in the slim line, after the 20-point mark that ends at 44 (S-41).
+    var titleStart: Int? { (46..<min(wide, 400)).first { drawn(column: $0, rows: 24..<48) } }
     /// The bare columns around `probe`, between the title row and the footer: the gap between two columns of the card.
     func gap(around probe: Int) -> ClosedRange<Int>? {
         let rows = 110..<(high - 70)
@@ -131,13 +131,14 @@ private struct Drawn {
         let png = try NativeCapture.png(content, appearance: .dark)
         Attachment.record(Attachment(png, named: "layout-default-dark.png"))
         let picture = try Drawn(png)
-        // The title follows the mark: 24 of margin, the 32-point mark, 10 of spacing.
-        #expect(picture.titleStart == 66)
+        // The name follows the mark in the slim line (S-41): 24 of margin, the 20-point mark, 8 of spacing. It was 66 behind the
+        // 32-point mark. The line is 64 points shorter than the header and title row it replaced, so all below it is 64 higher.
+        #expect(picture.titleStart == 52)
         // The first tile of the first pool, on the pools column's edge: since S-37 no row has a box, so none is inset eight
         // points into one or padded three below its top (496,171 before).
         let tiles = try Capture(png).tiles(try #require(Palette.held.value(in: .dark))).sorted { ($0.top, $0.left) < ($1.top, $1.left) }
         let first = try #require(tiles.first)
-        #expect(first.left == 488 && first.top == 168, Comment(rawValue: "\(first)"))
+        #expect(first.left == 488 && first.top == 168 - 64, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
         // beneath it from row 345, and the bare gap before the pools column, which begins at 488. The pools column
         // ends at 725 since S-32 stood the waiting work behind its pools (702 before), and at 735 since S-36 made its
@@ -147,12 +148,13 @@ private struct Drawn {
         // drawing runs from column 24 to 1075, and the gap is 464 to 487. The host's name is on the surface at row 121, its
         // hairline (a line in the hairline role) at 154, the one before the devices at 283, and the devices from row 297. Two
         // gaps of nine points where row boxes were ten end the pools column at 722, so the footer's first rows are now drawn at
-        // the bottom of the picture, from row 750, cut by its edge (B-09).
-        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 759), Comment(rawValue: "\(picture.extent)"))
+        // the bottom of the picture, from row 750, cut by its edge (B-09). Since S-41 all of it is 64 points higher, so the
+        // footer is drawn whole and ends at 703.
+        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 703), Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 475) == 464...487)
         let column = picture.bandStarts(columns: 24..<464)
-        #expect(column.contains(121) && column.contains(154) && column.contains(283) && column.contains(297), Comment(rawValue: "\(column)"))
-        #expect(column.first { $0 > 283 } == 297, Comment(rawValue: "\(column)"))
+        #expect(column.contains(121 - 64) && column.contains(154 - 64) && column.contains(283 - 64) && column.contains(297 - 64), Comment(rawValue: "\(column)"))
+        #expect(column.first { $0 > 283 - 64 } == 297 - 64, Comment(rawValue: "\(column)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
@@ -162,7 +164,7 @@ private struct Drawn {
         bare.devices = nil
         let devices = try #require(try picture.difference(from: Drawn(NativeCapture.png(bare, appearance: .dark))))
         // From the hairline that parts them from the host, which is drawn only where there are devices (S-37).
-        #expect(devices.left >= 23 && devices.right <= 464 && devices.top == 283, Comment(rawValue: "\(devices)"))
+        #expect(devices.left >= 23 && devices.right <= 464 && devices.top == 283 - 64, Comment(rawValue: "\(devices)"))
     }
 
     // MARK: A capture of another size
@@ -185,7 +187,7 @@ private struct Drawn {
         #expect(picture.extent.left == 24 && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it,
         // where the height leaves the room under the pools it had before the ghosts.
-        #expect(picture.titleStart == 66 && picture.extent.top == 24)
+        #expect(picture.titleStart == 52 && picture.extent.top == 24)
         let roomy = try Drawn(NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark, size: roomyNarrow))
         let bottom = roomyNarrow.size.height
         #expect(roomy.extent.bottom < Int(bottom) - 12 && !(Int(bottom) - 12..<Int(bottom)).contains { roomy.drawn(row: $0, columns: 0..<760) },
@@ -248,13 +250,14 @@ private struct Drawn {
         let roomy = CaptureSize(width: 1100, height: 1400)
         let beside = try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: roomy))
             .difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: roomy))))
-        #expect(beside.left >= 23 && beside.right <= 464 && beside.top == 283, Comment(rawValue: "\(beside)"))
+        #expect(beside.left >= 23 && beside.right <= 464 && beside.top == 283 - 64, Comment(rawValue: "\(beside)"))
         // A panel that is beside the host card when wide is under it when compact: the host card spans the width.
         let pairing = CardContent.pairing(try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json"))))
         let panel = try Drawn(NativeCapture.png(pairing, appearance: .dark, size: narrow))
         let pairingGap = try Drawn(NativeCapture.png(pairing, appearance: .dark)).gap(around: 475)
         // S-39: the pairing rows have no box, so nothing is drawn at 487 where its border stood; the gap is the columns' own, as the overview's.
-        #expect(pairingGap == 464...487, Comment(rawValue: "\(String(describing: pairingGap))"))
+        // Since S-41 the host's hairline, which ends at 463, is above the rows the gap is read in, so the gap starts there.
+        #expect(pairingGap == 463...487, Comment(rawValue: "\(String(describing: pairingGap))"))
         #expect(panel.gap(around: 24 + Int(CardLayout(size: narrow.size).hostColumn) + 12) == nil)
         #expect((119..<160).contains { panel.ink(700, $0) })
     }
@@ -283,7 +286,7 @@ private struct Drawn {
         let wideLines = try lines(standard), compactLines = try lines(compact)
         #expect(wideLines == [6, 6] && compactLines == [7, 5], Comment(rawValue: "\(wideLines) \(compactLines)"))
         let picture = try Drawn(compact), margin = 760 - Int(CardLayout.margin)
-        #expect(picture.wide == 760 && picture.high == 900 && picture.extent.top == 24 && picture.titleStart == 66)
+        #expect(picture.wide == 760 && picture.high == 900 && picture.extent.top == 24 && picture.titleStart == 52)
         #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) } && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         let tiles = try Capture(compact).tiles(held)
         #expect(tiles.allSatisfy { $0.left >= 24 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
@@ -344,7 +347,7 @@ private struct Drawn {
         let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1400))
         let held = try #require(Palette.held.value(in: .dark))
         #expect(try Capture(short).tiles(held).count == Capture(all).tiles(held).count)
-        #expect(try Drawn(short).extent.top == 24 && Drawn(short).titleStart == 66)
+        #expect(try Drawn(short).extent.top == 24 && Drawn(short).titleStart == 52)
         let fewer = try devices(roomyNarrow), every = try devices(CaptureSize(width: 760, height: 1400))
         #expect(fewer.top == every.top && fewer.bottom - fewer.top < every.bottom - every.top, Comment(rawValue: "\(fewer) \(every)"))
         // Here not one row fits under the pools, so the section is one line, its title and its count, and what moves
@@ -478,7 +481,7 @@ private struct Drawn {
             let corners = [(2, 2), (filled.wide - 3, 2), (2, filled.high - 3), (filled.wide - 3, filled.high - 3)].map { filled.brightness($0.0, $0.1) }
             #expect(corners.allSatisfy { $0 < 0.2 }, Comment(rawValue: "\(size) \(corners)"))
             // The host's hairline ends on the last column before the margin (S-37; the card's border crossed one column into it).
-            #expect(filled.extent.right == filled.wide - Int(CardLayout.margin) - 1 && filled.titleStart == 66, Comment(rawValue: "\(size) \(filled.extent)"))
+            #expect(filled.extent.right == filled.wide - Int(CardLayout.margin) - 1 && filled.titleStart == 52, Comment(rawValue: "\(size) \(filled.extent)"))
         }
     }
 }
