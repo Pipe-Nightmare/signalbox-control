@@ -323,6 +323,8 @@ enum ResourceText {
 
 struct ResourceRows: View {
     @Environment(\.dynamicTypeSize) private var size
+    /// What changed since the reading before (S-29): a headline whose count changed rolls from what it was (S-58).
+    @Environment(\.poolChanges) private var changes
     let content: ResourceRowsContent
     var language = "en"
     /// A window scrolls; a render has no scroll view. Either way every place is drawn.
@@ -486,6 +488,19 @@ struct ResourceRows: View {
         return HeadlineWords(figure: format("pools.headline", occupied, capacity), unknown: nil, lastKnown: lastKnown, unconfirmed: unconfirmed,
                              spoken: ([format("pools.headline.spoken", occupied, capacity), lastKnown, unconfirmed] as [String?]).compactMap { $0 }.joined(separator: ", "))
     }
+    /// The headline's figure as the reading before drew it, where the two readings show its count changed (S-58), and
+    /// nil where it did not roll: no figure now, a figure kept from an earlier read, or no change in the numbered pool.
+    /// The reading before is known here only by what changed in it, which is exact for the count: a place filled was
+    /// not occupied before and one drained was, and a place listed in one reading only is a fill or a drain of it. A
+    /// change in capacity is not in it, so the capacity is the one read now and never rolls.
+    static func previousFigure(_ content: ResourceRowsContent, changes: PoolMotion.Changes, language: String = "en") -> String? {
+        let headline = content.headline
+        guard headline.state == .current, let pool = content.headlinePool, let occupied = headline.occupied, let capacity = headline.capacity else { return nil }
+        let filled = changes.filled.filter { $0.pool == pool.id }.count, drained = changes.drained.filter { $0.pool == pool.id }.count
+        let before = occupied - filled + drained
+        guard before != occupied, (0...capacity).contains(before) else { return nil }
+        return String(format: PreviewStrings.text("pools.headline", language: language), locale: Locale(identifier: language), before, capacity)
+    }
     /// The numbered pool's line beside the headline. The figure replaces its count, so with a figure only
     /// who waits is left, after the mark of a figure that is last known; with none, the unknown words stand
     /// where the count was.
@@ -634,11 +649,12 @@ struct ResourceRows: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
     }
-    /// The numbered pool leads with the headline: the one large text, and the only text in the numeral style.
+    /// The numbered pool leads with the headline: the one large text, and the only text in the numeral style. A count
+    /// that changed since the reading before rolls to its new value (S-58).
     @ViewBuilder private func figure(_ headline: HeadlineWords?) -> some View {
         if let figure = headline?.figure {
             // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
-            Text(verbatim: figure).typeStyle(.numeral).lineLimit(1).fixedSize()
+            RollingCount(old: Self.previousFigure(content, changes: changes, language: language), new: figure).typeStyle(.numeral).lineLimit(1).fixedSize()
                 .foregroundStyle((content.lastKnown ? Palette.stale : Palette.text).color).padding(.vertical, -4)
         }
     }
