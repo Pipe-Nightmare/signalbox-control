@@ -208,16 +208,32 @@ struct QueuesView: View {
     static func lane(_ id: String, language: String = "en") -> String {
         QueuesContent.lanes.contains(id) ? PreviewStrings.text("queues.lane." + id, language: language) : id
     }
-    /// One line saying what is known about a queue: its state, its runner's own word and its age.
+    /// One line saying what is known about a queue: its state, its runner's own word and its age. A queue showing its
+    /// last word says that once, in its stale mark (S-45), so this line keeps only why and its runner's word.
     static func status(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
-        var parts = [text("queues.state." + (queue.state == "observed" ? "observed" : "unknown"))]
-        if let word = queue.reason { parts.append(Self.reason(word, language: language)) }
+        var parts = queue.lastKnown ? [] : [text("queues.state." + (queue.state == "observed" ? "observed" : "unknown"))]
+        // "Stale" is the mark's own word; any other reason is why the queue's last word is all there is.
+        if let word = queue.reason, !(queue.lastKnown && word == "stale") { parts.append(Self.reason(word, language: language)) }
         parts.append(queue.runnerState.map { ResourceText.named("queues.runner", $0, language: language) } ?? text("queues.runner.unknown"))
-        if let age = queue.ageSeconds {
-            parts.append(ResourceText.named(queue.lastKnown ? "queues.lastKnown" : "queues.published", ResourceText.age(age, language: language), language: language))
+        if let age = queue.ageSeconds, !queue.lastKnown {
+            parts.append(ResourceText.named("queues.published", ResourceText.age(age, language: language), language: language))
         }
         return parts.joined(separator: " · ")
+    }
+    /// The one stale mark a queue showing its last word carries on its header (S-45): its symbol, the word and the age.
+    /// None while the queue is current, and none on a queue with no last word, which reads unknown instead.
+    static func staleMark(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
+        guard queue.lastKnown else { return nil }
+        guard let age = queue.ageSeconds else { return PreviewStrings.text("queues.stale.undated", language: language) }
+        return ResourceText.named("queues.stale", ResourceText.age(age, language: language), language: language)
+    }
+    static let staleSymbol = FreshnessStrip.symbol(SourceAge.stale)
+    /// The line under a queue's name when its owner publishes no order for any branch it lists (S-45). A queue with no
+    /// branches, or one that could not be read, has none: there it would claim what is not known.
+    static func orderLine(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
+        guard !queue.items.isEmpty, queue.items.allSatisfy({ $0.position == nil }) else { return nil }
+        return PreviewStrings.text("queues.position.unpublished", language: language)
     }
     /// How many branches the runner read from the remote, or that it is not known.
     static func membership(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
@@ -231,6 +247,11 @@ struct QueuesView: View {
     static func position(_ item: QueuesContent.MergeItem, language: String = "en") -> String {
         item.position.map { ResourceText.count("queues.position", $0, language: language) }
             ?? PreviewStrings.text("queues.position.unpublished", language: language)
+    }
+    /// What a branch's row says of its place in `queue`: its place, or that it has none where others do. Where no branch
+    /// has one, the queue's header says so once and the row says nothing (S-45).
+    static func position(_ item: QueuesContent.MergeItem, in queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
+        orderLine(queue) == nil ? position(item, language: language) : nil
     }
     /// A ticket's place: its place in its lane and how many the owner serves first, where recorded.
     static func place(_ wait: QueuesContent.Wait, language: String = "en") -> String {
@@ -250,8 +271,14 @@ struct QueuesView: View {
         wait.reason.map { ResourceText.named("queues.wait.reason", $0, language: language) }
             ?? PreviewStrings.text("queues.wait.reason.unrecorded", language: language)
     }
+    /// A queue's header as it is spoken: the queue-wide facts, each once.
     static func accessibilityText(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
-        [ownerName(queue.owner), status(queue, language: language), membership(queue, language: language)].joined(separator: ", ")
+        ([ownerName(queue.owner)] + [staleMark(queue, language: language)].compactMap { $0 } + [status(queue, language: language)]
+            + [orderLine(queue, language: language)].compactMap { $0 } + [membership(queue, language: language)]).joined(separator: ", ")
+    }
+    /// A branch's row as it is spoken: only what is its own, never the queue-wide sentence its header says.
+    static func accessibilityText(_ item: QueuesContent.MergeItem, in queue: QueuesContent.MergeQueue, language: String = "en") -> String {
+        ([item.branch, stateWord(item)] + [position(item, in: queue, language: language)].compactMap { $0 }).joined(separator: ", ")
     }
     static func accessibilityText(_ wait: QueuesContent.Wait, language: String = "en") -> String {
         [place(wait, language: language), holders(wait, language: language), waitReason(wait, language: language)].joined(separator: ", ")
@@ -309,10 +336,21 @@ struct QueuesView: View {
             ForEach(Array(content.merge.enumerated()), id: \.element.id) { index, queue in
                 let items = scrolling ? queue.items : Array(queue.items.prefix(limits[index]))
                 VStack(alignment: .leading, spacing: Self.spacing) {
-                    Text(verbatim: Self.ownerName(queue.owner)).typeStyle(.title)
-                    Text(verbatim: Self.status(queue, language: language)).typeStyle(.body)
-                        .foregroundStyle(Self.statusRole(queue).color).lineLimit(2)
-                    Text(verbatim: Self.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    // The queue-wide facts, each said once, under its name (S-45).
+                    VStack(alignment: .leading, spacing: Self.spacing) {
+                        Text(verbatim: Self.ownerName(queue.owner)).typeStyle(.title)
+                        if let mark = Self.staleMark(queue, language: language) {
+                            Label(mark, systemImage: Self.staleSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
+                        }
+                        Text(verbatim: Self.status(queue, language: language)).typeStyle(.body)
+                            .foregroundStyle((queue.lastKnown ? Palette.secondaryText : Self.statusRole(queue)).color).lineLimit(2)
+                        if let order = Self.orderLine(queue, language: language) {
+                            Text(verbatim: order).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                        }
+                        Text(verbatim: Self.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Self.accessibilityText(queue, language: language))
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
                             if offset > 0 { Hairline().padding(.vertical, Self.gap) }
@@ -321,9 +359,12 @@ struct QueuesView: View {
                                 Text(verbatim: item.branch).typeStyle(.identifier).lineLimit(1)
                                 Text(verbatim: Self.stateWord(item)).typeStyle(.body).foregroundStyle(Self.stateRole(item).color)
                                 Spacer()
-                                Text(verbatim: Self.position(item, language: language)).typeStyle(.body)
-                                    .foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                                if let place = Self.position(item, in: queue, language: language) {
+                                    Text(verbatim: place).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                                }
                             }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(Self.accessibilityText(item, in: queue, language: language))
                         }
                     }
                     if queue.items.count > items.count {
@@ -332,8 +373,7 @@ struct QueuesView: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Self.accessibilityText(queue, language: language))
+                .accessibilityElement(children: .contain)
             }
         }
     }

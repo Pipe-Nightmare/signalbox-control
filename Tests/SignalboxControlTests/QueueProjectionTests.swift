@@ -932,11 +932,12 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         // An observed queue with nothing in it is empty; an unknown one is never empty and never healthy.
         #expect(QueuesView.status(shown.merge[3]) == "Observed · runner: running · published 31 s ago")
         #expect(QueuesView.membership(shown.merge[3]) == "0 branches in queue")
-        #expect(QueuesView.status(matter) == "Unknown · its publication is incomplete · runner: stopped · last known, 95 s old, not current")
+        // A queue showing its last word says so once, in its stale mark (S-45); its status keeps why, and its runner's word.
+        #expect(QueuesView.status(matter) == "its publication is incomplete · runner: stopped" && QueuesView.staleMark(matter) == "Stale, 95 s old")
         #expect(QueuesView.membership(matter) == "2 branches in queue · membership incomplete · 1 source error")
-        #expect(QueuesView.status(yield) == "Unknown · its last publication has expired · runner: running · last known, 5 h old, not current")
-        #expect(QueuesView.status(shown.merge[0]) == "Unknown · its last publication has expired · runner: running · last known, 2 d old, not current")
-        #expect(QueuesView.accessibilityText(yield).hasPrefix("YIELD, Unknown · its last publication has expired"))
+        #expect(QueuesView.status(yield) == "its last publication has expired · runner: running" && QueuesView.staleMark(yield) == "Stale, 5 h old")
+        #expect(QueuesView.status(shown.merge[0]) == "its last publication has expired · runner: running" && QueuesView.staleMark(shown.merge[0]) == "Stale, 2 d old")
+        #expect(QueuesView.accessibilityText(yield).hasPrefix("YIELD, Stale, 5 h old, its last publication has expired"))
 
         // A row its owner no longer counts as a member is not queue work; an owner this app does not
         // know still gets its row; an owner the report leaves out is unknown, not empty.
@@ -963,7 +964,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(QueuesView.membership(altered.merge[0]) == "Membership not known")
         #expect(altered.merge[2].reason == "notReported" && altered.merge[2].lastKnown)
         #expect(altered.merge[3].state == "unknown" && altered.merge[3].reason == "notReported" && altered.merge[3].items.isEmpty)
-        #expect(QueuesView.reason("quarantined") == "quarantined" && QueuesView.status(altered.merge[4]).contains(" · quarantined · "))
+        #expect(QueuesView.reason("quarantined") == "quarantined" && QueuesView.status(altered.merge[4]).hasPrefix("quarantined · "))
         #expect(altered.merge[5].state == "observed" && QueuesView.ownerName("tidepool") == "tidepool")
         #expect(QueuesView.membership(QueuesContent.MergeQueue(owner: "lvla", state: "observed", reason: nil, runnerState: "running", lastKnown: false,
                                                                ageSeconds: 1, membershipComplete: true, memberCount: 1, items: [], ownerErrors: 2))
@@ -1002,10 +1003,131 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(lost.mergeState == "unknown" && lost.mergeReason == "schemaUnsupported")
         #expect(lost.merge.allSatisfy { $0.state == "unknown" && $0.reason == "schemaUnsupported" && $0.lastKnown })
         #expect(lost.merge[1].items.count == 4 && lost.merge[1].ageSeconds == 12 + 200)
-        #expect(QueuesView.status(lost.merge[1]) == "Unknown · the report is a version this app does not read · runner: running · last known, 3 min old, not current")
+        #expect(QueuesView.status(lost.merge[1]) == "the report is a version this app does not read · runner: running" && QueuesView.staleMark(lost.merge[1]) == "Stale, 3 min old")
         #expect(QueuesView.reason("adapterFailed") == "the report could not be read")
     }
 
+    // MARK: A queue says what is not published once (S-45)
+    /// How many times `part` is in `text`.
+    private func occurrences(_ part: String, in text: String) -> Int { text.components(separatedBy: part).count - 1 }
+    @Test func aQueueWithNoPositionsSaysSoOnceAndNoBranchRepeatsIt() throws {
+        let shown = queues(nil, try queueReport())
+        let lvla = shown.merge[1], yield = shown.merge[4]
+        #expect(lvla.items.count == 4 && lvla.items.allSatisfy { $0.position == nil })
+        // One line under the queue's name, and none on its branches, on a current queue and on one showing its last word.
+        for queue in [lvla, yield] {
+            #expect(QueuesView.orderLine(queue) == "order not published", Comment(rawValue: queue.owner))
+            #expect(queue.items.allSatisfy { QueuesView.position($0, in: queue) == nil }, Comment(rawValue: queue.owner))
+            #expect(occurrences("order not published", in: QueuesView.accessibilityText(queue)) == 1, Comment(rawValue: queue.owner))
+        }
+        // A queue with no branches has nothing to say it of.
+        #expect(shown.merge[3].state == "observed" && shown.merge[3].items.isEmpty && QueuesView.orderLine(shown.merge[3]) == nil)
+        // The capture the Demonstrate step names: Queues, dark, each queue saying it once under its name.
+        var card = FixturePresentation(.active).content
+        card.queues = shown
+        let png = try NativeCapture.png(card.showing(.queues), appearance: .dark)
+        Attachment.record(Attachment(png, named: "queues-order-once-dark.png"))
+        #expect(png.count > 10_000)
+    }
+    @Test func aQueueWithPositionsOnSomeBranchesKeepsTheMarkerOnTheOthersOnly() throws {
+        let mixed = queues(nil, try QueueOwnerReport.decode(try changed("queues-mixed.json") { object in
+            var all = try rows(object, "queues")
+            var current = try #require(all[1]["current"] as? [String: Any])
+            var items = try rows(current, "items")
+            items[1]["position"] = 2
+            current["items"] = items; all[1]["current"] = current
+            object["queues"] = all
+        }))
+        let lvla = mixed.merge[1]
+        #expect(lvla.items.map(\.position) == [nil, 2, nil, nil])
+        // There it is information: the branch with a place says it, and each without says it has none.
+        #expect(QueuesView.orderLine(lvla) == nil)
+        #expect(lvla.items.map { QueuesView.position($0, in: lvla) } == ["order not published", "place 2", "order not published", "order not published"])
+        #expect(QueuesView.accessibilityText(lvla.items[1], in: lvla) == "slice/s38-quay-lights, needs-intervention, place 2")
+        #expect(!QueuesView.accessibilityText(lvla).contains("order not published"))
+        // Every other queue is as it was: Matter and YIELD still say it once.
+        #expect(QueuesView.orderLine(mixed.merge[2]) == "order not published" && QueuesView.orderLine(mixed.merge[4]) == "order not published")
+    }
+    @Test func aStaleQueueHasOneStaleMarkOnItsHeaderAndNoneOnItsItems() throws {
+        // The queue report kept as last known after a read 40 seconds ago: every queue shows its last word.
+        let stale = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil,
+                                  queues: try queueReport(), queueFailure: "stale", queueAgeSeconds: 40)
+        let lvla = stale.merge[1]
+        #expect(lvla.state == "unknown" && lvla.lastKnown && lvla.reason == "stale" && lvla.ageSeconds == 52)
+        // The mark is the symbol, the word and the age; the status line no longer repeats the whole sentence.
+        #expect(QueuesView.staleMark(lvla) == "Stale, 52 s old" && QueuesView.staleSymbol == FreshnessStrip.symbol(SourceAge.stale))
+        #expect(QueuesView.status(lvla) == "runner: running")
+        let header = QueuesView.accessibilityText(lvla)
+        #expect(occurrences("Stale", in: header) == 1 && occurrences("52 s", in: header) == 1, Comment(rawValue: header))
+        for queue in stale.merge where !queue.items.isEmpty {
+            for item in queue.items {
+                let row = QueuesView.accessibilityText(item, in: queue)
+                #expect(!row.contains("Stale") && !row.contains("last known") && !row.contains("52 s"), Comment(rawValue: row))
+                #expect(QueuesView.position(item, in: queue) == nil)
+            }
+        }
+        // A current queue has no mark; one with no last word reads unknown and has none either; an undated one says the word alone.
+        let shown = queues(nil, try queueReport())
+        #expect(QueuesView.staleMark(shown.merge[1]) == nil && QueuesView.staleMark(shown.merge[3]) == nil)
+        #expect(QueuesView.staleMark(stale.merge[0]) == "Stale, 2 d old")
+        let undated = QueuesContent.MergeQueue(owner: "lvla", state: "unknown", reason: "stale", runnerState: nil, lastKnown: true, ageSeconds: nil,
+                                               membershipComplete: nil, memberCount: nil, items: [], ownerErrors: 0)
+        #expect(QueuesView.staleMark(undated) == "Stale" && QueuesView.status(undated) == "runner state not published")
+    }
+    @Test func anUnreadableQueueSourceReadsUnknownNotUnpublished() throws {
+        let unread = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, queues: nil, queueFailure: "adapterFailed", queueAgeSeconds: nil)
+        for queue in unread.merge {
+            #expect(queue.state == "unknown" && !queue.lastKnown && queue.items.isEmpty)
+            #expect(QueuesView.orderLine(queue) == nil && QueuesView.staleMark(queue) == nil)
+            #expect(QueuesView.status(queue) == "Unknown · the report could not be read · runner state not published")
+            #expect(!QueuesView.accessibilityText(queue).contains("not published · ") && !QueuesView.accessibilityText(queue).contains("order"))
+        }
+        // An owner the report leaves out is unknown too, never a queue without an order.
+        let missing = queues(nil, try QueueOwnerReport.decode(try changed("queues-mixed.json") { object in
+            object["queues"] = try rows(object, "queues").filter { $0["owner"] as? String != "lvla" }
+        }))
+        #expect(missing.merge[1].reason == "notReported" && QueuesView.orderLine(missing.merge[1]) == nil)
+        #expect(QueuesView.status(missing.merge[1]).hasPrefix("Unknown · "))
+    }
+    @Test func aBranchsSpokenTextLeavesOutTheQueueWideSentenceAndTheExportDoesNotMove() throws {
+        let shown = queues(nil, try queueReport())
+        let stale = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil,
+                                  queues: try queueReport(), queueFailure: "stale", queueAgeSeconds: 40)
+        for content in [shown, stale] {
+            for queue in content.merge {
+                for item in queue.items {
+                    let row = QueuesView.accessibilityText(item, in: queue)
+                    #expect(row.hasPrefix(item.branch + ", " + item.state), Comment(rawValue: row))
+                    for sentence in [QueuesView.orderLine(queue), QueuesView.staleMark(queue), QueuesView.status(queue)].compactMap({ $0 }) {
+                        #expect(!row.contains(sentence), Comment(rawValue: "\(row) / \(sentence)"))
+                    }
+                }
+            }
+        }
+        // The export is the content, which this slice does not change: the same keys, and it reads back as itself.
+        let data = try shown.json()
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: data) == shown)
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let merge = try rows(object, "merge")
+        let queueKeys: Set<String> = ["owner", "state", "reason", "runnerState", "lastKnown", "ageSeconds", "membershipComplete", "memberCount", "items", "ownerErrors"]
+        #expect(merge.allSatisfy { Set($0.keys).isSubset(of: queueKeys) })
+        let itemKeys: Set<String> = ["kind", "branch", "submittedCommit", "state", "detail", "position"]
+        #expect(try merge.flatMap { try rows($0, "items") }.allSatisfy { Set($0.keys).isSubset(of: itemKeys) })
+        #expect(!String(decoding: data, as: UTF8.self).contains("order not published"))
+    }
+    @Test func theHeaderLineAndTheStaleMarkExistInFiveLanguages() throws {
+        let shown = queues(nil, try queueReport()), yield = shown.merge[4]
+        for language in languages {
+            let bundle = PreviewStrings.bundle(language)
+            for key in ["queues.position.unpublished", "queues.stale", "queues.stale.undated"] {
+                #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: "\(language) \(key)"))
+            }
+            #expect(QueuesView.orderLine(yield, language: language) == PreviewStrings.text("queues.position.unpublished", language: language))
+            let mark = try #require(QueuesView.staleMark(yield, language: language))
+            #expect(mark.contains(ResourceText.age(20_884, language: language)) && !mark.contains("%"), Comment(rawValue: "\(language) \(mark)"))
+            if language != "en" { #expect(mark != QueuesView.staleMark(yield), Comment(rawValue: language)) }
+        }
+    }
     // MARK: Merge work and resource waits stay apart
 
     @Test func mergeWorkAndResourceWaitsKeepSeparatePositionsReasonsAndHolders() throws {
@@ -1534,15 +1656,16 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
 
     @Test func matchingTheOverviewAddsNoString() throws {
         // The keys the view looks up are the ones it looked up before S-38; the dotted names it adds are symbols, not words.
+        // S-45 adds the stale mark's two keys, and its status line no longer looks up `queues.lastKnown`.
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.errors", "queues.lane.", "queues.lane.count",
-                         "queues.lastKnown", "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
+                         "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
                          "queues.merge.title", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
-                         "queues.runner.unknown", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",
+                         "queues.runner.unknown", "queues.stale", "queues.stale.undated", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",
                          "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",
                          "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown"],
                 Comment(rawValue: "\(keys.sorted())"))
