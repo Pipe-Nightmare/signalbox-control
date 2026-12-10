@@ -1,0 +1,24 @@
+Resources/Localizable.xcstrings
+  s_03216135fdc922::t_eedb2c8ac6ed5e 20585-20720
+SignalboxControl.xcodeproj/project.pbxproj
+  s_03216135fdc922::t_eedb2c8ac6ed5e 88-89,190-191,307-308,494,507
+Apps/Control/StudioCard.swift
+  s_03216135fdc922::t_54ea38ac3d6e4e 186
+  s_03216135fdc922::t_d10c29c80c3f9d 84-86,92,96-97,101-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c09afd99c5e17fb78f9b9dc99316b484dcc8b4c4",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
