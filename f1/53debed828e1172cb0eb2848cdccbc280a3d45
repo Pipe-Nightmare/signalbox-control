@@ -1,0 +1,19 @@
+SignalboxControl.xcodeproj/project.pbxproj
+  s_03216135fdc922::t_c420ca4baa1089 86-87,186-187,301-302,487,499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f153debed828e1172cb0eb2848cdccbc280a3d45",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
