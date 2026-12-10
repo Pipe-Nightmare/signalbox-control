@@ -1040,3 +1040,15 @@ Not done here: Worker tracks (S-50), the antenna's motion (S-62), the dark defau
 - `Tests/SignalboxControlTests/AppearanceTests.swift` covers the default, all three choices, persistence and unreadable
   fallback, capture default vs `--appearance light`, standard-defaults isolation, and all five locales.
 Not done here: Greg's own look at changing the setting in the running app.
+
+# The header moves into the toolbar — S-41
+- `CardHeader` (in `StudioCard.swift`) holds what is said above the content: the name, the connection label and its
+  symbol, the view title and each source's age. The window's toolbar (`View.headerToolbar`, in `ControlApp.swift`) and a
+  render's `SlimLine` are both drawn from it, and `ServiceStudioView.header(_:requested:picked:)` is the toolbar's value.
+- A card whose `CardLayout` scrolls is a window's and draws no header of its own; one that does not is a render's, or a
+  fixture window's, and draws the slim line at the top margin. No flag was added.
+- The connection label is also the fixture or replay label ([D-13](../DECISIONS.md)). It is drawn in the attention
+  role while the card's state is "Setup needed". Where the ages do not fit beside the facts, they take a second line.
+- No string, launcher option or seam was added. Since the line is 64 points shorter than the header and title row it
+  replaced, everything under it in a capture is 64 points higher (the default overview replay's footer now ends at row 703).
+Not done here: Greg's look at the window's toolbar; no test opens a window.
