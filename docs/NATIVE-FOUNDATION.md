@@ -1095,3 +1095,18 @@ Not done here: gradual loss of colour (S-60), notifications (S-73), Greg's look 
   is composed from catalog keys that already existed (`SlotTile.helpKeys`); no string, launcher option or seam was added.
 Not done here: selecting a tile (S-66), its menu (S-64), humanised slot names (S-72), Greg's look at the hover in the
 running window.
+# Standing disclaimers wait behind an info control — S-42
+- `InfoNotes` (`Apps/Control/InfoNotes.swift`) decides from a card's content which standing notes it draws in line. The
+  read-only note ("Read-only observation of the Studio lease source.") is drawn under the host's state while a place or a
+  device in the overview has a holder nothing confirms, or, in the queues view, where the footer was while a branch is on
+  `QueuesContent.attentionStates` (S-46). The not-evidence note, the card's own footer sentence, is drawn while a gate
+  result is shown. Otherwise neither is drawn ([D-17](../DECISIONS.md)).
+- The window's toolbar holds one info control (`InfoControl`, `info.circle`) whose popover lists every note, triggered or
+  not. A capture has no toolbar and draws the triggered notes only.
+- A fixture or replay label is not a disclaimer and stays: a capture's connection label ("Fixture preview", "Freshness
+  replay", "Link state file") and its own note, and a panel replay's footer (pairing, readiness, transfer, partition,
+  recovery, gate), which is the one thing on its face that says it is a replay. State notes such as "It ends when Signalbox
+  Control quits" are left as they are, as are the pools, devices and queues sections' own sentences.
+- Two strings were added in five languages: `info.control` and `info.title`. No launcher option or seam was added. The
+  default overview replay now ends at its pools (row 658); its footer is drawn only when something calls for it.
+Not done here: Greg's look at the running window and the popover; no test opens a window.

@@ -149,8 +149,9 @@ private struct Drawn {
         // hairline (a line in the hairline role) at 154, the one before the devices at 283, and the devices from row 297. Two
         // gaps of nine points where row boxes were ten end the pools column at 722, so the footer's first rows are now drawn at
         // the bottom of the picture, from row 750, cut by its edge (B-09). Since S-41 all of it is 64 points higher, so the
-        // footer is drawn whole and ends at 703.
-        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 703), Comment(rawValue: "\(picture.extent)"))
+        // footer is drawn whole and ends at 703. Since S-42 nothing in this replay calls for the footer's sentence, so it is
+        // not drawn, and the pools column's end at 658 is the last row.
+        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 658), Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 475) == 464...487)
         let column = picture.bandStarts(columns: 24..<464)
         #expect(column.contains(121 - 64) && column.contains(154 - 64) && column.contains(283 - 64) && column.contains(297 - 64), Comment(rawValue: "\(column)"))
