@@ -44,9 +44,16 @@ separate rollout experiment is quiet `spike` work with occupancy beside every fi
 
 ## Landing
 
-No merge queue owns this repository. Once authorized work is checked, commit only owned
-paths, fetch origin, rebase on `origin/master`, push `HEAD:refs/heads/master`, fetch again
-and require `git rev-list --count origin/master..HEAD` to print `0`. Never force push or
-merge/edit the shared main checkout. Docs-only ranges need no build. Reconcile roadmap,
-slices and feature mappings together; publication alone completes no planned feature.
-An outside pull request lands the same way: fetch its branch into an owned worktree, gate, and push its commits unrebased where they apply cleanly so GitHub records it merged.
+Every change lands by pull request: `master` is protected, refuses direct and force pushes, and
+merges only a pull request whose CI `test` check has passed. No approving review is required. After
+the authorized change and its proportionate checks, commit only owned paths on a branch in the
+owned worktree, fetch, rebase onto `origin/master` and push the branch. Open one pull request per
+slice or issue against `master`, titled as a Conventional Commit ending in its ID, listing the
+checks run, then merge it yourself with `gh pr merge <n> --squash --auto`, which squash-merges once
+the check passes. A change has landed when its pull request shows merged and its merge commit is on
+`origin/master`; a queued auto-merge is not landed. If CI fails, fix the branch and push again.
+Never bypass the protection, never force push, and never edit or merge in the primary checkout.
+Docs-only ranges need no local build; the CI check still runs.
+Reconcile roadmap, slices and feature mappings in the same pull request; publication alone
+completes no planned feature.
+An outside pull request lands the same way once the gate passes on its branch: merge that pull request through GitHub rather than pushing its commits.
