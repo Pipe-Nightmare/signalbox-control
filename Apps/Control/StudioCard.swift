@@ -637,9 +637,12 @@ private extension CaptureAppearance {
     /// With `--motion-elapsed` it is the service as that many seconds later would find it. With `--motion-from`
     /// the pools it shows are compared with that earlier report, for the picture and for `motion-json`.
     static func write(_ options: PreviewOptions, service read: ConnectionState?) throws {
-        // A history replay has no service to read: its export is the day the file's own readings make (S-51).
+        // A history replay has no service to read: its export is the day the file's own readings make (S-51), and its
+        // picture is the overview of its last reading with that day under each tile (S-52).
         if let replay = options.historyReplay, let destination = options.capture {
-            try emit(try HoldHistoryReplay.run(replay).json(), to: destination)
+            let result = try HoldHistoryReplay.replay(replay)
+            try emit(options.captureFormat == .historyJSON ? try result.export.json()
+                     : try picture(CardContent.historyReplay(result.export, pools: result.pools), for: options), to: destination)
             return
         }
         guard let destination = options.capture, let read else { return }

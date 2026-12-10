@@ -420,8 +420,10 @@ struct PreviewOptions: Equatable {
                                       || pairingStore != nil || format == .devicesJSON) {
             throw PreviewError.invalidArguments
         }
-        // A history replay is its own source with its own clock, and is only ever exported: nothing else is read beside it.
-        if historyReplay != nil && (capture == nil || format != .historyJSON || observe != nil || service || fixtureGiven || pairingReplay != nil
+        // A history replay is its own source with its own clock, and is only ever captured, as its export or as a picture
+        // of its day (S-52): nothing else is read beside it. A history file keeps the export's day alone.
+        if historyReplay != nil && (capture == nil || (format != .historyJSON && format != .png) || (historyFile != nil && format != .historyJSON)
+                                    || observe != nil || service || fixtureGiven || pairingReplay != nil
                                     || readinessReplay != nil || transferFixture != nil || partitionFixture != nil || recoveryFixture != nil
                                     || gateFixture != nil || linkIdentity != nil || linkReplay || linkLive || linkState != nil || pairingVerb != nil
                                     || pairingHelp || pairingStore != nil || freshnessReplay != nil) {
