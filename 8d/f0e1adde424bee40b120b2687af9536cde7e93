@@ -1,0 +1,32 @@
+Apps/Control/ResourceRows.swift
+  s_03216135fdc922::t_54dc7015b23480 43-45,254-255,258,261-271,275-276,280-283,290,298,379-381,385,391,395-396,402,444-450,686-689
+SLICES.md
+  s_03216135fdc922::t_54dc7015b23480 161
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_54dc7015b23480 1083-1097
+Apps/Control/SlotTile.swift
+  s_03216135fdc922::t_a2ec7da2d6e3af 475-477
+  s_03216135fdc922::t_fda9ecaaeb8199 523-529,532,534-543,546-597,604,607-609
+  s_03216135fdc922::t_7e404e86ef73b7 45-50
+  s_03216135fdc922::t_54dc7015b23480 530-531,533,544-545,598-603,605-606,624-625,670
+ROADMAP.md
+  s_03216135fdc922::t_54dc7015b23480 38
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_03216135fdc922::t_54dc7015b23480 952,997,1414-1596
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8df0e1adde424bee40b120b2687af9536cde7e93",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
