@@ -1,0 +1,27 @@
+ROADMAP.md
+  s_03216135fdc922::t_12a4a4059cc8a6 35
+DECISIONS.md
+  s_03216135fdc922::t_12a4a4059cc8a6 213-221
+SLICES.md
+  s_03216135fdc922::t_12a4a4059cc8a6 141
+Tests/SignalboxControlTests/FreshnessTests.swift
+  s_03216135fdc922::t_12a4a4059cc8a6 1028-1120,1152
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_12a4a4059cc8a6 1055-1065
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c308230a684ae33ee8afa298aaf6bbdf5162a994",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
