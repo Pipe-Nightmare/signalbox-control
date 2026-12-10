@@ -673,10 +673,11 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
                 + "Held by: verify-app.sh orchard-ios --device bench-ipad, 2 runs waiting")
         #expect(ResourceText.count("devices.waiting", 1) == "1 run waiting")
 
-        // Every state is a native state of its own, distinct from the others.
+        // Every state is a native state of its own, distinct from the others. Since S-49 the devices hang beneath the Studio's
+        // track, under the full fixture's pools, so the capture is tall enough for their rows to be drawn there.
         func png(_ devices: PhysicalDeviceContent?, _ name: String) throws -> Data {
             base.devices = devices
-            let data = try NativeCapture.png(base.showing(.overview))
+            let data = try NativeCapture.png(base.showing(.overview), size: CaptureSize(width: 1100, height: 1400))
             Attachment.record(Attachment(data, named: name + ".png"))
             return data
         }
@@ -828,7 +829,8 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
 
     @Test func aClaimedDevicesGlyphIsDrawnInTheHeldColour() throws {
         // The overview with the blocked fixture's devices, its iPad held, and the same with nobody holding it. Only the glyph and the
-        // pools draw the held colour, so the host's column has more of it while the iPad is held.
+        // pools draw the held colour, and the pools are the same in both, so the picture has more of it while the iPad is held.
+        // Since S-49 the devices hang beneath the Studio's track, under the pools, in a capture tall enough for their rows.
         let pools = ResourceRowsContent(try PoolReport.decode(try fixture("pools-full.json")), failure: nil, ageSeconds: nil)
         let held = try shown("devices-blocked.json")
         let free = PhysicalDeviceContent(try DeviceReport.decode(try changed("devices-blocked.json") { object in
@@ -840,12 +842,12 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         func heldPixels(_ devices: PhysicalDeviceContent, _ appearance: CaptureAppearance) throws -> Int {
             let card = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
                                                                       resources: ResourceReading(resources: pools, queues: .notObserved), devices: devices)))
-            let png = try NativeCapture.png(card.showing(.overview), appearance: appearance)
+            let png = try NativeCapture.png(card.showing(.overview), appearance: appearance, size: CaptureSize(width: 1100, height: 1400))
             Attachment.record(Attachment(png, named: "s48-devices-\(devices == held ? "held" : "free")-\(appearance.rawValue).png"))
             let capture = try Capture(png)
             let matches = try capture.matcher(try #require(Palette.held.value(in: appearance)))
             var count = 0
-            for y in 0..<capture.height { for x in 0..<480 where matches(x, y) { count += 1 } }
+            for y in 0..<capture.height { for x in 0..<capture.width where matches(x, y) { count += 1 } }
             return count
         }
         for appearance in [CaptureAppearance.dark, .light] {

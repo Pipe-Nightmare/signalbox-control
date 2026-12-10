@@ -374,7 +374,7 @@ struct Capture {
 
     // MARK: One surface parted by hairlines (S-37)
 
-    /// The two columns of the wide card, in pixels: the host and its devices, and the pools.
+    /// The two columns of the wide card, in pixels: the host, and the pools with the devices beneath them (S-49).
     private static func columns(_ size: CaptureSize) -> (host: Range<Int>, pools: Range<Int>) {
         let layout = CardLayout(size: size.size), margin = Int(CardLayout.margin)
         return (margin..<margin + Int(layout.hostColumn), margin + Int(layout.hostColumn + CardLayout.gap)..<size.width - margin)
@@ -397,18 +397,25 @@ struct Capture {
                 let fill = try boxFill(appearance)
                 let boxes = try capture.tiles(fill)
                 #expect(Capture.steps(fill, surface) > 1 && boxes.isEmpty, Comment(rawValue: "\(note) \(boxes.count) boxes"))
-                // Between each two pools exactly one hairline, one pixel high, crossing the pools column from edge to edge.
+                // Since S-49 the pools are the blocks of the Studio's track, and an allowance is a line on it, not a block. Between
+                // each two blocks exactly one hairline, one pixel high, crossing the pools column from edge to edge, and one more
+                // between the last block and the branch of devices beneath the track.
+                let track = MachineTrack.studio(resources, devices: devices)
                 let poolLines = try capture.lines(hairline, across: columns.pools)
-                #expect(poolLines.count == resources.pools.count - 1, Comment(rawValue: "\(note) \(poolLines)"))
+                #expect(poolLines.count == track.blocks.count, Comment(rawValue: "\(note) \(poolLines)"))
                 #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
-                // In the host's column: the line under the host's name, the one between the host and its devices, and one between each
-                // two devices. Every device fits this frame.
+                // In the host's column only the line under the host's name: its devices are on the branch, not beside the track.
                 let hostLines = try capture.lines(hairline, across: columns.host)
-                #expect(hostLines.count == 2 + devices.devices.count - 1, Comment(rawValue: "\(note) \(hostLines)"))
+                #expect(hostLines.count == 1, Comment(rawValue: "\(note) \(hostLines)"))
+                // On the branch, inset by its line: one hairline between each two devices. Every device fits this frame.
+                let branch = (columns.pools.lowerBound + Int(MachineTrackView.branchIndent))..<columns.pools.upperBound
+                let deviceLines = try capture.lines(hairline, across: branch).filter { !poolLines.contains($0) }
+                #expect(deviceLines.count == devices.devices.count - 1 && deviceLines.allSatisfy { $0 > poolLines.last ?? 0 },
+                        Comment(rawValue: "\(note) \(deviceLines)"))
                 // Where a row's border was drawn, a few points above and below its content, is the surface: every row of the gap
                 // next to a hairline, edge to edge, the column's two edges included, where a box's sides and rounded corners stood.
                 let bare = try capture.matcher(surface)
-                for (line, column) in poolLines.map({ ($0, columns.pools) }) + hostLines.dropFirst().map({ ($0, columns.host) }) {
+                for (line, column) in poolLines.map({ ($0, columns.pools) }) + deviceLines.map({ ($0, branch) }) {
                     let gap = Int(ResourceRows.poolGap) - 1
                     for y in Array(line - gap..<line) + Array(line + 1...line + gap) {
                         #expect(column.allSatisfy { bare($0, y) }, Comment(rawValue: "\(note) row \(y) by the hairline at \(line)"))
@@ -428,7 +435,8 @@ struct Capture {
             let capture = try Capture(png), pools = Self.columns(Self.whole).pools
             let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
             let lines = try capture.lines(try #require(Palette.hairline.value(in: .dark)), across: pools)
-            try #require(lines.count == 7, Comment(rawValue: "\(name) \(lines)"))
+            // Since S-49: five between the track's six blocks, and the one above the branch of devices.
+            try #require(lines.count == 6, Comment(rawValue: "\(name) \(lines)"))
             // The rows something is drawn on in the pools column, hairlines aside.
             let drawn = (0..<capture.height).filter { y in !lines.contains(y) && pools.contains { !bare($0, y) } }
             // Each pool with a hairline on either side: the widest run of bare rows between two drawn ones within it.

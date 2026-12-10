@@ -1133,3 +1133,16 @@ Not done here: humanised slot names (S-72); reading a live export on the Studio;
 - `PhysicalDeviceContent.tile(_:)` and the devices export are unchanged. The fit cost per row is unchanged and is now the
   most a row takes ([D-19](../DECISIONS.md)). No string, launcher option or seam was added.
 Not done here: tracks (S-49), the connect effect (S-62), the waste mark (S-34), Greg's look at the running window.
+# The Studio and its devices are one track with block sections — S-49
+- `MachineTrack` (`Apps/Control/MachineTracks.swift`) is one machine's track: its pools of places as blocks, each with
+  S-25's places and S-27's tiles, the numbered pool the headline counts first, then the pools the app names in the order it
+  learnt of them, then any other by its id, whatever order the report lists them in. An allowance is one line on the track
+  and never a block. The devices are its branch, each S-48's glyph. `MachineTrack.tracks(_:)` gives the card's tracks, the
+  Studio's first; S-50 adds each Worker's beneath it.
+- `MachineTrackView` draws the head (the machine's name and a thin rail), the blocks through `ResourceRows`, the
+  allowances, and the devices on a short inset branch beneath. The overview puts it beside the host when wide and under it
+  when compact, so the devices are below the track at every width and the host's column holds only the host.
+- A track whose pools source is unread is broken: a dashed rail in the attention role, the unknown symbol and "Track not
+  read", and no free tile. Four strings were added (`tracks.track`, `tracks.block`, `tracks.branch`, `tracks.broken`), and
+  no launcher option, export field or seam ([D-20](../DECISIONS.md)).
+Not done here: Worker tracks (S-50), history (S-52), the queue beside the pools (S-65), Greg's look at the running window.
