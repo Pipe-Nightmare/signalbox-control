@@ -1,0 +1,33 @@
+SLICES.md
+  s_03216135fdc922::t_e1a0da6d051b5d 155
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_03216135fdc922::t_e1a0da6d051b5d 1417-1548
+  s_03216135fdc922::t_3ae40283327732 1416
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_e1a0da6d051b5d 834
+DECISIONS.md
+  s_03216135fdc922::t_e1a0da6d051b5d 337-346
+Apps/Control/SlotTile.swift
+  s_03216135fdc922::t_e1a0da6d051b5d 55-62,81,83,88-92,161-168,275-279,283-299,301-302,342-343,389-472
+  s_03216135fdc922::t_b37219c17f4134 473
+LANES.md
+  s_03216135fdc922::t_e1a0da6d051b5d 31,88
+ROADMAP.md
+  s_03216135fdc922::t_e1a0da6d051b5d 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fc79f2ef2dd2cdeea7cb4d0d687fc4532783fb97",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
