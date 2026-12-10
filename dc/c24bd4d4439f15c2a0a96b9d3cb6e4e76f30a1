@@ -1,0 +1,23 @@
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_03216135fdc922::t_30b3204f963830 202-203,206-209
+  s_03216135fdc922::t_931dd495ed61b9 654-655
+  s_03216135fdc922::t_7caf3cec5652fd 652-653,657-660,662
+  s_03216135fdc922::t_0de2f20f0c437e 661
+  s_03216135fdc922::t_4d0ccd6d2bcb18 199-201,204-205,210-214
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dcc24bd4d4439f15c2a0a96b9d3cb6e4e76f30a1",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
