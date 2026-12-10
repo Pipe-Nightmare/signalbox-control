@@ -1,0 +1,41 @@
+Tests/SignalboxControlTests/QueueProjectionTests.swift
+  s_03216135fdc922::t_ba1412d5e07401 178-181
+Apps/Control/WorkLabel.swift
+  s_03216135fdc922::t_8e617bccf4b22c 1-9,12-79,82,90-105
+  s_03216135fdc922::t_ba1412d5e07401 10-11,80-81,83-89
+Tests/SignalboxControlTests/WorkLabelTests.swift
+  s_03216135fdc922::t_236527ef84b4d6 1-137,139-145,147-150,152-158,160-191
+  s_03216135fdc922::t_ba1412d5e07401 138,146,151,159
+Apps/Control/JobIdentityView.swift
+  s_03216135fdc922::t_ba1412d5e07401 130-155,191,222
+DECISIONS.md
+  s_03216135fdc922::t_ba1412d5e07401 249-257
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_03216135fdc922::t_ba1412d5e07401 270-274,285-287,327,547,733-734
+LANES.md
+  s_03216135fdc922::t_ba1412d5e07401 30,59,67
+SLICES.md
+  s_03216135fdc922::t_ba1412d5e07401 145
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_ba1412d5e07401 1113-1123
+Apps/Control/SlotTile.swift
+  s_03216135fdc922::t_ba1412d5e07401 51-54,144-149,152-155,309-310,312
+ROADMAP.md
+  s_03216135fdc922::t_ba1412d5e07401 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4c59e0a6de0b1e096653cf858c52c5a7115953a4",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
