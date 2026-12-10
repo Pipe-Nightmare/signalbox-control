@@ -8,9 +8,7 @@
 
 # Signalbox Control
 
-**Know what is running. See what is waiting.**
-
-A native macOS dashboard for your verification fleet.
+A native macOS dashboard for the Macs that run your tests.
 
 <p>
     <img src="https://img.shields.io/badge/SwiftUI-native-0A84FF?style=flat-square&amp;labelColor=24292f" alt="SwiftUI native">
@@ -24,11 +22,12 @@ A native macOS dashboard for your verification fleet.
 
 ---
 
-Control is the centre of Signalbox: a quiet view of test work across your Macs, designed to keep the controller in charge of the final result.
+Control is the Signalbox app on the controller Mac. The controller keeps the final result, and testing stays inside the existing verification process.
 
-- **See the fleet** — machines, active jobs and recent outcomes.
-- **Understand the wait** — resource queues, blockers and observation age.
-- **Keep one authority** — coordinate testing within the existing verification process.
+For test work across your Macs, Control shows:
+
+- machines, active jobs and recent outcomes
+- resource queues, what is blocking each job, and how old each observation is
 
 ### Development preview
 
