@@ -1052,3 +1052,14 @@ Not done here: Greg's own look at changing the setting in the running app.
 - No string, launcher option or seam was added. Since the line is 64 points shorter than the header and title row it
   replaced, everything under it in a capture is 64 points higher (the default overview replay's footer now ends at row 703).
 Not done here: Greg's look at the window's toolbar; no test opens a window.
+# A read age appears only once a source is stale — S-43
+- `FreshnessStrip` (in `StudioCard.swift`) names a current source and its state alone, as "Pools: current", and spoken the
+  same, with no "0 s ago". A source the service marks stale (30 seconds without a good read) or unavailable (60) shows its age
+  as before, and so does last-known data, however young ("Pools: unknown, 3 s ago" after a failed read). The state is the
+  service's, from monotonic receipt age; the strip applies no threshold of its own. `FreshnessStrip.shownAge` is the rule.
+- The host card's "observed … ago" is the Studio source's read age, so it follows the same rule ([D-14](../DECISIONS.md)):
+  hidden while that source is current, shown once it is not. A card that carries no source ages, such as a fixture's, keeps
+  its age. Ages that are not read ages are untouched: a claim's running time, a Worker report's age, the link-state file's age.
+- No string, launcher option or seam was added. `--freshness-replay Tests/Fixtures/freshness-stale.jsonl` shows an age on the
+  pools, queues and devices only.
+Not done here: a failed source's small state (S-44), gradual loss of colour (S-60). A rendered capture is not Greg's look at it.
