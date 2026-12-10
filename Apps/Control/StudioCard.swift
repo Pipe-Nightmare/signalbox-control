@@ -18,25 +18,29 @@ struct StudioCard: View {
         self.content = content; self.language = language; self.layout = layout
     }
     private var scrolling: Bool { layout.scrolling }
+    /// What the slim line says, and what the window's toolbar says for the same content (S-41).
+    var header: CardHeader { CardHeader(content) }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack {
-                HStack(spacing: 10) {
-                    Image("SignalboxLogo").resizable().scaledToFit()
-                        .frame(width: 32, height: 32).clipShape(RoundedRectangle(cornerRadius: 7))
-                        .accessibilityHidden(true)
-                    Text(text("Signalbox")).typeStyle(.title)
-                }
-                Spacer()
-                Label(text(content.headerKey), systemImage: content.headerSymbol).foregroundStyle(Palette.secondaryText.color)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Text(text(content.destination == .queues && content.queues != nil ? "queues.title" : "Overview")).typeStyle(.title)
-                Spacer()
-                // Each source's own state and age, beside the headline so the card below keeps all its room.
-                if let ages = content.freshness, !ages.isEmpty { FreshnessStrip(ages: ages, language: language) }
-            }
+        VStack(alignment: .leading, spacing: SlimLine.spacing) {
+            // A window says these facts in its toolbar (S-41). A render has no toolbar, so it keeps them in one slim line.
+            if !scrolling { SlimLine(header: header, language: language) }
+            VStack(alignment: .leading, spacing: 24) { sections }
+        }
+        .padding(CardLayout.margin)
+        // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
+        // fit a render runs off the bottom: the header and the title above it stay in the picture.
+        .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
+               minHeight: 0, idealHeight: CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
+        // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
+        // named for is body text (S-36).
+        .foregroundStyle(Palette.text.color)
+        .typeStyle(.body)
+        .background(Palette.surface.color)
+        .accessibilityLabel(text(content.accessibilityKey))
+    }
+    /// What the card shows under its header: one part of the window, then the footer.
+    @ViewBuilder private var sections: some View {
             if content.destination == .queues, let queues = content.queues {
                 QueuesView(content: queues, language: language, scrolling: scrolling)
             } else if content.destination == .overview, let resources = content.resources {
@@ -60,18 +64,6 @@ struct StudioCard: View {
             }
             Text(text(content.footerKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             Spacer()
-        }
-        .padding(CardLayout.margin)
-        // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
-        // fit a render runs off the bottom: the header and the title above it stay in the picture.
-        .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
-               minHeight: 0, idealHeight: CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
-        // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
-        // named for is body text (S-36).
-        .foregroundStyle(Palette.text.color)
-        .typeStyle(.body)
-        .background(Palette.surface.color)
-        .accessibilityLabel(text(content.accessibilityKey))
     }
     /// The host card with one panel: beside it where the card is wide, and under it where it is compact.
     @ViewBuilder private func beside<Panel: View>(@ViewBuilder _ panel: () -> Panel) -> some View {
@@ -209,6 +201,92 @@ struct Hairline: View {
     var body: some View {
         Rectangle().fill(Palette.hairline.color).frame(maxWidth: .infinity, minHeight: Self.thickness, maxHeight: Self.thickness)
             .accessibilityHidden(true)
+    }
+}
+
+/// The facts above the content (S-41): the mark and the name, the connection label, the view title and each source's
+/// age. The window's toolbar and a render's slim line are both drawn from this one value, so they cannot disagree.
+/// The connection label is also what says a fixture or a replay is one ("Fixture preview", "Freshness replay").
+struct CardHeader: Equatable {
+    static let nameKey = "Signalbox"
+    let connectionKey: String
+    let connectionSymbol: String
+    /// The service could not be reached or set up. The label then keeps its symbol and words in the attention role,
+    /// never a quiet grey word.
+    let reportsProblem: Bool
+    let titleKey: String
+    let freshness: [SourceAge]
+    init(_ content: CardContent) {
+        connectionKey = content.headerKey; connectionSymbol = content.headerSymbol
+        reportsProblem = content.statusKey == "Setup needed"
+        titleKey = content.destination == .queues && content.queues != nil ? "queues.title" : "Overview"
+        freshness = content.freshness ?? []
+    }
+    /// The name, the connection label and the view title, in the order they are drawn.
+    func words(language: String = "en") -> [String] {
+        [Self.nameKey, connectionKey, titleKey].map { PreviewStrings.text($0, language: language) }
+    }
+    var connectionRole: Palette { reportsProblem ? .attention : .secondaryText }
+    /// The mark and the name, as the toolbar's leading item and the slim line's start.
+    struct Mark: View {
+        var language = "en"
+        static let side: CGFloat = 20
+        var body: some View {
+            HStack(spacing: 8) {
+                Image("SignalboxLogo").resizable().scaledToFit()
+                    .frame(width: Self.side, height: Self.side).clipShape(RoundedRectangle(cornerRadius: 5))
+                    .accessibilityHidden(true)
+                Text(PreviewStrings.text(CardHeader.nameKey, language: language)).typeStyle(.title)
+            }
+        }
+    }
+    /// The connection label with its symbol.
+    struct Connection: View {
+        let header: CardHeader
+        var language = "en"
+        var body: some View {
+            Label(PreviewStrings.text(header.connectionKey, language: language), systemImage: header.connectionSymbol)
+                .foregroundStyle(header.connectionRole.color)
+        }
+    }
+}
+
+/// A render's header (S-41): the toolbar's facts in one line at the top margin, then the content.
+struct SlimLine: View {
+    let header: CardHeader
+    var language = "en"
+    /// The room between the line and the content under it.
+    static let spacing: CGFloat = 12
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 16) {
+                Facts(header: header, language: language)
+                Spacer(minLength: 16)
+                // Each source's own state and age, at the line's end so the card below keeps all its room.
+                ages
+            }
+            // Where the ages cannot fit beside the facts, they take a line of their own rather than cut any word short.
+            VStack(alignment: .leading, spacing: 6) {
+                Facts(header: header, language: language)
+                ages
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+    @ViewBuilder private var ages: some View {
+        if !header.freshness.isEmpty { FreshnessStrip(ages: header.freshness, language: language) }
+    }
+    /// The mark and the name, the connection label and the view title, each at its whole width.
+    struct Facts: View {
+        let header: CardHeader
+        var language = "en"
+        var body: some View {
+            HStack(alignment: .center, spacing: 16) {
+                CardHeader.Mark(language: language)
+                CardHeader.Connection(header: header, language: language).lineLimit(1).fixedSize()
+                Text(PreviewStrings.text(header.titleKey, language: language)).typeStyle(.title).lineLimit(1).fixedSize()
+            }
+        }
     }
 }
 

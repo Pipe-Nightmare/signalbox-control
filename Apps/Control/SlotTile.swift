@@ -33,6 +33,11 @@ import SwiftUI
 // the last place's fill, on the same progress and the same spring; at rest, and at the end of that change, the
 // row is simply closed. Nothing else moves, glows or sounds.
 //
+// Held places breathe (S-59): a confirmed held place in a pool read now dims very slightly and very slowly and comes
+// back, in one phase for the whole row, so a full row looks alive and not painted. The breath is a pure function of
+// time to a brightness factor inside a narrow band. It carries no state: the colour, the label and the time already
+// say held, and a still frame lacks nothing. Every other tile, and every tile of a pool not read now, is still.
+//
 // A tile's words are in the overview's type styles (S-36): a job's label is body text, a slot's name is an
 // identifier in monospace, and the second line is body text with digits of one width. A place that is not simply
 // held carries its symbol beside its first line, so its word has the whole second line. A tile is as large as its
@@ -60,6 +65,8 @@ struct SlotTile: View {
         let spoken: String
         /// A free place while recorded work waits for its pool (S-33): drawn in the waste role.
         var wasted = false
+        /// A confirmed held place in a pool read now (S-59): only it breathes.
+        var breathes = false
     }
 
     /// No tile is drawn narrower than this at the default text size: a label cut shorter says nothing. A row wraps first.
@@ -126,7 +133,7 @@ struct SlotTile: View {
             let facts = [time, exclusive].compactMap { $0 }
             return Content(id: place.id, pool: pool.id, state: .held, title: title, titleIsIdentifier: false, symbol: nil,
                            status: facts.isEmpty ? nil : facts.joined(separator: " · "),
-                           spoken: ([place.id, title] + facts).joined(separator: ", "))
+                           spoken: ([place.id, title] + facts).joined(separator: ", "), breathes: pool.state == "available")
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full.
             return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: label ?? place.id, titleIsIdentifier: label == nil,
@@ -220,6 +227,8 @@ struct SlotTile: View {
     }
 
     let content: Content
+    /// The row's breath: what its one repeating animation moves from 0 to 1 over a period (S-59). At rest it is 0.
+    var breath: Double = 0
     @Environment(\.motionPoint) private var point
     @Environment(\.poolChanges) private var changes
     /// The travel this tile's own animation is showing. It is kept here because the change that started it
@@ -230,7 +239,8 @@ struct SlotTile: View {
 
     var body: some View {
         let shown = Self.travel(content, changes)
-        SlotFace(content: content, travel: driven ?? shown, given: point.progress, target: runs, position: Double(runs))
+        SlotFace(content: content, travel: driven ?? shown, given: point.progress, target: runs, position: Double(runs),
+                 breathAt: Self.breathTime(point), breath: breath)
             .onChange(of: shown) { old, new in
                 guard Self.starts(from: old, to: new) else { return }
                 driven = new
@@ -249,6 +259,9 @@ struct SlotFace: View, Animatable {
     let given: Double
     let target: Int
     var position: Double
+    /// Where a capture's point puts the breath, in seconds, and the row's animated breath (S-59).
+    var breathAt: Double = 0
+    var breath: Double = 0
     var animatableData: Double {
         get { position }
         set { position = newValue }
@@ -305,8 +318,9 @@ struct SlotFace: View, Animatable {
                         outline.strokeBorder(occupied.edge, lineWidth: 1).mask(alignment: .bottom) { Rectangle().frame(height: level) }
                     }
             } else {
-                // At rest, and at the end of every travel: the tile as it is always drawn.
+                // At rest, and at the end of every travel: the tile as it is always drawn, its fill breathing if it is held (S-59).
                 words
+                    .background { BreathShade(breathes: content.breathes, seconds: breathAt, phase: breath) }
                     .background(look.fill, in: outline)
                     .overlay(outline.strokeBorder(look.edge, lineWidth: 1))
             }
@@ -348,13 +362,16 @@ extension SlotTile {
 struct TrackJoint: View {
     let pool: String
     let closed: Bool
+    /// The row's breath (S-59): a closed track's joints breathe with its places, so the track stays one colour.
+    var breath: Double = 0
     @Environment(\.motionPoint) private var point
     @Environment(\.poolChanges) private var changes
 
     var body: some View {
         let closing = SlotTile.closes(pool, closed: closed, changes: changes)
         // Only a closing moves: a pool that opens, or closes with no place filled, is drawn as it now is.
-        JointFace(closed: closed, closing: closing, given: point.progress, position: closed ? 1 : 0)
+        JointFace(closed: closed, closing: closing, given: point.progress, position: closed ? 1 : 0,
+                  breathAt: SlotTile.breathTime(point), breath: breath)
             .animation(closing ? .linear(duration: SlotTile.travelSeconds) : nil, value: closed)
             .accessibilityHidden(true)
     }
@@ -367,6 +384,8 @@ struct JointFace: View, Animatable {
     /// The progress the environment names: a capture's point, and the end in the window.
     let given: Double
     var position: Double
+    var breathAt: Double = 0
+    var breath: Double = 0
     var animatableData: Double {
         get { position }
         set { position = newValue }
@@ -375,7 +394,52 @@ struct JointFace: View, Animatable {
     var body: some View {
         if let joint = SlotTile.joint(SlotTile.closure(closed: closed, closing: closing, progress: min(given, position))) {
             // Set against the place's trailing edge and moved out by its far end: it spans from `from` to `to`.
-            Rectangle().fill(ResourceRows.tile(.held).fill).frame(width: joint.to - joint.from).offset(x: joint.to)
+            Rectangle().fill(ResourceRows.tile(.held).fill)
+                .overlay { BreathShade(breathes: closed, seconds: breathAt, phase: breath, corner: 0) }
+                .frame(width: joint.to - joint.from).offset(x: joint.to)
+        }
+    }
+}
+
+// MARK: Breathing (S-59)
+
+extension SlotTile {
+    /// One breath, in seconds: very slow, and the same for every tile, so a row breathes as one.
+    static let breathPeriod: Double = 8
+    /// How far a held fill dims at the bottom of a breath: to 92 % of its colour, and never brighter than itself.
+    static let breathDepth: Double = 0.08
+    /// The band the factor stays in.
+    static let breathBand: ClosedRange<Double> = (1 - breathDepth)...1
+    /// The brightness factor `seconds` into a breath: 1 at its start, the band's foot half a period in, and 1 again at
+    /// each whole period. Smooth all the way, so there is no moment it jumps.
+    static func breath(_ seconds: Double) -> Double {
+        guard seconds.isFinite else { return 1 }
+        let phase = seconds.truncatingRemainder(dividingBy: breathPeriod) / breathPeriod
+        return 1 - breathDepth * (1 - cos(2 * Double.pi * phase)) / 2
+    }
+    /// A tile's factor `seconds` in: a held place's breath, and 1 for every other tile at every moment.
+    static func breath(_ content: Content, at seconds: Double) -> Double { content.breathes ? breath(seconds) : 1 }
+    /// Where a frame is in the breath: the seconds its point names, scaled by how far through the strip the frame is.
+    /// A plain capture (progress 1) is at `elapsed`, a strip's frames run from 0 to it, and rest is the start.
+    static func breathTime(_ point: MotionPoint) -> Double { max(0, point.elapsed) * min(1, max(0, point.progress)) }
+}
+
+/// The breath over a held fill (S-59): black at the opacity that leaves the fill at the breath's factor of its colour.
+/// `phase` is what the window's one repeating animation moves, from 0 to 1 a period; `seconds` is where a capture's
+/// point puts the breath. A whole period is no change, so the animation's end is its start. Still tiles draw nothing.
+struct BreathShade: View, Animatable {
+    let breathes: Bool
+    let seconds: Double
+    var phase: Double
+    var corner: CGFloat = SlotTile.corner
+    var animatableData: Double {
+        get { phase }
+        set { phase = newValue }
+    }
+    var body: some View {
+        let factor = breathes ? SlotTile.breath(seconds + phase * SlotTile.breathPeriod) : 1
+        if factor < 1 {
+            RoundedRectangle(cornerRadius: corner).fill(Color.black.opacity(1 - factor)).accessibilityHidden(true)
         }
     }
 }
@@ -459,6 +523,9 @@ struct SlotTileRows: View {
     /// The pool is closed (S-35): its places are joined, and nothing behind them is.
     var closed = false
     @Environment(\.dynamicTypeSize) private var size
+    /// The row's one breath (S-59): moved from 0 to 1 a period by one repeating animation the window runs. A render runs no
+    /// animation, and a whole period is no change, so a capture is drawn at its point whether this is 0 or 1.
+    @State private var breath = 0.0
 
     /// One tile of the row: a place, or a ghost behind the places.
     enum Entry: Identifiable {
@@ -487,6 +554,9 @@ struct SlotTileRows: View {
                 lines(perLine)
             }
         }
+        .onAppear {
+            withAnimation(.linear(duration: SlotTile.breathPeriod).repeatForever(autoreverses: false)) { breath = 1 }
+        }
     }
     private func lines(_ perLine: Int) -> some View {
         VStack(alignment: .leading, spacing: SlotTile.spacing) {
@@ -496,8 +566,8 @@ struct SlotTileRows: View {
                         switch entry {
                         case .place(let content):
                             // Behind a place, the joint to the next one: drawn under both, it is covered by the tiles but for the gap.
-                            SlotTile(content: content).background(alignment: .trailing) {
-                                if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed) }
+                            SlotTile(content: content, breath: breath).background(alignment: .trailing) {
+                                if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
                             }
                         case .ghost(let ghost): GhostTile(ghost: ghost)
                         }
