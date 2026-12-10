@@ -1121,3 +1121,15 @@ Not done here: Greg's look at the running window and the popover; no test opens 
   word; supplied and inferred rows are titled by their repository as before. The inspector export is unchanged.
 - No string, launcher option or seam was added; no kind is translated ([D-18](../DECISIONS.md)).
 Not done here: humanised slot names (S-72); reading a live export on the Studio; Greg's look at the tiles and inspector.
+# A device is a glyph: lit, locked or dimmed — S-48
+- `PhysicalDeviceRows.glyph` draws each device as one glyph before its name: lit when Core's connection is attached,
+  with a lock (`lock.fill`) when its state is locked, dimmed (45 %, secondary text) when disconnected, and the unknown
+  symbol, never dimmed, for anything else, a kept read, a stale list and an unfamiliar state word included. The symbol is
+  `ipad` or `iphone` from the device's model or name, else `ipad.and.iphone`. A device a confirmed run holds is drawn in
+  the held colour.
+- The state word always stands beside the glyph. The row draws only what is true and positive: blockers, the claim with
+  holder and running time (`claimLine`), and the waiters (`waitLine`). "unlocked", a lock fact the state word already
+  says, "Nobody holds it" and "nobody waiting" are left off the row and still spoken.
+- `PhysicalDeviceContent.tile(_:)` and the devices export are unchanged. The fit cost per row is unchanged and is now the
+  most a row takes ([D-19](../DECISIONS.md)). No string, launcher option or seam was added.
+Not done here: tracks (S-49), the connect effect (S-62), the waste mark (S-34), Greg's look at the running window.

@@ -12,6 +12,13 @@ import SwiftUI
 // means its Mac reports it connected and nothing more. What the owners do not record is shown as
 // not recorded: a lock state nobody asked for reads not asked, never unlocked, and a lease with no
 // record reads unknown, never idle.
+//
+// A device is drawn as one object (S-48): a glyph that is lit when it is attached, carries a lock when it is locked and is
+// dimmed when it is not connected or missing. A device whose attachment is unknown is drawn with the unknown symbol and is
+// never dimmed, which would read as absent but fine. Its state word always stands beside the glyph, and beside them only
+// what is true and positive: a blocker, its claim with holder and running time, and its waiters. A sentence that only says
+// nothing is wrong (unlocked, nobody holds it, nobody waiting) is not drawn; it is still spoken, so VoiceOver always names
+// the device, its state and its claim. A claimed device's glyph is drawn in the held colour.
 
 struct PhysicalDeviceContent: Codable, Equatable {
     /// A run that holds a device, or one that waits for it.
@@ -169,6 +176,7 @@ struct PhysicalDeviceRows: View {
     /// the surface with no card around it, which starts the devices 48 points higher (measured: row 345 to row 297).
     static func renderHeight(hostLines: Int) -> CGFloat { 320 - 36 * CGFloat(hostLines) }
     /// A row's height in a render at the default text size: its three lines, then one line a ticket and one for those left out.
+    /// Since S-48 a row draws a line only when it has something true to say, so this is the most a row takes.
     static func renderCost(_ device: PhysicalDeviceContent.Device) -> CGFloat {
         63 + 18 * CGFloat(min(device.waiting.count, renderedTicketLimit) + (device.waiting.count > renderedTicketLimit ? 1 : 0))
     }
@@ -239,10 +247,13 @@ struct PhysicalDeviceRows: View {
         let parts = [device.aliases.isEmpty ? nil : device.name, device.model].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
-    /// Lock, connection and configuration, each only as far as a source said it.
+    /// Lock, connection and configuration, each only as far as a source said it, and only where it says something: an unlocked
+    /// device, or a locked one whose state word already says locked, has no lock fact (S-48). Empty when there is none.
     static func facts(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
-        var parts = [text("devices.lock." + (locks.contains(device.lock) ? device.lock : "unknown"))]
+        let lock = locks.contains(device.lock) ? device.lock : "unknown"
+        var parts: [String] = []
+        if lock != "unlocked" && !(lock == "locked" && device.state == "locked") { parts.append(text("devices.lock." + lock)) }
         if device.state == "unavailable", let raw = device.connectionState { parts.append(ResourceText.named("devices.connection", raw, language: language)) }
         if device.developerMode == "disabled" { parts.append(text("devices.developerMode.disabled")) }
         if device.readiness == DeviceReadiness.unpaired.rawValue { parts.append(text("devices.unpaired")) }
@@ -270,9 +281,54 @@ struct PhysicalDeviceRows: View {
         let count = ResourceText.count("devices.waiting", device.waiting.count, language: language)
         return device.waitingState == "unknown" ? count + " · " + text("devices.ticket.unknown") : count
     }
+    /// The claim as the row draws it: nil for a lease read idle with no holder, which only says nothing is wrong (S-48).
+    static func claimLine(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String? {
+        device.holder == nil && device.claim == "idle" ? nil : claimText(device, language: language)
+    }
+    /// The waiters as the row draws them: nil when the owner says nobody waits (S-48). Unknown is drawn as unknown.
+    static func waitLine(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String? {
+        device.waiting.isEmpty && device.waitingState == "idle" ? nil : waitText(device, language: language)
+    }
+    /// Spoken in full: device, its state, what is in its way, its claim and its waiters, the ones the row leaves out included.
     static func accessibilityText(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
-        ([title(device), detail(device), stateWord(device.state, language: language), facts(device, language: language),
-          claimText(device, language: language), waitText(device, language: language)] as [String?]).compactMap { $0 }.joined(separator: ", ")
+        let facts = facts(device, language: language)
+        return ([title(device), detail(device), stateWord(device.state, language: language), facts.isEmpty ? nil : facts,
+                 claimText(device, language: language), waitText(device, language: language)] as [String?]).compactMap { $0 }.joined(separator: ", ")
+    }
+
+    // MARK: The device as a glyph (S-48)
+
+    /// How one device is drawn: its symbol, a lock where it is locked, the role it is drawn in and how strongly.
+    struct Glyph: Equatable {
+        enum Look: String, CaseIterable { case lit, locked, dimmed, unknown }
+        let look: Look
+        let symbol: String
+        /// Drawn after the symbol: the lock of a locked device, else nothing.
+        let badge: String?
+        let role: Palette
+        let opacity: Double
+    }
+    /// How strongly a device that is not connected or missing is drawn.
+    static let dimmedOpacity = 0.45
+    /// The symbol of a device whose attachment nothing current says: the app's unknown symbol, as an unread place has.
+    static let unknownSymbol = "questionmark.circle"
+    static let lockSymbol = "lock.fill"
+    /// The device's own symbol, from what its list says it is. A device it cannot tell is drawn as a device of either kind.
+    static func deviceSymbol(_ device: PhysicalDeviceContent.Device) -> String {
+        let said = [device.model, device.name].compactMap { $0 }
+        if said.contains(where: { $0.hasPrefix("iPad") }) { return "ipad" }
+        if said.contains(where: { $0.hasPrefix("iPhone") }) { return "iphone" }
+        return "ipad.and.iphone"
+    }
+    /// The glyph for a device, from its connection as Core words it: lit when attached, with a lock when its state is locked,
+    /// dimmed when disconnected, and the unknown symbol, never dimmed, for anything else, an old read and an unfamiliar
+    /// word included. A device a confirmed run holds is drawn in the held colour, dimmed or not.
+    static func glyph(_ device: PhysicalDeviceContent.Device) -> Glyph {
+        let look: Glyph.Look = device.connection == DeviceConnection.attached.rawValue ? (device.state == "locked" ? .locked : .lit)
+            : device.connection == DeviceConnection.disconnected.rawValue ? .dimmed : .unknown
+        let held = device.lease == LeasePresentation.occupied.rawValue
+        return Glyph(look: look, symbol: look == .unknown ? unknownSymbol : deviceSymbol(device), badge: look == .locked ? lockSymbol : nil,
+                     role: held ? .held : look == .dimmed ? .secondaryText : .text, opacity: look == .dimmed ? dimmedOpacity : 1)
     }
     /// Attached is plain, because attached is not ready; every other state is a thing in the way.
     static func role(_ state: String) -> Palette { state == "attached" ? .secondaryText : .attention }
@@ -321,14 +377,13 @@ struct PhysicalDeviceRows: View {
         let tickets = scrolling ? device.waiting : Array(device.waiting.prefix(Self.renderedTicketLimit))
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if let lease = PhysicalDeviceContent.tile(device) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(lease == LeasePresentation.available.rawValue ? Color.clear : ResourceRows.tint(lease))
-                        // Inside its own square: with no row inset since S-37 it stands on the column's edge, and a stroke centred
-                        // on that edge would cross into the card's margin.
-                        .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(ResourceRows.tint(lease), lineWidth: 1))
-                        .frame(width: 9, height: 9).accessibilityHidden(true)
+                // The device as one glyph (S-48), drawn as text so it keeps the line its words set (S-36).
+                let glyph = Self.glyph(device)
+                HStack(alignment: .firstTextBaseline, spacing: 1) {
+                    Text(Image(systemName: glyph.symbol))
+                    if let badge = glyph.badge { Text(Image(systemName: badge)) }
                 }
+                .typeStyle(.title).foregroundStyle(glyph.role.color).opacity(glyph.opacity).accessibilityHidden(true)
                 // Aliases and device names are display data from the source, shown verbatim.
                 Text(verbatim: Self.title(device)).typeStyle(.title).lineLimit(1)
                 if let detail = Self.detail(device) { Text(verbatim: detail).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
@@ -336,16 +391,26 @@ struct PhysicalDeviceRows: View {
                 Text(verbatim: Self.stateWord(device.state, language: language)).typeStyle(.body)
                     .foregroundStyle(Self.tint(device.state)).fixedSize()
             }
-            Text(verbatim: Self.facts(device, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                // The label gives way first: who waits is never the part cut short.
-                Text(verbatim: Self.claimText(device, language: language)).lineLimit(1)
-                    .foregroundStyle((device.lease == LeasePresentation.unknown.rawValue ? Palette.unconfirmed : .text).color)
-                if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).foregroundStyle(Palette.secondaryText.color).fixedSize() }
-                Spacer(minLength: 4)
-                Text(verbatim: Self.waitText(device, language: language))
-                    .foregroundStyle((device.waitingState == "unknown" ? Palette.attention : .secondaryText).color).fixedSize()
-            }.typeStyle(.body)
+            let facts = Self.facts(device, language: language)
+            if !facts.isEmpty {
+                Text(verbatim: facts).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+            }
+            let claim = Self.claimLine(device, language: language), wait = Self.waitLine(device, language: language)
+            if claim != nil || wait != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    // The label gives way first: who waits is never the part cut short.
+                    if let claim {
+                        Text(verbatim: claim).lineLimit(1)
+                            .foregroundStyle((device.lease == LeasePresentation.unknown.rawValue ? Palette.unconfirmed : .text).color)
+                    }
+                    if let age = device.holder?.ageSeconds { Text(verbatim: ResourceText.age(age, language: language)).foregroundStyle(Palette.secondaryText.color).fixedSize() }
+                    Spacer(minLength: 4)
+                    if let wait {
+                        Text(verbatim: wait)
+                            .foregroundStyle((device.waitingState == "unknown" ? Palette.attention : .secondaryText).color).fixedSize()
+                    }
+                }.typeStyle(.body)
+            }
             ForEach(Array(tickets.enumerated()), id: \.offset) { _, ticket in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if let position = ticket.position { Text(verbatim: String(position)).foregroundStyle(Palette.secondaryText.color).fixedSize() }
