@@ -288,7 +288,7 @@ import SwiftUI
                 else if let gate { StudioCard(content: CardContent.gate(gate)) }
                 else if let freshness {
                     let content = CardContent.freshnessReplay(freshness).showing(options.destination)
-                    StudioCard(content: content, scrolling: true).headerToolbar(CardHeader(content))
+                    StudioCard(content: content, scrolling: true).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
                 }
                 else if let model { ServiceStudioView(model: model, requested: options.destination) }
                 else { StudioCard(presentation: FixturePresentation(options.fixture)) }
@@ -328,6 +328,8 @@ struct ServiceStudioView: View {
             .environment(\.poolChanges, model.changes)
             // The mark, name, connection label, view title and ages, from the card's own header (S-41).
             .headerToolbar(Self.header(content, requested: requested, picked: picked))
+            // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
+            .infoToolbar(InfoNotes(Self.shown(content, requested: requested, picked: picked)))
             .toolbar {
                 // Offered only when the source observes pools or queues; otherwise the card is as it was.
                 if content.resources != nil || content.queues != nil {
@@ -353,6 +355,11 @@ extension View {
                     ToolbarItem(placement: .status) { FreshnessStrip(ages: header.freshness) }
                 }
             }
+    }
+    /// The info control in the window's toolbar (S-42): a popover listing every standing note, triggered or not.
+    /// A render has no toolbar and draws only the notes its content calls for.
+    func infoToolbar(_ notes: InfoNotes) -> some View {
+        toolbar { ToolbarItem(placement: .primaryAction) { InfoControl(notes: notes) } }
     }
 }
 enum LiveCapture {

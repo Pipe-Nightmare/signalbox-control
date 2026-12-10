@@ -465,9 +465,10 @@ struct Capture {
         }
         // And the card reaches it on the left, the top and the right: the mark at the left and top, a hairline at the right.
         #expect(high.contains { !bare(margin, $0) } && inner.contains { !bare($0, margin) } && high.contains { !bare(capture.width - margin - 1, $0) })
-        // At the bottom the footer is the last thing drawn, inside the margin.
+        // At the bottom the last thing drawn is inside the margin. Since S-42 that is the end of the pools, not the footer:
+        // nothing here calls for the footer's sentence, so it waits behind the window's info control.
         let last = try #require(high.last { y in inner.contains { !bare($0, y) } })
-        #expect(last > capture.height - margin - 40, Comment(rawValue: "last drawn row \(last)"))
+        #expect(InfoNotes(content).footerLines.isEmpty && last < capture.height - margin, Comment(rawValue: "last drawn row \(last)"))
     }
 
     @Test func outsideTheTilesTheOverviewDrawsNoBoxAroundARow() throws {
