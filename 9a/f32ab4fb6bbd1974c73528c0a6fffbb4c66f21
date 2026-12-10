@@ -1,0 +1,49 @@
+Apps/Control/ServiceConnection.swift
+  s_03216135fdc922::t_003587172cc3ef 158-159
+Apps/Control/ResourceRows.swift
+  s_03216135fdc922::t_92a6a438894988 46-48,359-360,693-694
+Apps/Control/HistoryStrip.swift
+  s_03216135fdc922::t_271a28343361a9 1-43,46,49-204
+  s_03216135fdc922::t_6ebd4caddd1a58 44-45,47-48
+DECISIONS.md
+  s_03216135fdc922::t_92a6a438894988 310-318
+Tests/SignalboxControlTests/HistoryStripTests.swift
+  s_03216135fdc922::t_c70345e1ad2b73 1-134,137,139-181,183-215
+  s_03216135fdc922::t_92a6a438894988 135-136,138,182
+Tests/ControlServiceTests/HoldHistoryTests.swift
+  s_03216135fdc922::t_92a6a438894988 532,536-537,545
+Apps/Control/MachineTracks.swift
+  s_03216135fdc922::t_92a6a438894988 68-70,119-121,290
+Apps/Control/SlotTile.swift
+  s_03216135fdc922::t_92a6a438894988 638-640,680-681,686-690
+Services/ControlService/HoldHistory.swift
+  s_03216135fdc922::t_92a6a438894988 485,489-499,501,551,561
+SLICES.md
+  s_03216135fdc922::t_92a6a438894988 150
+ROADMAP.md
+  s_03216135fdc922::t_92a6a438894988 31
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_03216135fdc922::t_92a6a438894988 156-159
+Apps/Control/StudioModel.swift
+  s_03216135fdc922::t_9366df219b6c3c 98-100
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_92a6a438894988 1149-1164
+LANES.md
+  s_03216135fdc922::t_92a6a438894988 30-31,65,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9af32ab4fb6bbd1974c73528c0a6fffbb4c66f21",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
