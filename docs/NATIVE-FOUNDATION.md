@@ -1146,3 +1146,19 @@ Not done here: tracks (S-49), the connect effect (S-62), the waste mark (S-34), 
   read", and no free tile. Four strings were added (`tracks.track`, `tracks.block`, `tracks.branch`, `tracks.broken`), and
   no launcher option, export field or seam ([D-20](../DECISIONS.md)).
 Not done here: Worker tracks (S-50), history (S-52), the queue beside the pools (S-65), Greg's look at the running window.
+# Each slot shows its last 24 hours as a strip — S-52
+- `HistoryStrip` (`Apps/Control/HistoryStrip.swift`) is one place's day from `HoldHistory.Export`, matched to its tile by
+  pool and position in the pool's row: spans from 24 hours ago to now, each `held`, `unconfirmed`, `idle` or `unknown`,
+  with whatever the export does not cover unknown. `HistoryStripView` draws it on a `Canvas` 4 points high, 2 below the
+  tile, linear in time on whole pixels: held and unconfirmed filled in their roles, idle hollow (its top and bottom rows
+  in the free outline), unknown a stale dot on every third pixel. A span under one pixel still draws one, over its
+  neighbours. Every numbered and reserved place has its own; allowances and shared pools have none.
+- `CardContent.history` carries `ServiceSnapshot.history`; `MachineTrack.history` hands the Studio's day to
+  `ResourceRows(history:)`, which hands each pool's strips to `SlotTileRows(strips:)`. A snapshot with no history draws no
+  strip; an empty history draws every strip unknown. Each strip is spoken as its summary, "Last 24 hours: held 3 hours,
+  idle 20 hours 30 minutes, unknown 30 minutes", in whole minutes that add up to the day (`HistoryStrip.minutes`).
+- `--history-replay <absolute .jsonl> [--appearance dark] --capture <out>` (PNG, the default format) draws
+  `CardContent.historyReplay`: the overview of the replay's last pools reading (`HoldHistoryReplay.replay`), labelled
+  "History replay", each place with the replay's day beneath it. With `--history-file` the replay is still export only.
+- Twelve strings were added (`history.*`); no export field changed ([D-22](../DECISIONS.md)).
+Not done here: the three figures (S-53), hover on a span, scrolling back past a day, Greg's look at the strips.

@@ -153,8 +153,10 @@ private struct Drawn {
         // footer is drawn whole and ends at 703. Since S-42 nothing in this replay calls for the footer's sentence, so it is
         // not drawn, and the pools column's end at 658 is the last row. Since S-49 the devices hang on a branch beneath the
         // Studio's track, in the pools column: under the blocks this replay leaves them room for their title and count, which
-        // end at 663. Nothing under the host's own lines reaches the host column's last point, so the gap starts at 463.
-        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 663), Comment(rawValue: "\(picture.extent)"))
+        // end at 663. Nothing under the host's own lines reaches the host column's last point, so the gap starts at 463. Since
+        // S-52 each of the five lines of tiles carries its places' 24-hour strips, four points and a gap of two under it, so the
+        // title and count end 30 points lower, at 693.
+        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 693), Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 475) == 463...487)
         let column = picture.bandStarts(columns: 24..<464)
         // The host's name and its hairline where they were, and no device row under them in the host's column.

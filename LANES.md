@@ -27,8 +27,8 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
-(CONTROL-COORDINATION); S-63, S-52, S-57, S-64, S-60 (CONTROL-PRESENTATION).
+Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-55, S-53 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+(CONTROL-COORDINATION); S-63, S-57, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
@@ -62,7 +62,7 @@ hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38,
 |---|---|---|---|
 | 1 | S-46 — A branch that needs him no longer looks queued | ready | — |
 | 3 | S-55 — The motion export names the ticket admitted to a slot | ready | — |
-| 5 | S-53 — The day's use reads as three figures | waits | S-52 (CONTROL-PRESENTATION) |
+| 5 | S-53 — The day's use reads as three figures | ready | — |
 | 6 | S-72 — Slot names read as what they mean | waits | S-63 and S-66 (CONTROL-PRESENTATION) |
 | 7 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 8 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
@@ -88,13 +88,12 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 Palette, tiles, type and surface, tracks, the history strip, the drawing of motion, pointer and keyboard
 interaction, the inspector, and from S-16 the transferred native views. Landed: S-26, S-27, S-30, S-32, S-35 to
-S-37, S-49, S-58, S-59.
+S-37, S-49, S-52, S-58, S-59.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 1 | S-63 — Resting on a tile shows its whole label | ready | — |
 | 2 | S-66 — Selecting a slot opens its job in a sidebar | waits | S-65 (CONTROL-INTEGRATION); take it as soon as S-65 lands |
-| 4 | S-52 — Each slot shows its last 24 hours as a strip | ready | — |
 | 5 | S-42 — Standing disclaimers wait behind an info control | waits | S-46 (CONTROL-OBSERVATION) |
 | 6 | S-56 — An admitted ticket travels from the queue into its slot | waits | S-55 (CONTROL-OBSERVATION) |
 | 7 | S-57 — Running times tick between reads | ready | — |

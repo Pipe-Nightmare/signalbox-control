@@ -65,6 +65,9 @@ struct MachineTrack: Equatable, Identifiable {
     let source: ResourceRowsContent
     /// The Worker this track is, as its last report left it (S-50). Nil on the Studio's track.
     var worker: WorkerCardRow? = nil
+    /// The Studio's day of holders, drawn as a strip under each of its tiles (S-52). Nil on a Worker's track and where the
+    /// card carries no history.
+    var history: HoldHistory.Export? = nil
 
     static let studioID = "studio"
     /// A Worker's track is `worker.` and its host, so it is the same track from read to read.
@@ -113,7 +116,9 @@ struct MachineTrack: Equatable, Identifiable {
     /// The tracks a card draws, top to bottom: the Studio's, where its pools are shown, then each paired Worker's (S-50).
     static func tracks(_ content: CardContent) -> [MachineTrack] {
         guard let resources = content.resources else { return [] }
-        return [studio(resources, devices: content.devices)] + workers(content)
+        var studio = studio(resources, devices: content.devices)
+        studio.history = content.history
+        return [studio] + workers(content)
     }
     /// One Worker's track: its report at the head, and a block for each pool it reported. It has no pool read of the
     /// Studio's, no allowance and no branch, and it is never drawn broken: a Worker with no report says so in its state.
@@ -282,7 +287,7 @@ struct MachineTrackView: View {
     private var blocks: some View {
         VStack(alignment: .leading, spacing: 6) {
             head
-            ResourceRows(content: track.drawn, language: language, scrolling: scrolling, waits: waits)
+            ResourceRows(content: track.drawn, language: language, scrolling: scrolling, waits: waits, history: track.history)
             ForEach(track.allowances) { pool in
                 Text(verbatim: MachineTrack.note(pool, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                     .lineLimit(1).help(MachineTrack.note(pool, language: language))

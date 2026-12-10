@@ -635,6 +635,9 @@ struct SlotTileRows: View {
     var closed = false
     /// Each place's resting text, keyed by its id (S-63). A ghost carries its own.
     var helps: [String: String] = [:]
+    /// Each place's last 24 hours, keyed by its id, drawn beneath its tile (S-52). A ghost has none.
+    var strips: [String: HistoryStrip] = [:]
+    var language = "en"
     @Environment(\.dynamicTypeSize) private var size
     /// The row's one breath (S-59): moved from 0 to 1 a period by one repeating animation the window runs. A render runs no
     /// animation, and a whole period is no change, so a capture is drawn at its point whether this is 0 or 1.
@@ -674,13 +677,17 @@ struct SlotTileRows: View {
     private func lines(_ perLine: Int) -> some View {
         VStack(alignment: .leading, spacing: SlotTile.spacing) {
             ForEach(Array(SlotTile.lines(Self.entries(tiles, ghosts), perLine: perLine).enumerated()), id: \.offset) { _, line in
-                HStack(spacing: SlotTile.spacing) {
+                // Tops aligned: a ghost stands level with the tiles, not halfway down a tile's strip (S-52).
+                HStack(alignment: .top, spacing: SlotTile.spacing) {
                     ForEach(Array(line.enumerated()), id: \.element.id) { index, entry in
                         switch entry {
                         case .place(let content):
                             // Behind a place, the joint to the next one: drawn under both, it is covered by the tiles but for the gap.
-                            SlotTile(content: content, help: helps[content.id], breath: breath).background(alignment: .trailing) {
-                                if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
+                            VStack(spacing: HistoryStrip.gap) {
+                                SlotTile(content: content, help: helps[content.id], breath: breath).background(alignment: .trailing) {
+                                    if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
+                                }
+                                if let strip = strips[content.id] { HistoryStripView(strip: strip, language: language) }
                             }
                         case .ghost(let ghost): GhostTile(ghost: ghost)
                         }
