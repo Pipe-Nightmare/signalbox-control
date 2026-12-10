@@ -1,0 +1,60 @@
+Services/ControlService/ResourceObservation.swift
+  s_03216135fdc922::t_06a959ed3631fe 21-26
+  s_03216135fdc922::t_18a824505ed6d9 81-83
+Apps/Control/ResourceRows.swift
+  s_03216135fdc922::t_7b9f3761425de4 71-72
+  s_03216135fdc922::t_18a824505ed6d9 167
+Tests/Fixtures/freshness-reconnect.jsonl
+  s_03216135fdc922::t_18a824505ed6d9 1,4,6
+ROADMAP.md
+  s_03216135fdc922::t_18a824505ed6d9 37
+DECISIONS.md
+  s_03216135fdc922::t_18a824505ed6d9 337-345
+Apps/Control/QueuesView.swift
+  s_03216135fdc922::t_2b0c2d82c71765 118-121
+  s_03216135fdc922::t_18a824505ed6d9 186-187
+Tests/Fixtures/freshness-dropped-event.jsonl
+  s_03216135fdc922::t_18a824505ed6d9 1,5
+Tests/Fixtures/freshness-stale.jsonl
+  s_03216135fdc922::t_18a824505ed6d9 1
+Services/ControlService/Reconciliation.swift
+  s_03216135fdc922::t_4d0c6552b79b78 281-282
+Tests/Fixtures/pools-admitted.json
+  s_03216135fdc922::t_18a824505ed6d9 1-1026
+Tests/SignalboxControlTests/MotionTests.swift
+  s_03216135fdc922::t_3abc2f6c71049b 59,61,82,468,522-685
+  s_03216135fdc922::t_6b0d87913eb230 56-58
+  s_03216135fdc922::t_40401ffe7eef3f 60
+  s_03216135fdc922::t_b6d677587a1f63 62-64,79-81
+  s_03216135fdc922::t_9b1ac3c2fcb3e0 83-85
+  s_03216135fdc922::t_c0e4e8474514f4 469-470
+Apps/Control/PoolMotion.swift
+  s_03216135fdc922::t_0b70fe2eb59477 34-40,47-49
+  s_03216135fdc922::t_18a824505ed6d9 11-12
+  s_03216135fdc922::t_9657766c6c05e8 104-143,147-149
+  s_03216135fdc922::t_fc116ce3d942c4 175-176,180,184
+LANES.md
+  s_03216135fdc922::t_18a824505ed6d9 30-31,58,95
+SLICES.md
+  s_03216135fdc922::t_18a824505ed6d9 153
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_fa05a74a92a952 575-577
+Tests/Fixtures/freshness-clock-skew.jsonl
+  s_03216135fdc922::t_18a824505ed6d9 1,4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "45e7fcc63b9d7fb819d3784990e06622e3346580",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
