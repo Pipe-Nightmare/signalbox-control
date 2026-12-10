@@ -949,7 +949,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let ui = full.pools.pools[2]
         #expect(!ui.waitsRecorded && ResourceRows.ghosts(ui, waits: waits)
                 == [SlotTile.Ghost(kind: .unrecorded, id: "ui#unrecorded", pool: "ui", title: nil, symbol: "questionmark.circle",
-                                   status: "Waits not recorded", spoken: "Waits not recorded")])
+                                   status: "Waits not recorded", spoken: "Waits not recorded", help: "UI test build · Waits not recorded")])
         #expect(ResourceRows.summary(ui) == "1 of 1 held · 0 free · waiters not recorded")
         #expect(ResourceRows.summary(ui, waits: false) == "1 of 1 held · 0 free" && ResourceRows.accessibilityText(ui).contains("waiters not recorded"))
         // Every pool of places with no records has the mark, and only that: ui, interactive, the macOS gate and the simulator gate.
@@ -994,7 +994,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(SlotTile.mostGhosts == 5 && ghosts.count == SlotTile.mostGhosts + 1)
         #expect(ghosts.prefix(5).map(\.id) == (1...5).map { "t-\($0)" } && ghosts.prefix(5).allSatisfy { $0.kind == .ticket })
         #expect(ghosts.last == SlotTile.Ghost(kind: .more, id: "numbered#more", pool: "numbered", title: nil, symbol: "ellipsis",
-                                              status: "+35 more", spoken: "+35 more"))
+                                              status: "+35 more", spoken: "+35 more", help: "Build slots · +35 more"))
         // Exactly at the most nothing folds; one past it folds one.
         #expect(ResourceRows.ghosts(six, waits: Array(forty.prefix(5))).map(\.kind) == Array(repeating: .ticket, count: 5))
         #expect(ResourceRows.ghosts(six, waits: Array(forty.prefix(6))).last?.status == "+1 more")
@@ -1410,5 +1410,188 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
             }
         }
+    }
+
+    // MARK: Resting on a tile (S-63)
+
+    /// Every resting-text modifier a view's body applies, found by reading the body's structure: an offscreen host builds no
+    /// accessibility tree to read, and a test must not put a window in front of anyone.
+    private func restingTexts(_ value: Any, depth: Int = 0) -> [RestingText] {
+        guard depth < 40 else { return [] }
+        if let found = value as? RestingText { return [found] }
+        return Mirror(reflecting: value).children.flatMap { restingTexts($0.value, depth: depth + 1) }
+    }
+    @Test func aLongLabelIsWholeWhenTheTileIsRestedOnAndCutInTheTile() throws {
+        let long = "verify-app.sh orchard-ios " + String(repeating: "lantern-mac ", count: 8) + "harbour-ios S-12 coverage sweep tail-end"
+        let label = String(long.prefix(120))
+        #expect(label.count == 120)
+        let row = pool([claim("slot-1", label, age: 540), claim("slot-2", "S-140", age: 95)], capacity: 3)
+        let place = ResourceRowsContent.places(row)[0]
+        let help = SlotTile.help(place, in: row)
+        // Resting on it gives the whole label, then the slot, the pool and the time, on one line.
+        #expect(help == "Held by: \(label) · slot-1 · Build slots · 9 min")
+        // The tile is handed the whole label and cuts it only in the drawing: at a tile's width it is one line of a tile's height,
+        // and the label is far wider than that line.
+        let tile = SlotTile.contents(row)[0]
+        #expect(tile.title == label)
+        let alone = try drawn(SlotTile(content: tile, help: help), width: 92)
+        #expect(alone.width == 92 && alone.height == Int(SlotTile.height))
+        let natural = (label as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
+        #expect(natural > 92 * 4, Comment(rawValue: "\(natural)"))
+        // The resting text changes nothing that is drawn.
+        #expect(try largestStep(alone, try drawn(SlotTile(content: tile), width: 92), wide: 92, high: alone.height) <= 1)
+    }
+    @Test func eachKindOfTileGivesItsIdentifierAndItsStateWhenRestedOn() throws {
+        let full = try pools("pools-full.json"), partial = try pools("pools-partial.json"), quiet = try quietPartial()
+        func help(_ content: ResourceRowsContent, pool index: Int, place: Int) -> String {
+            let pool = content.pools[index]
+            return SlotTile.help(ResourceRowsContent.places(pool)[place], in: pool, reason: ResourceRows.unreadReason(content, pool))
+        }
+        // Held: the state with the whole label, then the slot, the pool and the time.
+        #expect(help(full, pool: 0, place: 0) == "Held by: verify-app.sh orchard-ios S-12 · slot-1 · Build slots · 9 min")
+        // A holder nothing confirms says so with its label.
+        #expect(help(full, pool: 7, place: 5) == "Holder on record, not confirmed: verify-app.sh ghost · ios-6 · Simulator UI gate · 50 min")
+        // Free: its slot and "free"; wasted, the waste's words in place of "free".
+        #expect(help(quiet, pool: 0, place: 4) == "slot-5 · Build slots · Free")
+        #expect(help(partial, pool: 0, place: 4) == "slot-5 · Build slots · Free while 5 wait")
+        // Unread: its slot, "not read" and the source's reason, for a read kept after a failed one and for a pool not read.
+        let kept = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        #expect(help(kept, pool: 0, place: 4) == "slot-5 · Build slots · Not read · Last read 90 s ago. Nothing shown here is current.")
+        let unreadPool = Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: nil, state: "unknown", capacity: 6,
+                              capacityOrigin: "configuration", held: nil, unknown: nil, free: nil, claims: [], slots: ["slot-1"], members: [],
+                              waitsRecorded: true, waiting: nil)
+        #expect(help(shown([unreadPool]), pool: 0, place: 0) == "slot-1 · Build slots · Not read · Unknown. No free place is shown.")
+        let uncapped = Pool(id: "ui", poolClass: "reserved", claimKind: "physical", owner: nil, state: "available", capacity: nil,
+                            capacityOrigin: "unknown", held: 0, unknown: 0, free: nil, claims: [], slots: ["ui-1"], members: [],
+                            waitsRecorded: true, waiting: 0)
+        #expect(help(shown([uncapped]), pool: 0, place: 0) == "ui-1 · UI test build · Not read · Capacity unknown")
+        // An unlabelled, exclusive holder: the words for no label, and "exclusive" after its time.
+        let odd = pool([claim("a", nil, age: 540, exclusive: true)])
+        #expect(SlotTile.help(Place(id: "a", state: .held), in: odd) == "Held by: No label recorded · a · Build slots · 9 min · exclusive")
+        // A free place its owner names no slot for has no identifier to give: its pool and "free".
+        let gate = Pool(id: "gate", poolClass: "reserved", claimKind: "physical", owner: nil, state: "available", capacity: 2,
+                        capacityOrigin: "configuration", held: 0, unknown: 0, free: 2, claims: [], slots: [], members: [], waitsRecorded: true, waiting: 0)
+        #expect(ResourceRowsContent.places(gate).map { SlotTile.help($0, in: gate) } == ["Landing gates · Free", "Landing gates · Free"])
+        // Ghosts: a ticket's whole name, its pool and its place in the owner's order; one nothing vouches for says so.
+        let six = pool((1...6).map { claim("slot-\($0)", "job \($0)") }, capacity: 7)
+        let ghosts = ResourceRows.ghosts(six, waits: [wait("t-1"), wait("t-2", state: "dead")] + (3...7).map { wait("t-\($0)") })
+        #expect(ghosts[0].help == "t-1 · Build slots · Main lane · place 1 in its lane · 0 tickets served first · 30 s")
+        #expect(ghosts[1].help == "t-2 · Build slots · Main lane · place 1 in its lane · 0 tickets served first · 30 s · ticket unreadable or its process is gone")
+        #expect(ghosts.last?.help == "Build slots · +2 more")
+        // Every tile of the fixtures, read now and kept, holds its identifier and its state in words.
+        for content in [full, partial, kept] {
+            for pool in content.pools {
+                let reason = ResourceRows.unreadReason(content, pool)
+                for place in ResourceRowsContent.places(pool) {
+                    let text = SlotTile.help(place, in: pool, reason: reason)
+                    let word = switch place.state {
+                    case .held: "Held by: "
+                    case .unconfirmed: "Holder on record, not confirmed: "
+                    case .free: place.wasted ? "Free while" : "Free"
+                    case .unread: "Not read"
+                    }
+                    let named = (pool.slots ?? []).contains(place.id)
+                    #expect(text.contains(word) && (!named || text.contains(place.id)) && text.contains(ResourceText.pool(pool.id)), Comment(rawValue: text))
+                }
+            }
+        }
+    }
+    @Test func aLabelWithANewlineOrAnEscapeSequenceIsShownEscapedOnOneLine() throws {
+        let label = "build\nstep \u{1B}[31mred\u{1B}[0m\ttab\r\nend\u{2028}line \u{202E}txt.exe"
+        let row = pool([claim("slot-1", label, age: 60)], capacity: 2)
+        let help = SlotTile.help(ResourceRowsContent.places(row)[0], in: row)
+        #expect(help == #"Held by: build\nstep \u{1B}[31mred\u{1B}[0m\ttab\r\nend\u{2028}line \u{202E}txt.exe · slot-1 · Build slots · 60 s"#)
+        #expect(!help.unicodeScalars.contains(where: SlotTile.shownEscaped) && help.split(whereSeparator: \.isNewline).count == 1)
+        // Nothing else is tidied: spaces, case, format specifiers, markup and links are as written, and none of them is followed.
+        let plain = "  Two  spaces %@ %d **bold** [site](https://example.com) `rm -rf ~` "
+        let other = pool([claim("slot-1", plain, age: 60)], capacity: 2)
+        #expect(SlotTile.help(ResourceRowsContent.places(other)[0], in: other) == "Held by: \(plain) · slot-1 · Build slots · 60 s")
+        // A slot's own name and a ticket's are escaped the same way.
+        let odd = pool([claim("slot\t1", "job", age: 60)], capacity: 2)
+        #expect(SlotTile.help(ResourceRowsContent.places(odd)[0], in: odd) == #"Held by: job · slot\t1 · Build slots · 60 s"#)
+        let ghost = try #require(ResourceRows.ghosts(pool([claim("a", "job")], capacity: 2), waits: [wait("t\n1")]).first)
+        #expect(ghost.help.hasPrefix(#"t\n1 · Build slots · "#) && ghost.title == "t\n1")
+        // Only control characters, separators and direction overrides are escaped: other text in any script is as written.
+        #expect(SlotTile.escaped("ビルド · Größe · ½ · 🚦") == "ビルド · Größe · ½ · 🚦")
+    }
+    @Test func theRestingTextIsTheAccessibilityHint() throws {
+        let full = try pools("pools-full.json")
+        let pool = full.pools[0]
+        let tile = SlotTile.contents(pool)[0], help = SlotTile.help(ResourceRowsContent.places(pool)[0], in: pool)
+        // One modifier gives a tile both, from one text: what resting shows and the hint VoiceOver and the keyboard read.
+        let resting = try #require(RestingText(text: help).shown)
+        #expect(resting.help == help && resting.hint == help)
+        #expect(RestingText(text: nil).shown == nil && RestingText(text: "").shown == nil)
+        // A tile handed its text applies that modifier once, with that text; a tile with none applies none that shows anything.
+        #expect(restingTexts(SlotTile(content: tile, help: help).body).map(\.text) == [help])
+        #expect(restingTexts(SlotTile(content: tile).body).allSatisfy { $0.shown == nil })
+        // A ghost the same, with its own text.
+        let ghost = try #require(ResourceRows.ghosts(pool, waits: [wait("t-1")]).first)
+        #expect(restingTexts(GhostTile(ghost: ghost).body).map(\.text) == [ghost.help])
+        // In a row, each tile is handed its own place's text.
+        let helps = SlotTile.helps(pool)
+        #expect(helps.count == 6 && helps.keys.sorted() == SlotTile.contents(pool).map(\.id).sorted())
+        for (index, place) in ResourceRowsContent.places(pool).enumerated() {
+            #expect(helps[place.id] == SlotTile.help(place, in: pool), Comment(rawValue: "\(index)"))
+        }
+    }
+    @Test func theRestingTextResolvesInEveryLanguageFromKeysTheCatalogAlreadyHad() throws {
+        let full = try pools("pools-full.json"), partial = try pools("pools-partial.json")
+        let kept = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        for language in languages {
+            let text = { PreviewStrings.text($0, language: language) }
+            for key in SlotTile.helpKeys {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+            let numbered = full.pools[0]
+            let age = try #require(numbered.claims.first { $0.id == "slot-1" }?.ageSeconds)
+            let held = SlotTile.help(ResourceRowsContent.places(numbered)[0], in: numbered, language: language)
+            #expect(held == [ResourceText.named("devices.claim.held", "verify-app.sh orchard-ios S-12", language: language), "slot-1",
+                             text("pools.name.numbered"), ResourceText.running(age, language: language)].joined(separator: " · "), Comment(rawValue: held))
+            let unread = SlotTile.help(ResourceRowsContent.places(kept.pools[0])[4], in: kept.pools[0],
+                                       reason: ResourceRows.unreadReason(kept, kept.pools[0], language: language), language: language)
+            #expect(unread.contains(text("pools.tile.unread")) && unread.contains(ResourceText.age(90, language: language)), Comment(rawValue: unread))
+            let ghost = try #require(ResourceRows.ghosts(numbered, waits: [wait("t-1", state: "dead")], language: language).first)
+            #expect(ghost.help.contains(text("queues.wait.unknown")) && ghost.help.contains(text("queues.lane.q")), Comment(rawValue: ghost.help))
+            // No text is left as its key, in any place of any fixture, held, kept or unread.
+            for content in [full, partial, kept] {
+                for pool in content.pools {
+                    for help in SlotTile.helps(pool, reason: ResourceRows.unreadReason(content, pool, language: language), language: language).values {
+                        #expect(!["pools.", "devices.", "queues.", "MISSING"].contains(where: help.contains), Comment(rawValue: language + " " + help))
+                    }
+                }
+            }
+        }
+        // The catalog gains none: no key for a resting text, a hover or a hint, and the tile's words are the four they were.
+        let root = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: repository.appendingPathComponent("Resources/Localizable.xcstrings"))) as? [String: Any])
+        let keys = try #require(root["strings"] as? [String: Any]).keys
+        #expect(keys.filter { ["help", "hover", "hint", "resting", "tooltip"].contains(where: $0.lowercased().contains) } == ["pairing.command.help"])
+        #expect(Set(keys.filter { $0.hasPrefix("pools.tile.") }) == ["pools.tile.free", "pools.tile.unread", "pools.tile.unconfirmed", "pools.tile.wasted"])
+    }
+    @Test func theOverviewExportCarriesTheRestingTextOfEveryPlace() throws {
+        let partial = try pools("pools-partial.json")
+        for content in [try pools("pools-full.json"), partial, partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)] {
+            for language in ["en", "ja"] {
+                let object = try #require(JSONSerialization.jsonObject(with: try content.json(language: language)) as? [String: Any])
+                let rows = try #require(object["pools"] as? [[String: Any]])
+                #expect(rows.count == content.pools.count)
+                for (row, pool) in zip(rows, content.pools) {
+                    let places = try #require(row["places"] as? [[String: Any]])
+                    let expected = ResourceRowsContent.places(pool)
+                    #expect(places.map { $0["id"] as? String } == expected.map(\.id))
+                    #expect(places.map { $0["help"] as? String } == expected.map {
+                        SlotTile.help($0, in: pool, reason: ResourceRows.unreadReason(content, pool, language: language), language: language)
+                    }, Comment(rawValue: pool.id))
+                    #expect(places.allSatisfy { ($0["help"] as? String)?.isEmpty == false }, Comment(rawValue: pool.id))
+                }
+            }
+            // Read back, the export is still the content it came from, and two exports of one state are the same bytes.
+            #expect(try JSONDecoder().decode(ResourceRowsContent.self, from: try content.json()) == content && (try content.json()) == (try content.json()))
+        }
+        // The demonstration: the export for the full fixture lists each place's text.
+        let full = try pools("pools-full.json")
+        let text = String(decoding: try full.json(), as: UTF8.self)
+        Attachment.record(Attachment(Data(text.utf8), named: "pools-full-overview-help.json"))
+        #expect(text.contains(#""help" : "Held by: verify-app.sh orchard-ios S-12 · slot-1 · Build slots · 9 min""#))
     }
 }

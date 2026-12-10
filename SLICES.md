@@ -158,7 +158,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | S-60 | Stale data loses its colour by degrees | Captures of one pool at ages of 30, 45 and 60 seconds show its tiles progressively less saturated, each still carrying its stale mark and age | S-29; S-44 | | CONTROL-PRESENTATION |
 | S-61 | Views crossfade | The frame strip for a change of view shows both views blended at the midpoint and only the new one at the end | D-10; S-29; S-65 | | CONTROL-PRESENTATION |
 | S-62 | Status symbols move with the state they stand for | The motion export marks the antenna as moving only while the link is listening, and a device glyph only in the reading where it connects | S-29; S-39; S-48 | | CONTROL-COORDINATION |
-| S-63 | Resting on a tile shows its whole label | Hovering a tile whose label is truncated shows the complete label and its raw slot identifier | S-32 | | CONTROL-PRESENTATION |
+| ~~S-63~~ | ~~Resting on a tile shows its whole label~~ | ~~Hovering a tile whose label is truncated shows the complete label and its raw slot identifier~~ | ~~S-32~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | S-64 | A tile's menu copies its holder's process ID | Right-clicking a held tile and choosing Copy Process ID puts that holder's process ID on the pasteboard | S-27 | | CONTROL-PRESENTATION |
 | S-65 | The pools and the queue share one screen | The window shows the pool rows and the merge queues at once, and the Queues entry is gone from the view switch | S-31; S-32; S-38; S-41 | | CONTROL-INTEGRATION |
 | S-66 | Selecting a slot opens its job in a sidebar | Clicking a held tile opens a sidebar showing that slot's job, and a capture launched with that slot selected shows the same | S-65 | | CONTROL-PRESENTATION |
