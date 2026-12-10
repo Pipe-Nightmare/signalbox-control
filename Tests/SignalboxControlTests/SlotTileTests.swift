@@ -196,6 +196,22 @@ private func largestStep(_ one: Capture, from origin: (x: Int, y: Int) = (0, 0),
     }
     return largest
 }
+/// The smallest box, from the top left of both pictures, holding every pixel more than one step apart (B-08), or nil
+/// where none is.
+private func apartBox(_ one: Capture, _ other: Capture, wide: Int, high: Int) throws -> (left: Int, top: Int, right: Int, bottom: Int)? {
+    let mine = try #require(one.bitmap.bitmapData), theirs = try #require(other.bitmap.bitmapData)
+    try #require(wide <= one.width && high <= one.height && wide <= other.width && high <= other.height)
+    var box: (left: Int, top: Int, right: Int, bottom: Int)?
+    for y in 0..<high {
+        for x in 0..<wide {
+            let here = y * one.bitmap.bytesPerRow + x * one.bitmap.samplesPerPixel
+            let there = y * other.bitmap.bytesPerRow + x * other.bitmap.samplesPerPixel
+            guard (0..<3).contains(where: { abs(Int(mine[here + $0]) - Int(theirs[there + $0])) > 1 }) else { continue }
+            box = box.map { (min($0.left, x), min($0.top, y), max($0.right, x), max($0.bottom, y)) } ?? (x, y, x, y)
+        }
+    }
+    return box
+}
 /// A closed track's places (S-35): its equal parts, with the spacing between them. Tiles are not on whole pixels, so
 /// an edge found this way can be a pixel from the true one.
 private func split(_ track: Capture.Patch, into count: Int) -> [Capture.Patch] {
@@ -633,9 +649,17 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             #expect(marked.isEmpty, Comment(rawValue: "\(row) \(marked)"))
         }
         // Every other tile is where it was and as it was: only the place that changed moves, and the gaps of its pool, which
-        // close with it (S-35). Above and below its line, and inside each of the four tiles before it, nothing differs.
+        // close with it (S-35). Above and below its line, and inside each of the four tiles before it, nothing differs, but
+        // for the headline above: its count went from 5 to 6, so midway its digit rolls (S-58). What differs above the line
+        // is one digit of the numeral, in columns where the two readings drew different figures; mid-roll the digit runs a few
+        // rows past the still figure's, within one numeral's line.
         let line = (top: tile.top - 2, bottom: tile.bottom + 2)
-        #expect(try largestStep(midway, after, wide: tile.left - 2, high: line.top) <= 1)
+        let rolled = try apartBox(midway, after, wide: tile.left - 2, high: line.top)
+        let figures = try #require(try apartBox(before, after, wide: tile.left - 2, high: line.top))
+        #expect(rolled.map { box in
+            box.bottom - box.top < 36 && box.right - box.left < 30
+                && box.left >= figures.left && box.right <= figures.right && box.top <= figures.bottom && box.bottom >= figures.top
+        } ?? false, Comment(rawValue: "\(String(describing: rolled)) \(figures)"))
         #expect(try largestStep(midway, from: (0, line.bottom), after, at: (0, line.bottom), wide: tile.left - 2, high: 760 - line.bottom) <= 1)
         let track = try #require(try after.tiles(held).first { abs($0.top - tile.top) <= 1 })
         for before in split(track, into: 6).prefix(4) {
