@@ -572,7 +572,9 @@ what `--capture` renders; with `--capture-format inspector-json` the capture is 
 A replay (`--observe-snapshot`) never runs the adapter: it reads pools only from `--pools-snapshot <abs file>` and queues only from
 `--queues-snapshot <abs file>`. `Tests/Fixtures/pools-full.json`, `pools-unavailable.json` and `studio-full.json` are the real
 adapter's output over a synthetic lease root; `pools-partial.json` (S-25) is `pools-full.json` with build slot 5 idle and the
-counts adjusted; `queues-mixed.json` is written to the queue-owner contract with invented repositories.
+counts adjusted; `pools-admitted.json` (S-55) is `pools-full.json` with its first numbered ticket (`1796760798-0086606`,
+process 86606) gone, slot 5 held by that ticket's process, the emptied `q-short` lane's state written as `empty`, and the
+other numbered tickets one fewer ahead; `queues-mixed.json` is written to the queue-owner contract with invented repositories.
 Not done here: queue control, capacity changes and reordering, which this app does not have; physical devices (S-05); per-source
 freshness (S-15). The pool and queue view models are built from the two reports directly and use Core's lease, claim-kind and
 queue-kind words, not `PresentationPolicy.project`: Core's records need a machine identity this app is often not given, and
@@ -828,6 +830,12 @@ the point yet: every frame is drawn as the final frame until S-30.
   where either reading names no process the holder is taken to be the same one.
 - A landing gate's slot is listed only while it is held, so a gate taken is a fill of a place the reading before did not list,
   and its unnamed free place (`gate#2`) is never a change.
+- `PoolMotion.changes(from:to:)` over two `ResourceReading`, pools and resource waits both, also fills `Changes.admissions`
+  (S-55, D-25): a ticket that waited for a pool in the reading before and waits no more, paired with a place of that pool that
+  filled and whose holder now has the ticket's process ID (`identity.pid`) and, where both records give one, the same process
+  start. An ID missing on either side, waits either reading did not read now, a ticket of another pool, and a ticket or place
+  that would pair twice all leave a plain fill. The pools-only comparison names no admission. `ServiceModel.changes` still
+  compares the pools alone.
 - `MotionPoint` is `progress` (0 at the start of the change, 1 at its end) and `elapsed` (seconds since the reading now was
   received). `MotionPoint.rest` is progress 1, elapsed 0. A view reads `@Environment(\.motionPoint)` and
   `@Environment(\.poolChanges)`; both default to rest and to no change.
@@ -841,7 +849,7 @@ the point yet: every frame is drawn as the final frame until S-30.
 | `--motion-at` | 0 to 1 | The progress the picture is drawn at. Without it, 1 |
 | `--motion-elapsed` | seconds, 0 or more | The time since the reading. It is also added to every source's age |
 | `--motion-strip` | 1 to 12 | That many frames side by side, evenly from progress 0 to the point named |
-| `--capture-format motion-json` | needs `--motion-from` | Writes `filled`, `drained`, the `point` and each frame's point |
+| `--capture-format motion-json` | needs `--motion-from` | Writes `filled`, `drained`, `admissions` (each a waiting ticket, pool and place its process now holds, S-55), the `point` and each frame's point |
 
 - All five need `--capture` and an observed source or the service. Anything else is exit 2, as for any wrong argument:
   a point outside 0 to 1, a relative path, a strip of 0 or of more than 12, a number written any way but plain digits.
@@ -854,7 +862,7 @@ the point yet: every frame is drawn as the final frame until S-30.
   its panel is shown as an earlier read, at 60 unavailable. A source with no age stays as it was. A reading that has gone
   stale this way is compared with nothing, so a strip drawn 30 seconds late shows no fill.
 - A capture with no motion option is the capture it was before, and equals one at `--motion-at 1`.
-Not done here: the fill and drain (S-30), admissions (S-55), ticking times (S-57), rolling numerals (S-58), gradual staleness
+Not done here: the fill and drain (S-30), drawing an admission (S-56), ticking times (S-57), rolling numerals (S-58), gradual staleness
 (S-60), crossfades (S-61) and status symbols (S-62), each of which reads this seam. No slice handles the Reduce Motion
 setting (D-08). A rendered capture shows what was drawn. It is not Greg's look at it.
 

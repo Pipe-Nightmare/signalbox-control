@@ -20,9 +20,9 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
     ResourceRowsContent(try PoolReport.decode(try Data(contentsOf: fixture(name))), failure: nil, ageSeconds: nil)
 }
 private func moved(_ place: String, in pool: String = "numbered") -> PoolMotion.Place { PoolMotion.Place(pool: pool, place: place) }
-private func claim(_ id: String, process: Int32? = 100, confirmed: Bool = true) -> Claim {
+private func claim(_ id: String, process: Int32? = 100, start: String? = nil, confirmed: Bool = true) -> Claim {
     Claim(id: id, lease: confirmed ? "occupied" : "unknown", label: "job " + id, liveness: confirmed ? "live" : "absent", ageSeconds: 60,
-          workload: nil, reason: nil, exclusive: false, processID: process, runnerPID: nil)
+          workload: nil, reason: nil, exclusive: false, processID: process, runnerPID: nil, processStart: start)
 }
 /// A pool of places: its claims, the slots its owner lists (its claims' own unless said), and its free count.
 private func pool(_ claims: [Claim], id: String = "numbered", slots: [String]? = nil, free: Int? = 0, state: String = "available") -> Pool {
@@ -38,9 +38,62 @@ private func allowance(members: [String]) -> Pool {
 private func shown(_ pools: [Pool]) -> ResourceRowsContent {
     ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: pools)
 }
-private func snapshot(_ resources: ResourceRowsContent, epoch: UUID = UUID(), revision: UInt64 = 1, freshness: [SourceAge]? = nil) -> ServiceSnapshot {
+private func snapshot(_ resources: ResourceRowsContent, queues: QueuesContent = .notObserved, epoch: UUID = UUID(), revision: UInt64 = 1,
+                      freshness: [SourceAge]? = nil) -> ServiceSnapshot {
     ServiceSnapshot(epoch: epoch, revision: revision, admission: .open, clients: 1, work: [], studio: .notObserved,
-                    resources: ResourceReading(resources: resources, queues: .notObserved), freshness: freshness)
+                    resources: ResourceReading(resources: resources, queues: queues), freshness: freshness)
+}
+/// A pools report as the owner wrote it, to be changed before it is read.
+private func report(_ name: String) throws -> [String: Any] {
+    try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture(name))) as? [String: Any])
+}
+/// A report with slot-5's holder identity and each waiting ticket changed: what a reading of it carries, pools and waits both.
+private func edited(_ name: String, holder: (inout [String: Any]) -> Void = { _ in }, ticket: (inout [String: Any]) -> Void = { _ in }) throws -> [String: Any] {
+    var object = try report(name)
+    var pools = try #require(object["pools"] as? [[String: Any]])
+    for index in pools.indices where pools[index]["id"] as? String == "numbered" {
+        var slots = try #require(pools[index]["slots"] as? [[String: Any]])
+        for slot in slots.indices where slots[slot]["id"] as? String == "slot-5" {
+            guard var held = slots[slot]["holder"] as? [String: Any], var identity = held["identity"] as? [String: Any] else { continue }
+            holder(&identity); held["identity"] = identity; slots[slot]["holder"] = held
+        }
+        pools[index]["slots"] = slots
+    }
+    object["pools"] = pools
+    var waits = try #require(object["resource_waits"] as? [String: Any])
+    var tickets = try #require(waits["tickets"] as? [[String: Any]])
+    for index in tickets.indices { ticket(&tickets[index]) }
+    waits["tickets"] = tickets; object["resource_waits"] = waits
+    return object
+}
+private func reading(_ object: [String: Any]) throws -> ResourceReading {
+    let report = try PoolReport.decode(try JSONSerialization.data(withJSONObject: object))
+    return ResourceReading(resources: ResourceRowsContent(report, failure: nil, ageSeconds: nil),
+                           queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
+}
+private func reading(_ name: String) throws -> ResourceReading { try reading(try report(name)) }
+/// The ticket the admitted fixture admits: the first that waits for a numbered slot in `pools-partial.json`.
+private let admittedTicket = "1796760798-0086606"
+/// Changes the identity of the admitted ticket alone.
+private func admittedIdentity(_ change: @escaping (inout [String: Any]) -> Void) -> (inout [String: Any]) -> Void {
+    { ticket in
+        guard ticket["ticket"] as? String == admittedTicket, var identity = ticket["identity"] as? [String: Any] else { return }
+        change(&identity); ticket["identity"] = identity
+    }
+}
+/// Resource waits read just now: these tickets and nothing else.
+private func waiting(_ waits: [QueuesContent.Wait]) -> QueuesContent {
+    var queues = QueuesContent.notObserved
+    queues.resourceState = "observed"; queues.resourceReason = nil; queues.waits = waits
+    return queues
+}
+private func ticket(_ id: String, for pool: String = "numbered", process: Int32?, start: String? = nil) -> QueuesContent.Wait {
+    QueuesContent.Wait(id: id, kind: "resource", lane: "q", pool: pool, lanePosition: 1, ahead: 0, ageSeconds: 30, workload: "build", alsoNeeds: nil,
+                       admission: "slot", state: "waiting", liveness: "live", reason: nil, reasonSource: "not_recorded", holders: [],
+                       processID: process, processStart: start)
+}
+private func admitted(_ ticket: String, to place: String, in pool: String = "numbered") -> PoolMotion.Admission {
+    PoolMotion.Admission(ticket: ticket, pool: pool, place: place)
 }
 private func scratch() throws -> URL {
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("motion-" + UUID().uuidString)
@@ -412,7 +465,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(decoded.point == .rest && decoded.frames == [.rest])
         // As a reader with no knowledge of the app's types finds it.
         let object = try #require(JSONSerialization.jsonObject(with: taken) as? [String: Any])
-        #expect(Set(object.keys) == ["filled", "drained", "point", "frames"])
+        #expect(Set(object.keys) == ["filled", "drained", "admissions", "point", "frames"])
+        // Readings that carry no waits give no admissions (S-55).
+        #expect(decoded.admissions.isEmpty && (object["admissions"] as? [Any])?.isEmpty == true)
         let filled = try #require(object["filled"] as? [[String: String]])
         #expect(filled == [["pool": "numbered", "place": "slot-5"]] && (object["drained"] as? [Any])?.isEmpty == true)
         // Two exports of one pair of readings are the same bytes.
@@ -462,6 +517,170 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         }
         let partial = try pools("pools-partial.json")
         #expect(try PoolMotion.reading(fixture("pools-partial.json")) == partial)
+    }
+
+    // MARK: Admissions (S-55)
+
+    @Test func theTicketWhoseProcessNowHoldsSlot5IsAdmittedToIt() throws {
+        let partial = try reading("pools-partial.json"), now = try reading("pools-admitted.json")
+        let changes = PoolMotion.changes(from: partial, to: now)
+        #expect(changes == Changes(filled: [moved("slot-5")], drained: [], admissions: [admitted(admittedTicket, to: "slot-5")]))
+        // The fixture: the first ticket waiting for a numbered slot waits no more, and slot-5 is held by its process.
+        let waited = try #require(partial.queues.waits.first { $0.pool == "numbered" })
+        #expect(waited.id == admittedTicket && waited.processID == 86606 && waited.processStart == "Tue Dec  8 20:13:47 2026")
+        #expect(!now.queues.waits.contains { $0.id == admittedTicket } && now.queues.waits.count == partial.queues.waits.count - 1)
+        let holder = try #require(now.resources.pools.first { $0.id == "numbered" }?.claims.first { $0.id == "slot-5" })
+        #expect(holder.processID == 86606 && holder.processStart == waited.processStart)
+        // The pools alone name the fill and no admission, and so does a fill by a process no ticket had.
+        #expect(PoolMotion.changes(from: partial.resources, to: now.resources) == Changes(filled: [moved("slot-5")], drained: []))
+        #expect(PoolMotion.changes(from: partial, to: try reading("pools-full.json")) == Changes(filled: [moved("slot-5")], drained: []))
+        // A slot given back admits nobody, and neither does a reading compared with itself or with nothing.
+        #expect(PoolMotion.changes(from: now, to: partial) == Changes(filled: [], drained: [moved("slot-5")]))
+        #expect(PoolMotion.changes(from: now, to: now) == .none && PoolMotion.changes(from: nil, to: now) == .none)
+        #expect(PoolMotion.changes(from: partial, to: nil) == .none)
+    }
+    @Test func theSameProcessIDWithAnotherStartOrAMissingIDIsNoAdmission() throws {
+        let partial = try reading("pools-partial.json"), now = try reading("pools-admitted.json")
+        func admissions(from before: ResourceReading, to after: ResourceReading, _ name: String) -> [PoolMotion.Admission] {
+            let changes = PoolMotion.changes(from: before, to: after)
+            // Whatever the identities say, slot-5 still filled.
+            #expect(changes.filled == [moved("slot-5")] && changes.drained.isEmpty, Comment(rawValue: name))
+            return changes.admissions
+        }
+        let otherStart: (inout [String: Any]) -> Void = { $0["process_start"] = "Wed Dec  9 07:00:00 2026" }
+        let noStart: (inout [String: Any]) -> Void = { $0["process_start"] = NSNull() }
+        let noPID: (inout [String: Any]) -> Void = { $0["pid"] = NSNull() }
+        let cases: [(String, ResourceReading, ResourceReading)] = [
+            // A reused process ID: the holder's process started at another time than the ticket's.
+            ("holder restarted", partial, try reading(edited("pools-admitted.json", holder: otherStart))),
+            ("ticket restarted", try reading(edited("pools-partial.json", ticket: admittedIdentity(otherStart))), now),
+            // An ID missing on either side, as a null, or with the identity gone.
+            ("holder without pid", partial, try reading(edited("pools-admitted.json", holder: noPID))),
+            ("ticket without pid", try reading(edited("pools-partial.json", ticket: admittedIdentity(noPID))), now),
+            ("ticket without identity", try reading(edited("pools-partial.json", ticket: { $0["identity"] = nil })), now),
+            ("ticket with null identity", try reading(edited("pools-partial.json", ticket: { $0["identity"] = NSNull() })), now),
+        ]
+        for (name, before, after) in cases {
+            #expect(admissions(from: before, to: after, name).isEmpty, Comment(rawValue: name))
+        }
+        // Where only one record gives a start there is nothing to tell the processes apart by: the ID is the join.
+        for (name, before, after) in [("holder without start", partial, try reading(edited("pools-admitted.json", holder: noStart))),
+                                      ("ticket without start", try reading(edited("pools-partial.json", ticket: admittedIdentity(noStart))), now)] {
+            #expect(admissions(from: before, to: after, name) == [admitted(admittedTicket, to: "slot-5")], Comment(rawValue: name))
+        }
+    }
+    @Test func twoAdmissionsInOneReadingPairEachTicketWithItsOwnSlot() {
+        let before = ResourceReading(resources: shown([pool([claim("slot-1", process: 11)], slots: ["slot-1", "slot-2", "slot-3"], free: 2)]),
+                                     queues: waiting([ticket("t-a", process: 21), ticket("t-b", process: 22, start: "b"), ticket("t-c", process: 23)]))
+        let after = ResourceReading(resources: shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 22, start: "b"), claim("slot-3", process: 21)])]),
+                                    queues: waiting([ticket("t-c", process: 23)]))
+        #expect(PoolMotion.changes(from: before, to: after)
+                == Changes(filled: [moved("slot-2"), moved("slot-3")], drained: [], admissions: [admitted("t-b", to: "slot-2"), admitted("t-a", to: "slot-3")]))
+        // A holder replaced by a waiting ticket's process is a drain, a fill and an admission of that one place.
+        let replaced = ResourceReading(resources: shown([pool([claim("slot-1", process: 21)])]), queues: waiting([]))
+        let held = ResourceReading(resources: shown([pool([claim("slot-1", process: 11)])]), queues: waiting([ticket("t-a", process: 21)]))
+        #expect(PoolMotion.changes(from: held, to: replaced)
+                == Changes(filled: [moved("slot-1")], drained: [moved("slot-1")], admissions: [admitted("t-a", to: "slot-1")]))
+        // A ticket or a place appears in at most one: where the readings cannot tell which pairs with which, none does.
+        let twins = ResourceReading(resources: before.resources, queues: waiting([ticket("t-a", process: 21), ticket("t-b", process: 21)]))
+        let one = ResourceReading(resources: shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 21)], slots: ["slot-1", "slot-2", "slot-3"], free: 1)]),
+                                  queues: waiting([]))
+        #expect(PoolMotion.changes(from: twins, to: one) == Changes(filled: [moved("slot-2")], drained: []))
+        let both = ResourceReading(resources: shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 21), claim("slot-3", process: 21)])]),
+                                   queues: waiting([]))
+        #expect(PoolMotion.changes(from: ResourceReading(resources: before.resources, queues: waiting([ticket("t-a", process: 21)])), to: both)
+                == Changes(filled: [moved("slot-2"), moved("slot-3")], drained: []))
+    }
+    @Test func aVanishedTicketWithNoMatchingHolderAndAGateTicketPairWithNothing() throws {
+        let free = shown([pool([claim("slot-1", process: 11)], slots: ["slot-1", "slot-2"], free: 1)])
+        let taken = shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 99)])])
+        // The ticket went and the slot filled, but with a process the ticket never named: a plain fill and a vanished ticket.
+        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21)])),
+                                   to: ResourceReading(resources: taken, queues: waiting([]))) == Changes(filled: [moved("slot-2")], drained: []))
+        // A ticket that went with no slot filled is no change at all.
+        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21)])),
+                                   to: ResourceReading(resources: free, queues: waiting([]))) == .none)
+        // A ticket still waiting is not admitted, whatever holds the slot.
+        let byTicket = shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 21)])])
+        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21)])),
+                                   to: ResourceReading(resources: byTicket, queues: waiting([ticket("t-a", process: 21)]))).admissions.isEmpty)
+        // A gate ticket never pairs with a numbered slot, even one its own process holds; it does pair with a gate.
+        let gateFree = pool([], id: "gate", slots: ["g-1"], free: 1), gateHeld = pool([claim("g-1", process: 21)], id: "gate")
+        let gateWait = waiting([ticket("t-g", for: "gate", process: 21)])
+        #expect(PoolMotion.changes(from: ResourceReading(resources: shown([free.pools[0], gateFree]), queues: gateWait),
+                                   to: ResourceReading(resources: shown([byTicket.pools[0], gateFree]), queues: waiting([])))
+                == Changes(filled: [moved("slot-2")], drained: []))
+        #expect(PoolMotion.changes(from: ResourceReading(resources: shown([free.pools[0], gateFree]), queues: gateWait),
+                                   to: ResourceReading(resources: shown([free.pools[0], gateHeld]), queues: waiting([]))).admissions
+                == [admitted("t-g", to: "g-1", in: "gate")])
+        // Waits either reading could not read now say nothing of who was admitted: not read, or kept after a failed read.
+        let partial = try reading("pools-partial.json"), now = try reading("pools-admitted.json")
+        let kept = partial.queues.resourcesLastKnown(reason: "stale", ageSeconds: 40)
+        for (name, before, after) in [("unread before", ResourceReading(resources: partial.resources, queues: .notObserved), now),
+                                      ("unread now", partial, ResourceReading(resources: now.resources, queues: .notObserved)),
+                                      ("kept before", ResourceReading(resources: partial.resources, queues: kept), now),
+                                      ("kept now", partial, ResourceReading(resources: now.resources, queues: now.queues.resourcesLastKnown(reason: "stale", ageSeconds: 40)))] {
+            #expect(PoolMotion.changes(from: before, to: after) == Changes(filled: [moved("slot-5")], drained: []), Comment(rawValue: name))
+        }
+        // Pools unread on either side compare nothing, so admit nothing.
+        #expect(PoolMotion.changes(from: ResourceReading(resources: .notObserved, queues: partial.queues), to: now) == .none)
+        #expect(PoolMotion.changes(from: partial, to: ResourceReading(resources: partial.resources.lastKnown(reason: "stale", ageSeconds: 40), queues: now.queues)) == .none)
+    }
+    @Test func aReportWithNoTicketIdentityDecodesAndGivesTheContentItGaveBefore() throws {
+        let whole = try reading("pools-partial.json")
+        #expect(whole.queues.waits.allSatisfy { $0.processID != nil && $0.processStart != nil })
+        // Without the field, the waits are what they were before this slice read it: the same, less the process.
+        var before = whole.queues
+        before.waits = whole.queues.waits.map { wait in var wait = wait; wait.processID = nil; wait.processStart = nil; return wait }
+        let unreadable: [(String, (inout [String: Any]) -> Void)] = [
+            ("absent", { $0["identity"] = nil }), ("null", { $0["identity"] = NSNull() }), ("text", { $0["identity"] = "86606" }),
+            ("a list", { $0["identity"] = [86606] }), ("pid as text", { $0["identity"] = ["pid": "86606", "process_start": "Tue Dec  8 20:13:47 2026"] }),
+        ]
+        for (name, change) in unreadable {
+            let read = try reading(edited("pools-partial.json", ticket: change))
+            #expect(read.queues == before && read.resources == whole.resources, Comment(rawValue: name))
+        }
+        // A start that is not text is no start, and the ID beside it still stands; the same holds for a holder's.
+        let numberStart = try reading(edited("pools-partial.json", ticket: { ticket in
+            guard var identity = ticket["identity"] as? [String: Any] else { return }
+            identity["process_start"] = 12; ticket["identity"] = identity
+        }))
+        #expect(numberStart.queues.waits.map(\.processID) == whole.queues.waits.map(\.processID))
+        #expect(numberStart.queues.waits.allSatisfy { $0.processStart == nil })
+        let holderNumber = try reading(edited("pools-admitted.json", holder: { $0["process_start"] = 12 }))
+        let slot5 = try #require(holderNumber.resources.pools.first { $0.id == "numbered" }?.claims.first { $0.id == "slot-5" })
+        #expect(slot5.processID == 86606 && slot5.processStart == nil)
+        // The queues export carries the process beside each ticket and reads back as itself.
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: whole.queues.json()) == whole.queues)
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: before.json()) == before)
+    }
+    @Test func theMotionExportNamesTheTicketAndSlot5AsAnAdmission() throws {
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let now = try reading("pools-admitted.json")
+        func export(_ name: String, queues: QueuesContent) throws -> Data {
+            let out = directory.appendingPathComponent(name)
+            try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path, "--capture-format", "motion-json",
+                                                                   "--motion-from", fixture("pools-partial.json").path]),
+                                    service: .connected(snapshot(now.resources, queues: queues)))
+            return try Data(contentsOf: out)
+        }
+        let data = try export("admitted.json", queues: now.queues)
+        let decoded = try JSONDecoder().decode(PoolMotion.Export.self, from: data)
+        #expect(decoded.filled == [moved("slot-5")] && decoded.drained.isEmpty && decoded.admissions == [admitted(admittedTicket, to: "slot-5")])
+        // As a reader with no knowledge of the app's types finds it.
+        let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(Set(object.keys) == ["filled", "drained", "admissions", "point", "frames"])
+        #expect(object["admissions"] as? [[String: String]] == [["ticket": admittedTicket, "pool": "numbered", "place": "slot-5"]])
+        #expect(try export("again.json", queues: now.queues) == data)
+        // A service that does not read the waits now has no ticket to name: the fill is plain.
+        let unread = try JSONDecoder().decode(PoolMotion.Export.self, from: try export("unread.json", queues: .notObserved))
+        #expect(unread.filled == [moved("slot-5")] && unread.admissions.isEmpty)
+        // No string is added: what an admission says is the owner's own names, and none of them, nor its fields, is a catalog key.
+        for language in languages {
+            for word in ["admissions", "ticket", "pool", "place", admittedTicket, "slot-5"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: word, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + word))
+            }
+        }
     }
 
     // MARK: Elapsed time
