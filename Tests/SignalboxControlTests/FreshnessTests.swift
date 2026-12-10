@@ -1025,6 +1025,99 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == ["stale.json", "stale.png"])
     }
 
+    // MARK: Ages only once stale (S-43)
+
+    @Test func aReadAgeAppearsOnlyOnceItsSourceIsStale() {
+        // The service's own ledger, on the injected clock: the strip shows what its state says, and no threshold of its own.
+        var ledger = SourceLedger(generation: life)
+        ledger.record(SourceAge.pools, failure: nil, receivedAt: t0)
+        func pools(at seconds: UInt64) -> SourceAge? { ledger.ages(now: t0 + seconds * second).first }
+        for seconds: UInt64 in [0, 5, 29] {
+            let current = pools(at: seconds)
+            #expect(current?.state == SourceAge.current && current?.ageSeconds == Int(seconds) && current.flatMap(FreshnessStrip.shownAge) == nil,
+                    Comment(rawValue: "\(seconds) s"))
+            #expect(current.map { FreshnessStrip.label($0) } == "Pools: current", Comment(rawValue: "\(seconds) s"))
+        }
+        let stale = pools(at: 30), unavailable = pools(at: 60), later = pools(at: 31)
+        #expect(stale?.state == SourceAge.stale && stale.map { FreshnessStrip.label($0) } == "Pools: stale, 30 s ago")
+        #expect(later.map { FreshnessStrip.label($0) } == "Pools: stale, 31 s ago" && later.map { FreshnessStrip.spoken($0) } == "Pools: stale, last read 31 s ago")
+        #expect(unavailable?.state == SourceAge.unavailable && unavailable.map { FreshnessStrip.label($0) } == "Pools: unavailable, 60 s ago")
+        // A failed read 3 seconds after the last good one is last known, and last-known data always says its age.
+        ledger.record(SourceAge.pools, failure: "adapterFailed", receivedAt: t0 + 3 * second)
+        let lastKnown = pools(at: 3)
+        #expect(lastKnown == age(SourceAge.pools, SourceAge.unknown, "adapterFailed", 3) && lastKnown.flatMap(FreshnessStrip.shownAge) == 3)
+        #expect(lastKnown.map { FreshnessStrip.label($0) } == "Pools: unknown, 3 s ago" && lastKnown.map { FreshnessStrip.spoken($0) } == "Pools: unknown, last read 3 s ago")
+        // A source whose age cannot be told still shows none, rather than a made-up one.
+        #expect(FreshnessStrip.label(age(SourceAge.devices, SourceAge.unknown, "clockBeforeReceipt")) == "Devices: unknown")
+
+        // Spoken, a current source names itself and says it is current, and says no number at all.
+        let fresh = age(SourceAge.studio, SourceAge.current, nil, 5)
+        for language in languages {
+            let said = FreshnessStrip.spoken(fresh, language: language)
+            #expect(said.contains(PreviewStrings.text("freshness.source.studio", language: language)), Comment(rawValue: language))
+            #expect(said.contains(PreviewStrings.text("freshness.state.current", language: language)), Comment(rawValue: language))
+            #expect(said.rangeOfCharacter(from: .decimalDigits) == nil && !said.contains("%"), Comment(rawValue: language + " " + said))
+        }
+        #expect(FreshnessStrip.spoken(fresh) == "Jobs: current")
+        #expect(FreshnessStrip.summary([fresh]) == "1 source, Jobs: current")
+
+        // One stale source shows its age; the others, current, show none.
+        let mixed = [age(SourceAge.studio, SourceAge.current, nil, 2), age(SourceAge.pools, SourceAge.stale, "stale", 31),
+                     age(SourceAge.queues, SourceAge.current, nil, 4), age(SourceAge.devices, SourceAge.current, nil, 12)]
+        #expect(mixed.map { FreshnessStrip.label($0) } == ["Jobs: current", "Pools: stale, 31 s ago", "Queues: current", "Devices: current"])
+        #expect(mixed.map(FreshnessStrip.shownAge) == [nil, 31, nil, nil])
+    }
+
+    @Test func theStaleJournalShowsAnAgeOnlyOnItsStaleSources() async throws {
+        let f = try await Fixtures.load()
+        let result = try replay("stale")
+        let labels = result.report.sources.map { FreshnessStrip.label($0) }
+        #expect(labels == ["Jobs: current", "Pools: stale, 40 s ago", "Queues: stale, 40 s ago", "Devices: unavailable, 65 s ago"])
+        // The host card's "observed … ago" is the Studio source's read age: current, so not shown.
+        let card = CardContent.freshnessReplay(result).showing(.overview)
+        #expect(card.ageSeconds == 0 && FreshnessStrip.hostAge(card) == nil)
+        #expect(FreshnessStrip.hostAge(CardContent.freshnessReplay(try replay("clock-skew")).showing(.overview)) == nil)
+        // The same source gone stale shows its age on the host card as in the strip.
+        var unread = whole(f)
+        unread.freshness = unread.freshness?.map { $0.source == SourceAge.studio ? age(SourceAge.studio, SourceAge.stale, "stale", 31) : $0 }
+        let shown = CardContent.service(.connected(unread))
+        #expect(shown.ageSeconds == 31 && FreshnessStrip.hostAge(shown) == 31)
+        // A card that carries no source ages, a fixture's, keeps its observed age as before.
+        let fixture = CardContent.live(f.state)
+        #expect(fixture.freshness == nil && FreshnessStrip.hostAge(fixture) == fixture.ageSeconds)
+        // What is drawn follows: the replay's card is a different picture from the same card with its Studio source stale.
+        var staleHost = card
+        staleHost.freshness = card.freshness?.map { $0.source == SourceAge.studio ? age(SourceAge.studio, SourceAge.stale, "stale", 30) : $0 }
+        #expect(try NativeCapture.png(staleHost) != NativeCapture.png(card))
+    }
+
+    @Test func theCurrentAndAgedFormsReadInFiveLanguagesWithNoKeyAddedOrRemoved() throws {
+        let current = age(SourceAge.pools, SourceAge.current, nil, 12), stale = age(SourceAge.pools, SourceAge.stale, "stale", 31)
+        for language in languages {
+            let text = { PreviewStrings.text($0, language: language) }
+            let locale = Locale(identifier: language)
+            #expect(FreshnessStrip.label(current, language: language)
+                    == String(format: text("freshness.label"), locale: locale, text("freshness.source.pools"), text("freshness.state.current")), Comment(rawValue: language))
+            #expect(FreshnessStrip.label(stale, language: language)
+                    == String(format: text("freshness.label.aged"), locale: locale, text("freshness.source.pools"), text("freshness.state.stale"),
+                              ResourceText.age(31, language: language)), Comment(rawValue: language))
+            for key in ["freshness.label", "freshness.label.aged", "freshness.label.spoken"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+        }
+        // The catalog's freshness keys are the ones S-15 added, no more and no fewer.
+        let catalog = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/Localizable.xcstrings")
+        let root = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: catalog)) as? [String: Any])
+        let strings = try #require(root["strings"] as? [String: Any])
+        #expect(Set(strings.keys.filter { $0.hasPrefix("freshness.") }) == [
+            "freshness.label", "freshness.label.aged", "freshness.label.spoken", "freshness.lastKnown.undated", "freshness.replay.header",
+            "freshness.replay.note", "freshness.source.devices", "freshness.source.pools", "freshness.source.queues", "freshness.source.studio",
+            "freshness.sources", "freshness.state.current", "freshness.state.stale", "freshness.state.unavailable", "freshness.state.unknown",
+        ])
+        #expect(strings["observed.age"] != nil)
+    }
+
     @Test func agesAndStatesReadInFiveLanguagesAndRenderOnTheCard() async throws {
         let keys = SourceAge.order.map { "freshness.source." + $0 }
             + [SourceAge.current, SourceAge.stale, SourceAge.unavailable, SourceAge.unknown].map { "freshness.state." + $0 }
@@ -1056,7 +1149,7 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(FreshnessStrip.spoken(stale) == "Pools: stale, last read 40 s ago")
         #expect(FreshnessStrip.label(stale, language: "de") == "Pools: veraltet, vor 40 s" && FreshnessStrip.spoken(stale, language: "de") == "Pools: veraltet, vor 40 s gelesen")
         // The Studio lease's source goes by the card's own word for what it holds.
-        #expect(FreshnessStrip.label(age(SourceAge.studio, SourceAge.current, nil, 0)) == "Jobs: current, 0 s ago")
+        #expect(FreshnessStrip.label(age(SourceAge.studio, SourceAge.current, nil, 0)) == "Jobs: current")
         #expect(FreshnessStrip.label(age(SourceAge.queues, SourceAge.unavailable, "unavailable", 125)) == "Queues: unavailable, \(ResourceText.age(125)) ago")
         #expect(FreshnessStrip.summary([stale]) == "1 source, Pools: stale, last read 40 s ago")
         #expect(ResourceText.count("freshness.sources", 1) == "1 source" && ResourceText.count("freshness.sources", 4) == "4 sources")
