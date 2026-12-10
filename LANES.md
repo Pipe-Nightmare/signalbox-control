@@ -27,8 +27,8 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-48, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01
-(CONTROL-COORDINATION); S-63, S-52, S-57, S-64, S-60 (CONTROL-PRESENTATION).
+Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+(CONTROL-COORDINATION); S-63, S-52, S-57, S-64, S-60, S-49 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
@@ -56,12 +56,11 @@ S-23, S-24, S-29, S-31, S-40, S-41.
 ### CONTROL-OBSERVATION
 
 Local observation and its decoders, the pools, queues, devices and job identity views until S-16, work labels,
-hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-47, S-51, S-74.
+hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-47, S-48, S-51, S-74.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 1 | S-46 — A branch that needs him no longer looks queued | ready | — |
-| 2 | S-48 — A device is a glyph: lit, locked or dimmed | ready | — |
 | 3 | S-55 — The motion export names the ticket admitted to a slot | ready | — |
 | 5 | S-53 — The day's use reads as three figures | waits | S-52 (CONTROL-PRESENTATION) |
 | 6 | S-72 — Slot names read as what they mean | waits | S-63 and S-66 (CONTROL-PRESENTATION) |
@@ -79,7 +78,7 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39.
 | 1 | B-02 — An ended attempt with unconfirmed cleanup claims no hold | ready | — |
 | 2 | B-07 — Three Worker link tests can fail under load | ready | — |
 | 3 | H-01 — The real Keychain code is run by no test | ready | — |
-| 4 | S-62 — Status symbols move with the state they stand for | waits | S-48 (CONTROL-OBSERVATION) |
+| 4 | S-62 — Status symbols move with the state they stand for | ready | — |
 | 5 | S-50 — Each linked Worker is a track beside the Studio's | waits | S-49 (CONTROL-PRESENTATION) |
 | 6 | B-11 — The pairing code can be steered by an impostor | blocked | the endpoint contract change in `signalbox-worker` `docs/INSTALLATION.md` (decision, cross-repo); lands with `signalbox-worker` B-05, before S-18 |
 | 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
@@ -96,7 +95,7 @@ S-37, S-58, S-59.
 |---|---|---|---|
 | 1 | S-63 — Resting on a tile shows its whole label | ready | — |
 | 2 | S-66 — Selecting a slot opens its job in a sidebar | waits | S-65 (CONTROL-INTEGRATION); take it as soon as S-65 lands |
-| 3 | S-49 — The Studio and its devices are one track with block sections | waits | S-48 (CONTROL-OBSERVATION) |
+| 3 | S-49 — The Studio and its devices are one track with block sections | ready | — |
 | 4 | S-52 — Each slot shows its last 24 hours as a strip | ready | — |
 | 5 | S-42 — Standing disclaimers wait behind an info control | waits | S-46 (CONTROL-OBSERVATION) |
 | 6 | S-56 — An admitted ticket travels from the queue into its slot | waits | S-55 (CONTROL-OBSERVATION) |

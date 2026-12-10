@@ -140,8 +140,9 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         #expect(mixed.devices.map(PhysicalDeviceRows.detail) == ["Bench iPad · iPad Pro 11-inch (M4)", "Bench iPhone · iPhone 16", nil,
                                                                  "Old iPhone · iPhone 13", "iPad mini (A17 Pro)"])
         #expect(mixed.devices.map { PhysicalDeviceRows.stateWord($0.state) } == ["Attached", "Locked", "Missing", "Not connected", "Attached"])
+        // An unlocked device has no lock fact, and a locked one's state word already says it (S-48).
         #expect(mixed.devices.map { PhysicalDeviceRows.facts($0) } == [
-            "unlocked", "locked", "lock state unknown", "lock state unknown · connection: disconnected",
+            "", "", "lock state unknown", "lock state unknown · connection: disconnected",
             "lock state unknown · Developer Mode off · not in this Mac’s configuration"])
         #expect(PhysicalDeviceRows.statusLines(mixed) == [.init(text: "Device list read 9 s ago.", warning: false)])
         for language in languages {
@@ -719,5 +720,137 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         renderer.scale = 1
         #expect(try NativeCapture.encode(renderer.nsImage).count > 10_000)
         #expect(PhysicalDeviceRows.tint("attached") != PhysicalDeviceRows.tint("locked") && PhysicalDeviceRows.tint("missing") == PhysicalDeviceRows.tint("unknown"))
+    }
+
+    // MARK: A device is a glyph (S-48)
+
+    @Test func eachDeviceStateHasItsOwnGlyphAndKeepsItsWord() throws {
+        let mixed = try shown("devices-mixed.json")
+        typealias Look = PhysicalDeviceRows.Glyph.Look
+        let glyphs = mixed.devices.map(PhysicalDeviceRows.glyph)
+        // Attached is lit, locked carries a lock, missing and not connected are dimmed: each with its own word beside it.
+        #expect(glyphs.map(\.look) == [Look.lit, .locked, .dimmed, .dimmed, .lit])
+        #expect(glyphs.map(\.symbol) == ["ipad", "iphone", "ipad.and.iphone", "iphone", "ipad"])
+        #expect(glyphs.map(\.badge) == [nil, "lock.fill", nil, nil, nil])
+        #expect(glyphs.map(\.opacity) == [1, 1, PhysicalDeviceRows.dimmedOpacity, PhysicalDeviceRows.dimmedOpacity, 1])
+        // The locked phone is held by a confirmed run: its glyph is the held colour. The others are lit, dimmed or plain.
+        #expect(glyphs.map(\.role) == [Palette.text, .held, .secondaryText, .secondaryText, .text])
+        #expect(mixed.devices.map { PhysicalDeviceRows.stateWord($0.state) } == ["Attached", "Locked", "Missing", "Not connected", "Attached"])
+        // Unknown: no lease record and no device list. The unknown symbol, never the dimmed look, which would read as absent but fine.
+        let unread = try shown("devices-no-lease.json")
+        for device in unread.devices {
+            let glyph = PhysicalDeviceRows.glyph(device)
+            #expect(glyph == PhysicalDeviceRows.Glyph(look: .unknown, symbol: "questionmark.circle", badge: nil, role: .text, opacity: 1))
+            #expect(PhysicalDeviceRows.stateWord(device.state) == "Unknown")
+        }
+        // A stale list, a kept read and a word this app does not know are unknown too, never lit and never dimmed.
+        let stale = try shown("devices-stale.json")
+        let kept = PhysicalDeviceContent(try report("devices-mixed.json"), failure: "adapterFailed", ageSeconds: 90)
+        let later = PhysicalDeviceContent(try DeviceReport.decode(try changed("devices-mixed.json") { object in
+            var all = try rows(object, "devices")
+            all[0]["state"] = "tethered"
+            object["devices"] = all
+        }), failure: nil, ageSeconds: nil)
+        for device in stale.devices + kept.devices + [later.devices[0]] {
+            let glyph = PhysicalDeviceRows.glyph(device)
+            #expect(glyph.look == .unknown && glyph.symbol == PhysicalDeviceRows.unknownSymbol && glyph.opacity == 1 && glyph.role != .secondaryText,
+                    Comment(rawValue: device.id + " " + device.state))
+        }
+        #expect(PhysicalDeviceRows.stateWord(later.devices[0].state) == "tethered")
+        // Kept and held: what holds it now is not known, but its lease was read held, so the colour says held under the unknown symbol.
+        #expect(kept.devices[1].lease == LeasePresentation.occupied.rawValue && PhysicalDeviceRows.glyph(kept.devices[1]).role == .held)
+        // Every look is its own, and each symbol is a real one.
+        let looks = Look.allCases.map { look in glyphs.first { $0.look == look } ?? PhysicalDeviceRows.glyph(unread.devices[0]) }
+        #expect(Set(looks.map { [$0.look.rawValue, $0.symbol, $0.badge ?? "", "\($0.opacity)"] }).count == 4)
+        for symbol in ["ipad", "iphone", "ipad.and.iphone", PhysicalDeviceRows.unknownSymbol, PhysicalDeviceRows.lockSymbol] {
+            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, Comment(rawValue: symbol))
+        }
+    }
+
+    @Test func aRowDrawsOnlyWhatIsTrueAndPositive() throws {
+        let blocked = try shown("devices-blocked.json"), mixed = try shown("devices-mixed.json")
+        // A claimed device shows its holder and running time, and its waiters.
+        let ipad = blocked.devices[0]
+        #expect(PhysicalDeviceRows.claimLine(ipad) == "Held by: verify-app.sh orchard-ios --device bench-ipad" && ipad.holder?.ageSeconds == 540)
+        #expect(PhysicalDeviceRows.waitLine(ipad) == "2 runs waiting" && PhysicalDeviceRows.glyph(ipad).role == .held)
+        // An unclaimed attached device has no "nobody holds it" and no "nobody waiting" on screen; its glyph is lit, not held.
+        let phone = blocked.devices[1]
+        #expect(phone.state == "attached" && phone.claim == "idle" && phone.waitingState == "idle")
+        #expect(PhysicalDeviceRows.claimLine(phone) == nil && PhysicalDeviceRows.waitLine(phone) == nil)
+        #expect(PhysicalDeviceRows.glyph(phone).look == .lit && PhysicalDeviceRows.glyph(phone).role == .text)
+        // An unlocked device says nothing about its lock; a locked one says it once, in its word.
+        #expect(PhysicalDeviceRows.facts(mixed.devices[0]).isEmpty && PhysicalDeviceRows.facts(mixed.devices[1]).isEmpty)
+        // A blocked device keeps its blocker sentences: what is in its way is information.
+        #expect(blocked.devices.map { PhysicalDeviceRows.facts($0) }.allSatisfy { $0.hasPrefix("lock state not asked") })
+        #expect(PhysicalDeviceRows.facts(blocked.devices[3]).contains("connection: ") && PhysicalDeviceRows.facts(mixed.devices[4]).contains("Developer Mode off"))
+        // A missing device with a run waiting for it keeps the wait; a holder nothing confirms keeps its sentence.
+        #expect(PhysicalDeviceRows.waitLine(mixed.devices[2]) == "1 run waiting")
+        #expect(PhysicalDeviceRows.claimLine(mixed.devices[4]) == "Holder on record, not confirmed: xcodebuild test -destination id=(raw UDID)")
+        // No lease record: an unknown claim and unknown waiters, never free and never nobody.
+        let unread = try shown("devices-no-lease.json")
+        #expect(unread.devices.allSatisfy { PhysicalDeviceRows.claimLine($0) == "Claim unknown" && PhysicalDeviceRows.waitLine($0) == "waiters unknown" })
+        #expect(unread.devices.allSatisfy { PhysicalDeviceRows.glyph($0).look == .unknown && PhysicalDeviceRows.glyph($0).role != .held })
+        // VoiceOver names device, state and claim, the claim the row leaves out included.
+        let spoken = PhysicalDeviceRows.accessibilityText(phone)
+        #expect(spoken.hasPrefix(PhysicalDeviceRows.title(phone)) && spoken.contains("Attached") && spoken.contains("Nobody holds it")
+                && spoken.contains("nobody waiting"))
+        #expect(PhysicalDeviceRows.accessibilityText(mixed.devices[0]) == "bench-ipad, Bench iPad · iPad Pro 11-inch (M4), Attached, Nobody holds it, nobody waiting")
+        #expect(PhysicalDeviceRows.accessibilityText(mixed.devices[1]).contains("Locked") && PhysicalDeviceRows.accessibilityText(mixed.devices[1]).contains("Held by: "))
+    }
+
+    @Test func theExportAndTheTileDoNotMoveAndTheStateWordsExistInEveryLanguage() throws {
+        // `tile(_:)` keeps its values and the export carries no glyph: a picture's drawing is not data.
+        let blocked = try shown("devices-blocked.json"), mixed = try shown("devices-mixed.json")
+        #expect(blocked.devices.map(PhysicalDeviceContent.tile) == ["occupied", "available", nil, nil])
+        #expect(mixed.devices.map(PhysicalDeviceContent.tile) == ["available", "occupied", nil, nil, "unknown"])
+        for content in [blocked, mixed] {
+            let export = String(decoding: try content.json(), as: UTF8.self)
+            for word in ["glyph", "look", "dimmed", "opacity", "badge"] { #expect(!export.contains("\"\(word)\""), Comment(rawValue: word)) }
+            let decoded = try JSONDecoder().decode(PhysicalDeviceContent.self, from: try content.json())
+            #expect(decoded == content && decoded.devices.map(\.claim) == content.devices.map(\.claim) && decoded.devices.map(\.waiting) == content.devices.map(\.waiting))
+        }
+        // A device's claim and waiters are its own: no glyph adds to a pool or reads simulator capacity.
+        #expect(mixed.devices.allSatisfy { $0.pool == "physical_device" })
+        for language in languages {
+            let words = PhysicalDeviceRows.states.sorted().map { PhysicalDeviceRows.stateWord($0, language: language) }
+            #expect(Set(words).count == 5 && words.allSatisfy { !$0.hasPrefix("devices.") }, Comment(rawValue: language))
+            for state in PhysicalDeviceRows.states {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: "devices.state." + state, value: "MISSING", table: nil) != "MISSING")
+            }
+            // The glyph adds no word: a look's name is the code's, and no catalog holds it.
+            for look in PhysicalDeviceRows.Glyph.Look.allCases {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: look.rawValue, value: "MISSING", table: nil) == "MISSING")
+            }
+            let spoken = PhysicalDeviceRows.accessibilityText(mixed.devices[2], language: language)
+            #expect(spoken.contains("spare-ipad") && spoken.contains(PhysicalDeviceRows.stateWord("missing", language: language)), Comment(rawValue: language))
+        }
+    }
+
+    @Test func aClaimedDevicesGlyphIsDrawnInTheHeldColour() throws {
+        // The overview with the blocked fixture's devices, its iPad held, and the same with nobody holding it. Only the glyph and the
+        // pools draw the held colour, so the host's column has more of it while the iPad is held.
+        let pools = ResourceRowsContent(try PoolReport.decode(try fixture("pools-full.json")), failure: nil, ageSeconds: nil)
+        let held = try shown("devices-blocked.json")
+        let free = PhysicalDeviceContent(try DeviceReport.decode(try changed("devices-blocked.json") { object in
+            var all = try rows(object, "devices")
+            all[0]["claim"] = ["state": "idle", "holder": NSNull()] as [String: Any]
+            object["devices"] = all
+        }), failure: nil, ageSeconds: nil)
+        #expect(PhysicalDeviceRows.glyph(free.devices[0]).role == .text)
+        func heldPixels(_ devices: PhysicalDeviceContent, _ appearance: CaptureAppearance) throws -> Int {
+            let card = CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                                      resources: ResourceReading(resources: pools, queues: .notObserved), devices: devices)))
+            let png = try NativeCapture.png(card.showing(.overview), appearance: appearance)
+            Attachment.record(Attachment(png, named: "s48-devices-\(devices == held ? "held" : "free")-\(appearance.rawValue).png"))
+            let capture = try Capture(png)
+            let matches = try capture.matcher(try #require(Palette.held.value(in: appearance)))
+            var count = 0
+            for y in 0..<capture.height { for x in 0..<480 where matches(x, y) { count += 1 } }
+            return count
+        }
+        for appearance in [CaptureAppearance.dark, .light] {
+            let withHolder = try heldPixels(held, appearance), without = try heldPixels(free, appearance)
+            #expect(withHolder > without, Comment(rawValue: "\(appearance) \(withHolder) \(without)"))
+        }
     }
 }
