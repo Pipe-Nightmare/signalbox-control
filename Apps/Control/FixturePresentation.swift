@@ -138,8 +138,10 @@ struct PreviewOptions: Equatable {
     var captureFormat: CaptureFormat = .png
     /// `motion-json` writes what changed between `--motion-from` and the current reading.
     /// `history-json` writes who held each place over the last day (S-51).
+    /// `menubar-png` draws the menu-bar meter on a light and a dark bar (S-54), for the service route only.
     enum CaptureFormat: String, Equatable {
         case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json", motionJSON = "motion-json", historyJSON = "history-json"
+        case menubarPNG = "menubar-png"
     }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`: changes one
     /// Worker in the pairing store file, prints the outcome and opens no window. The code is what a
@@ -441,6 +443,10 @@ struct PreviewOptions: Equatable {
         if observe?.devicesSnapshot != nil && observe?.deviceRoot != nil { throw PreviewError.invalidArguments }
         // The device export is the live window's device rows: it needs an observed source or the service, and no link state file.
         if format == .devicesJSON && ((observe == nil && !service) || linkState != nil || linkLive) { throw PreviewError.invalidArguments }
+        // The menu-bar meter is drawn from the pools an observed source or the service reads, captured, still (S-54).
+        if format == .menubarPNG && (capture == nil || (observe == nil && !service) || linkState != nil || motion) {
+            throw PreviewError.invalidArguments
+        }
         // A registered service and an isolated one are different sources; never combine them.
         if service && (observe != nil || fixtureGiven) { throw PreviewError.invalidArguments }
         // The inspector only exists for a live source; a fixture has no job identities to export.
