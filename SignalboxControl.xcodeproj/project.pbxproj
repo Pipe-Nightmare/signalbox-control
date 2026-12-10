@@ -83,6 +83,8 @@
 		5A1D0C0E1B2C3D4E5F610168 /* RollingNumeralTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610167 /* RollingNumeralTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61016A /* InfoNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610169 /* InfoNotes.swift */; };
 		5A1D0C0E1B2C3D4E5F61016C /* InfoNotesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61016B /* InfoNotesTests.swift */; };
+		5A1D0C0E1B2C3D4E5F61016E /* WorkLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61016D /* WorkLabel.swift */; };
+		5A1D0C0E1B2C3D4E5F610170 /* WorkLabelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61016F /* WorkLabelTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610156 /* TypeScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
@@ -181,6 +183,8 @@
 		5A1D0C0E1B2C3D4E5F610167 /* RollingNumeralTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RollingNumeralTests.swift; path = Tests/SignalboxControlTests/RollingNumeralTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610169 /* InfoNotes.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = InfoNotes.swift; path = Apps/Control/InfoNotes.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61016B /* InfoNotesTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = InfoNotesTests.swift; path = Tests/SignalboxControlTests/InfoNotesTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61016D /* WorkLabel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkLabel.swift; path = Apps/Control/WorkLabel.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61016F /* WorkLabelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkLabelTests.swift; path = Tests/SignalboxControlTests/WorkLabelTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TypeScaleTests.swift; path = Tests/SignalboxControlTests/TypeScaleTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceTests.swift; path = Tests/SignalboxControlTests/PhysicalDeviceTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EventJournal.swift; path = Services/ControlService/EventJournal.swift; sourceTree = "<group>"; };
@@ -294,6 +298,8 @@
 				5A1D0C0E1B2C3D4E5F610167 /* RollingNumeralTests.swift */,
 				5A1D0C0E1B2C3D4E5F610169 /* InfoNotes.swift */,
 				5A1D0C0E1B2C3D4E5F61016B /* InfoNotesTests.swift */,
+				5A1D0C0E1B2C3D4E5F61016D /* WorkLabel.swift */,
+				5A1D0C0E1B2C3D4E5F61016F /* WorkLabelTests.swift */,
 				5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */,
 				5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */,
 				5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */,
@@ -478,6 +484,7 @@
 				5A1D0C0E1B2C3D4E5F610162 /* AppearanceSetting.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610166 /* RollingNumeral.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61016A /* InfoNotes.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61016E /* WorkLabel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -489,6 +496,7 @@
 				5A1D0C0E1B2C3D4E5F610164 /* AppearanceTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610168 /* RollingNumeralTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61016C /* InfoNotesTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610170 /* WorkLabelTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,

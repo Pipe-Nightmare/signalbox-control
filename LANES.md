@@ -27,7 +27,7 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-48, S-55, S-47 (CONTROL-OBSERVATION); B-02, B-07, H-01
+Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-48, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01
 (CONTROL-COORDINATION); S-63, S-52, S-57, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
@@ -56,16 +56,15 @@ S-23, S-24, S-29, S-31, S-40, S-41.
 ### CONTROL-OBSERVATION
 
 Local observation and its decoders, the pools, queues, devices and job identity views until S-16, work labels,
-hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-51, S-74.
+hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-47, S-51, S-74.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 1 | S-46 — A branch that needs him no longer looks queued | ready | — |
 | 2 | S-48 — A device is a glyph: lit, locked or dimmed | ready | — |
 | 3 | S-55 — The motion export names the ticket admitted to a slot | ready | — |
-| 4 | S-47 — A lease label reads as project, slice and kind | ready | — |
 | 5 | S-53 — The day's use reads as three figures | waits | S-52 (CONTROL-PRESENTATION) |
-| 6 | S-72 — Slot names read as what they mean | waits | S-47; S-63 and S-66 (CONTROL-PRESENTATION) |
+| 6 | S-72 — Slot names read as what they mean | waits | S-63 and S-66 (CONTROL-PRESENTATION) |
 | 7 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 8 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
 | 9 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |

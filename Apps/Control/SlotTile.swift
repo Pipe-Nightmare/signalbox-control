@@ -48,6 +48,10 @@ import SwiftUI
 // order. The same text is the tile's accessibility hint, so the keyboard and VoiceOver reach it with no pointer. It is
 // composed from words already in the catalog. Source text is never translated or tidied, only escaped where it holds a
 // control character, and the text is drawn verbatim: nothing in it is a link or runs.
+//
+// A held or unconfirmed place's label is read into its parts (S-47, `WorkLabel`): the tile is headed by the project, with
+// the work item and kind beneath. A label that does not parse is shown whole as before. What is spoken and the resting text
+// keep the label exactly as written.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -137,12 +141,18 @@ struct SlotTile: View {
         case .held:
             let title = label ?? text("pools.claim.unlabelled")
             let facts = [time, exclusive].compactMap { $0 }
-            return Content(id: place.id, pool: pool.id, state: .held, title: title, titleIsIdentifier: false, symbol: nil,
-                           status: facts.isEmpty ? nil : facts.joined(separator: " · "),
+            // The label as its parts (S-47): the project first, its item and kind beneath, before the time. What is spoken
+            // keeps the label as written.
+            let work = label.map(WorkLabel.init)
+            let shown = (work?.beneath ?? []) + facts
+            return Content(id: place.id, pool: pool.id, state: .held, title: work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
+                           status: shown.isEmpty ? nil : shown.joined(separator: " · "),
                            spoken: ([place.id, title] + facts).joined(separator: ", "), breathes: pool.state == "available")
         case .unconfirmed:
-            // The tile has room for a short word; the sentence it stands for is spoken in full.
-            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: label ?? place.id, titleIsIdentifier: label == nil,
+            // The tile has room for a short word; the sentence it stands for is spoken in full. The second line is the word, so
+            // the label's project heads the tile and its item and kind are in what is spoken and the resting text (S-47).
+            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: label.map { WorkLabel($0).heading } ?? place.id,
+                           titleIsIdentifier: label == nil,
                            symbol: symbol(.unconfirmed), status: word,
                            spoken: [place.id, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "))
         case .free:
@@ -296,8 +306,10 @@ struct SlotFace: View, Animatable {
             if let status = content.status {
                 HStack(spacing: 3) {
                     if !symbolBesideTitle, let symbol = content.symbol { Image(systemName: symbol).accessibilityHidden(true) }
-                    // A state's word is never the part cut short: it shrinks first.
+                    // A state's word is never the part cut short: it shrinks first. A held place's item and kind give way in
+                    // the middle, so its item and its running time stay (S-47).
                     Text(verbatim: status).lineLimit(1).minimumScaleFactor(SlotTile.shrink)
+                        .truncationMode(content.state == .held ? .middle : .tail)
                 }.typeStyle(.body)
             }
         }

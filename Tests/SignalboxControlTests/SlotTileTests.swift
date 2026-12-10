@@ -267,11 +267,11 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
     @Test func aHeldTileSaysItsLabelAndItsRunningTime() throws {
         let full = try pools("pools-full.json")
         let numbered = SlotTile.contents(full.pools[0])
-        // The label as its source wrote it, whole, and the time the claim has run. A held tile has no symbol:
-        // its fill and its label say it.
-        #expect(numbered.map(\.title) == ["verify-app.sh orchard-ios S-12", "S-140", "verify-app.sh lantern-mac (render)",
-                                           "canary:slice/s07-tide-table", "verify-app.sh harbour-ios (simulator reserved)", "coverage sweep"])
-        #expect(numbered.map(\.status) == ["9 min", "95 s", "21 min", "61 s", "40 min", "12 s"])
+        // The label read into its parts (S-47): the project heads the tile, its item and kind are beneath, before the time
+        // the claim has run; a label that does not parse is whole. A held tile has no symbol: its fill and its label say it.
+        #expect(numbered.map(\.title) == ["orchard-ios", "S-140", "lantern-mac", "slice/s07-tide-table", "harbour-ios", "coverage sweep"])
+        #expect(numbered.map(\.status) == ["S-12 · verify-app.sh · 9 min", "95 s", "render · 21 min", "canary · 61 s",
+                                            "simulator reserved · 40 min", "12 s"])
         #expect(numbered.allSatisfy { $0.state == .held && $0.symbol == nil && !$0.titleIsIdentifier })
         #expect(numbered.map(\.id) == (1...6).map { "slot-\($0)" })
         #expect(numbered[0].spoken == "slot-1, verify-app.sh orchard-ios S-12, 9 min")
@@ -282,7 +282,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             for tile in tiles where tile.state == .held {
                 let claim = try #require(pool.claims.first { $0.id == tile.id })
                 let age = try #require(claim.ageSeconds)
-                #expect(tile.title == claim.label && tile.status == ResourceText.running(age), Comment(rawValue: tile.id))
+                let work = WorkLabel(try #require(claim.label))
+                #expect(tile.title == work.heading && tile.status == (work.beneath + [ResourceText.running(age)]).joined(separator: " · "),
+                        Comment(rawValue: tile.id))
             }
         }
 
@@ -322,7 +324,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
                                          status: "Free", spoken: "slot-5, Free"))
         // Unconfirmed: its own symbol and word, with its label; the sentence the word stands for is spoken in full, with its age.
         let unconfirmed = SlotTile.contents(full.pools[7])[5]
-        #expect(unconfirmed == SlotTile.Content(id: "ios-6", pool: "ui-gate-ios", state: .unconfirmed, title: "verify-app.sh ghost", titleIsIdentifier: false,
+        #expect(unconfirmed == SlotTile.Content(id: "ios-6", pool: "ui-gate-ios", state: .unconfirmed, title: "ghost", titleIsIdentifier: false,
                                                 symbol: "person.fill.questionmark", status: "Not confirmed",
                                                 spoken: "ios-6, holder not confirmed, verify-app.sh ghost, 50 min"))
         // Unread: the unknown symbol, its word and the slot's name; no holder's label, because nothing current names one.
@@ -542,7 +544,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             #expect(SlotTile.contents(partial.pools[7], language: language)[5].spoken.contains(PreviewStrings.text("pools.claim.unknown", language: language)))
             #expect(SlotTile.contents(partial.pools[0], language: language)[4].spoken == "slot-5, " + (words[language]?[0] ?? ""))
             // Source text stays verbatim in every language.
-            #expect(SlotTile.contents(partial.pools[0], language: language)[0].title == "verify-app.sh orchard-ios S-12")
+            #expect(SlotTile.contents(partial.pools[0], language: language)[0].title == "orchard-ios")
             // The pools as an earlier read that was kept: the worst case for room, and every state but free.
             let png = try NativeCapture.png(overview(kept), language: language, appearance: .dark)
             Attachment.record(Attachment(png, named: "slot-tiles-states-\(language).png"))
@@ -728,8 +730,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         }
         // So what the tile says at the end is what it always says: a state is in its words and its symbol, never only in the movement.
         let filledTile = SlotTile.contents(full.pools[0])[4], drainedTile = SlotTile.contents(partial.pools[0])[4]
-        #expect(SlotTile.travel(filledTile, taken) == .fill && filledTile.state == .held && filledTile.title == "verify-app.sh harbour-ios (simulator reserved)")
-        #expect(filledTile.status == "40 min" && filledTile.spoken == "slot-5, verify-app.sh harbour-ios (simulator reserved), 40 min")
+        #expect(SlotTile.travel(filledTile, taken) == .fill && filledTile.state == .held && filledTile.title == "harbour-ios")
+        #expect(filledTile.status == "simulator reserved · 40 min" && filledTile.spoken == "slot-5, verify-app.sh harbour-ios (simulator reserved), 40 min")
         // Five tickets wait for the pool it drains in, so it ends as the free tile marked as waste (S-33).
         #expect(SlotTile.travel(drainedTile, released) == .drain && drainedTile.state == .free && drainedTile.symbol == ResourceRows.wasteSymbol)
         #expect(drainedTile.status == "Free while 5 wait" && drainedTile.spoken == "slot-5, Free while 5 wait" && drainedTile.wasted)
