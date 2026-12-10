@@ -1414,6 +1414,139 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         }
     }
 
+    // MARK: Running times tick (S-57)
+
+    @Test func aRunningTimeAdvancesOneWholeSecondAtATimeBetweenReads() throws {
+        let full = try pools("pools-full.json")
+        for tile in SlotTile.contents(full.pools[0]) {
+            let running = try #require(tile.running, Comment(rawValue: tile.id))
+            let age = running.seconds
+            // At 0, 1 and 1.9 seconds the tile reads the age, the age plus one, and the age plus one, on the tile and spoken.
+            let seen = [0, 1, 1.9].map { SlotTile.ticked(tile, elapsed: $0) }
+            #expect([0, 1, 1.9].map { SlotTile.runningSeconds(running, elapsed: $0) } == [age, age + 1, age + 1])
+            for (tick, seconds) in zip(seen, [age, age + 1, age + 1]) {
+                let time = ResourceText.running(seconds)
+                #expect(tick.status == (running.beneath + [time] + running.after).joined(separator: " · "), Comment(rawValue: tile.id))
+                #expect(tick.spoken == (running.spokenBefore + [time] + running.after).joined(separator: ", "), Comment(rawValue: tile.id))
+                #expect(!tick.stale && tick.title == tile.title && tick.state == .held && tick.breathes)
+            }
+        }
+        // The words around the time stay where they were: the item and kind before it, "exclusive" after it.
+        let exclusive = SlotTile.contents(pool([claim("a", "verify-app.sh orchard-ios S-12", age: 540, exclusive: true)]))[0]
+        #expect(SlotTile.ticked(exclusive, elapsed: 2).status == "S-12 · verify-app.sh · 9 min · exclusive")
+        #expect(SlotTile.ticked(exclusive, elapsed: 2).spoken == "a, verify-app.sh orchard-ios S-12, 9 min, exclusive")
+        // A holder whose age was not read has no time to tick, and none is made up.
+        let undated = SlotTile.contents(pool([claim("d", "undated", age: nil)]))[0]
+        #expect(undated.running == nil && SlotTile.ticked(undated, elapsed: 5) == undated && !SlotTile.ticks(undated))
+        // In the window the tile is redrawn once a whole second after the reading, until the stale age.
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+        let entries = Array(TickSchedule(from: start, ticks: true).entries(from: start.addingTimeInterval(0.4), mode: .normal))
+        #expect(entries.first == start && entries.last == start.addingTimeInterval(SlotTile.tickLimit) && entries.count == 31)
+        #expect(zip(entries, entries.dropFirst()).allSatisfy { $1.timeIntervalSince($0) == 1 })
+        #expect(Array(TickSchedule(from: start, ticks: false).entries(from: start.addingTimeInterval(5), mode: .normal)) == [start])
+        #expect(Array(TickSchedule(from: start, ticks: true).entries(from: start.addingTimeInterval(-0.5), mode: .normal)).prefix(2)
+                == [start.addingTimeInterval(-0.5), start])
+    }
+    @Test func aStaleTimeStaysAtItsLastValueAndIsMarked() throws {
+        let row = pool([claim("slot-1", "verify-app.sh alpha S-1", age: 60)], capacity: 2)
+        let tile = SlotTile.contents(row)[0]
+        // Past the stale age a reading not replaced stops at the last second it was current, and says so.
+        for elapsed in [29.0, 29.99] {
+            let last = SlotTile.ticked(tile, elapsed: elapsed)
+            #expect(last.status == "S-1 · verify-app.sh · 89 s" && !last.stale, Comment(rawValue: "\(elapsed)"))
+        }
+        for elapsed in [30.0, 45, 600, .infinity] {
+            let stopped = SlotTile.ticked(tile, elapsed: elapsed)
+            #expect(stopped.status == "S-1 · verify-app.sh · 89 s" && stopped.stale, Comment(rawValue: "\(elapsed)"))
+            #expect(stopped.spoken == "slot-1, verify-app.sh alpha S-1, 89 s, Last known", Comment(rawValue: "\(elapsed)"))
+        }
+        // A read kept from before, which is what a stale source shows, never ticks, and is marked however late it is drawn.
+        let kept = SlotTile.contents(shown([row]).lastKnown(reason: "stale", ageSeconds: 70).pools[0])[0]
+        #expect(kept.stale && !SlotTile.ticks(kept) && kept.status == "S-1 · verify-app.sh · 60 s")
+        for elapsed in [0.0, 1, 45] { #expect(SlotTile.ticked(kept, elapsed: elapsed) == kept) }
+        // In the window the same holder's reading kept from before stops the time where it was, and it stays there.
+        let at = try #require(SlotTile.stoppedAt(from: tile.running, elapsed: 12.4, stopped: nil, to: kept.running))
+        #expect(at == 72 && !SlotTile.continues(from: tile.running, to: kept.running))
+        let held = SlotTile.ticked(kept, elapsed: 40, stoppedAt: at)
+        #expect(held.status == "S-1 · verify-app.sh · 72 s" && held.stale && held.spoken.hasSuffix(", Last known"))
+        #expect(SlotTile.stoppedAt(from: kept.running, elapsed: 30, stopped: at, to: kept.running) == at)
+        // The mark is drawn: the stopped tile differs from the current one in the picture, beside its words.
+        let current = try drawn(SlotFace(content: tile, travel: nil, given: 1, target: 0, position: 0), width: 200)
+        let marked = try drawn(SlotFace(content: SlotTile.ticked(tile, elapsed: 0, stoppedAt: 100), travel: nil, given: 1, target: 0, position: 0),
+                               width: 200)
+        #expect(try largestStep(current, marked, wide: 200, high: current.height) > 1)
+        // Every language says the stopped time is last known in words the catalog already had.
+        for language in languages {
+            let word = PreviewStrings.text("source.state.lastKnown", language: language)
+            let worded = SlotTile.ticked(SlotTile.contents(row, language: language)[0], elapsed: 31)
+            #expect(word != "source.state.lastKnown" && worded.spoken.hasSuffix(", " + word), Comment(rawValue: language))
+        }
+    }
+    @Test func aHolderNothingConfirmsDoesNotTick() throws {
+        let row = pool([claim("slot-1", "verify-app.sh alpha S-1", age: 100, confirmed: false)], capacity: 2)
+        let tile = SlotTile.contents(row)[0]
+        #expect(tile.state == .unconfirmed && tile.running == nil && !SlotTile.ticks(tile))
+        for elapsed in [1.0, 1.9, 29, 45] { #expect(SlotTile.ticked(tile, elapsed: elapsed) == tile, Comment(rawValue: "\(elapsed)")) }
+        #expect(tile.spoken.contains(ResourceText.running(100)) && !tile.spoken.contains(ResourceText.running(101)))
+        // A confirmed holder that stops being confirmed takes the new reading's age and does not tick on from the old one.
+        let before = SlotTile.contents(pool([claim("slot-1", "verify-app.sh alpha S-1", age: 98)], capacity: 2))[0]
+        #expect(SlotTile.stoppedAt(from: before.running, elapsed: 2, stopped: nil, to: tile.running) == nil)
+    }
+    @Test func aNewReadingWithALowerAgeShowsThatAge() throws {
+        let old = SlotTile.contents(pool([claim("slot-1", "verify-app.sh alpha S-1", age: 100)], capacity: 2))[0]
+        let new = SlotTile.contents(pool([claim("slot-1", "verify-app.sh beta S-2", age: 90)], capacity: 2))[0]
+        // The window had shown 105; the new reading says 90, and 90 is what it shows, at once.
+        #expect(SlotTile.ticked(old, elapsed: 5).status == "S-1 · verify-app.sh · 105 s")
+        #expect(!SlotTile.continues(from: old.running, to: new.running))
+        #expect(SlotTile.stoppedAt(from: old.running, elapsed: 5, stopped: nil, to: new.running) == nil)
+        #expect(SlotTile.ticked(new, elapsed: 0).status == "S-2 · verify-app.sh · 90 s")
+        // A stopped time is let go by the next current reading, even one older than the stop.
+        let kept = SlotTile.contents(shown([pool([claim("slot-1", "verify-app.sh alpha S-1", age: 100)], capacity: 2)])
+            .lastKnown(reason: "stale", ageSeconds: 31).pools[0])[0]
+        #expect(SlotTile.stoppedAt(from: kept.running, elapsed: 3, stopped: 129, to: new.running) == nil)
+        // The same reading delivered again keeps counting from when it came.
+        #expect(SlotTile.continues(from: old.running, to: old.running))
+    }
+    @Test func aPlainCaptureShowsTheAgeAsReadAndOneSecondOnShowsTheNextSecond() throws {
+        let full = try pools("pools-full.json")
+        for pool in full.pools {
+            for tile in SlotTile.contents(pool) where tile.state == .held {
+                let claim = try #require(pool.claims.first { $0.id == tile.id })
+                #expect(SlotTile.ticked(tile, elapsed: MotionPoint.rest.elapsed) == tile, Comment(rawValue: tile.id))
+                #expect(tile.status?.contains(ResourceText.running(try #require(claim.ageSeconds))) == true, Comment(rawValue: tile.id))
+            }
+        }
+        // The tile reads the capture's point: drawn at rest twice it is one picture, and a second on its words differ.
+        let tile = SlotTile.contents(pool([claim("slot-1", "verify-app.sh alpha S-1", age: 59)], capacity: 2))[0]
+        func picture(_ elapsed: Double) throws -> Capture {
+            try drawn(SlotTile(content: tile).environment(\.motionPoint, MotionPoint(progress: 1, elapsed: elapsed)), width: 200)
+        }
+        let rest = try picture(0), again = try picture(0), later = try picture(1)
+        #expect(try largestStep(rest, again, wide: 200, high: rest.height) <= 1)
+        #expect(try largestStep(rest, later, wide: 200, high: rest.height) > 1)
+        // A free tile has no time, and a second changes nothing in it.
+        let free = SlotTile.contents(pool([], slots: ["slot-1"], free: 1))[0]
+        #expect(free.running == nil && SlotTile.ticked(free, elapsed: 1) == free)
+    }
+    @Test func fiftyNineSecondsToOneMinuteIsWordedInEveryLanguageWithNoKeyAdded() throws {
+        let sixty = ["en": "60 s", "es": "60 s", "de": "60 s", "fr": "60 s", "ja": "60秒"]
+        let two = ["en": "2 min", "es": "2 min", "de": "2 Min.", "fr": "2 min", "ja": "2分"]
+        for language in languages {
+            let at59 = SlotTile.contents(pool([claim("slot-1", "verify-app.sh alpha S-1", age: 59)], capacity: 2), language: language)[0]
+            let at119 = SlotTile.contents(pool([claim("slot-1", "verify-app.sh alpha S-1", age: 119)], capacity: 2), language: language)[0]
+            #expect(SlotTile.ticked(at59, elapsed: 1).status == "S-1 · verify-app.sh · " + (sixty[language] ?? ""), Comment(rawValue: language))
+            #expect(SlotTile.ticked(at119, elapsed: 1).status == "S-1 · verify-app.sh · " + (two[language] ?? ""), Comment(rawValue: language))
+            // Through the age keys the catalog already had: the ticked words are the running time of the new second.
+            #expect(SlotTile.ticked(at59, elapsed: 1.5).status?.hasSuffix(ResourceText.running(60, language: language)) == true)
+        }
+        // No string is added: the catalog has no key for a tick, and the tile reads only keys it read before and the mark's.
+        for language in languages {
+            for name in ["tick", "ticking", "pools.tile.ticking", "pools.claim.stale"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
+            }
+        }
+    }
+
     // MARK: Resting on a tile (S-63)
 
     /// Every resting-text modifier a view's body applies, found by reading the body's structure: an offscreen host builds no

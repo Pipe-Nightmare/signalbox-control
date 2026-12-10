@@ -831,7 +831,7 @@ the point yet: every frame is drawn as the final frame until S-30.
 - A landing gate's slot is listed only while it is held, so a gate taken is a fill of a place the reading before did not list,
   and its unnamed free place (`gate#2`) is never a change.
 - `PoolMotion.changes(from:to:)` over two `ResourceReading`, pools and resource waits both, also fills `Changes.admissions`
-  (S-55, D-25): a ticket that waited for a pool in the reading before and waits no more, paired with a place of that pool that
+  (S-55, D-26): a ticket that waited for a pool in the reading before and waits no more, paired with a place of that pool that
   filled and whose holder now has the ticket's process ID (`identity.pid`) and, where both records give one, the same process
   start. An ID missing on either side, waits either reading did not read now, a ticket of another pool, and a ticket or place
   that would pair twice all leave a plain fill. The pools-only comparison names no admission. `ServiceModel.changes` still
