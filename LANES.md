@@ -28,7 +28,7 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 ## Assignment and readiness
 
 Ready now: S-65, B-08 (CONTROL-INTEGRATION); S-46, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
-(CONTROL-COORDINATION); S-63, S-57, S-64, S-60 (CONTROL-PRESENTATION).
+(CONTROL-COORDINATION); S-63, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
@@ -86,7 +86,7 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 Palette, tiles, type and surface, tracks, the history strip, the drawing of motion, pointer and keyboard
 interaction, the inspector, and from S-16 the transferred native views. Landed: S-26, S-27, S-30, S-32, S-35 to
-S-37, S-49, S-52, S-58, S-59.
+S-37, S-49, S-52, S-57, S-58, S-59.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
@@ -94,7 +94,6 @@ S-37, S-49, S-52, S-58, S-59.
 | 2 | S-66 — Selecting a slot opens its job in a sidebar | waits | S-65 (CONTROL-INTEGRATION); take it as soon as S-65 lands |
 | 5 | S-42 — Standing disclaimers wait behind an info control | waits | S-46 (CONTROL-OBSERVATION) |
 | 6 | S-56 — An admitted ticket travels from the queue into its slot | waits | S-55 (CONTROL-OBSERVATION) |
-| 7 | S-57 — Running times tick between reads | ready | — |
 | 8 | S-64 — A tile's menu copies its holder's process ID | ready | — |
 | 9 | S-60 — Stale data loses its colour by degrees | ready | — |
 | 10 | S-70 — Arrow keys move the selection across slots | waits | S-66 |

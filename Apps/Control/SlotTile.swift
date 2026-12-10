@@ -52,6 +52,14 @@ import SwiftUI
 // A held or unconfirmed place's label is read into its parts (S-47, `WorkLabel`): the tile is headed by the project, with
 // the work item and kind beneath. A label that does not parse is shown whole as before. What is spoken and the resting text
 // keep the label exactly as written.
+//
+// A confirmed holder's running time ticks between reads (S-57): the age as read plus the whole seconds since that reading
+// was received, from `MotionPoint.elapsed` in a capture and a once-a-second timeline in the window. It ticks only while its
+// pool is read now. Once the reading is 30 seconds old, the freshness contract's stale age, or once its pool is shown from a
+// read kept from before, the time stops at the last value it showed while current and carries the last-known mark, because a
+// clock ticking over dead data claims knowledge Control does not have. A holder nothing confirms does not tick: its process
+// may be gone. A new reading's age is adopted directly, even when it is lower than the time shown: nothing runs backwards.
+// The digits are of one width (`TypeStyle.body`), so a tick does not move the words around them.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -70,13 +78,18 @@ struct SlotTile: View {
         /// Drawn before the second line. Nil for a held place, which its fill and its label already say.
         let symbol: String?
         /// The second line: a held place's running time, or the state's word.
-        let status: String?
+        var status: String?
         /// The whole tile in words, as it is spoken. Nothing in it is cut short.
-        let spoken: String
+        var spoken: String
         /// A free place while recorded work waits for its pool (S-33): drawn in the waste role.
         var wasted = false
         /// A confirmed held place in a pool read now (S-59): only it breathes.
         var breathes = false
+        /// A held place's running time and the words around it, so the time can tick between reads (S-57). Nil where the
+        /// tile shows no running time.
+        var running: Running? = nil
+        /// The running time shown is not current (S-57): it has stopped, and carries the last-known mark.
+        var stale = false
     }
 
     /// No tile is drawn narrower than this at the default text size: a label cut shorter says nothing. A row wraps first.
@@ -145,9 +158,14 @@ struct SlotTile: View {
             // keeps the label as written.
             let work = label.map(WorkLabel.init)
             let shown = (work?.beneath ?? []) + facts
-            return Content(id: place.id, pool: pool.id, state: .held, title: work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
-                           status: shown.isEmpty ? nil : shown.joined(separator: " · "),
-                           spoken: ([place.id, title] + facts).joined(separator: ", "), breathes: pool.state == "available")
+            var tile = Content(id: place.id, pool: pool.id, state: .held, title: work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
+                               status: shown.isEmpty ? nil : shown.joined(separator: " · "),
+                               spoken: ([place.id, title] + facts).joined(separator: ", "), breathes: pool.state == "available")
+            // The time and the words around it, so it can tick (S-57). As read, a pool read now shows exactly the words above.
+            guard let age = claim?.ageSeconds else { return tile }
+            tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [], spokenBefore: [place.id, title],
+                                   after: [exclusive].compactMap { $0 }, language: language)
+            return ticked(tile, elapsed: 0)
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full. The second line is the word, so
             // the label's project heads the tile and its item and kind are in what is spoken and the resting text (S-47).
@@ -254,19 +272,34 @@ struct SlotTile: View {
     @State private var driven: Travel?
     /// How many travels this tile has started. Each is one step of the animated position.
     @State private var runs = 0
+    /// When the window received the reading this tile's running time was read in (S-57). A capture renders at once, so its
+    /// timeline adds no whole second and the time is the point's alone.
+    @State private var received = Date()
+    /// The value a running time stopped at when its pool stopped being read now (S-57), kept until a new reading.
+    @State private var stopped: Int?
 
     var body: some View {
         let shown = Self.travel(content, changes)
-        SlotFace(content: content, travel: driven ?? shown, given: point.progress, target: runs, position: Double(runs),
-                 breathAt: Self.breathTime(point), breath: breath)
-            .modifier(RestingText(text: help))
-            .onChange(of: shown) { old, new in
-                guard Self.starts(from: old, to: new) else { return }
-                driven = new
-                // Even in time: the spring is in the function the face draws with, not in the animation.
-                withAnimation(.linear(duration: Self.travelSeconds)) { runs += 1 }
-            }
+        TimelineView(TickSchedule(from: received, ticks: Self.ticks(content) && stopped == nil)) { context in
+            SlotFace(content: Self.ticked(content, elapsed: elapsed(at: context.date), stoppedAt: stopped), travel: driven ?? shown,
+                     given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath)
+        }
+        .modifier(RestingText(text: help))
+        .onChange(of: shown) { old, new in
+            guard Self.starts(from: old, to: new) else { return }
+            driven = new
+            // Even in time: the spring is in the function the face draws with, not in the animation.
+            withAnimation(.linear(duration: Self.travelSeconds)) { runs += 1 }
+        }
+        .onChange(of: content.running) { old, new in
+            guard !Self.continues(from: old, to: new) else { return }
+            let now = Date()
+            stopped = Self.stoppedAt(from: old, elapsed: elapsed(at: now), stopped: stopped, to: new)
+            received = now
+        }
     }
+    /// The seconds since this tile's reading: the point's, and in the window the whole seconds its timeline has counted.
+    private func elapsed(at date: Date) -> Double { point.elapsed + max(0, date.timeIntervalSince(received)).rounded(.down) }
 }
 
 /// One tile at one point of its travel, or at rest. `position` is what an animation moves; everything
@@ -306,6 +339,8 @@ struct SlotFace: View, Animatable {
             if let status = content.status {
                 HStack(spacing: 3) {
                     if !symbolBesideTitle, let symbol = content.symbol { Image(systemName: symbol).accessibilityHidden(true) }
+                    // A running time that has stopped says it is not current (S-57); what is spoken says it in words.
+                    if content.stale { Image(systemName: ResourceRows.lastKnownSymbol).accessibilityHidden(true) }
                     // A state's word is never the part cut short: it shrinks first. A held place's item and kind give way in
                     // the middle, so its item and its running time stay (S-47).
                     Text(verbatim: status).lineLimit(1).minimumScaleFactor(SlotTile.shrink)
@@ -348,6 +383,91 @@ struct SlotFace: View, Animatable {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(content.spoken)
+    }
+}
+
+// MARK: Running times tick (S-57)
+
+extension SlotTile {
+    /// A held place's running time as read, and the words around it on the tile and in what is spoken.
+    struct Running: Equatable {
+        /// The claim's age as read, in seconds.
+        let seconds: Int
+        /// The place's pool is read now. Only then does the time tick; a read kept from before shows it stopped.
+        let current: Bool
+        /// The label's item and kind, before the time on the second line (S-47).
+        let beneath: [String]
+        /// What is spoken before the time: the slot and the label as written.
+        let spokenBefore: [String]
+        /// What follows the time, on the tile and spoken: "exclusive" where the holder holds exclusively.
+        let after: [String]
+        let language: String
+    }
+    /// How long a reading is current: the freshness contract's stale age. A time stops before it.
+    static let tickLimit = Double(FreshnessContract.staleAfterNanoseconds) / 1_000_000_000
+    /// Whether a tile's time ticks: a confirmed holder with an age, in a pool read now.
+    static func ticks(_ content: Content) -> Bool { content.running?.current == true }
+    /// The running time `elapsed` seconds after its reading was received: the age as read plus the whole seconds since, while
+    /// the reading is current. It stops at the last whole second before the stale age. A time that does not tick is as read.
+    static func runningSeconds(_ running: Running, elapsed: Double) -> Int {
+        guard running.current, elapsed > 0 else { return running.seconds }
+        return running.seconds + Int(min(elapsed, tickLimit - 1).rounded(.down))
+    }
+    /// The tile `elapsed` seconds after its reading was received, or with its time stopped at `stoppedAt`. Its second line and
+    /// what is spoken carry the time it then shows; one that has stopped is marked, and says "last known" when spoken. A tile
+    /// with no running time is as it was. At 0 seconds a current tile is the tile as read.
+    static func ticked(_ content: Content, elapsed: Double, stoppedAt: Int? = nil) -> Content {
+        guard let running = content.running else { return content }
+        let seconds: Int, stale: Bool
+        if let stoppedAt {
+            (seconds, stale) = (stoppedAt, true)
+        } else if !running.current {
+            (seconds, stale) = (running.seconds, true)
+        } else {
+            (seconds, stale) = (runningSeconds(running, elapsed: elapsed), !(elapsed < tickLimit))
+        }
+        let time = ResourceText.running(seconds, language: running.language)
+        let mark = stale ? [PreviewStrings.text("source.state.lastKnown", language: running.language)] : []
+        var tile = content
+        tile.status = (running.beneath + [time] + running.after).joined(separator: " · ")
+        tile.spoken = (running.spokenBefore + [time] + running.after + mark).joined(separator: ", ")
+        tile.stale = stale
+        return tile
+    }
+    /// Whether a change of a tile's running time is the same reading: the same age, current or not as it was. The window then
+    /// keeps counting from when it was received. The words around it may change; the count does not start again.
+    static func continues(from old: Running?, to new: Running?) -> Bool {
+        guard let old, let new else { return old == nil && new == nil }
+        return old.seconds == new.seconds && old.current == new.current
+    }
+    /// What the window keeps when a tile's reading changes. The same holder's reading kept from before, which is what a stale
+    /// source shows, stops the time at what it showed `elapsed` seconds after the current one was received, and it stays
+    /// stopped while that reading is kept. Any other reading is adopted as read, even when its age is lower than the time
+    /// shown, so nothing runs backwards through the difference.
+    static func stoppedAt(from old: Running?, elapsed: Double, stopped: Int?, to new: Running?) -> Int? {
+        guard let old, let new, !new.current, new.seconds == old.seconds else { return nil }
+        return old.current ? runningSeconds(old, elapsed: elapsed) : stopped
+    }
+}
+
+/// When a tile's time is redrawn (S-57): once a whole second after its reading was received, until the reading is no longer
+/// current and once at the stale age, and only at the reading itself where the time does not tick. A timeline that is not driven draws its first entry.
+struct TickSchedule: TimelineSchedule {
+    let from: Date
+    let ticks: Bool
+    func entries(from start: Date, mode: TimelineScheduleMode) -> AnyIterator<Date> {
+        // Never a first entry after `start`, so the timeline always has one to draw at once; then whole seconds after `from`.
+        var early: Date? = start < from ? start : nil
+        var second = ticks ? max(0, start.timeIntervalSince(from).rounded(.down)) : 0
+        var done = false
+        return AnyIterator {
+            if let date = early { early = nil; if !ticks { done = true }; return date }
+            // The last entry is the stale age itself, where the time is marked as stopped.
+            guard !done, second <= SlotTile.tickLimit else { return nil }
+            let date = from.addingTimeInterval(second)
+            if ticks { second += 1 } else { done = true }
+            return date
+        }
     }
 }
 
