@@ -79,6 +79,8 @@
 		5A1D0C0E1B2C3D4E5F610154 /* TypeScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */; };
 		5A1D0C0E1B2C3D4E5F610162 /* AppearanceSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610161 /* AppearanceSetting.swift */; };
 		5A1D0C0E1B2C3D4E5F610164 /* AppearanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610163 /* AppearanceTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610166 /* RollingNumeral.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610165 /* RollingNumeral.swift */; };
+		5A1D0C0E1B2C3D4E5F610168 /* RollingNumeralTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610167 /* RollingNumeralTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610156 /* TypeScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
@@ -173,6 +175,8 @@
 		5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TypeScale.swift; path = Apps/Control/TypeScale.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610161 /* AppearanceSetting.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppearanceSetting.swift; path = Apps/Control/AppearanceSetting.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610163 /* AppearanceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AppearanceTests.swift; path = Tests/SignalboxControlTests/AppearanceTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610165 /* RollingNumeral.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RollingNumeral.swift; path = Apps/Control/RollingNumeral.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610167 /* RollingNumeralTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RollingNumeralTests.swift; path = Tests/SignalboxControlTests/RollingNumeralTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TypeScaleTests.swift; path = Tests/SignalboxControlTests/TypeScaleTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceTests.swift; path = Tests/SignalboxControlTests/PhysicalDeviceTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EventJournal.swift; path = Services/ControlService/EventJournal.swift; sourceTree = "<group>"; };
@@ -282,6 +286,8 @@
 				5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */,
 				5A1D0C0E1B2C3D4E5F610161 /* AppearanceSetting.swift */,
 				5A1D0C0E1B2C3D4E5F610163 /* AppearanceTests.swift */,
+				5A1D0C0E1B2C3D4E5F610165 /* RollingNumeral.swift */,
+				5A1D0C0E1B2C3D4E5F610167 /* RollingNumeralTests.swift */,
 				5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */,
 				5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */,
 				5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */,
@@ -464,6 +470,7 @@
 				5A1D0C0E1B2C3D4E5F610150 /* HoldHistory.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610154 /* TypeScale.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610162 /* AppearanceSetting.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610166 /* RollingNumeral.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -473,6 +480,7 @@
 			files = (
 				97C0DA082A90CB591D03502C /* FixtureTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610164 /* AppearanceTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610168 /* RollingNumeralTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,
