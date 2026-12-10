@@ -1063,3 +1063,20 @@ Not done here: Greg's look at the window's toolbar; no test opens a window.
 - No string, launcher option or seam was added. `--freshness-replay Tests/Fixtures/freshness-stale.jsonl` shows an age on the
   pools, queues and devices only.
 Not done here: a failed source's small state (S-44), gradual loss of colour (S-60). A rendered capture is not Greg's look at it.
+# One source's failure stays a small state on its own section — S-44
+- `SourceState` (in `StudioCard.swift`) is one source's failure in short: "Not read", or "Last known, 40 s ago" with the
+  age under S-43's rule, a symbol, and the stale role for last-known data or the attention role for none. It is drawn in
+  body text by `SourceStateLabel` on its section's title line: the pools, the devices, the merge queues and the resource
+  waits, and the Studio's jobs on the host's name line. What VoiceOver hears adds the owner's reason in words; each
+  section's export keeps its `reason`, and the pools' headline its own. A pool report that was read but in which no pool
+  could be (`pools-unavailable.json`) is "Not read" on the pools section.
+- The host card's state row, the title position, is `HostTitle`. It says the Studio's own state while that source is
+  current, partly read with its jobs still shown, or carries no source ages. Once the service says the Studio's source is
+  not current and the card counts no jobs, it says "Connected to the background service"; when no source is current,
+  "Nothing read", in the attention role ([D-15](../DECISIONS.md)). The host's "observed … ago" line gives way to the
+  jobs' small state, which carries the same age.
+- Each section keeps its last-known content, marked, and its own sentence under its header; no free place is drawn. Worker
+  cards are not changed here: they are CONTROL-COORDINATION's and each already says its own state.
+- Seven strings were added in five languages (`source.state.lastKnown`, `source.state.unread`, `source.state.aged`,
+  `Connected`, `service.connected`, `sources.unread.title`, `sources.unread.detail`). No launcher option or seam was added.
+Not done here: gradual loss of colour (S-60), notifications (S-73), Greg's look at the running window.

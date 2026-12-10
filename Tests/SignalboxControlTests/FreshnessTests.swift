@@ -1118,6 +1118,165 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(strings["observed.age"] != nil)
     }
 
+    // MARK: One source's failure kept small (S-44)
+
+    /// The service's card for these sources, as the overview shows it.
+    private func overview(_ snapshot: ServiceSnapshot) -> CardContent { CardContent.service(.connected(snapshot)).showing(.overview) }
+    private func unavailablePools(_ f: Fixtures) throws -> ServiceSnapshot {
+        let unreadable = try PoolReport.decode(try fixture("pools-unavailable.json"))
+        var snapshot = whole(f)
+        snapshot.resources = ResourceReading(resources: ResourceRowsContent(unreadable, failure: nil, ageSeconds: nil),
+                                             queues: QueuesContent(pools: unreadable, poolFailure: nil, poolAgeSeconds: nil, queues: f.queueOwners,
+                                                                   queueFailure: nil, queueAgeSeconds: nil))
+        return snapshot
+    }
+    private func unread(_ snapshot: ServiceSnapshot, _ sources: Set<String>, seconds: Int = 40) -> ServiceSnapshot {
+        var shown = snapshot
+        shown.freshness = snapshot.freshness?.map { sources.contains($0.source) ? age($0.source, SourceAge.stale, "stale", seconds) : $0 }
+        return shown
+    }
+
+    @Test func onePoolSourceUnreadIsASmallStateOnThePoolsAlone() async throws {
+        let f = try await Fixtures.load()
+        let card = overview(try unavailablePools(f))
+        // The title position speaks for the whole: the service is connected and the Studio's jobs are what it read.
+        let header = CardHeader(card)
+        #expect(header.connectionKey == "Background service" && !header.reportsProblem && header.connectionRole == .secondaryText)
+        #expect(HostTitle(card) == HostTitle(symbol: card.symbol, detailKey: "Verification job in progress", statusKey: "Testing", role: .text))
+        #expect(SourceState.studio(card) == nil)
+        // The pools header carries the small state; the devices header carries none.
+        let pools = try #require(card.resources), devices = try #require(card.devices)
+        let state = try #require(SourceState.pools(pools))
+        #expect(state.kind == .unread && state.ageSeconds == nil && state.words() == "Not read" && state.role == .attention)
+        #expect(state.symbol == "exclamationmark.triangle" && state.reason == ResourceRows.headline(pools).unknown)
+        #expect(SourceState.devices(devices) == nil)
+        // Every pool is still there, unknown, and none offers a free place.
+        #expect(pools.pools.count == 8 && pools.pools.allSatisfy { ResourceRowsContent.places($0).allSatisfy { $0.state != .free } })
+        // Current pools carry no state at all.
+        #expect(SourceState.pools(f.reading.resources) == nil && SourceState.waits(f.reading.queues) == nil && SourceState.merge(f.reading.queues) == nil)
+        let png = try NativeCapture.png(card)
+        Attachment.record(Attachment(png, named: "s44-pools-unavailable-en.png"))
+        #expect(try png != NativeCapture.png(overview(whole(f))))
+    }
+
+    @Test func theSmallStateIsNoLargerThanASectionTitle() {
+        #expect(SourceState.style == .body)
+        for size in [DynamicTypeSize.large, .xxxLarge, .accessibility3] {
+            #expect(TypeScale.pointSize(SourceState.style, size) <= TypeScale.pointSize(.title, size), Comment(rawValue: "\(size)"))
+            #expect(TypeScale.pointSize(SourceState.style, size) < TypeScale.pointSize(.numeral, size), Comment(rawValue: "\(size)"))
+        }
+        // It keeps its role colour, symbol and words: a failure is made small, never hidden.
+        let kept = SourceState(kind: .lastKnown, ageSeconds: 40, reason: "r"), lost = SourceState(kind: .unread, ageSeconds: nil, reason: "r")
+        #expect(kept.role == .stale && lost.role == .attention && kept.symbol != lost.symbol)
+        #expect(kept.words() == "Last known, 40 s ago" && lost.words() == "Not read")
+    }
+
+    @Test func theTitleSpeaksForTheWholeOnly() async throws {
+        let f = try await Fixtures.load()
+        // The Studio's jobs unread while the rest is current: the title says the service is connected, and the jobs say
+        // their own failure, small, with their age, under the host's name. The card's age line gives way to it.
+        let jobs = overview(unread(whole(f), [SourceAge.studio]))
+        #expect(HostTitle(jobs) == HostTitle(symbol: "gearshape.2", detailKey: "service.connected", statusKey: "Connected", role: .text))
+        let small = try #require(SourceState.studio(jobs))
+        #expect(small.kind == .lastKnown && small.ageSeconds == 40 && small.words() == "Last known, 40 s ago" && small.role == .stale)
+        #expect(jobs.inspector?.lastKnown == true && jobs.inspector?.rows.map(\.id) == f.studio.inspector.rows.map(\.id))
+        let jobPools = try #require(jobs.resources), jobDevices = try #require(jobs.devices)
+        #expect(SourceState.pools(jobPools) == nil && SourceState.devices(jobDevices) == nil)
+        // Every source unread: that is the whole, and the title says so, in the attention role.
+        let all = overview(unread(whole(f), Set(SourceAge.order)))
+        #expect(HostTitle(all) == HostTitle(symbol: "exclamationmark.triangle", detailKey: "sources.unread.detail", statusKey: "sources.unread.title", role: .attention))
+        #expect(PreviewStrings.text(HostTitle(all).statusKey) == "Nothing read")
+        let allPools = try #require(all.resources), allDevices = try #require(all.devices)
+        #expect([SourceState.studio(all), SourceState.pools(allPools), SourceState.devices(allDevices)].allSatisfy { $0?.kind == .lastKnown })
+        // Two sources unread of four is not the whole.
+        #expect(HostTitle(overview(unread(whole(f), [SourceAge.studio, SourceAge.pools]))).statusKey == "Connected")
+        // A card with no source ages, a fixture's, keeps its own title.
+        let fixture = CardContent.live(f.state)
+        #expect(HostTitle(fixture) == HostTitle(symbol: fixture.symbol, detailKey: fixture.detailKey, statusKey: fixture.statusKey, role: .text))
+        #expect(try NativeCapture.png(jobs) != NativeCapture.png(overview(whole(f))))
+    }
+
+    @Test func lastKnownPoolsKeepTheirPlacesMarkedAndDrawNoFreeTile() async throws {
+        let f = try await Fixtures.load()
+        let card = overview(unread(whole(f), [SourceAge.pools], seconds: 45))
+        let pools = try #require(card.resources)
+        let state = try #require(SourceState.pools(pools))
+        #expect(state.kind == .lastKnown && state.ageSeconds == 45 && state.words() == "Last known, 45 s ago" && state.symbol == ResourceRows.lastKnownSymbol)
+        // Every claim stays in its place; nothing is free, nothing is emptied.
+        #expect(pools.lastKnown && pools.pools.map(\.claims) == f.reading.resources.pools.map(\.claims))
+        #expect(pools.pools.map { ResourceRowsContent.places($0).count } == f.reading.resources.pools.map { ResourceRowsContent.places($0).filter { $0.state != .free }.count })
+        #expect(pools.pools.allSatisfy { ResourceRowsContent.places($0).allSatisfy { $0.state != .free } && $0.free == nil })
+        // The waits that come from the same report say so on their own section, with the same age.
+        let queues = try #require(card.queues)
+        let waits = try #require(SourceState.waits(queues))
+        #expect(waits.kind == .lastKnown && waits.ageSeconds == 45)
+        // Devices last known say so on theirs, and their failure line moves into the state.
+        let devices = try #require(overview(unread(whole(f), [SourceAge.devices], seconds: 65)).devices)
+        let kept = try #require(SourceState.devices(devices))
+        #expect(kept.kind == .lastKnown && kept.ageSeconds == 65)
+        // The section's own sentence stays under its header, in body text, as the reason.
+        #expect(PhysicalDeviceRows.statusLines(devices).first?.text == "Last read 65 s ago. Nothing shown here is current.")
+    }
+
+    @Test func theOwnersReasonIsSpokenAndExported() async throws {
+        let f = try await Fixtures.load()
+        // A failed read keeps the last report: the reason is the owner's, in words aloud and as its code in the export.
+        let pools = f.reading.resources.lastKnown(reason: "adapterFailed", ageSeconds: 50)
+        let state = try #require(SourceState.pools(pools))
+        #expect(state.spoken("pools.title") == "Pools on this Mac, Last known, 50 s ago, The pool report could not be read.")
+        let exported = try #require(try JSONSerialization.jsonObject(with: pools.json()) as? [String: Any])
+        #expect(exported["reason"] as? String == "adapterFailed" && exported["lastKnown"] as? Bool == true && exported["ageSeconds"] as? Int == 50)
+        let devices = f.devices.lastKnown(reason: "schemaUnsupported", ageSeconds: 70)
+        let said = try #require(SourceState.devices(devices)).spoken("devices.title")
+        #expect(said.contains("The device report is a version this app does not read.") && said.contains("70 s"))
+        let device = try #require(try JSONSerialization.jsonObject(with: devices.json()) as? [String: Any])
+        #expect(device["reason"] as? String == "schemaUnsupported")
+        // Unread for want of a good read: the reason is the freshness rule's own words.
+        #expect(SourceState.pools(f.reading.resources.lastKnown(reason: "stale", ageSeconds: 31))?.reason == "no good read for 30 seconds or more")
+        // Never read at all: unread, with no age, and the section's own sentence.
+        let never = ResourceRowsContent(nil, failure: "adapterFailed", ageSeconds: nil)
+        #expect(SourceState.pools(never) == SourceState(kind: .unread, ageSeconds: nil, reason: "The pool report could not be read."))
+        #expect(SourceState.pools(.notObserved)?.reason == "No pool source is observed.")
+        // The pools that could not be read are said so in the pools-unavailable report's export too: its headline is unknown.
+        let unreadable = try #require(overview(try unavailablePools(f)).resources)
+        let headline = try #require(try JSONSerialization.jsonObject(with: unreadable.json()) as? [String: Any])["headline"] as? [String: Any]
+        #expect(headline?["state"] as? String == "unknown" && headline?["reason"] != nil)
+        // The Studio's jobs: the reason is the freshness words, or the card's own sentence for a failed read.
+        let jobs = try #require(SourceState.studio(overview(unread(whole(f), [SourceAge.studio]))))
+        #expect(jobs.spoken("freshness.source.studio") == "Jobs, Last known, 40 s ago, no good read for 30 seconds or more")
+        var failed = whole(f)
+        failed.studio = .notObserved
+        failed.freshness = failed.freshness?.map { $0.source == SourceAge.studio ? age(SourceAge.studio, SourceAge.unknown, "notObserved", nil) : $0 }
+        let card = overview(failed)
+        #expect(SourceState.studio(card) == SourceState(kind: .unread, ageSeconds: nil, reason: "no source is observed"))
+        #expect(HostTitle(card).statusKey == "Connected")
+        // A partial read whose jobs are still shown is no failure of the whole source: the title keeps the Studio's state.
+        var partial = whole(f)
+        partial.freshness = partial.freshness?.map { $0.source == SourceAge.studio ? age(SourceAge.studio, SourceAge.unknown, "sourceIncomplete", 0) : $0 }
+        let shown = overview(partial)
+        #expect(SourceState.studio(shown) == nil && HostTitle(shown).statusKey == "Testing")
+    }
+
+    @Test func theShortStateWordsReadInFiveLanguages() {
+        let keys = ["source.state.lastKnown", "source.state.unread", "source.state.aged", "Connected", "service.connected", "sources.unread.title", "sources.unread.detail"]
+        var words: [String] = []
+        for language in languages {
+            for key in keys {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && (value != key || key == "Connected"), Comment(rawValue: language + " " + key))
+            }
+            let kept = SourceState(kind: .lastKnown, ageSeconds: 40, reason: "r").words(language: language)
+            let lost = SourceState(kind: .unread, ageSeconds: nil, reason: "r").words(language: language)
+            #expect(kept.contains(ResourceText.age(40, language: language)) && !kept.contains("%") && kept != lost, Comment(rawValue: language))
+            // Two or three words: short enough for a header line.
+            #expect(lost.split(separator: " ").count <= 3 && PreviewStrings.text("source.state.lastKnown", language: language).split(separator: " ").count <= 3,
+                    Comment(rawValue: language))
+            words.append(kept)
+        }
+        #expect(Set(words).count == 5)
+        #expect(SourceState(kind: .lastKnown, ageSeconds: 40, reason: "r").words(language: "de") == "Letzter Stand, vor 40 s")
+    }
+
     @Test func agesAndStatesReadInFiveLanguagesAndRenderOnTheCard() async throws {
         let keys = SourceAge.order.map { "freshness.source." + $0 }
             + [SourceAge.current, SourceAge.stale, SourceAge.unavailable, SourceAge.unknown].map { "freshness.state." + $0 }

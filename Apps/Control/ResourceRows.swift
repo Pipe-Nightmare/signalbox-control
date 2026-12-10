@@ -407,7 +407,8 @@ struct ResourceRows: View {
         ResourceRowsContent.closed(pool) ? PreviewStrings.text("pools.full", language: language) : nil
     }
 
-    /// Why nothing current is shown, or nil when the pools are current.
+    /// Why nothing current is shown, or nil when the pools are current. Since S-44 the header also carries the short form,
+    /// a small state (`SourceState.pools`); this sentence stays under it, in body text, as the reason.
     static func statusLine(_ content: ResourceRowsContent, language: String = "en") -> String? {
         // Last known with no age: the read cannot be dated, and no age is made up for it.
         if content.lastKnown, content.ageSeconds == nil, content.reason == "clockBeforeReceipt" { return PreviewStrings.text("freshness.lastKnown.undated", language: language) }
@@ -556,7 +557,14 @@ struct ResourceRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(text("pools.title"), systemImage: "square.grid.3x2").typeStyle(.title)
+            // A pool source that could not be read says so on this line, small, with its age (S-44).
+            HStack(alignment: .firstTextBaseline) {
+                Label(text("pools.title"), systemImage: "square.grid.3x2").typeStyle(.title)
+                Spacer(minLength: 8)
+                if let state = SourceState.pools(content, language: language) {
+                    SourceStateLabel(state: state, sectionKey: "pools.title", language: language)
+                }
+            }
             if let status = Self.statusLine(content, language: language) {
                 Label(status, systemImage: "questionmark.circle").typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)

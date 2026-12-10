@@ -20329,6 +20329,69 @@
         "fr": { "stringUnit": { "state": "translated", "value": "Selon le système" } },
         "ja": { "stringUnit": { "state": "translated", "value": "システムに合わせる" } }
       }
+    },
+    "source.state.lastKnown": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Last known" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Último dato" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Letzter Stand" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Dernier état connu" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "最後に判明した値" } }
+      }
+    },
+    "source.state.unread": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Not read" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Sin leer" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Nicht gelesen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Non lu" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "未読み取り" } }
+      }
+    },
+    "source.state.aged": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "%1$@, %2$@ ago" } },
+        "es": { "stringUnit": { "state": "translated", "value": "%1$@, hace %2$@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "%1$@, vor %2$@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%1$@, il y a %2$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%1$@、%2$@前" } }
+      }
+    },
+    "Connected": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Connected" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Conectado" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Verbunden" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Connecté" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "接続済み" } }
+      }
+    },
+    "service.connected": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Connected to the background service" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Conectado al servicio en segundo plano" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Mit dem Hintergrunddienst verbunden" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Connecté au service en arrière-plan" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "バックグラウンドサービスに接続済み" } }
+      }
+    },
+    "sources.unread.title": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Nothing read" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Nada leído" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Nichts gelesen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Rien de lu" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "読み取りなし" } }
+      }
+    },
+    "sources.unread.detail": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "No source could be read. Everything shown is last known." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo leer ninguna fuente. Todo lo que se muestra es el último dato." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Keine Quelle konnte gelesen werden. Alles Gezeigte ist der letzte Stand." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucune source n’a pu être lue. Tout ce qui est affiché est le dernier état connu." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "どのソースも読み取れませんでした。表示はすべて最後に判明した値です。" } }
+      }
     }
   },
   "version": "1.0"

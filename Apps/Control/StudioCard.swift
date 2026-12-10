@@ -131,10 +131,12 @@ struct StudioCard: View {
         }
         .accessibilityElement(children: .combine)
     }
+    /// What the host's state row says: the Studio's jobs, or the whole when they cannot be read (S-44).
+    private var title: HostTitle { HostTitle(content) }
     /// The host's state in words: what is known, and the note under it.
     private var hostWords: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(text(content.detailKey)).typeStyle(.body)
+            Text(text(title.detailKey)).typeStyle(.body)
             Text(text(content.noteKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
         }
     }
@@ -142,35 +144,52 @@ struct StudioCard: View {
     static let hostWordsRoom: CGFloat = 160
     /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
     private var hostLines: Int {
-        (content.jobCount != nil ? 1 : 0) + (FreshnessStrip.hostAge(content) != nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
+        (content.jobCount != nil ? 1 : 0) + (FreshnessStrip.hostAge(content) != nil && SourceState.studio(content) == nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
             + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
     }
     /// The host: its name, its state and its notes, drawn straight on the surface.
     private var overview: some View {
             VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .firstTextBaseline) {
-                    Label(text("Mac Studio"), systemImage: "desktopcomputer").typeStyle(.title)
-                    Spacer()
-                    Text(text("Controller")).foregroundStyle(Palette.secondaryText.color)
+                // The Studio's jobs, unread, say so on the host's name line, small, with their age (S-44). Where the line has
+                // no room for it, the state goes under the name rather than cut any word short.
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Label(text("Mac Studio"), systemImage: "desktopcomputer").typeStyle(.title)
+                        Spacer()
+                        if let jobs = SourceState.studio(content, language: language) {
+                            SourceStateLabel(state: jobs, sectionKey: "freshness.source.studio", language: language)
+                        }
+                        Text(text("Controller")).foregroundStyle(Palette.secondaryText.color)
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Label(text("Mac Studio"), systemImage: "desktopcomputer").typeStyle(.title)
+                            Spacer()
+                            Text(text("Controller")).foregroundStyle(Palette.secondaryText.color)
+                        }
+                        if let jobs = SourceState.studio(content, language: language) {
+                            SourceStateLabel(state: jobs, sectionKey: "freshness.source.studio", language: language)
+                        }
+                    }
                 }
                 Hairline()
                 // The state beside its words; where the text is too large for the words to keep a readable width beside
                 // it, the state goes under them (S-36).
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) {
-                        Image(systemName: content.symbol).typeStyle(.title).accessibilityHidden(true)
+                        Image(systemName: title.symbol).typeStyle(.title).accessibilityHidden(true)
                         hostWords.frame(minWidth: 0, idealWidth: TypeScale.scaled(Self.hostWordsRoom, size), alignment: .leading)
                         Spacer()
-                        Text(text(content.statusKey)).typeStyle(.body)
+                        Text(text(title.statusKey)).typeStyle(.body)
                     }
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(alignment: .top, spacing: 12) {
-                            Image(systemName: content.symbol).typeStyle(.title).accessibilityHidden(true)
+                            Image(systemName: title.symbol).typeStyle(.title).accessibilityHidden(true)
                             hostWords
                         }
-                        Text(text(content.statusKey)).typeStyle(.body)
+                        Text(text(title.statusKey)).typeStyle(.body)
                     }
-                }.frame(minHeight: 48).accessibilityElement(children: .combine)
+                }.frame(minHeight: 48).foregroundStyle(title.role.color).accessibilityElement(children: .combine)
                 if let count = content.jobCount {
                     Text(PreviewStrings.jobs(count, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
@@ -180,7 +199,8 @@ struct StudioCard: View {
                         Text(verbatim: label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
                 }
-                if let age = FreshnessStrip.hostAge(content) {
+                // A Studio source that is not current says its age in its small state, under the host's name.
+                if let age = FreshnessStrip.hostAge(content), SourceState.studio(content) == nil {
                     Text(PreviewStrings.age(age, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
                 ForEach(content.serviceNotes, id: \.self) { key in
@@ -361,6 +381,130 @@ struct FreshnessStrip: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.summary(ages, language: language))
+    }
+}
+
+// One source's failure stays a small state on its own section (S-44). The title position speaks only for the whole:
+// the service connection, or every source unread at once. A source that could not be read says so in its own
+// section's header: a symbol, two or three words and its age under S-43's rule, in body text, never larger than the
+// section's title. The owner's reason is in its spoken form, and the section's export keeps its reason field. The
+// section keeps its last-known content, marked, and draws no free place. A failure keeps its role colour, symbol and
+// words; it only stops being the biggest thing on screen ([D-15](DECISIONS.md)).
+struct SourceState: Equatable {
+    enum Kind: String, Equatable {
+        /// An earlier good read is kept and shown, marked.
+        case lastKnown
+        /// Nothing current or kept can be shown for it.
+        case unread
+    }
+    let kind: Kind
+    /// Seconds since the last good read. A failed source is never current, so it shows its age wherever one can be told.
+    let ageSeconds: Int?
+    /// The owner's reason, in words: spoken, never drawn.
+    let reason: String
+    /// The style the state is drawn in: body text, never larger than a section title.
+    static let style: TypeStyle = .body
+    var symbol: String { kind == .lastKnown ? ResourceRows.lastKnownSymbol : "exclamationmark.triangle" }
+    var role: Palette { kind == .lastKnown ? .stale : .attention }
+    /// What is drawn: "Last known, 40 s ago", or "Not read".
+    func words(language: String = "en") -> String {
+        let state = PreviewStrings.text("source.state." + kind.rawValue, language: language)
+        guard let seconds = ageSeconds else { return state }
+        return String(format: PreviewStrings.text("source.state.aged", language: language), locale: Locale(identifier: language),
+                      state, ResourceText.age(seconds, language: language))
+    }
+    /// What is heard: the section, what is drawn, then the owner's reason.
+    func spoken(_ sectionKey: String, language: String = "en") -> String {
+        [PreviewStrings.text(sectionKey, language: language), words(language: language), reason].joined(separator: ", ")
+    }
+    /// A source's reason code in words: the section's own sentence where it has one, the freshness words for an
+    /// unread age, and the code itself where this app has no words for it.
+    static func reason(_ code: String?, sentences prefix: String, language: String = "en") -> String {
+        let code = code ?? "adapterFailed"
+        if PhysicalDeviceRows.reasons.contains(code) { return PreviewStrings.text(prefix + code, language: language) }
+        return QueuesView.reason(code, language: language)
+    }
+    static func pools(_ content: ResourceRowsContent, language: String = "en") -> SourceState? {
+        if content.lastKnown {
+            return SourceState(kind: .lastKnown, ageSeconds: content.ageSeconds, reason: reason(content.reason, sentences: "pools.reason.", language: language))
+        }
+        if content.state != "observed" {
+            return SourceState(kind: .unread, ageSeconds: nil, reason: reason(content.reason, sentences: "pools.reason.", language: language))
+        }
+        // A report that was read but in which no pool could be: its owner's records were unreadable.
+        if !content.pools.isEmpty, content.pools.allSatisfy({ $0.state != "available" }) {
+            return SourceState(kind: .unread, ageSeconds: nil,
+                               reason: ResourceRows.headline(content, language: language).unknown ?? PreviewStrings.text("pools.headline.unknown", language: language))
+        }
+        return nil
+    }
+    static func devices(_ content: PhysicalDeviceContent, language: String = "en") -> SourceState? {
+        if content.lastKnown {
+            return SourceState(kind: .lastKnown, ageSeconds: content.ageSeconds, reason: reason(content.reason, sentences: "devices.reason.", language: language))
+        }
+        guard content.state != "observed" else { return nil }
+        return SourceState(kind: .unread, ageSeconds: nil, reason: reason(content.reason, sentences: "devices.reason.", language: language))
+    }
+    /// The merge queues' source. Its age is each queue's own, said under each queue's name (S-45).
+    static func merge(_ content: QueuesContent, language: String = "en") -> SourceState? {
+        guard content.mergeState != "observed" else { return nil }
+        return SourceState(kind: content.merge.contains(where: \.lastKnown) ? .lastKnown : .unread, ageSeconds: nil,
+                           reason: QueuesView.reason(content.mergeReason ?? "adapterFailed", language: language))
+    }
+    /// The resource waits, which come from the pool report.
+    static func waits(_ content: QueuesContent, language: String = "en") -> SourceState? {
+        guard content.resourceState != "observed" else { return nil }
+        return SourceState(kind: content.resourceLastKnown ? .lastKnown : .unread, ageSeconds: content.resourceLastKnown ? content.resourceAgeSeconds : nil,
+                           reason: reason(content.resourceReason, sentences: "pools.reason.", language: language))
+    }
+    /// The Studio's jobs, where the service says that source is not current and the card can say nothing current of them.
+    /// A partial read whose jobs are still shown, and a card with no source ages, say nothing here.
+    static func studio(_ content: CardContent, language: String = "en") -> SourceState? {
+        guard HostTitle.jobsUnread(content), let studio = content.freshness?.first(where: { $0.source == SourceAge.studio }) else { return nil }
+        let reason = studio.reason.flatMap { QueuesContent.reasons.contains($0) ? QueuesView.reason($0, language: language) : nil }
+            ?? PreviewStrings.text(content.detailKey, language: language)
+        return SourceState(kind: studio.ageSeconds != nil ? .lastKnown : .unread, ageSeconds: studio.ageSeconds, reason: reason)
+    }
+}
+/// A section's small state, drawn on its header line.
+struct SourceStateLabel: View {
+    let state: SourceState
+    let sectionKey: String
+    var language = "en"
+    var body: some View {
+        Label(state.words(language: language), systemImage: state.symbol)
+            .typeStyle(SourceState.style).foregroundStyle(state.role.color).lineLimit(1).fixedSize()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(state.spoken(sectionKey, language: language))
+    }
+}
+/// What the host card's state row, the title position, says (S-44). It speaks for the Studio's own jobs while that
+/// source is current or when the card carries no source ages. Once the service says the Studio's source is not current,
+/// it says the service is connected and the jobs say their own failure, small, under the host's name; when no source
+/// is current at all, it says that, because that is the whole.
+struct HostTitle: Equatable {
+    let symbol: String
+    let detailKey: String
+    let statusKey: String
+    let role: Palette
+    static let connectedKey = "service.connected", connectedStatus = "Connected"
+    static let unreadKey = "sources.unread.detail", unreadStatus = "sources.unread.title"
+    init(symbol: String, detailKey: String, statusKey: String, role: Palette) {
+        self.symbol = symbol; self.detailKey = detailKey; self.statusKey = statusKey; self.role = role
+    }
+    /// The service says the Studio's source is not current, and the card's state for it is unknown (it counts no jobs).
+    static func jobsUnread(_ content: CardContent) -> Bool {
+        content.jobCount == nil && content.freshness?.contains(where: { $0.source == SourceAge.studio && $0.state != SourceAge.current }) == true
+    }
+    init(_ content: CardContent) {
+        guard Self.jobsUnread(content), let ages = content.freshness else {
+            self.init(symbol: content.symbol, detailKey: content.detailKey, statusKey: content.statusKey, role: .text); return
+        }
+        if ages.allSatisfy({ $0.state != SourceAge.current }) {
+            self.init(symbol: "exclamationmark.triangle", detailKey: Self.unreadKey, statusKey: Self.unreadStatus, role: .attention)
+        } else {
+            self.init(symbol: content.headerSymbol, detailKey: Self.connectedKey, statusKey: Self.connectedStatus, role: .text)
+        }
     }
 }
 
