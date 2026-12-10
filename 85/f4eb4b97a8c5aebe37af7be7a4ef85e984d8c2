@@ -1,0 +1,37 @@
+DECISIONS.md
+  s_03216135fdc922::t_aab4ea30f88bde 328-336
+SLICES.md
+  s_03216135fdc922::t_aab4ea30f88bde 152
+Apps/Control/MenuBarMeter.swift
+  s_03216135fdc922::t_aab4ea30f88bde 138-140,142,180-183
+  s_03216135fdc922::t_b264014a990d8c 1-137,141,143-179,184-188
+LANES.md
+  s_03216135fdc922::t_aab4ea30f88bde 30,37,43
+Tests/SignalboxControlTests/MenuBarMeterTests.swift
+  s_03216135fdc922::t_e63e23563dd677 1-120,122-251,253-265
+  s_03216135fdc922::t_aab4ea30f88bde 121
+  s_03216135fdc922::t_808a74eced0215 252
+Apps/Control/ServiceConnection.swift
+  s_03216135fdc922::t_cedefe2df38f2d 114-127
+  s_03216135fdc922::t_68fecd2dc798f0 80-81
+ROADMAP.md
+  s_03216135fdc922::t_aab4ea30f88bde 33
+docs/NATIVE-FOUNDATION.md
+  s_03216135fdc922::t_aab4ea30f88bde 1165-1185
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "85f4eb4b97a8c5aebe37af7be7a4ef85e984d8c2",
+  "prompts": {},
+  "sessions": {
+    "s_03216135fdc922": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_1c2f1f10-28bb-49ad-8268-3ba9a94d7062",
+        "model": "claude-opus-5.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
