@@ -19,8 +19,8 @@ private func scratch() throws -> URL {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     return url
 }
-/// A rendered capture, read a pixel at a time. Positions are in the default 1100×760 card: 24 of padding,
-/// the 32-point mark, 10 of spacing, then the title.
+/// A rendered capture, read a pixel at a time. Positions are in the default 1100×760 card's slim line (S-41): 24 of
+/// padding, the 20-point mark, 8 of spacing, then the name in the title style.
 private struct Pixels {
     let bitmap: NSBitmapImageRep
     init(_ png: Data) throws { bitmap = try #require(NSBitmapImageRep(data: png)) }
@@ -42,11 +42,11 @@ private struct Pixels {
         return try [(2, 2), (right, 2), (2, bottom), (right, bottom)].map { try brightness($0.0, $0.1) }
     }
     /// The surface in the gap between the mark and the title.
-    func surfaceBesideTitle() throws -> Double { try luminance(61, 40) }
+    func surfaceBesideTitle() throws -> Double { try luminance(48, 34) }
     /// The darkest and the lightest luminance among the title's own pixels.
     func titleExtremes() throws -> (darkest: Double, lightest: Double) {
         var darkest = 1.0, lightest = 0.0
-        for y in 22..<58 { for x in 66..<170 { let value = try luminance(x, y); darkest = min(darkest, value); lightest = max(lightest, value) } }
+        for y in 24..<44 { for x in 52..<116 { let value = try luminance(x, y); darkest = min(darkest, value); lightest = max(lightest, value) } }
         return (darkest, lightest)
     }
     static func contrast(_ one: Double, _ other: Double) -> Double { (max(one, other) + 0.05) / (min(one, other) + 0.05) }
@@ -287,6 +287,167 @@ private struct Pixels {
         // The diagnostic for a wrong word is the launcher's own, so the catalog gains no key for it.
         for language in ["en", "es", "de", "fr", "ja"] {
             #expect(PreviewStrings.bundle(language).localizedString(forKey: CaptureAppearance.usage, value: "MISSING", table: nil) == "MISSING")
+        }
+    }
+
+    // MARK: The header in the toolbar (S-41)
+
+    /// The overview replay's one read, as the launcher makes it: the four fixture reports, the pools in front.
+    private func overviewReplay() async throws -> ConnectionState {
+        let options = try PreviewOptions.parse(["--observe-snapshot", fixtureFile("studio-full.json").path,
+                                                "--pools-snapshot", fixtureFile("pools-partial.json").path,
+                                                "--queues-snapshot", fixtureFile("queues-mixed.json").path,
+                                                "--devices-snapshot", fixtureFile("devices-mixed.json").path, "--destination", "overview"])
+        let host = try #require(options.observe).isolatedService()
+        let state = await ServiceConnection(endpoint: host).fetch()
+        await host.stopObserving()
+        guard case .connected = state else { throw PreviewError.renderingFailed }
+        return state
+    }
+    /// The first row of each run of drawn rows in these columns, top to bottom: drawn is anything not the bare surface.
+    private func bandStarts(_ png: Data, columns: Range<Int>) throws -> [Int] {
+        let capture = try Capture(png)
+        let bare = try capture.matcher(try capture.colour(2, 2))
+        let drawn = (0..<capture.height).map { y in columns.contains { !bare($0, y) } }
+        return (0..<capture.height).filter { drawn[$0] && ($0 == 0 || !drawn[$0 - 1]) }
+    }
+    /// The most the first pool's title may start below the top margin: the slim line and the room under it.
+    static let slimLineRoom = 40
+    @Test func inACaptureTheFirstPoolsTitleStartsJustBelowTheSlimLine() async throws {
+        let content = CardContent.service(try await overviewReplay()).showing(.overview)
+        let png = try NativeCapture.png(content, appearance: .dark)
+        Attachment.record(Attachment(png, named: "header-slim-line-dark.png"))
+        // The pools column, from 488: the slim line's ages, then the first pool's title.
+        let bands = try bandStarts(png, columns: 488..<1076)
+        try #require(bands.count >= 2, Comment(rawValue: "\(bands)"))
+        #expect(bands[0] >= Int(CardLayout.margin) && bands[0] < 30, Comment(rawValue: "\(bands)"))
+        #expect(bands[1] - Int(CardLayout.margin) <= Self.slimLineRoom, Comment(rawValue: "\(bands)"))
+        // Before S-41 the mark, a title row and their spacing put it more than a hundred points down.
+        #expect(bands[1] < 100, Comment(rawValue: "\(bands)"))
+        // The host column too: the mark, then the host's name under the line.
+        let host = try bandStarts(png, columns: 24..<464)
+        #expect(host.count >= 2 && host[0] == Int(CardLayout.margin) && host[1] - Int(CardLayout.margin) <= Self.slimLineRoom,
+                Comment(rawValue: "\(host)"))
+    }
+    @Test func theSlimLineCarriesTheNameTheConnectionTheTitleAndTheFixtureOrReplayLabel() throws {
+        // Three fixtures: each says it is one in its connection label, under the name and beside the view's title.
+        for fixture in StudioFixture.allCases {
+            let card = StudioCard(presentation: FixturePresentation(fixture))
+            #expect(card.header.words() == ["Signalbox", "Fixture preview", "Overview"], Comment(rawValue: fixture.rawValue))
+            #expect(card.header.connectionSymbol == "photo" && !card.header.reportsProblem)
+        }
+        // A replay says so the same way, and a destination's title is its own.
+        let freshness = try FreshnessReplay.run(fixtureFile("freshness-stale.jsonl"))
+        let replay = CardContent.freshnessReplay(freshness)
+        #expect(CardHeader(replay).words() == ["Signalbox", "Freshness replay", "Overview"])
+        #expect(CardHeader(replay).freshness == replay.freshness && !CardHeader(replay).freshness.isEmpty)
+        var queues = replay
+        queues.queues = QueuesContent.notObserved
+        queues.destination = .queues
+        #expect(CardHeader(queues).words()[2] == "Queues")
+        #expect(CardHeader(queues).words(language: "de")[0] == PreviewStrings.text("Signalbox", language: "de"))
+        // A render draws the line; a window, which scrolls, leaves it to its toolbar and draws the same card without it.
+        let fixture = FixturePresentation(.active).content
+        let render = try NativeCapture.png(fixture, appearance: .dark)
+        let renderer = ImageRenderer(content: StudioCard(content: fixture, layout: CardLayout(scrolling: true))
+            .frame(width: 1100, height: 760).environment(\.colorScheme, .dark))
+        renderer.scale = 1
+        var scrolled = Data()
+        try NSAppearance(named: .darkAqua).map { appearance in
+            var result: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+            appearance.performAsCurrentDrawingAppearance { result = Result { try NativeCapture.encode(renderer.nsImage) } }
+            scrolled = try result.get()
+        }
+        let withoutLine = try bandStarts(scrolled, columns: 24..<464)
+        let withLine = try bandStarts(render, columns: 24..<464)
+        // The window's content starts where the render's line does, and the render's content one line lower.
+        try #require(withLine.count >= 2 && !withoutLine.isEmpty, Comment(rawValue: "\(withLine) \(withoutLine)"))
+        #expect(withLine[0] == 24 && withoutLine[0] < 30 && withLine[1] - withoutLine[0] >= 20, Comment(rawValue: "\(withLine) \(withoutLine)"))
+    }
+    @Test func aDisconnectedServiceKeepsItsSymbolAndWordsInTheAttentionRole() throws {
+        for setup in SetupState.allCases {
+            let header = CardHeader(CardContent.service(.setup(setup)))
+            #expect(header.words() == ["Signalbox", "Background service", "Overview"], Comment(rawValue: setup.rawValue))
+            #expect(header.connectionSymbol == "gearshape.2" && header.reportsProblem && header.connectionRole == .attention)
+        }
+        // Connecting is not yet a problem, and a fixture never is.
+        #expect(!CardHeader(CardContent.service(.connecting)).reportsProblem)
+        #expect(CardHeader(FixturePresentation(.unreadable).content).connectionRole == .secondaryText)
+        // In the picture: the slim line holds the attention colour only while the service is unreachable.
+        let attention = try #require(Palette.attention.value(in: .dark))
+        func attentionInLine(_ content: CardContent) throws -> Int {
+            let capture = try Capture(NativeCapture.png(content, appearance: .dark))
+            let matches = try capture.matcher(attention)
+            return (24..<48).reduce(0) { sum, y in sum + (0..<1100).filter { matches($0, y) }.count }
+        }
+        #expect(try attentionInLine(CardContent.service(.setup(.unreachable))) > 20)
+        #expect(try attentionInLine(CardContent.service(.connecting)) == 0)
+    }
+    @Test func theToolbarAndTheSlimLineSayTheSameThingsFromOneFunction() async throws {
+        let service = CardContent.service(try await overviewReplay())
+        for picked in [nil, Destination.overview, .queues, .inspector] {
+            let toolbar = ServiceStudioView.header(service, requested: .overview, picked: picked)
+            let shown = ServiceStudioView.shown(service, requested: .overview, picked: picked)
+            #expect(toolbar == StudioCard(content: shown).header, Comment(rawValue: "\(String(describing: picked))"))
+            #expect(toolbar == CardHeader(shown))
+        }
+        #expect(ServiceStudioView.header(service, requested: .overview, picked: .queues).titleKey == "queues.title")
+        #expect(ServiceStudioView.header(service, requested: .overview, picked: nil).titleKey == "Overview")
+        #expect(!ServiceStudioView.header(service, requested: .overview, picked: nil).freshness.isEmpty)
+    }
+    @Test func theSlimLineFitsAnElevenHundredPointCaptureInEveryLanguage() async throws {
+        /// A view's own ideal width, nothing cut and nothing scaled: if that fits the room, nothing in it is truncated.
+        func idealWidth(_ view: some View) throws -> CGFloat {
+            let renderer = ImageRenderer(content: view.fixedSize())
+            renderer.scale = 1
+            return try #require(renderer.nsImage).size.width
+        }
+        let room = CaptureSize.standard.size.width - 2 * CardLayout.margin
+        // What the launcher's captures show: the overview replay with its four sources, a replayed stale journal and a
+        // service that cannot be reached. Each line's facts and ages fit beside each other, or, where a language's ages are
+        // too long for that, each fits the whole width on a line of its own.
+        let freshness = try FreshnessReplay.run(fixtureFile("freshness-stale.jsonl"))
+        let contents = [CardContent.service(try await overviewReplay()).showing(.overview), CardContent.freshnessReplay(freshness),
+                        CardContent.service(.setup(.unreachable))]
+        // The longest line there is: a problem, the longer title and four sources each stale with an age.
+        var longest = CardContent.service(.setup(.unreachable))
+        longest.queues = QueuesContent.notObserved
+        longest.destination = .queues
+        longest.freshness = SourceAge.order.map {
+            SourceAge(source: $0, state: SourceAge.stale, reason: SourceAge.stale, ageSeconds: 3_599, generation: UUID(), sequence: 1)
+        }
+        for language in ["en", "es", "de", "fr", "ja"] {
+            for content in contents {
+                let header = CardHeader(content)
+                let facts = try idealWidth(SlimLine.Facts(header: header, language: language))
+                let ages = try header.freshness.isEmpty ? 0 : idealWidth(FreshnessStrip(ages: header.freshness, language: language))
+                #expect(facts > 200 && facts <= room && ages <= room, Comment(rawValue: "\(language) \(content.headerKey) \(facts) and \(ages) of \(room)"))
+            }
+            // In English the overview replay's line is one line.
+            if language == "en" {
+                let line = try idealWidth(SlimLine(header: CardHeader(contents[0]), language: language))
+                #expect(line <= room, Comment(rawValue: "\(line) of \(room)"))
+            }
+            // The longest facts there are fit in half the width, so the facts are never what is cut.
+            let facts = try idealWidth(SlimLine.Facts(header: CardHeader(longest), language: language))
+            #expect(facts <= room / 2, Comment(rawValue: "\(language) \(facts)"))
+        }
+    }
+    @Test func theHeaderAddsNoString() throws {
+        // Every word the header says is a key the catalog held before S-41: the name, each connection label, the two titles.
+        let existing: Set<String> = ["Signalbox", "Overview", "queues.title", "Fixture preview", "Live observation", "Background service",
+                                     "Worker pairing", "Worker readiness", "Product transfer", "Unit partitions", "Recovery",
+                                     "Gate evidence", "link.export.header", "freshness.replay.header"]
+        let freshness = try FreshnessReplay.run(fixtureFile("freshness-stale.jsonl"))
+        let contents = [FixturePresentation(.active).content, CardContent.service(.connecting), CardContent.service(.setup(.unreachable)),
+                        CardContent.freshnessReplay(freshness), CardContent.live(.notObserved)]
+        for content in contents {
+            let header = CardHeader(content)
+            #expect(existing.isSuperset(of: [CardHeader.nameKey, header.connectionKey, header.titleKey]), Comment(rawValue: header.connectionKey))
+        }
+        for language in ["en", "es", "de", "fr", "ja"] {
+            let bundle = PreviewStrings.bundle(language)
+            for key in existing { #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: key)) }
         }
     }
 }
