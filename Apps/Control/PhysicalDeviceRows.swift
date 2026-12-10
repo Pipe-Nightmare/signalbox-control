@@ -285,6 +285,9 @@ struct PhysicalDeviceRows: View {
             HStack(alignment: .firstTextBaseline) {
                 Label(text("devices.title"), systemImage: "ipad.and.iphone").typeStyle(.title)
                 Spacer()
+                if let state = SourceState.devices(content, language: language) {
+                    SourceStateLabel(state: state, sectionKey: "devices.title", language: language)
+                }
                 if !content.devices.isEmpty {
                     Text(ResourceText.count("devices.count", content.devices.count, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }

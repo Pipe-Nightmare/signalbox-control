@@ -306,17 +306,25 @@ struct QueuesView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge") { mergeRows }
-            section("queues.resource.title", "queues.resource.subtitle", symbol: "hourglass") { resourceRows }
+            section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge",
+                    state: SourceState.merge(content, language: language)) { mergeRows }
+            section("queues.resource.title", "queues.resource.subtitle", symbol: "hourglass",
+                    state: SourceState.waits(content, language: language)) { resourceRows }
                 .frame(width: 430)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("queues.accessibility"))
     }
-    private func section<Rows: View>(_ title: String, _ subtitle: String, symbol: String, @ViewBuilder rows: () -> Rows) -> some View {
+    private func section<Rows: View>(_ title: String, _ subtitle: String, symbol: String, state: SourceState?,
+                                     @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Label(text(title), systemImage: symbol).typeStyle(.title)
+            // A source that could not be read says so on the section's title line, small (S-44).
+            HStack(alignment: .firstTextBaseline) {
+                Label(text(title), systemImage: symbol).typeStyle(.title)
+                Spacer(minLength: 8)
+                if let state { SourceStateLabel(state: state, sectionKey: title, language: language) }
+            }
             Text(text(subtitle)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
             if scrolling { ScrollView { rows() } } else { rows() }
         }
