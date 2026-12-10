@@ -1110,3 +1110,14 @@ running window.
 - Two strings were added in five languages: `info.control` and `info.title`. No launcher option or seam was added. The
   default overview replay now ends at its pools (row 658); its footer is drawn only when something calls for it.
 Not done here: Greg's look at the running window and the popover; no test opens a window.
+# A lease label reads as project, slice and kind — S-47
+- `WorkLabel` (`Apps/Control/WorkLabel.swift`) reads a holder's label into parts: `<tool> <project> [<item>] [flags]
+  [(qualifier)]` for `verify-app.sh`, `sim-gesture` and `review-simulator`, and `canary:<branch>`. Anything else is one
+  whole part. Joining the parts gives the label back character for character; nothing in a label is run or opened.
+- A held tile is headed by the project, with the item, the kind and the running time beneath. A holder nothing confirms
+  is headed by its project and keeps its word. What is spoken, the resting text and the pools export keep the label as
+  written.
+- An unlinked inspector row is titled by its parsed label (`JobRowView.title`) and keeps its unlinked mark, symbol and
+  word; supplied and inferred rows are titled by their repository as before. The inspector export is unchanged.
+- No string, launcher option or seam was added; no kind is translated ([D-18](../DECISIONS.md)).
+Not done here: humanised slot names (S-72); reading a live export on the Studio; Greg's look at the tiles and inspector.

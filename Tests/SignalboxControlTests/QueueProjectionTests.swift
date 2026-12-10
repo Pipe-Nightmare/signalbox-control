@@ -175,8 +175,10 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(numbered.held == 6 && numbered.free == 0 && numbered.waiting == 5 && numbered.waitsRecorded)
         #expect(states(numbered) == Array(repeating: "held", count: 6) && placeIDs(numbered) == buildSlots)
         #expect(ResourceRows.summary(numbered) == "6 of 6 held · 0 free · 5 waiting")
-        // Every claim is a tile, once, in the owner's order (S-27): no list of claims stands beside them.
-        #expect(SlotTile.contents(numbered).map(\.id) == numbered.claims.map(\.id) && SlotTile.contents(numbered).map(\.title) == numbered.claims.map(\.label))
+        // Every claim is a tile, once, in the owner's order (S-27), headed by its label's project or the label whole (S-47): no
+        // list of claims stands beside them.
+        #expect(SlotTile.contents(numbered).map(\.id) == numbered.claims.map(\.id)
+                && SlotTile.contents(numbered).map(\.title) == numbered.claims.map { $0.label.map { WorkLabel($0).heading } })
         let gate = shown.pools[1]
         #expect(gate.claims.map(\.label) == ["verify-app.sh orchard-merge-queue-runner", "verify-app.sh lantern-merge-queue-runner"])
         #expect(gate.claims.allSatisfy { $0.runnerPID != nil && $0.id == "slot-gate-\($0.runnerPID ?? 0)" })

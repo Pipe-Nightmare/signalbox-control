@@ -127,9 +127,32 @@ struct JobRowView: View {
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     private func short(_ hash: String) -> String { String(hash.prefix(12)) }
     private var provenanceKey: String { "provenance." + row.provenance }
-    private var title: String {
-        row.provenance == "unlinked" ? text("job.unlinked")
-            : row.repository ?? text("job.unlinked")
+    private var title: String { Self.title(row, language: language) }
+    /// The label an unlinked job is known by: its lease's, or the one its provenance carries.
+    static func label(_ row: JobInspectorContent.Row) -> String? {
+        guard row.provenance == "unlinked" else { return nil }
+        return [row.leaseLabel, row.provenanceDetail].compactMap { $0 }.first { !$0.isEmpty }
+    }
+    /// A row's title. An unlinked job is titled by its parsed label (S-47), or the label whole where it does not parse, and
+    /// only one with no label is "Unlinked job"; its provenance still says unlinked. Supplied and inferred identity is titled
+    /// by its repository as before, and a parsed label never becomes identity.
+    static func title(_ row: JobInspectorContent.Row, language: String = "en") -> String {
+        if row.provenance == "unlinked" {
+            return label(row).map { WorkLabel($0).title } ?? PreviewStrings.text("job.unlinked", language: language)
+        }
+        return row.repository ?? PreviewStrings.text("job.unlinked", language: language)
+    }
+    /// The label as written, under a title that does not already say it whole.
+    static func rawLine(_ row: JobInspectorContent.Row, language: String = "en") -> String? {
+        guard let label = row.leaseLabel, row.provenance == "unlinked" || row.repository == nil else { return nil }
+        return label == title(row, language: language) ? nil : label
+    }
+    /// What VoiceOver says for the row: provenance, title and, where the title is parsed, the label as written.
+    static func spoken(_ row: JobInspectorContent.Row, language: String = "en") -> String {
+        let title = title(row, language: language)
+        let raw = label(row).flatMap { $0 == title ? nil : $0 }
+        return ([PreviewStrings.text("provenance." + row.provenance, language: language), title] + [raw].compactMap { $0 })
+            .joined(separator: ", ")
     }
     /// The four provenances, in the order the view model names them.
     static let provenances = ["supplied", "inferred", "unlinked", "unavailable"]
@@ -165,7 +188,7 @@ struct JobRowView: View {
                 Text(verbatim: reason).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(2)
             }
             // Lease labels and titles are display data from sources, shown verbatim, never executed.
-            if let label = row.leaseLabel, row.provenance == "unlinked" || row.repository == nil {
+            if let label = Self.rawLine(row, language: language) {
                 Text(verbatim: label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             }
             HStack(spacing: 8) {
@@ -196,7 +219,7 @@ struct JobRowView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(text(provenanceKey) + ", " + title)
+        .accessibilityLabel(Self.spoken(row, language: language))
     }
     private func field(_ key: String, _ value: String) -> some View {
         HStack(spacing: 6) {
