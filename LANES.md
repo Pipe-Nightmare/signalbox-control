@@ -27,21 +27,20 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, S-54, B-08 (CONTROL-INTEGRATION); S-46, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+Ready now: S-65, B-08 (CONTROL-INTEGRATION); S-46, S-55 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
 (CONTROL-COORDINATION); S-63, S-57, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
 Service wiring and composition, the five hub files, the launcher and capture seams, the window's layout and
 commands, the menu-bar item, notifications, the real unit pilot and the final signed rollout. Landed: S-01, S-06,
-S-23, S-24, S-29, S-31, S-40, S-41.
+S-23, S-24, S-29, S-31, S-40, S-41, S-54.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 1 | S-65 — The pools and the queue share one screen | ready | — |
-| 2 | S-54 — The menu bar shows the build slots with the window shut | ready | — |
 | 3 | B-08 — Two renders of one card are not always identical | ready | — |
-| 4 | S-73 — Debris and a branch that needs him each raise one notification | waits | S-46 (CONTROL-OBSERVATION); S-54 |
+| 4 | S-73 — Debris and a branch that needs him each raise one notification | waits | S-46 (CONTROL-OBSERVATION) |
 | 5 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
 | 6 | S-71 — Command-1 to Command-3 reach the views | waits | S-66 (CONTROL-PRESENTATION); D-10 is ruled |
 | 7 | S-69 — A compact window stays above the others | waits | S-68 |
