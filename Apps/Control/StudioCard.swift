@@ -20,6 +20,8 @@ struct StudioCard: View {
     private var scrolling: Bool { layout.scrolling }
     /// What the slim line says, and what the window's toolbar says for the same content (S-41).
     var header: CardHeader { CardHeader(content) }
+    /// Which standing notes this card draws in line; the window's info control lists them all (S-42).
+    var notes: InfoNotes { InfoNotes(content) }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
         VStack(alignment: .leading, spacing: SlimLine.spacing) {
@@ -62,7 +64,10 @@ struct StudioCard: View {
             } else {
                 overview
             }
-            Text(text(content.footerKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            // The footer is drawn only where something shown calls for it, or where it is a replay's label (S-42).
+            ForEach(notes.footerLines, id: \.self) { key in
+                Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            }
             Spacer()
     }
     /// The host card with one panel: beside it where the card is wide, and under it where it is compact.
@@ -133,11 +138,14 @@ struct StudioCard: View {
     }
     /// What the host's state row says: the Studio's jobs, or the whole when they cannot be read (S-44).
     private var title: HostTitle { HostTitle(content) }
-    /// The host's state in words: what is known, and the note under it.
+    /// The host's state in words: what is known, and the notes under it. The read-only note is one of them only while
+    /// something shown calls for it (S-42).
     private var hostWords: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(text(title.detailKey)).typeStyle(.body)
-            Text(text(content.noteKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            ForEach(notes.hostLines, id: \.self) { key in
+                Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            }
         }
     }
     /// The least width the host's words keep beside its state at the default text size. It grows with the text.
@@ -145,7 +153,7 @@ struct StudioCard: View {
     /// The lines the host card shows beyond its shortest form. In a render the devices beneath it have that much less room.
     private var hostLines: Int {
         (content.jobCount != nil ? 1 : 0) + (FreshnessStrip.hostAge(content) != nil && SourceState.studio(content) == nil ? 1 : 0) + max(0, content.serviceNotes.count - 1)
-            + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
+            + max(0, notes.hostLines.count - 1) + (content.inspector == nil ? min(8, content.jobLabels.count) : 0)
     }
     /// The host: its name, its state and its notes, drawn straight on the surface.
     private var overview: some View {
