@@ -200,7 +200,12 @@ Options:
 - Memory only, as planned.
 
 Context: raised in the tracking session on 2026-12-09, after the interface cut, and answered there the same day; it was never listed as open here. The history is S-51's `HoldHistory`, keyed by monotonic receipt time, which starts again at zero after a reboot, so what is written to disk has to carry wall-clock times; `S-74`'s brief says how. Time the service did not observe, including while it was stopped, stays unknown, and a stored file that cannot be read is unknown history, never an idle day.
-## D-13 · In S-41, what in the slim line says a capture is a fixture or a replay? — unattended agent decision
+## D-13 · In S-41, what in the slim line says a capture is a fixture or a replay? — unattended agent decision — RESOLVED
+
+> **RESOLVED 2026-12-10 by Greg: Keep the agent's choice as recorded in this entry.**
+>
+> **What was rejected and why.** The other options listed in this entry, for the reasons the entry gives.
+
 > **Unattended agent decision, 2026-12-10, made while building `S-41` in an unattended run. It is not a ruling by Greg and records no approval or first look of his.**
 
 **Context.** `S-41`'s brief asks a capture's slim line to carry the name, the connection label, the view title "and what a capture must always say on its face: that it is a fixture or a replay", and also that "no string is added". The card has no separate fixture or replay label: what says it is the connection label (`content.headerKey`: "Fixture preview", "Freshness replay", "Link state file") and the footer ("Fixture data is not gate or landing evidence."), which `S-42` treats as a disclaimer. The brief also asks that a disconnected service's label not become "a quiet grey word", while the label had always been drawn in the secondary text role.
@@ -210,7 +215,12 @@ Context: raised in the tracking session on 2026-12-09, after the interface cut, 
 **Consequences.** Captures of the panel replays (pairing, readiness, transfer, partition, gate, recovery) name their panel in the connection label ("Worker pairing") and still say "replay" or "fixture" only in their footer and notes. When `S-42` hides the footer behind the info control, it has to keep a replay label on those captures' faces, as its brief already says.
 **Affected items.** `S-41`, `S-42`.
 **Reconsider when** Greg looks at the header, or when `S-42` needs a fixture or replay label that is not the connection label.
-## D-14 · In S-43, does the host card's "observed … ago" follow the stale-only rule? — unattended agent decision
+## D-14 · In S-43, does the host card's "observed … ago" follow the stale-only rule? — unattended agent decision — RESOLVED
+
+> **RESOLVED 2026-12-10 by Greg: Keep the agent's choice as recorded in this entry.**
+>
+> **What was rejected and why.** The other options listed in this entry, for the reasons the entry gives.
+
 > **Unattended agent decision, 2026-12-10, made while building `S-43` in an unattended run. It is not a ruling by Greg and records no approval or first look of his.**
 **Context.** `S-43`'s brief says "touch `FreshnessStrip` and nothing else" in `StudioCard.swift`, and its Demonstrate says that in the stale replay "only the stale source carries an age". Its Context cites "Observed 0 s ago" (`observed.age`) as what the strip prints, but that line is the host card's, drawn in the overview, not by `FreshnessStrip`; since S-15 it shows the Studio source's receipt age. [Quiet chrome](SPEC.md#quiet-chrome) says "a read age is shown only once its source is stale". Left alone, the stale replay's host card would still say "Observed 0 s ago" beside a current Studio source.
 **Options.** (a) Change `FreshnessStrip` alone and leave the host card's age. (b) Also hide the host card's age while the service says the Studio source is current, with a two-line change to the overview in `StudioCard.swift`. (c) Hide it in `ServiceConnection.swift`, where the card's age is set.
@@ -219,7 +229,12 @@ Context: raised in the tracking session on 2026-12-09, after the interface cut, 
 **Consequences.** A service-connected card is one line shorter while its Studio source is current. No string is added or removed; `observed.age` stays for fixtures and for stale or last-known Studio reads.
 **Affected items.** `S-43`, `S-44` (its small state carries "its age under S-43's rule").
 **Reconsider when** Greg looks at the running window, or a fixture needs to say whether its Studio read is current.
-## D-15 · In S-44, what is "the title", and what does it say while one source is unread? — unattended agent decision
+## D-15 · In S-44, what is "the title", and what does it say while one source is unread? — unattended agent decision — RESOLVED
+
+> **RESOLVED 2026-12-10 by Greg: Keep the agent's choice as recorded in this entry.**
+>
+> **What was rejected and why.** The other options listed in this entry, for the reasons the entry gives.
+
 > **Unattended agent decision, 2026-12-10, made while building `S-44` in an unattended run. It is not a ruling by Greg and records no approval or first look of his.**
 **Context.** `S-44`'s brief names the title position as the host card's `content.statusKey` and `detailKey`, and says it "speaks only for the whole, which is the service connection", while each source shows its own failure small on its own section. Since S-41 the connection label sits in the toolbar or slim line, and the host card's state row still said the Studio's jobs, which become "Unknown" with a sentence when that source is unread. The brief gives no words for the connected title, and names Worker cards, which are CONTROL-COORDINATION's files and not in its **Owns**. Since S-36 every failure sentence is already body text.
 **Options.** (a) Leave the state row alone and only add small states to section headers. (b) Keep the state row for the Studio's own state while that source is current, and once the service says it is not current and no jobs can be counted, have the row say "Connected to the background service", or "Nothing read" when no source is current, with the jobs' failure as a small state on the host's name line. (c) Make the row always say the service connection and move the Studio's state elsewhere.
@@ -228,7 +243,12 @@ Context: raised in the tracking session on 2026-12-09, after the interface cut, 
 **Consequences.** A connected card whose Studio source is unread reads "Connected" in its state row. Captures of a pool, device or queue failure gain a small state on that section's title line. Seven strings were added.
 **Affected items.** `S-44`, `S-60` (its gradual loss of colour keeps the stale mark and age these states carry), `S-73`.
 **Reconsider when** Greg looks at the running window, or a Worker slice wants the same small state on its cards.
-## D-16 · In S-46, what words and symbol mark a branch that needs him? — unattended agent decision
+## D-16 · In S-46, what words and symbol mark a branch that needs him? — unattended agent decision — RESOLVED
+
+> **RESOLVED 2026-12-10 by Greg: Keep the agent's choice as recorded in this entry.**
+>
+> **What was rejected and why.** The other options listed in this entry, for the reasons the entry gives.
+
 > **Unattended agent decision, 2026-12-10, made while building `S-46` in an unattended run. It is not a ruling by Greg and records no approval or first look of his.**
 **Context.** `S-46`'s brief asks for "an attention symbol and a short localised gloss beside the owner's word" and a header count of how many branches need him, but names neither the words nor the symbol. The catalog addresses no one in the second person in any language. `exclamationmark.triangle` already marks a source that could not be read and `exclamationmark.octagon` a refusal. The queues export is also read back from the service's snapshot, which an older service build writes without the new field.
 **Options.** (a) A gloss that speaks to him ("needs you") and the triangle. (b) An impersonal gloss, "needs action", with "N branches need action" under the queue's name, and `exclamationmark.circle`, which no other state uses. (c) No gloss word of its own: repeat the owner's word in a translated form.
@@ -237,7 +257,12 @@ Context: raised in the tracking session on 2026-12-09, after the interface cut, 
 **Consequences.** A near miss such as `Conflict` or `needs_intervention` stays neutral until a ruling adds it. The row of a branch that needs him is spoken with the gloss after the owner's word. `S-73` notifies from the same list.
 **Affected items.** `S-46`, `S-73`.
 **Reconsider when** Greg looks at the Queues view, or an owner publishes another word that means he must act.
-## D-17 · In S-42, which sentences are disclaimers, where does a triggered one sit, and what keeps a replay labelled? — unattended agent decision
+## D-17 · In S-42, which sentences are disclaimers, where does a triggered one sit, and what keeps a replay labelled? — unattended agent decision — RESOLVED
+
+> **RESOLVED 2026-12-10 by Greg: Keep the agent's choice as recorded in this entry.**
+>
+> **What was rejected and why.** The other options listed in this entry, for the reasons the entry gives.
+
 > **Unattended agent decision, 2026-12-10, made while building `S-42` in an unattended run. It is not a ruling by Greg and records no approval or first look of his.**
 **Context.** `S-42`'s brief names the read-only note as "`content.noteKey` and `detailKey` sentences" and the not-evidence note as `content.footerKey`, and asks that each appear "in line beside" what triggers it. But `detailKey` is the host's state ("Verification job in progress"), and `noteKey` is the read-only sentence only on a live or service card; on a fixture, a freshness replay or a panel replay it is the card's fixture or replay label ("Presentation data only. No live sources connected.") or a state note ("No jobs are shown until the service is available."). The pools, devices and queues sections carry their own "Read-only." sentences in `ResourceRows.swift`, `PhysicalDeviceRows.swift` and `QueuesView.swift`, which are CONTROL-OBSERVATION's and not in the brief's **Owns**. Since D-13 a panel replay's footer ("Gate replay is not a gate pass, a landing or an acceptance.") is the one thing on its face that says it is a replay. "Tests passed" is drawn only in the gate panel. Two pixel tests asserted the footer's rows: `WindowLayoutTests` (CONTROL-INTEGRATION's) and `PaletteTests`.
 **Options.** (a) Hide every card's note and footer unless triggered. (b) Treat only "Read-only observation of the Studio lease source." and the footer as the two disclaimers; draw a triggered read-only note under the host's state, where the note always was and beside the pools column, or where the footer was in the queues view, which has no host; draw a triggered not-evidence note where the footer was; keep a panel replay's footer always as its replay label; leave every other note, and the sections' own sentences, as they are. (c) Add a new "Replay" word for panel replays and hide their footers too.
