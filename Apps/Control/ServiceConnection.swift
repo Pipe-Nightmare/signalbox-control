@@ -95,9 +95,13 @@ final class ServiceConnection: @unchecked Sendable {
     nonisolated let connection: ServiceConnection
     init(connection: ServiceConnection) { self.connection = connection }
     var content: CardContent { CardContent.service(state) }
-    /// What the pools show to have changed between the reading before and this one, each as the window shows it.
+    /// What the pools show to have changed between the reading before and this one, each as the window shows it, with
+    /// the admissions the waits of both show (S-56), as a capture compares them.
     var changes: PoolMotion.Changes {
-        PoolMotion.changes(from: before.flatMap { CardContent.service($0).resources }, to: content.resources)
+        func reading(_ content: CardContent) -> ResourceReading? {
+            content.resources.map { ResourceReading(resources: $0, queues: content.queues ?? .notObserved) }
+        }
+        return PoolMotion.changes(from: before.flatMap { reading(CardContent.service($0)) }, to: reading(content))
     }
     func refresh() async {
         let next = await connection.fetch()
