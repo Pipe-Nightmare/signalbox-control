@@ -1,0 +1,56 @@
+Apps/Control/QueuesView.swift
+  h_f7828c8e2cb846 101-103,182-183,685-695
+Apps/Control/ResourceRows.swift
+  h_f7828c8e2cb846 54-58,118-124,282-283,285,288,293,306-307
+Apps/Control/SlotTile.swift
+  h_f7828c8e2cb846 1,73-77,108-110,178-182,191,193-194,197-198,204-205,207-208,324-325,920-922,926,928,1092-1171
+Apps/Control/WorkLabel.swift
+  h_f7828c8e2cb846 106-167
+DECISIONS.md
+  h_f7828c8e2cb846 418-426
+LANES.md
+  h_f7828c8e2cb846 30-31,54,79
+ROADMAP.md
+  h_f7828c8e2cb846 36,38
+Resources/Localizable.xcstrings
+  h_f7828c8e2cb846 22465-22634
+SLICES.md
+  h_f7828c8e2cb846 162,170
+Services/ControlService/LinkIdentity.swift
+  h_f7828c8e2cb846 120-123,127-140,143,177,193
+Services/ControlService/LinkListener.swift
+  h_f7828c8e2cb846 177,184
+Services/ControlService/ResourceObservation.swift
+  h_f7828c8e2cb846 129-131,135
+Tests/ControlServiceTests/LinkCompositionTests.swift
+  h_f7828c8e2cb846 157-170,606-608,611-618
+Tests/ControlServiceTests/LinkIdentityTests.swift
+  h_f7828c8e2cb846 110-149,151-197
+Tests/Fixtures/freshness-clock-skew.jsonl
+  h_f7828c8e2cb846 1,4
+Tests/Fixtures/freshness-dropped-event.jsonl
+  h_f7828c8e2cb846 1,5
+Tests/Fixtures/freshness-reconnect.jsonl
+  h_f7828c8e2cb846 1,4,6
+Tests/Fixtures/freshness-stale.jsonl
+  h_f7828c8e2cb846 1
+Tests/SignalboxControlTests/QueueProjectionTests.swift
+  h_f7828c8e2cb846 1109-1110,1115-1116
+Tests/SignalboxControlTests/SlotTileTests.swift
+  h_f7828c8e2cb846 59-63,293-296,338-339,1954-2011
+Tests/SignalboxControlTests/WorkLabelTests.swift
+  h_f7828c8e2cb846 43-70,219-336
+docs/NATIVE-FOUNDATION.md
+  h_f7828c8e2cb846 356-360,413-414,1279-1298
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8468c1c2bb2b025b0a6e8df807b869cbd7ba9dc3",
+  "prompts": {},
+  "humans": {
+    "h_f7828c8e2cb846": {
+      "author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
