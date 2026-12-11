@@ -1,0 +1,27 @@
+Apps/Control/StudioCard.swift
+  s_9f832652afa0e3::t_b38ededb900d1b 15-17,119-121,123,128-133,152,156-158,664-666,669-671,675,681-683,694-695,700,703,731-735,764
+Apps/Control/ControlApp.swift
+  s_9f832652afa0e3::t_b38ededb900d1b 38,95,360-362,378-382,389,393
+Apps/Control/FixturePresentation.swift
+  s_9f832652afa0e3::t_b38ededb900d1b 65-67,209-211,254,277,409-411,443-446,572
+SignalboxControl.xcodeproj/project.pbxproj
+  s_9f832652afa0e3::t_b38ededb900d1b 96-98,207-209,333-335,525-526,543
+Resources/Localizable.xcstrings
+  s_9f832652afa0e3::t_b38ededb900d1b 22363-22464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c90e92d96f7707d02b79d07e3c052b50019afd54",
+  "prompts": {},
+  "sessions": {
+    "s_9f832652afa0e3": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-66-slot-sidebar",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
