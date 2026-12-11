@@ -212,6 +212,9 @@ struct PreviewOptions: Equatable {
     /// `--capture-layout compact`: a capture of the compact meter (S-69), at the meter's size unless `--capture-size` names
     /// another. It only renders the layout: nothing a launcher or a capture is given raises a window above others.
     var captureLayout: CaptureLayout? = nil
+    /// `--devices-before <absolute devices report>`: the devices of the reading before, for `motion-json`'s `symbols` (S-62):
+    /// a device not attached there and attached now fires its glyph's one-shot effect.
+    var devicesBefore: URL? = nil
     /// The point a capture is drawn at: rest unless an option names another.
     var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
@@ -256,6 +259,7 @@ struct PreviewOptions: Equatable {
         var motionFromView: Destination?
         var select: String?
         var captureLayout: CaptureLayout?
+        var devicesBefore: URL?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -413,6 +417,8 @@ struct PreviewOptions: Equatable {
             case "--select":
                 guard SlotSelection.parts(value) != nil else { throw PreviewError.invalidSelection }
                 select = value
+            case "--devices-before":
+                devicesBefore = try absolute(value)
             case "--capture-layout":
                 guard let parsed = CaptureLayout(rawValue: value) else { throw PreviewError.invalidArguments }
                 captureLayout = parsed
@@ -448,7 +454,13 @@ struct PreviewOptions: Equatable {
         // A motion is a change between two readings of an observed source or the service, drawn by a capture:
         // with no capture nothing would read it, and no other source has a reading of the pools to compare.
         let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON || motionFromView != nil
-        if motion && (capture == nil || (observe == nil && !service) || linkState != nil) { throw PreviewError.invalidArguments }
+        // A source that shows the link's antenna and reads no pools may export its moving symbols alone (S-62), with no
+        // reading before and no other motion option: the antenna moves by the state it is in, not by a change.
+        let linkSymbols = format == .motionJSON && capture != nil && (linkState != nil || linkReplay || pairingReplay != nil || readinessReplay != nil)
+            && motionFrom == nil && motionAt == nil && motionElapsed == nil && motionStrip == nil && motionFromView == nil && devicesBefore == nil
+        if motion && !linkSymbols && (capture == nil || (observe == nil && !service) || linkState != nil) { throw PreviewError.invalidArguments }
+        // The devices before are compared in the motion export only.
+        if devicesBefore != nil && (format != .motionJSON || linkSymbols) { throw PreviewError.invalidArguments }
         // A selection is drawn on the one screen of a capture, from the pools an observed source or the service reads.
         if select != nil && (capture == nil || (observe == nil && !service) || destination != .overview || linkState != nil) {
             throw PreviewError.invalidArguments
@@ -456,7 +468,7 @@ struct PreviewOptions: Equatable {
         // A change of view goes to the view the capture shows: without a destination there is none to go to.
         if motionFromView != nil && destination == nil { throw PreviewError.invalidArguments }
         // The motion export says what changed since the reading before: without one there is nothing to say.
-        if format == .motionJSON && motionFrom == nil { throw PreviewError.invalidArguments }
+        if format == .motionJSON && motionFrom == nil && !linkSymbols { throw PreviewError.invalidArguments }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
         // A destination is a part of the live window: it needs an observed source, the service or a replayed journal.
@@ -578,7 +590,7 @@ struct PreviewOptions: Equatable {
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? (captureLayout == .compact ? WindowLayout.meter : .standard),
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
-                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout)
+                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout, devicesBefore: devicesBefore)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

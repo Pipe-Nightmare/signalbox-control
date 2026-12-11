@@ -465,7 +465,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(decoded.point == .rest && decoded.frames == [.rest])
         // As a reader with no knowledge of the app's types finds it.
         let object = try #require(JSONSerialization.jsonObject(with: taken) as? [String: Any])
-        #expect(Set(object.keys) == ["filled", "drained", "admissions", "point", "frames"])
+        #expect(Set(object.keys) == ["filled", "drained", "admissions", "point", "frames", "symbols"])
         // Readings that carry no waits give no admissions (S-55).
         #expect(decoded.admissions.isEmpty && (object["admissions"] as? [Any])?.isEmpty == true)
         let filled = try #require(object["filled"] as? [[String: String]])
@@ -669,7 +669,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(decoded.filled == [moved("slot-5")] && decoded.drained.isEmpty && decoded.admissions == [admitted(admittedTicket, to: "slot-5")])
         // As a reader with no knowledge of the app's types finds it.
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        #expect(Set(object.keys) == ["filled", "drained", "admissions", "point", "frames"])
+        #expect(Set(object.keys) == ["filled", "drained", "admissions", "point", "frames", "symbols"])
         #expect(object["admissions"] as? [[String: String]] == [["ticket": admittedTicket, "pool": "numbered", "place": "slot-5"]])
         #expect(try export("again.json", queues: now.queues) == data)
         // A service that does not read the waits now has no ticket to name: the fill is plain.

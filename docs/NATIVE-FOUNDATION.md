@@ -1354,3 +1354,18 @@ Not done here: type-to-search. Pressing the keys in the running window is Greg's
 - `--capture-layout compact` draws the meter for a picture (`png` only, not with `--motion-strip`), at the meter's size unless
   `--capture-size` names another. No launcher or capture option raises a window ([D-37](../DECISIONS.md)).
 Not done here: a second window, the menu-bar meter (S-54). Floating above other apps' windows is Greg's look.
+# Status symbols move with the state they stand for — S-62
+- `SymbolMotion` (`Apps/Control/PoolMotion.swift`) says, as pure values, which symbols move: `active` (`antenna` while the
+  live link's state is `listening`, linked or not, and wherever a pairing or readiness replay shows its listener) and
+  `fired` (`device:<id>` for each device that went from `disconnected` to `attached` since the reading before). A first
+  reading, a device unknown before, and attached to attached fire nothing. `ImageRenderer` cannot draw an effect in
+  flight, so the trigger is what is tested.
+- `motion-json` carries them as `symbols`, with sorted keys. An observed or service capture compares the devices of
+  `--devices-before <absolute devices report>`, a `motion-json` option only. A `--link-state`, `--link-replay`,
+  `--pairing-replay` or `--readiness-replay` capture may export `motion-json` alone, with no reading before and no other
+  motion option: nothing is filled or drained and only the antenna is said.
+- In the window the antenna in `LinkPanel`, `WorkersPanel` and `PairingView` pulses with the system's variable-colour
+  effect while it is active, and a device glyph bounces once each time its device connects in view. The glyph and its lock
+  are drawn as images in the title style, since a symbol inside a text takes no effect ([D-41](../DECISIONS.md)).
+- No string is added: the state word beside each symbol already says listening, linked or attached.
+Not done here: hand-drawn animation, a moving menu-bar icon. Movement on glass is Greg's look.

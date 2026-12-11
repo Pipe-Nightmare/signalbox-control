@@ -69,11 +69,10 @@ hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38,
 ### CONTROL-COORDINATION
 
 Pairing, the Worker link, readiness, products, dispatch, evidence, fencing and UI eligibility, and their views
-until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
+until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50, S-62.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 4 | S-62 — Status symbols move with the state they stand for | ready | — |
 | 6 | B-11 — The pairing code can be steered by an impostor | blocked | the endpoint contract change in `signalbox-worker` `docs/INSTALLATION.md` (decision, cross-repo); lands with `signalbox-worker` B-05, before S-18 |
 | 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
 | 8 | B-01 — A restarted Control cannot finish a part-run gate | blocked | a ruling in signalbox-core (cross-repo) |

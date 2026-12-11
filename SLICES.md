@@ -168,7 +168,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-59~~ | ~~Held slots breathe~~ | ~~The frame strip across one breath shows a held tile at two different brightnesses, while a plain capture always shows it at rest~~ | ~~S-30~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | ~~S-60~~ | ~~Stale data loses its colour by degrees~~ | ~~Captures of one pool at ages of 30, 45 and 60 seconds show its tiles progressively less saturated, each still carrying its stale mark and age~~ | ~~S-29; S-44~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | ~~S-61~~ | ~~Views crossfade~~ | ~~The frame strip for a change of view shows both views blended at the midpoint and only the new one at the end~~ | ~~D-10; S-29; S-65~~ | 2026-12-11 | CONTROL-PRESENTATION |
-| S-62 | Status symbols move with the state they stand for | The motion export marks the antenna as moving only while the link is listening, and a device glyph only in the reading where it connects | S-29; S-39; S-48 | | CONTROL-COORDINATION |
+| ~~S-62~~ | ~~Status symbols move with the state they stand for~~ | ~~The motion export marks the antenna as moving only while the link is listening, and a device glyph only in the reading where it connects~~ | ~~S-29; S-39; S-48~~ | 2026-12-11 | CONTROL-COORDINATION |
 | ~~S-63~~ | ~~Resting on a tile shows its whole label~~ | ~~Hovering a tile whose label is truncated shows the complete label and its raw slot identifier~~ | ~~S-32~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | ~~S-64~~ | ~~A tile's menu copies its holder's process ID~~ | ~~Right-clicking a held tile and choosing Copy Process ID puts that holder's process ID on the pasteboard~~ | ~~S-27~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | ~~S-65~~ | ~~The pools and the queue share one screen~~ | ~~The window shows the pool rows and the merge queues at once, and the Queues entry is gone from the view switch~~ | ~~S-31; S-32; S-38; S-41~~ | 2026-12-11 | CONTROL-INTEGRATION |
@@ -2016,6 +2016,13 @@ change was observed.
 active while listening and the device once, on connecting. Movement on glass is Greg's look.
 
 **Out of scope** No hand-drawn symbol animation and no moving menu-bar icon.
+
+**Status 2026-12-11** Landed. `SymbolMotion` (`PoolMotion.swift`) is the pure values: the antenna is active while the live
+link is listening, linked or not, and wherever a replay shows its listener; a device fires once in the reading where it
+goes from disconnected to attached. `motion-json` carries them as `symbols`, sorted. A link state file or a pairing or
+readiness replay exports them alone with `--capture-format motion-json`, and an observed capture compares the devices of
+`--devices-before`. The antenna pulses with the system's variable-colour effect and a connecting device's glyph bounces
+once; the glyph is drawn as images, not text, so the effect can take it ([D-41](DECISIONS.md)). Movement is Greg's look.
 
 ### S-63 — Resting on a tile shows its whole label
 

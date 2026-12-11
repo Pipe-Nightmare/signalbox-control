@@ -595,8 +595,13 @@ struct LinkPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text("link.live.title")).typeStyle(.title)
-            Label(Self.listener(link, language: language),
-                  systemImage: link.state == "listening" ? "antenna.radiowaves.left.and.right" : "exclamationmark.triangle")
+            // The antenna pulses while the link listens, and is still otherwise (S-62); the words say which.
+            Label {
+                Text(Self.listener(link, language: language))
+            } icon: {
+                Image(systemName: link.state == "listening" ? SymbolMotion.antennaSymbol : "exclamationmark.triangle")
+                    .symbolEffect(.variableColor.iterative, isActive: SymbolMotion.antennaMoves(link))
+            }
                 .foregroundStyle(Self.listenerRole(link).color)
                 .fixedSize(horizontal: false, vertical: true)
             if let key = Self.errorKey(link) {
@@ -753,7 +758,10 @@ private extension CaptureAppearance {
             data = try AttentionNotices.export(from: try AttentionNotices.before(pools: options.motionFrom, queues: options.queuesBefore),
                                                to: AttentionNotices.reading(content)).json()
         } else if options.captureFormat == .motionJSON {
-            data = try PoolMotion.Export(changes, point: options.motionPoint, frames: options.motionStrip).json()
+            // With the symbols that move in this reading, against the devices of the one before if they are named (S-62).
+            let devicesBefore = try options.devicesBefore.map(PoolMotion.devices)
+            data = try PoolMotion.Export(changes, point: options.motionPoint, frames: options.motionStrip,
+                                         symbols: SymbolMotion.of(content, devicesBefore: devicesBefore)).json()
         } else if options.captureFormat == .historyJSON {
             // The day of holders the service keeps. A service that does not observe the pools has none to give.
             guard case .connected(let snapshot) = state, let history = snapshot.history else { throw PreviewError.invalidArguments }
@@ -776,6 +784,10 @@ private extension CaptureAppearance {
         }
         try emit(data, to: destination)
     }
+    /// The motion export of a card that reads no pools (S-62): nothing filled or drained, and the symbols that move in it.
+    private static func symbols(_ content: CardContent) throws -> Data {
+        try PoolMotion.Export(.none, point: .rest, frames: nil, symbols: SymbolMotion.of(content)).json()
+    }
     private static func emit(_ data: Data, to destination: URL) throws {
         if destination.path == "/dev/stdout" || destination.path == "/dev/fd/3" {
             let output = destination.path == "/dev/fd/3" ? FileHandle(fileDescriptor: 3) : .standardOutput
@@ -788,8 +800,9 @@ private extension CaptureAppearance {
     /// file backs, or that panel's JSON with the file's age and whether it is too old to be live.
     static func write(_ options: PreviewOptions, link panel: LinkPanelContent, studio: ConnectionState) throws {
         guard let destination = options.capture else { return }
-        let data = options.captureFormat == .inspectorJSON
-            ? try panel.json() : try picture(CardContent.linkState(panel, studio: studio), for: options)
+        let card = CardContent.linkState(panel, studio: studio)
+        let data = options.captureFormat == .inspectorJSON ? try panel.json()
+            : options.captureFormat == .motionJSON ? try symbols(card) : try picture(card, for: options)
         try emit(data, to: destination)
     }
     /// A capture of a freshness replay: the service card as the journal's own clock finds it, or the
@@ -803,15 +816,15 @@ private extension CaptureAppearance {
     /// A capture of a pairing replay: the card with the pairing panel, or the panel's JSON.
     static func write(_ options: PreviewOptions, pairing: PairingContent) throws {
         guard let destination = options.capture else { return }
-        let data = options.captureFormat == .inspectorJSON
-            ? try pairing.json() : try picture(CardContent.pairing(pairing), for: options)
+        let data = options.captureFormat == .inspectorJSON ? try pairing.json()
+            : options.captureFormat == .motionJSON ? try symbols(CardContent.pairing(pairing)) : try picture(CardContent.pairing(pairing), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a readiness replay: the card with the Worker machine cards, or their JSON.
     static func write(_ options: PreviewOptions, workers: WorkerContent) throws {
         guard let destination = options.capture else { return }
-        let data = options.captureFormat == .inspectorJSON
-            ? try workers.json() : try picture(CardContent.workers(workers), for: options)
+        let data = options.captureFormat == .inspectorJSON ? try workers.json()
+            : options.captureFormat == .motionJSON ? try symbols(CardContent.workers(workers)) : try picture(CardContent.workers(workers), for: options)
         try emit(data, to: destination)
     }
     /// A capture of a transfer fixture: the card with the transfer detail, or its JSON.

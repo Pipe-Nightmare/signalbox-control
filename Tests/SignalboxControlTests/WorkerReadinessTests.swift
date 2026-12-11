@@ -837,4 +837,97 @@ private func workerRow(_ host: String = "10000021", state: String, places: [Work
         let spoken = languages.map { language in MachineTrack.workers(content).map { $0.spoken(language: language) }.joined() }
         #expect(Set(spoken).count == languages.count && !spoken.contains { $0.contains("tracks.") || $0.contains("worker.") })
     }
+
+    // MARK: The antenna moves while the link listens (S-62)
+
+    @Test func listeningAndLinkedMarkTheAntennaActiveAndStoppedNoIdentityAndPortInUseDoNot() throws {
+        let fixtures = fixtureURL.deletingLastPathComponent()
+        let pairing = try PairingReplay.run(PairingReplay.load(fixtures.appendingPathComponent("pairing-replay.json")))
+        let workers = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let panel = try linkPanel(pairing: pairing, workers: workers)
+        // Listening, with the readiness replay's Workers linked to it.
+        #expect(panel.link.state == "listening" && !panel.link.workers.workers.isEmpty)
+        #expect(SymbolMotion.antennaMoves(panel.link))
+        #expect(SymbolMotion.of(.linkState(panel, studio: .connecting)) == SymbolMotion(active: ["antenna"], fired: []))
+        var alone = panel.link
+        alone.workers.workers = []
+        #expect(SymbolMotion.antennaMoves(alone))
+        // Not running, no identity, a port that would not open, starting, or an old file: still.
+        for (state, error) in [("stopped", nil), ("setup", "identityNotReady"), ("setup", "notListening"), ("setup", "credentialUnavailable"),
+                               ("starting", nil), ("stale", nil)] as [(String, String?)] {
+            var link = panel.link
+            link.state = state; link.error = error
+            #expect(!SymbolMotion.antennaMoves(link), Comment(rawValue: state + " " + (error ?? "")))
+            var still = panel
+            still.link = link
+            #expect(SymbolMotion.of(.linkState(still, studio: .connecting)).active.isEmpty)
+        }
+        // A replay's listener is shown only while it listens; a card with no listener moves nothing.
+        #expect(SymbolMotion.of(.pairing(pairing)).active == (pairing.link == nil ? [] : ["antenna"]))
+        #expect(SymbolMotion.of(.workers(workers)).active == (workers.link == nil ? [] : ["antenna"]))
+        #expect(SymbolMotion.of(.service(.connecting)) == SymbolMotion())
+    }
+
+    @Test func everyActiveAntennaHasItsStateWordInTheSameView() throws {
+        let fixtures = fixtureURL.deletingLastPathComponent()
+        let pairing = try PairingReplay.run(PairingReplay.load(fixtures.appendingPathComponent("pairing-replay.json")))
+        let workers = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let panel = try linkPanel(pairing: pairing, workers: workers)
+        // Where the live link's antenna moves, its label says listening, and a waiting listener never says linked.
+        #expect(LinkPanel.listenerKey(panel.link) == "link.live.listening")
+        #expect(LinkPanel.listener(panel.link).contains(String(panel.link.port)))
+        for language in ["en", "es", "de", "fr", "ja"] {
+            let words = PreviewStrings.text("link.live.listening", language: language)
+            #expect(!words.isEmpty && words != "link.live.listening", Comment(rawValue: language))
+        }
+        // In each view the moving antenna is the icon of the label whose title is the listener's words.
+        for name in ["StudioCard.swift", "WorkerCard.swift", "PairingView.swift"] {
+            let source = try viewSource(name)
+            let effects = source.components(separatedBy: ".symbolEffect(").dropFirst()
+            #expect(effects.count == 1, Comment(rawValue: name))
+            let before = try #require(source.components(separatedBy: ".symbolEffect(").first)
+            let label = try #require(before.range(of: "Label {", options: .backwards))
+            let title = String(before[label.upperBound...])
+            #expect(title.contains("listener(") || title.contains("listening("), Comment(rawValue: name))
+            #expect(title.contains("SymbolMotion.antennaSymbol"), Comment(rawValue: name))
+        }
+    }
+
+    @Test func theLinkExportListsTheMovingAntennaWithSortedKeysAndNoStringIsAdded() throws {
+        let fixtures = fixtureURL.deletingLastPathComponent()
+        let pairing = try PairingReplay.run(PairingReplay.load(fixtures.appendingPathComponent("pairing-replay.json")))
+        let workers = try ReadinessReplay.run(ReadinessReplay.load(fixtureURL))
+        let panel = try linkPanel(pairing: pairing, workers: workers)
+        let out = temp("s62-link.json")
+        defer { try? FileManager.default.removeItem(at: out) }
+        // The link's state, exported for its motion: no reading before is needed, the antenna moves by its state.
+        let options = try PreviewOptions.parse(["--link-state", "/state.json", "--capture", out.path, "--capture-format", "motion-json"])
+        try NativeCapture.write(options, link: panel, studio: .connecting)
+        let data = try Data(contentsOf: out)
+        Attachment.record(Attachment(data, named: "s62-link-motion.json"))
+        let export = try JSONDecoder().decode(PoolMotion.Export.self, from: data)
+        #expect(export.symbols == SymbolMotion(active: ["antenna"], fired: []) && export.filled.isEmpty && export.drained.isEmpty)
+        let text = try #require(String(data: data, encoding: .utf8))
+        let keys = ["\"admissions\"", "\"drained\"", "\"filled\"", "\"frames\"", "\"point\"", "\"symbols\""].compactMap { text.range(of: $0)?.lowerBound }
+        #expect(keys.count == 6 && keys == keys.sorted())
+        // Stopped, the same export lists nothing moving.
+        var stopped = panel
+        stopped.link.state = "stopped"
+        try NativeCapture.write(options, link: stopped, studio: .connecting)
+        #expect(try JSONDecoder().decode(PoolMotion.Export.self, from: Data(contentsOf: out)).symbols == SymbolMotion())
+        // The replays export the same way, and with any other motion option the link's export is refused.
+        #expect(throws: PreviewError.invalidArguments) {
+            try PreviewOptions.parse(["--link-state", "/state.json", "--capture", out.path, "--capture-format", "motion-json", "--motion-at", "0.5"])
+        }
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--link-state", "/state.json", "--capture-format", "motion-json"]) }
+        try NativeCapture.write(try PreviewOptions.parse(["--pairing-replay", fixtures.appendingPathComponent("pairing-replay.json").path,
+                                                          "--capture", out.path, "--capture-format", "motion-json"]), pairing: pairing)
+        #expect(try JSONDecoder().decode(PoolMotion.Export.self, from: Data(contentsOf: out)).symbols == SymbolMotion.of(.pairing(pairing)))
+        // No string is added for the motion.
+        for language in ["en", "es", "de", "fr", "ja"] {
+            for key in ["link.antenna", "symbols.antenna", "link.live.moving"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
+            }
+        }
+    }
 }

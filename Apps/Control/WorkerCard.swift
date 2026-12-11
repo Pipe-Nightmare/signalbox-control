@@ -22,8 +22,13 @@ struct WorkersPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(text("worker.title")).typeStyle(.title)
             if let link = content.link {
-                Label(PairingView.listening(link, language: language),
-                      systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Palette.secondaryText.color)
+                // A replay's listener is shown only while it listens, so its antenna pulses wherever it is shown (S-62).
+                Label {
+                    Text(PairingView.listening(link, language: language))
+                } icon: {
+                    Image(systemName: SymbolMotion.antennaSymbol).symbolEffect(.variableColor.iterative, isActive: SymbolMotion.antennaMoves(link))
+                }
+                .foregroundStyle(Palette.secondaryText.color)
             }
             // The Studio's track first, by its head: a readiness replay reads none of the Studio's pools, so it is drawn
             // broken. Each paired Worker's track goes under it (S-50).

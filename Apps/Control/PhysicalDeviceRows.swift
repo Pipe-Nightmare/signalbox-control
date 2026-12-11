@@ -171,6 +171,9 @@ struct PhysicalDeviceRows: View {
     var renderHeight = PhysicalDeviceRows.renderHeight(hostLines: 0)
     static let renderedTicketLimit = 2
     @Environment(\.dynamicTypeSize) private var size
+    /// How many times each device has connected while this view was shown, by id (S-62): its glyph's one-shot effect plays
+    /// each time the count rises. A device already attached when the view first appears has connected no time.
+    @State private var connections: [String: Int] = [:]
     /// Measured on the 1100 by 760 card in body text (S-36): what is left beneath the shortest host card, so that the
     /// footer stays inside the bottom margin, and what each further line of that card takes away. Since S-37 the host is on
     /// the surface with no card around it, which starts the devices 48 points higher (measured: row 345 to row 297).
@@ -364,6 +367,9 @@ struct PhysicalDeviceRows: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("devices.title"))
+        .onChange(of: content) { old, new in
+            for id in SymbolMotion.connected(from: old, to: new) { connections[id, default: 0] += 1 }
+        }
     }
     /// The space either side of the hairline between two devices, as between two pools: a device's own lines are 2 apart (S-37).
     static let rowGap: CGFloat = ResourceRows.poolGap
@@ -380,13 +386,15 @@ struct PhysicalDeviceRows: View {
         let tickets = scrolling ? device.waiting : Array(device.waiting.prefix(Self.renderedTicketLimit))
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                // The device as one glyph (S-48), drawn as text so it keeps the line its words set (S-36).
+                // The device as one glyph (S-48), set in the title style beside its words (S-36). It plays one short effect in
+                // the reading where the device connects (S-62): a symbol effect takes an image, not a symbol inside a text.
                 let glyph = Self.glyph(device)
                 HStack(alignment: .firstTextBaseline, spacing: 1) {
-                    Text(Image(systemName: glyph.symbol))
-                    if let badge = glyph.badge { Text(Image(systemName: badge)) }
+                    Image(systemName: glyph.symbol)
+                    if let badge = glyph.badge { Image(systemName: badge) }
                 }
                 .typeStyle(.title).foregroundStyle(glyph.role.color).opacity(glyph.opacity).accessibilityHidden(true)
+                .symbolEffect(.bounce, value: connections[device.id] ?? 0)
                 // Aliases and device names are display data from the source, shown verbatim.
                 Text(verbatim: Self.title(device)).typeStyle(.title).lineLimit(1)
                 if let detail = Self.detail(device) { Text(verbatim: detail).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }

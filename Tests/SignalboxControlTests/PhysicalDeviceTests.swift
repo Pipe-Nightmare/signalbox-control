@@ -855,4 +855,94 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
             #expect(withHolder > without, Comment(rawValue: "\(appearance) \(withHolder) \(without)"))
         }
     }
+
+    // MARK: A device glyph moves when it connects (S-62)
+
+    /// The mixed devices with the first one, attached there, in another state.
+    private func firstDevice(_ state: String) throws -> Data {
+        try changed("devices-mixed.json") { object in
+            var all = try rows(object, "devices")
+            all[0]["state"] = state
+            object["devices"] = all
+        }
+    }
+
+    @Test func aDeviceThatConnectsFiresOnceAndAttachedToAttachedDoesNot() throws {
+        let now = try shown("devices-mixed.json")
+        let away = PhysicalDeviceContent(try DeviceReport.decode(try firstDevice("missing")), failure: nil, ageSeconds: nil)
+        #expect(now.devices[0].connection == DeviceConnection.attached.rawValue && away.devices[0].connection == DeviceConnection.disconnected.rawValue)
+        // Not attached to attached fires once, for that device alone.
+        #expect(SymbolMotion.connected(from: away, to: now) == [udids[0]])
+        #expect(SymbolMotion.connects(from: away.devices[0], to: now.devices[0]))
+        // Attached to attached does not, nor does leaving.
+        #expect(SymbolMotion.connected(from: now, to: now).isEmpty && SymbolMotion.connected(from: now, to: away).isEmpty)
+        // It fires again only once the device has left and come back.
+        #expect(SymbolMotion.connected(from: away, to: now) == [udids[0]])
+        // Unavailable is not attached either, and coming back from it fires the same.
+        let unavailable = PhysicalDeviceContent(try DeviceReport.decode(try firstDevice("unavailable")), failure: nil, ageSeconds: nil)
+        #expect(SymbolMotion.connected(from: unavailable, to: now) == [udids[0]])
+        // As a card says it: the device, by its id, among the symbols the reading fires.
+        var card = CardContent.service(.connecting)
+        card.devices = now
+        #expect(SymbolMotion.of(card, devicesBefore: away) == SymbolMotion(active: [], fired: ["device:" + udids[0]]))
+    }
+
+    @Test func theFirstReadingAndUnknownToAttachedFireNothing() throws {
+        let now = try shown("devices-mixed.json")
+        // The first reading after launch: nothing before it, so no change was observed.
+        #expect(SymbolMotion.connected(from: nil, to: now).isEmpty)
+        // A device whose attachment nothing said before: unknown to attached fires nothing.
+        let unknown = PhysicalDeviceContent(try DeviceReport.decode(try firstDevice("unknown")), failure: nil, ageSeconds: nil)
+        #expect(unknown.devices[0].connection == DeviceConnection.unknown.rawValue && SymbolMotion.connected(from: unknown, to: now).isEmpty)
+        // An earlier read kept after a failed one says nothing current of any device.
+        let kept = PhysicalDeviceContent(try report("devices-mixed.json"), failure: "adapterFailed", ageSeconds: 90)
+        #expect(SymbolMotion.connected(from: kept, to: now).isEmpty)
+        // A device new to the list fires nothing: it was not seen not attached.
+        var fewer = now
+        fewer.devices.removeFirst()
+        #expect(SymbolMotion.connected(from: fewer, to: now).isEmpty)
+    }
+
+    @Test func aDevicesPairExportsTheConnectedGlyphWithSortedKeysAndItsStateWordBesideIt() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("s62-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let before = directory.appendingPathComponent("devices-before.json"), out = directory.appendingPathComponent("motion.json")
+        try firstDevice("missing").write(to: before)
+        let replay = ["--observe-snapshot", fixtureURL("studio-full.json").path, "--pools-snapshot", fixtureURL("pools-partial.json").path,
+                      "--queues-snapshot", fixtureURL("queues-mixed.json").path, "--devices-snapshot", fixtureURL("devices-mixed.json").path,
+                      "--destination", "overview"]
+        let options = try PreviewOptions.parse(replay + ["--capture", out.path, "--capture-format", "motion-json",
+                                                         "--motion-from", fixtureURL("pools-partial.json").path, "--devices-before", before.path])
+        let host = try #require(options.observe).isolatedService()
+        let state = await ServiceConnection(endpoint: host).fetch()
+        await host.stopObserving()
+        try NativeCapture.write(options, service: state)
+        let data = try Data(contentsOf: out)
+        Attachment.record(Attachment(data, named: "s62-devices-pair-motion.json"))
+        let export = try JSONDecoder().decode(PoolMotion.Export.self, from: data)
+        #expect(export.symbols == SymbolMotion(active: [], fired: ["device:" + udids[0]]))
+        // Sorted keys, the symbols among them, so two exports of one pair are the same bytes.
+        let text = try #require(String(data: data, encoding: .utf8))
+        let keys = ["\"admissions\"", "\"drained\"", "\"filled\"", "\"frames\"", "\"point\"", "\"symbols\""].compactMap { text.range(of: $0)?.lowerBound }
+        #expect(keys.count == 6 && keys == keys.sorted())
+        let active = try #require(text.range(of: "\"active\"")), fired = try #require(text.range(of: "\"fired\""))
+        #expect(active.lowerBound < fired.lowerBound)
+        // Without a reading before, nothing fires.
+        let alone = directory.appendingPathComponent("alone.json")
+        try NativeCapture.write(try PreviewOptions.parse(replay + ["--capture", alone.path, "--capture-format", "motion-json",
+                                                                   "--motion-from", fixtureURL("pools-partial.json").path]), service: state)
+        #expect(try JSONDecoder().decode(PoolMotion.Export.self, from: Data(contentsOf: alone)).symbols == SymbolMotion())
+        // The devices before are the motion export's alone.
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(replay + ["--capture", "/o.png", "--devices-before", before.path]) }
+        // The device that fires stands beside its state word, which says attached.
+        let now = try shown("devices-mixed.json")
+        #expect(PhysicalDeviceRows.stateWord(now.devices[0].state, language: "en") == PreviewStrings.text("devices.state.attached"))
+        // No string is added for the motion.
+        for language in languages {
+            for key in ["devices.connected", "devices.motion", "symbols.device"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
+            }
+        }
+    }
 }
