@@ -174,14 +174,14 @@ extension SystemLinkKeychain: LinkCredentialSource {
     /// answered here (see `refusePrompts`).
     func identity(label: String) throws -> SecIdentity? {
         var found: CFTypeRef?
-        let query: [CFString: Any] = [kSecClass: kSecClassCertificate, kSecAttrLabel: label, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll]
+        let query = searching([kSecClass: kSecClassCertificate, kSecAttrLabel: label, kSecReturnRef: true, kSecMatchLimit: kSecMatchLimitAll])
         let status = SecItemCopyMatching(query as CFDictionary, &found)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let items = found as? [AnyObject] else { throw LinkKeychainFailure.status(status) }
         guard items.count <= 1 else { throw LinkKeychainFailure.ambiguous }
         guard let certificate = items.first else { return nil }
         var identity: SecIdentity?
-        let made = SecIdentityCreateWithCertificate(nil, certificate as! SecCertificate, &identity)
+        let made = SecIdentityCreateWithCertificate(target, certificate as! SecCertificate, &identity)
         guard made == errSecSuccess else { throw LinkKeychainFailure.status(made) }
         return identity
     }

@@ -27,7 +27,7 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); H-01, S-62
+Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); S-62
 (CONTROL-COORDINATION); S-64 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
@@ -68,7 +68,6 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 3 | H-01 — The real Keychain code is run by no test | ready | — |
 | 4 | S-62 — Status symbols move with the state they stand for | ready | — |
 | 6 | B-11 — The pairing code can be steered by an impostor | blocked | the endpoint contract change in `signalbox-worker` `docs/INSTALLATION.md` (decision, cross-repo); lands with `signalbox-worker` B-05, before S-18 |
 | 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
@@ -114,7 +113,6 @@ text and the condition that makes it runnable are there.
 | B-09 | CONTROL-INTEGRATION | `FixturePresentation.swift`, `StudioCard.swift` (the capture's size) | blocked: "Greg's choice" | — |
 | B-10 | CONTROL-COORDINATION | `LinkSession.swift` (the silence rule), if the fix is the Studio's | blocked: "two real Macs" | the fix may land in signalbox-worker (`HeartbeatPublisher.swift`); no signalbox-worker row records it yet |
 | B-11 | CONTROL-COORDINATION | `LinkListener.swift`, `LinkReplay.swift`, `LinkListenerTests.swift` | blocked: "the new exchange is a change to the endpoint contract, which `signalbox-worker` `docs/INSTALLATION.md` owns" | Control's half of `signalbox-worker` B-05; both land together, before Control S-18 and Worker S-13 |
-| H-01 | CONTROL-COORDINATION | `LinkIdentity.swift`, `LinkListener.swift` (`SystemLinkKeychain`), `LinkIdentityTests.swift`, `LinkListenerTests.swift` | ready | — |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
 | H-05 | CONTROL-INTEGRATION | `SignalboxControl.xcodeproj/project.pbxproj` or `Resources/Assets.xcassets/` | blocked: "S-65 and Greg's look" | — |
