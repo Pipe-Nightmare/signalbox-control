@@ -37,9 +37,16 @@ visual approval or real-host acceptance is complete. There is no committed deliv
 | ~~Motion~~ | F-19; D-07 items 21 to 27. Fill and drain, a ticket travelling into its slot, rolling counts and ticking times, breathing and gradual staleness, crossfades and moving status symbols; captures stay a still final frame. Reduce Motion is not honoured (D-08). | F-19: 10/10 slices; acceptance: not-required |
 | Direct interaction | F-20; D-07 items 28, 29, 30 and 33. Hover for the whole label, select a slot for its job, a read-only menu, one window, a resizable window with a compact always-on-top mode, and the keyboard. | F-20: 9/10 slices; open: S-67; acceptance: not-required |
 | ~~Attention~~ | F-21; D-07 item 34. One notification for a slot held by a process that is gone and one for a branch that needs him; nothing is cleared or acted on. | F-21: 1/1 slices; acceptance: not-required |
+| Lockkeeper status as the only merge-queue source | F-22; D-38. Each configured Lockkeeper runner's `queue-observation-v2.json` is read as its merge queue, live and in replay; the old runners' v1 files and the claude-config queue report are no longer read, so a queue on its old runner is not shown. | F-22: 0/3 slices; open: S-75, S-76, S-77; acceptance: not-required |
+| Runners drawn as they run | F-23; D-39. Each runner's state, its batch and tier, the gate's stage and elapsed time, the build-lease slot its gate holds, the members waiting and held, the last red with its failing test ids, and the prose lane. | F-23: 0/5 slices; open: S-78, S-79, S-80, S-81, S-82; acceptance: not-required |
 
 F-12 to F-21 are the interface features added on 2026-12-08 from the list of 38 improvements Greg
 accepted that day ([D-07](DECISIONS.md), [D-08](DECISIONS.md)). Item numbers are that list's.
+
+F-22 and F-23 were added on 2026-12-11 for Lockkeeper, the one merge-queue runner every queue is moving to, under
+Greg's rulings [D-38](DECISIONS.md) (read its status file only, no backwards compatibility) and
+[D-39](DECISIONS.md) (Control shows the runners; Croisquessein shows each item's journey to master). They are planned
+to land before Glass Darkly, the first queue to move, cuts over to Lockkeeper.
 
 Observation is independently useful and lands before remote opt-in. Contracts land before
 consumers; runtime acceptance follows local endpoint construction. Separate documented
@@ -49,3 +56,5 @@ acceptance keeps construction, gate proof, remote landing and Greg's review dist
 
 No release, submission, upload, queue migration, cloud scheduler, remote compilation,
 remote physical-device execution, remote macOS pointer automation or mobile viewer.
+No item's journey to master, which is Croisquessein's ([D-39](DECISIONS.md)), and no reading of the old
+runners' queue publications ([D-38](DECISIONS.md)).

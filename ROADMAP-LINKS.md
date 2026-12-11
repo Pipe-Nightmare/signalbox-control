@@ -286,6 +286,32 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {"state": "not-required"}
+    },
+    {
+      "id": "F-22",
+      "milestone": "v1.0.0 \u2014 Studio verification control",
+      "title": "Lockkeeper status as the only merge-queue source",
+      "slices": [
+        "S-75",
+        "S-76",
+        "S-77"
+      ],
+      "remaining": [],
+      "acceptance": {"state": "not-required"}
+    },
+    {
+      "id": "F-23",
+      "milestone": "v1.0.0 \u2014 Studio verification control",
+      "title": "Runners drawn as they run",
+      "slices": [
+        "S-78",
+        "S-79",
+        "S-80",
+        "S-81",
+        "S-82"
+      ],
+      "remaining": [],
+      "acceptance": {"state": "not-required"}
     }
   ],
   "slice_only": {}

@@ -4,12 +4,13 @@ Lanes assign ownership, not new scope or permission to skip a dependency. Every 
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
 Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. This file changes no brief, Done
-when, Depends on or issue. The features F-01 to F-21 and their slices are mapped in
+when, Depends on or issue. The features F-01 to F-23 and their slices are mapped in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md); every acceptance is pending ([coverage](#complete-feature-coverage)).
 
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
 20 are pending, and 14 issues are open. When an item lands, its worker removes it from its lane's queue here in
-the same commit, under the [tracking exception](#tracking-and-evidence-exception).
+the same commit, under the [tracking exception](#tracking-and-evidence-exception). S-75 to S-82 were added after that
+reading, on 2026-12-11; none is ready ([Lockkeeper stream](#lockkeeper-stream)).
 
 ## Running the lanes
 
@@ -45,6 +46,7 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 | 11 | B-09 — A capture is a fixed size | blocked | Greg's choice (decision) |
 | 12 | S-12 — A real unit gate uses one built product | blocked | Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
 | 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed; B-11 fixed first. An exclusive host window |
+| 14 | S-77 — The old queue report is no longer read | waits | S-76. Runs alone ([Lockkeeper stream](#lockkeeper-stream)) |
 
 ### CONTROL-OBSERVATION
 
@@ -56,6 +58,13 @@ hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38,
 | 2 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 3 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
 | 4 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |
+| 5 | S-75 — A Lockkeeper runner's file replays as its merge queue | blocked | `lockkeeper S-12`, Lockkeeper's observation v2 schema and fixtures (cross-repo, private), not recorded as landed |
+| 6 | S-78 — Each runner shows the batch it is gating | waits | S-75 |
+| 7 | S-76 — The service reads each configured runner's file live | blocked | S-75 (D-40 ruled 2026-12-11) |
+| 8 | S-79 — Waiting and held members stand apart | waits | S-78 |
+| 9 | S-80 — The last red names its failing tests | waits | S-78 |
+| 10 | S-81 — The prose lane says what it is doing | waits | S-78, S-79 |
+| 11 | S-82 — A runner names the build slot its gate holds | waits | S-78 |
 
 ### CONTROL-COORDINATION
 
@@ -127,6 +136,7 @@ Read each selected brief's **Owns** as well: a lane cannot widen that slice's sc
 | CONTROL-PRESENTATION | `Apps/Control/InspectorView.swift`, `ActivityView.swift`; `Tests/SignalboxControlTests/NavigationTests.swift`; `Tests/ControlCaptureTests/**`; native leaf-view refinements transferred after S-16 as described below |
 | CONTROL-INTEGRATION — interface stream | The five hub files: `Apps/Control/ControlApp.swift`, `StudioCard.swift`, `FixturePresentation.swift`, `Resources/Localizable.xcstrings`, `SignalboxControl.xcodeproj/project.pbxproj`. Also `Resources/Assets.xcassets/**`, `docs/NATIVE-FOUNDATION.md`; `Apps/Control/PoolMotion.swift`, `WindowLayout.swift`, `AppearanceSetting.swift`, new `MenuBarMeter.swift`, `AttentionNotices.swift`; `Tests/SignalboxControlTests/MotionTests.swift`, `WindowLayoutTests.swift`, `AppearanceTests.swift`, new `MenuBarMeterTests.swift`, `AttentionTests.swift` |
 | CONTROL-OBSERVATION — interface stream | `Services/ControlService/ResourceObservation.swift` (the pool and queue report decoder); `Services/ControlService/HoldHistory.swift`, new `Apps/Control/WorkLabel.swift`; `Tests/ControlServiceTests/HoldHistoryTests.swift`, new `Tests/SignalboxControlTests/WorkLabelTests.swift`; `Tests/Fixtures/pools-partial.json`, new `pools-admitted.json`, new `pools-sim-waiting.json`, `history-day.jsonl`, `history-resume.jsonl` |
+| CONTROL-OBSERVATION — Lockkeeper stream | New `Services/ControlService/RunnerObservation.swift` (the runner status reader); new `Tests/SignalboxControlTests/RunnerObservationTests.swift`; new `Tests/Fixtures/lockkeeper/**`, `Tests/Fixtures/pools-lockkeeper.json` |
 | CONTROL-COORDINATION — interface stream | No new file. Its existing views and `Tests/SignalboxControlTests/WorkerReadinessTests.swift` |
 | CONTROL-PRESENTATION — interface stream | `Apps/Control/InspectorView.swift` (already allocated above; S-66 creates it and S-16 extends it); `Apps/Control/Palette.swift`, `SlotTile.swift`, `TypeScale.swift`, `RollingNumeral.swift`, new `InfoNotes.swift`, `MachineTracks.swift`, `HistoryStrip.swift`, `SlotSelection.swift`; `Tests/SignalboxControlTests/PaletteTests.swift`, `SlotTileTests.swift`, `TypeScaleTests.swift`, `RollingNumeralTests.swift`, new `InfoNotesTests.swift`, `MachineTrackTests.swift`, `HistoryStripTests.swift`, `SelectionTests.swift` |
 
@@ -278,6 +288,17 @@ restyles them first, and S-16 is far off: it waits on S-14 and so on S-12's real
   Record the exact paths and the base commit then. S-17 reviews that hierarchy; it does not rebuild it.
 - If an interface slice is holding one of those files when S-16 lands, it finishes and returns the file first.
 
+## Lockkeeper stream
+
+S-75 to S-82 build F-22 and F-23 under Greg's rulings [D-38](DECISIONS.md) and [D-39](DECISIONS.md). S-75 waits on
+`lockkeeper S-12`, the observation v2 schema and fixtures in Greg's private Lockkeeper repository, and on nothing
+here; S-78 to S-82 wait only on S-75 and each other, so the runner view can be built while D-40 is open. Every one but
+S-77 is CONTROL-OBSERVATION's and names `QueuesView.swift`, so they run one at a time in the queue order above. S-77
+is CONTROL-INTEGRATION's: it removes the old queue report from files of all four lanes (the test files it lists) and
+two hubs, holds them by temporary transfer for that item alone, and pairs with nothing. Lockkeeper's own roadmap row
+"Croisquessein and Signalbox read observation v2" tracks the same work from its side; Lockkeeper's Glass Darkly
+cut-over is the date it is wanted by.
+
 ## Cross-repository handoffs
 
 These items wait on, or land with, work in another repository. Each is consistent with
@@ -296,6 +317,9 @@ These items wait on, or land with, work in another repository. Each is consisten
 - **B-01**: signalbox-core rules whether completeness accepts kept results from an earlier epoch of the same
   machine and run ID.
 - **B-04, B-06**: run only where claude-config's private `verification-fleet.py` is installed.
+- **S-75**: copies Lockkeeper's observation v2 fixtures once `lockkeeper S-12` has landed there (example names only,
+  Lockkeeper D-02) and records the commit it copied; nothing here builds Lockkeeper. S-77 and S-81 check Control's own
+  derived fixtures with `bin/lockkeeper validate` from the maintainer's checkout, never in CI.
 
 ## Tracking and evidence exception
 
@@ -334,6 +358,8 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-19 — Motion | S-29, S-30, S-55, S-56, S-57, S-58, S-59, S-60, S-61, S-62 | none | pending |
 | F-20 — Direct interaction | S-31, S-63, S-64, S-65, S-66, S-67, S-68, S-69, S-70, S-71 | none; S-67 waits on the holder working-directory handoff (D-11) | pending |
 | F-21 — Attention | S-73 | none | pending |
+| F-22 — Lockkeeper status as the only merge-queue source | S-75, S-76, S-77 | none; S-75 waits on `lockkeeper S-12`; D-40 ruled | pending |
+| F-23 — Runners drawn as they run | S-78, S-79, S-80, S-81, S-82 | none | pending |
 
 Empty remaining construction means the plan covers the promise; it means no code or
 acceptance has completed. Cross-project handoffs remain in

@@ -33,7 +33,7 @@ implementation. The umbrella mapping is ownership/provenance, never a circular r
 |---|---|
 | claude-config pure snapshot adapter contract | Proposed `scripts/verification-fleet.py` / `scripts/verification_fleet/` read-only JSON surface; injected roots/identity/clock; fingerprint tests prove no acquire/prune/create writes |
 | claude-config run-envelope adapter contract | Versioned identity sidecars from verifier/queue boundary preserving existing queue-log columns and unknown/inferred values |
-| claude-config queue and lease snapshot contracts | All numbered/reserved pools, authoritative tickets/holders and explicit LVLA/Exodrive/Moon Cola/Matter/YIELD read-only adapters |
+| claude-config queue and lease snapshot contracts | All numbered/reserved pools, authoritative tickets/holders and explicit LVLA/Exodrive/Moon Cola/Matter/YIELD read-only adapters. The queue half is superseded on 2026-12-11 by [D-38](../DECISIONS.md): merge queues come only from Lockkeeper's observation v2 (row below), and S-77 stops running the queue report; the pools half stands |
 | claude-config physical-device pure snapshot contract | Cached attached inventory and device claims without mutating status/prune methods |
 | claude-config artifact packaging contract | Exact manifest-bound relocatable products from the one Studio build, safe declared paths and immutable complete package |
 | claude-config partition adapter contract | Existing whole-plan/residual selection and test-without-building request/result interface with unchanged local admission |
@@ -43,15 +43,18 @@ implementation. The umbrella mapping is ownership/provenance, never a circular r
 | all affected adapters landed | Fresh remote ancestry/zero-ahead proof for config and every owning queue repo before rollout/another queue |
 | claude-config simulator-gate waiters contract (D-09; S-34) | `ui-test-gate.sh` records each process waiting for a simulator UI slot as a ticket with a holder's owner-record identity (pid, process start); `verification-fleet.py --mode pools` then reports `capabilities.ui_gate_waiters: true`, the `ui-gate-ios` pool's `waits` as `recorded: true` with its `tickets`, and each one in `resource_waits.tickets` with `waits_for: "ui-gate-ios"`, liveness and identity. Read-only; gate admission and order unchanged |
 | claude-config holder working-directory contract (D-11; S-67) | `build-lease.sh` and `ui-test-gate.sh` record the claiming process's absolute working directory in the holder record when a slot is taken; `verification-fleet.py --mode pools` publishes it as an optional holder field, absent where not recorded, with a capability flag saying whether the owner records it. Read-only; no process is inspected |
+| lockkeeper S-12 (D-38; S-75 to S-82) | Lockkeeper's `schemas/queue-observation-v2.schema.json` (`lockkeeper-observation/v2`) and its valid fixtures, landed in Greg's private Lockkeeper repository; each runner writes `queue-observation-v2.json` under its repository's git common directory (Lockkeeper SPEC §7). Control copies the fixtures, which hold example names only (Lockkeeper D-02), never its code. Status publication itself (Lockkeeper v0.2.0) is needed only for real use, not to build or test these slices |
 
 These proposed adapter paths and contracts must be rechecked when implemented. Current
 lease scripts, verifier, queue runners and their tests remain authoritative in their repos.
 No placeholder adapter or command is created by onboarding.
 
-The last two rows were added on 2026-12-09, when Greg ruled [D-09 and D-11](../DECISIONS.md). They are handoffs
+The simulator-gate waiters and holder working-directory rows were added on 2026-12-09, when Greg ruled [D-09 and D-11](../DECISIONS.md). They are handoffs
 to `claude-config`, the tooling repository at `~/.claude`, not work for this repository: nothing here builds them,
 and S-34 and S-67 each start only once its change has landed there and the pool report a builder reads carries it.
 The field names above are the ones the report already uses; a new field's name is the tooling's to choose.
+The `lockkeeper S-12` row was added on 2026-12-11 with [D-38](../DECISIONS.md); its field names are Lockkeeper's
+to choose, and the schema as landed there wins over any brief here.
 
 ## Original umbrella coverage
 

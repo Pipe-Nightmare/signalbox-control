@@ -4,7 +4,8 @@ D-01 to D-03 record product direction supplied in the 2026-12-05 Signalbox reque
 in the canonical architecture. They are summaries of that direction, not invented quotes,
 new rulings or evidence of implementation. Later entries are dated rulings by Greg, quoted where his
 words were recorded. D-09 to D-12 were ruled on 2026-12-09 by options Greg chose in a question dialog, so
-their rulings carry the option's words, not his. No decision is open.
+their rulings carry the option's words, not his. D-38 and D-39 are Greg's rulings of 2026-12-11 on Lockkeeper, the
+shared merge-queue runner. D-40 is open.
 
 ## D-01 · Where does control live? — RESOLVED
 
@@ -451,7 +452,91 @@ Context: raised in the tracking session on 2026-12-09, after the interface cut, 
 **Consequences.** In compact the window shows no host lines, merge queues, sidebar, devices or Worker tracks; a selection made before is kept for when it is switched off. A card with no pools read shows the compact card instead of a meter. While S-69 is in flight no other item naming `StudioCard.swift` (S-62) runs.
 **Affected items.** `S-69`, `S-54` (the menu-bar meter is separate), `S-70`, `B-05` (the link can still bring the window forward; no other path takes focus).
 **Reconsider when** Greg uses the compact window, a pool's rows outgrow the meter, or the Studio gains a second display layout.
-## D-38 · In S-62, how is a devices pair exported, which sources export the antenna, and how is the glyph drawn? — unattended agent decision
+
+## D-38 · Which merge-queue publications does Control read? — RESOLVED
+
+> **RESOLVED 2026-12-11 by Greg: only Lockkeeper's status file, `queue-observation-v2.json` (schema
+> `lockkeeper-observation/v2`), which each Lockkeeper runner writes under its repository's git common directory. No
+> backwards compatibility:** Control stops reading the old runners' `queue-owner-observation/v1` files and stops running
+> the claude-config queue report (`verification-fleet.py --mode queues --queue-owners`, through `queue_owners.py`). A
+> queue still on its old runner does not appear until it moves to Lockkeeper. In his words: "we haven't started using
+> either of these tools yet so let's not put too much work into making them backwards compatible."
+>
+> **What was rejected and why.** Reading v1 from the old runners and v2 from Lockkeeper until the last queue moves,
+> which Lockkeeper's own D-13 named as the consequence of a v2-only file and its SPEC §7 planned ("the shared reader
+> learns v2 … so Signalbox never loses a queue it can see now"): two readers and two fixture sets kept for tools
+> nobody uses yet. Having claude-config's shared reader learn v2 and Control keep running it: an adapter process and a
+> second contract between Control and a file the service can read itself.
+
+**What it supersedes.** [SPEC.md](SPEC.md#pure-observation-and-identity)'s "Observe LVLA, Exodrive, Moon Cola, Matter
+and YIELD with explicit adapters" (rewritten the same day); the queue half of S-04, which stays landed and unreworded
+while S-77 removes its code; the queue half of "claude-config queue and lease snapshot contracts" in
+[docs/INTEGRATION.md](docs/INTEGRATION.md) (the pools half stands); and the five rows every reading always had
+(`QueuesContent.owners`). The pool, device and Studio reports, and the runner's process ID that S-72 joins on, are
+unchanged in kind: v2 carries the runner lock holder's `pid` as v1 did.
+
+**What it blocks:** nothing. It adds S-75 to S-77 under F-22. Until a queue moves, Control shows no merge queue for it;
+Glass Darkly is the first to move (Lockkeeper D-10, at its v0.3.0), and Signalbox's reading is planned to land before
+that cut-over.
+
+## D-39 · What does Control show of a merge queue, and what is Croisquessein's? — RESOLVED
+
+> **RESOLVED 2026-12-11 by Greg: Signalbox Control shows the runners, the machine view:** each runner's state, its
+> current batch and tier, the gate's stage and elapsed time, which build-lease slot it holds (a gate labels its lease
+> slots `lockkeeper <repo-key> <batch-id>`), the members waiting and held, the last red with its failing test ids, and
+> the prose lane. **Croisquessein shows only each item's journey to master**, and is planned in its own repository.
+>
+> **What was rejected and why.** Control drawing an item's journey to master (which batch carried a branch, which test
+> turned it red, through to its landing): that is Croisquessein's view, and two apps drawing it would give two answers
+> to one question. Recorded from the ruling as given; no other option was put to him.
+
+**What it blocks:** nothing. It adds S-78 to S-82 under F-23.
+
+**Affected items.** S-16 (F-09) stays Control's: it follows one gate run's candidate, partitions, attempts and evidence
+across the machines, not an item's path to master. S-46 and S-73, which mark and notify a branch in `needs-intervention`
+or `conflict`, stand: both are Lockkeeper states (its SPEC §6.2), and the list of attention words still changes only by
+a ruling.
+
+## D-40 · How does Control find each Lockkeeper runner's status file? — RESOLVED
+
+> **RESOLVED 2026-12-11 by Greg: the recommended option, a caller-owned file named by `--runner-config <absolute
+> file>`, listing each queue as `{key, home}`,** where `home` is the absolute directory holding
+> `queue-observation-v2.json`. Control opens exactly that file read-only, checks the publication's `source.key`, shows
+> `source.version` without pinning it, and lists only queues that have moved to Lockkeeper. One line is added on the
+> Studio as each queue moves.
+>
+> **What was rejected and why.** Naming each repository's root and having Control resolve the git common directory:
+> less to write, but it ties Control to a folder inside the common directory that Lockkeeper's spec has not fixed.
+> Discovery through a machine-wide list Lockkeeper keeps: nothing kept by hand, but it is Lockkeeper work on none of
+> its roadmap rows and relaxes Control's rule that it discovers no queue configuration.
+
+
+**What it blocks:** `S-76`, the live reading. `S-75` (the replay) and the runner view slices `S-78` to `S-82` do not
+wait on it, and neither does `S-77` beyond its dependency on `S-76`.
+
+Control must know where each runner writes its file. Today the caller's descriptor file (`--queue-owners`) names, per
+queue, its owner, repository, the directory holding the file (`home`), remote, remote URL, target and the runner code
+revisions it accepts, and claude-config's reader opens `<home>/queue-observation-v1.json` and checks the publication's
+identity against them. [SPEC.md](SPEC.md#merge-runners) keeps the rule that Control bundles, defaults and discovers
+no queue configuration. Lockkeeper's SPEC §7 names the file and places it under the git common directory without fixing
+the folder (§6.2 puts its event journal under `<common>/lockkeeper/`), and each publication names its queue in
+`source.key` (Lockkeeper D-12).
+
+Options:
+- **(Recommended)** A caller-owned file named by `--runner-config <absolute file>`, listing each queue as `{key, home}`,
+  where `home` is the absolute directory that holds `queue-observation-v2.json`. Control opens exactly that file,
+  read-only, refusing a symlink, a non-regular file and anything past 1 MiB, and shows the queue unknown
+  (`identity_mismatch`) when its `source.key` differs. No code pin: the runner's `source.version` is shown, not checked,
+  since one versioned runner replaces the per-runner adapters the pins guarded. Only queues on Lockkeeper are listed, so
+  the old ones do not appear. Cost: whoever sets up the Studio adds one line per queue as it moves; naming the folder
+  rather than the repository means Control runs no git and does not depend on where in the common directory
+  Lockkeeper writes.
+- The same file naming each repository's root instead, with Control resolving the git common directory itself
+  (reading `.git` and `commondir`, no git process) and appending Lockkeeper's folder. Less to write per queue, but
+  Control then depends on an in-directory path Lockkeeper's spec has not fixed.
+- Discovery: Lockkeeper keeps a machine-wide list of its runners' folders and Control reads it. Nothing to keep by hand,
+  but it needs a Lockkeeper change on none of its roadmap rows, and relaxes "discovers none".
+## D-41 · In S-62, how is a devices pair exported, which sources export the antenna, and how is the glyph drawn? — unattended agent decision
 > **Unattended agent decision, 2026-12-11, made while building `S-62` in an unattended run. It is not a ruling by Greg and records no approval or first look of his.**
 **Context.** `S-62`'s brief computes which symbols are active and which one-shot effects a pair of readings fires, writes them to `motion-json` as `symbols`, and demonstrates "the link replay and a devices pair, each with `--capture-format motion-json`". Until now `motion-json` needed `--motion-from`, a pools report, and an observed source or the service; a link source could not export it, and nothing named the devices of the reading before. The export is written in `NativeCapture` in `StudioCard.swift` and the options are parsed in `FixturePresentation.swift`, hubs its **Owns** does not name (it names `StudioCard.swift` for `LinkPanel` only). The device glyph is drawn as symbols inside a `Text` (S-48), which a symbol effect does not take.
 **Options.** For the devices pair: (a) a `--devices-before <absolute devices report>` option for `motion-json`; (b) read devices out of the `--motion-from` pools report, which has none. For the link: (c) let a link state file and the pairing, readiness and link replays export `motion-json` alone, with no reading before; (d) only from an observed source, which has no listener. For the glyph: (e) draw it as images in the title style; (f) keep the text and lay an image over it while the effect plays.

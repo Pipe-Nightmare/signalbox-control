@@ -1366,6 +1366,6 @@ Not done here: a second window, the menu-bar meter (S-54). Floating above other 
   motion option: nothing is filled or drained and only the antenna is said.
 - In the window the antenna in `LinkPanel`, `WorkersPanel` and `PairingView` pulses with the system's variable-colour
   effect while it is active, and a device glyph bounces once each time its device connects in view. The glyph and its lock
-  are drawn as images in the title style, since a symbol inside a text takes no effect ([D-38](../DECISIONS.md)).
+  are drawn as images in the title style, since a symbol inside a text takes no effect ([D-41](../DECISIONS.md)).
 - No string is added: the state word beside each symbol already says listening, linked or attached.
 Not done here: hand-drawn animation, a moving menu-bar icon. Movement on glass is Greg's look.
