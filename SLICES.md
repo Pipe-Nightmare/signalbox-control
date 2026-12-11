@@ -155,7 +155,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-57~~ | ~~Running times tick between reads~~ | ~~A held tile's running time advances by one second between two readings, and stops advancing once its source is stale~~ | ~~S-27; S-29~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | ~~S-58~~ | ~~A changed count rolls to its new value~~ | ~~The frame strip for a headline going from 5 to 6 shows both numerals mid-roll at the midpoint and "6 of 6" at the end~~ | ~~S-28; S-29~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | ~~S-59~~ | ~~Held slots breathe~~ | ~~The frame strip across one breath shows a held tile at two different brightnesses, while a plain capture always shows it at rest~~ | ~~S-30~~ | 2026-12-10 | CONTROL-PRESENTATION |
-| S-60 | Stale data loses its colour by degrees | Captures of one pool at ages of 30, 45 and 60 seconds show its tiles progressively less saturated, each still carrying its stale mark and age | S-29; S-44 | | CONTROL-PRESENTATION |
+| ~~S-60~~ | ~~Stale data loses its colour by degrees~~ | ~~Captures of one pool at ages of 30, 45 and 60 seconds show its tiles progressively less saturated, each still carrying its stale mark and age~~ | ~~S-29; S-44~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | S-61 | Views crossfade | The frame strip for a change of view shows both views blended at the midpoint and only the new one at the end | D-10; S-29; S-65 | | CONTROL-PRESENTATION |
 | S-62 | Status symbols move with the state they stand for | The motion export marks the antenna as moving only while the link is listening, and a device glyph only in the reading where it connects | S-29; S-39; S-48 | | CONTROL-COORDINATION |
 | ~~S-63~~ | ~~Resting on a tile shows its whole label~~ | ~~Hovering a tile whose label is truncated shows the complete label and its raw slot identifier~~ | ~~S-32~~ | 2026-12-10 | CONTROL-PRESENTATION |
@@ -1919,6 +1919,8 @@ once, since fresh data should not look doubtful. Attention and waste marks fade 
 pools grow greyer, still marked stale with their age.
 
 **Out of scope** No threshold changes. Breathing is S-59.
+
+**Status 2026-12-11** Landed. The pools' rows, the device rows and the resource waits fade by `SlotTile.saturation`; each section's title, stale mark and status line keep their colour, and the merge queues keep theirs because their content carries no age of the queue source ([D-30](DECISIONS.md)). The demonstration runs headless in `FreshnessTests` through the launcher's `--motion-elapsed` seam; the look on glass is Greg's.
 
 ### S-61 — Views crossfade
 

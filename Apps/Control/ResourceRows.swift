@@ -633,6 +633,8 @@ struct ResourceRows: View {
     /// What a line saying the pools are not current is drawn in: stale for an earlier read that was kept,
     /// attention for one that could not be read at all.
     static func unreadRole(_ content: ResourceRowsContent) -> Palette { content.lastKnown ? .stale : .attention }
+    /// How much colour the pools keep: their source's own age, when what is shown is kept as last known (S-60).
+    static func saturation(_ content: ResourceRowsContent) -> Double { SlotTile.saturation(lastKnown: content.lastKnown, ageSeconds: content.ageSeconds) }
 
     /// How a place is drawn: only a free place is hollow. An unread one is tinted through in the colour
     /// of the unconfirmed, so a place nothing current vouches for is never taken for an empty one. A wasted
@@ -660,7 +662,8 @@ struct ResourceRows: View {
                 Label(status, systemImage: "questionmark.circle").typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if scrolling { ScrollView { rows } } else { rows }
+            // The pools lose their colour as their source ages (S-60); the title's stale mark and the status line keep theirs.
+            Group { if scrolling { ScrollView { rows } } else { rows } }.grayscale(1 - Self.saturation(content))
             Text(text("pools.note")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -333,6 +333,8 @@ struct PhysicalDeviceRows: View {
     /// Attached is plain, because attached is not ready; every other state is a thing in the way.
     static func role(_ state: String) -> Palette { state == "attached" ? .secondaryText : .attention }
     static func tint(_ state: String) -> Color { role(state).color }
+    /// How much colour the device rows keep: the devices source's own age, when what is shown is kept as last known (S-60).
+    static func saturation(_ content: PhysicalDeviceContent) -> Double { SlotTile.saturation(lastKnown: content.lastKnown, ageSeconds: content.ageSeconds) }
 
     var body: some View {
         let shown = scrolling ? content.devices
@@ -352,7 +354,8 @@ struct PhysicalDeviceRows: View {
                 Text(verbatim: line.text).typeStyle(.body).foregroundStyle((line.warning ? Palette.attention : .secondaryText).color)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if scrolling { ScrollView { rows(shown) } } else { rows(shown) }
+            // The devices lose their colour as their own source ages (S-60), apart from the pools'; the stale mark keeps its.
+            Group { if scrolling { ScrollView { rows(shown) } } else { rows(shown) } }.grayscale(1 - Self.saturation(content))
             if content.devices.count > shown.count {
                 Text(ResourceText.count("gate.more", content.devices.count - shown.count, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             }
