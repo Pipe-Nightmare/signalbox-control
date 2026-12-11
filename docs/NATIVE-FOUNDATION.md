@@ -367,6 +367,11 @@ Control pairing endpoint", at `e6d0da1`. A message is a 4-byte big-endian byte c
   hands over a `SecIdentity` reference and never key bytes; the stored pair must be the identity `status` reports. Every start calls
   `beginStart` first, so each reply carries a start counter above the previous start's. A missing or withheld key, a pair that is not
   the reported identity, a start that cannot be counted and a port already in use are each a named `StartFailure`.
+- The stand-in's dial (`LinkStandIn.send` and `LinkStandIn.Lane.open`) is tried again, `LinkStandIn.dialAttempts` (3) times in all,
+  100 ms apart, when the system turns it down before any listener's certificate was seen (`EADDRINUSE`, `EADDRNOTAVAIL` or
+  `ECONNREFUSED`, `LinkStandIn.refusedBeforeLeaving`). The last such refusal is thrown as `Failure.refused` with the system's own
+  words, so a busy Mac's refusal no longer reads as a bare `notConnected` (ISSUES.md B-07). A refused certificate, a timeout and
+  every other failure are thrown at once, as before.
 - The Worker speaks first: `{version: 1, lane, nonce, worker: {machine: {installationID}, instanceID}}`, at most 4 096 bytes, refused
   from its header before any of it is read when larger. It is read strictly: version judged first, then lane (`enrollment`, `control`
   or `bulk`), then the Worker's name, then a 32-byte nonce, and finally that it holds exactly what it would re-encode to (no other
