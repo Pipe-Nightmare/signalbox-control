@@ -704,6 +704,8 @@ struct GhostTile: View {
     let ghost: SlotTile.Ghost
     static let dash: [CGFloat] = [3, 2]
     @Environment(\.dynamicTypeSize) private var size
+    /// The ghost the arrow keys rest on, if any (S-70).
+    @Environment(\.keyedGhost) private var keyed
 
     var body: some View {
         let outline = RoundedRectangle(cornerRadius: SlotTile.corner)
@@ -724,8 +726,16 @@ struct GhostTile: View {
                minHeight: SlotTile.height(size), maxHeight: SlotTile.height(size), alignment: .leading)
         .background(Palette.surface.color, in: outline)
         .overlay(outline.strokeBorder(Palette.secondaryText.color, style: StrokeStyle(lineWidth: 1, dash: Self.dash)))
+        // Reached by the arrow keys, a ghost is ringed as a selected place is, round its own shape (S-70).
+        .overlay {
+            if keyed == SlotSelection.key(pool: ghost.pool, place: ghost.id) {
+                RoundedRectangle(cornerRadius: SlotTile.corner + SlotTile.ringGap).strokeBorder(Palette.text.color, lineWidth: SlotTile.ringWidth)
+                    .padding(-SlotTile.ringGap).accessibilityHidden(true)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ghost.spoken)
+        .accessibilityAddTraits(keyed == SlotSelection.key(pool: ghost.pool, place: ghost.id) ? .isSelected : [])
         .modifier(RestingText(text: ghost.help))
     }
 }
@@ -1064,6 +1074,10 @@ struct SlotTileRows: View {
                             VStack(spacing: HistoryStrip.gap) {
                                 SlotTile(content: content, help: helps[content.id], breath: breath)
                                     .anchorPreference(key: RowCells.self, value: .bounds) { [cell: $0] }
+                                    // Where the place stands, for the arrow keys (S-70).
+                                    .anchorPreference(key: SlotCells.self, value: .bounds) {
+                                        [SlotCells.Item(key: SlotSelection.key(pool: content.pool, place: content.id), pool: content.pool, anchor: $0)]
+                                    }
                                     .background(alignment: .trailing) {
                                         if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
                                     }
@@ -1072,6 +1086,10 @@ struct SlotTileRows: View {
                         case .ghost(let ghost):
                             GhostStand(ghost: ghost, moving: hidden.contains(ghost.id), given: point.progress, target: runs, position: Double(runs))
                                 .anchorPreference(key: RowCells.self, value: .bounds) { [cell: $0] }
+                                // A pool's ghosts follow its last place for the arrow keys (S-70).
+                                .anchorPreference(key: SlotCells.self, value: .bounds) {
+                                    [SlotCells.Item(key: SlotSelection.key(pool: ghost.pool, place: ghost.id), pool: ghost.pool, anchor: $0, ghost: true)]
+                                }
                         }
                     }
                     ForEach(Array(0..<(perLine - line.count)), id: \.self) { room in

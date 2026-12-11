@@ -125,7 +125,8 @@ struct StudioCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 overview
                 Hairline()
-                tracks.overlay(alignment: .topTrailing) {
+                // The arrow keys move the selection over the tiles in a window (S-70).
+                tracks.slotKeys(headline: resources.headlinePool?.id).overlay(alignment: .topTrailing) {
                     if let sidebar {
                         inspector(sidebar).frame(width: min(InspectorView.width, layout.size.width * 0.6), alignment: .top)
                             .background(Palette.surface.color)
@@ -151,7 +152,7 @@ struct StudioCard: View {
                 }
                 .frame(width: layout.hostColumn, height: content.queues == nil ? nil : hostColumnHeight, alignment: .top)
                 // Command-1 focuses the pools and Command-3 the sidebar (S-71).
-                tracks.focusRegion(.pools)
+                tracks.slotKeys(headline: resources.headlinePool?.id).focusRegion(.pools)
                 if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
             }
         }
