@@ -299,7 +299,7 @@ import SwiftUI
                 else if let partition { StudioCard(content: CardContent.partition(partition)) }
                 else if let gate { StudioCard(content: CardContent.gate(gate)) }
                 else if let freshness {
-                    let content = CardContent.freshnessReplay(freshness).showing(options.destination)
+                    let content = CardContent.freshnessReplay(freshness).showing(options.destination?.windowed)
                     StudioCard(content: content, scrolling: true).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
                 }
                 else if let model { ServiceStudioView(model: model, requested: options.destination) }
@@ -349,7 +349,8 @@ struct ServiceStudioView: View {
             // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
             .infoToolbar(InfoNotes(Self.shown(content, requested: requested, picked: picked)))
             .toolbar {
-                // Offered only when the source observes pools or queues; otherwise the card is as it was.
+                // Offered only when the source observes pools or queues; otherwise the card is as it was. Two entries since
+                // S-65, the one screen and the inspector; scaffolding that S-66 removes.
                 if content.resources != nil || content.queues != nil {
                     Picker(PreviewStrings.text("destination.picker"), selection: Binding(get: { shown == .automatic ? .inspector : shown }, set: { picked = $0 })) {
                         ForEach(Destination.offered, id: \.self) { Text(PreviewStrings.text($0.titleKey)).tag($0) }

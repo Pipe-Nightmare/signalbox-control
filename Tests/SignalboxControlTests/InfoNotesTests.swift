@@ -94,8 +94,10 @@ private let readOnly = InfoNotes.readOnlyKey
         for state in ["queued", "Conflict", "needs_intervention"] {
             #expect(InfoNotes(service(try pools(confirmed: true), queues: queues(state), showing: .queues)).triggered.isEmpty)
         }
-        // A branch that needs him is not on screen in the overview.
-        #expect(InfoNotes(service(try pools(confirmed: true), queues: queues("conflict"))).triggered.isEmpty)
+        // Since S-65 the overview is the one screen and draws the merge queues too, so a branch that needs him calls for it
+        // there as well, under the host's state.
+        let overview = InfoNotes(service(try pools(confirmed: true), queues: queues("conflict")))
+        #expect(overview.triggered == [.readOnly] && overview.showsHost && overview.hostLines.contains(readOnly) && overview.footerLines.isEmpty)
     }
     @Test func aGateResultTriggersTheNotEvidenceNoteAndBothNotesCanShowTogether() throws {
         let card = CardContent.gate(try gate())

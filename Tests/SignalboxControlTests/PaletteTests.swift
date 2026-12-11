@@ -404,9 +404,10 @@ struct Capture {
                 let poolLines = try capture.lines(hairline, across: columns.pools)
                 #expect(poolLines.count == track.blocks.count, Comment(rawValue: "\(note) \(poolLines)"))
                 #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
-                // In the host's column only the line under the host's name: its devices are on the branch, not beside the track.
+                // In the host's column the line under the host's name and, since S-65, the line that parts the merge queues from
+                // the host and one between each two branches they list. Its devices are on the branch, not beside the track.
                 let hostLines = try capture.lines(hairline, across: columns.host)
-                #expect(hostLines.count == 1, Comment(rawValue: "\(note) \(hostLines)"))
+                #expect(hostLines.count >= 2 && hostLines == hostLines.sorted(), Comment(rawValue: "\(note) \(hostLines)"))
                 // On the branch, inset by its line: one hairline between each two devices. Every device fits this frame.
                 let branch = (columns.pools.lowerBound + Int(MachineTrackView.branchIndent))..<columns.pools.upperBound
                 let deviceLines = try capture.lines(hairline, across: branch).filter { !poolLines.contains($0) }

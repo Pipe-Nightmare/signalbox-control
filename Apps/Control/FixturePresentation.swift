@@ -174,7 +174,9 @@ struct PreviewOptions: Equatable {
     /// else reads or writes one.
     var historyFile: URL? = nil
     /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
-    /// and which a capture renders or exports. Without it a capture is the card as it was before S-04.
+    /// and which a capture renders or exports. Without it a capture is the card as it was before S-04. Since S-65
+    /// `overview` is the one screen, pools and merge queues together, and `queues` is a capture region only: a window
+    /// asked for it opens the one screen.
     var destination: Destination? = nil
     /// `--appearance light|dark`: the appearance a `--capture` picture is drawn in. Without it a capture is
     /// `CaptureAppearance.unspecified`. It is a capture option only: it does not choose the window's appearance.
@@ -369,7 +371,8 @@ struct PreviewOptions: Equatable {
             case "--devices-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.devicesSnapshot = try absolute(value)
             case "--destination":
-                guard let parsed = Destination(rawValue: value), Destination.offered.contains(parsed) else { throw PreviewError.invalidArguments }
+                // Checked against what a capture may name, not what the window offers: the queues alone are a capture region (S-65).
+                guard let parsed = Destination(rawValue: value), Destination.captured.contains(parsed) else { throw PreviewError.invalidArguments }
                 destination = parsed
             case "--capture-format":
                 guard let parsed = CaptureFormat(rawValue: value) else { throw PreviewError.invalidArguments }

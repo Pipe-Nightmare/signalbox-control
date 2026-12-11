@@ -73,9 +73,9 @@ struct InfoNotes: Equatable {
         let devices = content.devices?.devices.contains { $0.holder != nil && $0.lease != LeasePresentation.occupied.rawValue } ?? false
         return pools || devices
     }
-    /// A branch whose owner's word is on S-46's list, in the queues view, which is where it is drawn.
+    /// A branch whose owner's word is on S-46's list, where it is drawn: the queues, and since S-65 the one screen.
     static func branchNeedsHim(_ content: CardContent) -> Bool {
-        guard content.destination == .queues, let queues = content.queues else { return false }
+        guard content.destination == .queues || content.destination == .overview, let queues = content.queues else { return false }
         return queues.merge.contains { $0.items.contains(where: \.needsAttention) }
     }
     /// A card that shows a replayed panel beside the host: pairing, readiness, transfer, partition or recovery, or gate.
