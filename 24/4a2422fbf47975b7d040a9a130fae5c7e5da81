@@ -1,0 +1,65 @@
+SLICES.md
+  s_38e025b31bcf42::t_bf99773bd1861f 154
+LANES.md
+  s_38e025b31bcf42::t_bf99773bd1861f 31,87
+DECISIONS.md
+  s_38e025b31bcf42::t_bf99773bd1861f 355-363
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_48016a5367ac25::t_8ea6131562c934 868-890,894,898-915,918-937,939-941,945-987,989-1013,1015-1062,1065-1066,1069-1073,1077-1079
+  s_48016a5367ac25::t_3a5ceb61d36e47 942-944
+  s_48016a5367ac25::t_13e34c33a4062f 247-249,253
+  s_48016a5367ac25::t_c0d6f9f62fde1e 916-917
+  s_48016a5367ac25::t_bf3aabc1586b5d 891-893
+  s_48016a5367ac25::t_1b1662e6c86daf 895-897
+  s_48016a5367ac25::t_630861590da4cf 938
+  s_48016a5367ac25::t_43ec1109f2050f 988
+  s_48016a5367ac25::t_ab3c6821050988 1014
+  s_48016a5367ac25::t_96aa35ea1da102 1063-1064
+  s_48016a5367ac25::t_612318eaf315fe 1067-1068
+  s_48016a5367ac25::t_ee0546a1ffbe12 1074-1076
+Apps/Control/ServiceConnection.swift
+  s_48016a5367ac25::t_945823cbc7b770 98-99,101-104
+ROADMAP.md
+  s_38e025b31bcf42::t_bf99773bd1861f 37
+Apps/Control/ResourceRows.swift
+  s_48016a5367ac25::t_d5628e0bfe6eb8 417-431
+  s_48016a5367ac25::t_66935fb4a4ffd9 754-755
+Apps/Control/PoolMotion.swift
+  s_48016a5367ac25::t_8c5c9c75401794 51-55,58-60,119
+  s_48016a5367ac25::t_493d7b13a17bab 12-13
+  s_48016a5367ac25::t_6ada5923d1e395 117-118
+Apps/Control/SlotTile.swift
+  s_38e025b31bcf42::t_bf99773bd1861f 804
+  s_48016a5367ac25::t_9f211615defe44 24
+  s_48016a5367ac25::t_e43725319a2013 668-691,698-699,704-803,805-832,1020
+  s_48016a5367ac25::t_dde725a393c62d 700-703
+  s_48016a5367ac25::t_b73aa5333c36b2 692-697
+  s_48016a5367ac25::t_8773e7227b02ca 26-33
+  s_48016a5367ac25::t_d3d65f977ec8bf 935-936,938,942-945
+  s_48016a5367ac25::t_914516d7c03f62 977-982,985-987,991-992,997-1001,1004-1006,1009,1011,1016-1019,1021
+  s_48016a5367ac25::t_85af6da5a9baa0 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "244a2422fbf47975b7d040a9a130fae5c7e5da81",
+  "prompts": {},
+  "sessions": {
+    "s_38e025b31bcf42": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-56-admitted-ticket-travel",
+        "model": "claude-opus-4.5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
