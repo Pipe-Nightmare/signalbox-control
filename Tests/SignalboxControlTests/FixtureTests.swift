@@ -293,9 +293,9 @@ private struct Pixels {
     // MARK: The header in the toolbar (S-41)
 
     /// The overview replay's one read, as the launcher makes it: the four fixture reports, the pools in front.
-    private func overviewReplay() async throws -> ConnectionState {
+    private func overviewReplay(pools: String = "pools-partial.json") async throws -> ConnectionState {
         let options = try PreviewOptions.parse(["--observe-snapshot", fixtureFile("studio-full.json").path,
-                                                "--pools-snapshot", fixtureFile("pools-partial.json").path,
+                                                "--pools-snapshot", fixtureFile(pools).path,
                                                 "--queues-snapshot", fixtureFile("queues-mixed.json").path,
                                                 "--devices-snapshot", fixtureFile("devices-mixed.json").path, "--destination", "overview"])
         let host = try #require(options.observe).isolatedService()
@@ -448,6 +448,240 @@ private struct Pixels {
         for language in ["en", "es", "de", "fr", "ja"] {
             let bundle = PreviewStrings.bundle(language)
             for key in existing { #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: key)) }
+        }
+    }
+
+    // MARK: The pools and the queue share one screen (S-65)
+
+    /// The overview replay with every pool full, as the one screen shows it.
+    private func oneScreen() async throws -> CardContent {
+        CardContent.service(try await overviewReplay(pools: "pools-full.json")).showing(.overview)
+    }
+    /// The same card with other merge queues: its pools, their tickets and everything else unchanged.
+    private func merging(_ content: CardContent, _ merge: [QueuesContent.MergeQueue]) throws -> CardContent {
+        var changed = content, queues = try #require(content.queues)
+        queues.merge = merge
+        changed.queues = queues
+        return changed
+    }
+    /// One queue as the fixture gives it, holding `count` queued branches.
+    private func crowded(_ queue: QueuesContent.MergeQueue, _ count: Int) -> QueuesContent.MergeQueue {
+        QueuesContent.MergeQueue(owner: queue.owner, state: queue.state, reason: queue.reason, runnerState: queue.runnerState,
+                                 lastKnown: queue.lastKnown, ageSeconds: queue.ageSeconds, membershipComplete: queue.membershipComplete,
+                                 memberCount: count, items: (1...count).map {
+            QueuesContent.MergeItem(kind: "merge", branch: "slice/s\($0)-crowded", submittedCommit: nil, state: "queued", detail: nil, position: $0)
+        }, ownerErrors: 0)
+    }
+    /// The rows on which two captures of one size differ by more than one step (B-08) somewhere in these columns.
+    private func differingRows(_ one: Data, _ other: Data, columns: Range<Int>) throws -> [Int] {
+        let a = try Pixels(one).bitmap, b = try Pixels(other).bitmap
+        try #require(a.pixelsWide == b.pixelsWide && a.pixelsHigh == b.pixelsHigh && a.samplesPerPixel == b.samplesPerPixel
+                     && a.bytesPerRow == b.bytesPerRow)
+        let first = try #require(a.bitmapData), second = try #require(b.bitmapData)
+        let samples = a.samplesPerPixel, row = a.bytesPerRow
+        return (0..<a.pixelsHigh).filter { y in
+            columns.contains { x in
+                (0..<samples).contains { abs(Int(first[y * row + x * samples + $0]) - Int(second[y * row + x * samples + $0])) > 1 }
+            }
+        }
+    }
+    /// The rows on which a colour is drawn in these columns.
+    private func rows(_ png: Data, _ colour: Palette, columns: Range<Int>) throws -> [Int] {
+        let capture = try Capture(png)
+        let matches = try capture.matcher(try #require(colour.value(in: .dark)))
+        return (0..<capture.height).filter { y in columns.contains { matches($0, y) } }
+    }
+    /// The lowest row anything is drawn on in these columns: anything not the bare surface.
+    private func lowestDrawnRow(_ png: Data, columns: Range<Int>) throws -> Int? {
+        let capture = try Capture(png)
+        let bare = try capture.matcher(try capture.colour(2, 2))
+        return (0..<capture.height).last { y in columns.contains { !bare($0, y) } }
+    }
+    /// One view drawn dark on the surface, as a capture draws the card, in a frame of this size.
+    private func dark(_ view: some View, width: CGFloat, height: CGFloat) throws -> Data {
+        let renderer = ImageRenderer(content: view.frame(width: width, height: height, alignment: .top)
+            .foregroundStyle(Palette.text.color).typeStyle(.body).background(Palette.surface.color).environment(\.colorScheme, .dark))
+        renderer.scale = 1
+        var result: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+        try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance {
+            result = Result { try NativeCapture.encode(renderer.nsImage) }
+        }
+        return try result.get()
+    }
+    @Test func theOneScreenHoldsEveryPoolEveryGhostAndEveryMergeQueue() async throws {
+        let content = try await oneScreen()
+        let resources = try #require(content.resources), queues = try #require(content.queues)
+        // Every pool the report gives stands on the Studio's track, as a block or an allowance.
+        let track = try #require(MachineTrack.tracks(content).first)
+        #expect(resources.pools.count == 8)
+        #expect(Set(track.blocks.map(\.id) + track.allowances.map(\.id)) == Set(resources.pools.map(\.id)))
+        // Every ticket waiting for a pool of places stands behind it as a ghost, in the owner's order, the rest counted.
+        let waits = try #require(ResourceRows.waits(content.queues))
+        var standing = 0
+        for pool in resources.pools where ResourceRows.standsBehind(pool, waits: waits) && pool.waitsRecorded {
+            let tickets = waits.filter { $0.pool == pool.id }.map(\.id)
+            let ghosts = ResourceRows.ghosts(pool, waits: waits)
+            let named = ghosts.filter { $0.kind == .ticket }.map(\.id)
+            #expect(named == Array(tickets.prefix(named.count)) && (named.count == tickets.count || ghosts.last?.kind == .more),
+                    Comment(rawValue: "\(pool.id) \(named) of \(tickets)"))
+            standing += tickets.count
+        }
+        #expect(standing > 0 && standing == waits.filter { wait in resources.pools.contains {
+            $0.id == wait.pool && ResourceRows.standsBehind($0, waits: waits) && $0.waitsRecorded } }.count)
+        // Every merge queue has its section on the same screen, by its owner's name, the five owners in their order.
+        #expect(queues.merge.map(\.owner) == QueuesContent.owners)
+        #expect(queues.merge.map { QueuesView.ownerName($0.owner) } == ["Exodrive", "LVLA", "Matter", "Moon Cola", "YIELD"])
+        #expect(queues.mergeItemCount >= 4)
+        // The picture is the pools beside the queues: next to the same card with no merge queue in it, only the host's
+        // column changes, and the pools' column stays as it was, pixel for pixel.
+        let png = try NativeCapture.png(content, appearance: .dark)
+        Attachment.record(Attachment(png, named: "s65-one-screen-dark.png"))
+        let none = try NativeCapture.png(merging(content, []), appearance: .dark)
+        #expect(try differingRows(png, none, columns: 488..<1076).isEmpty)
+        #expect(try !differingRows(png, none, columns: 24..<464).isEmpty)
+        // The column uses the room the host leaves, down to where the pools column's room ends, and nothing of it runs off
+        // the card. The host's column is as tall as that room.
+        let lowest = try #require(try lowestDrawnRow(png, columns: 24..<464))
+        #expect(lowest > 560 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
+        #expect(StudioCard(content: content).hostColumnHeight == 760 - 2 * CardLayout.margin - CardHeader.Mark.side - SlimLine.spacing
+                - StudioCard.sectionSpacing)
+    }
+    @Test func noWaitingTicketIsBothAGhostAndInTheQueueColumn() async throws {
+        let content = try await oneScreen()
+        let queues = try #require(content.queues)
+        let waits = try #require(ResourceRows.waits(content.queues))
+        try #require(!waits.isEmpty)
+        // The column draws the merge queues and nothing else: no ticket's name is a branch or an owner in it.
+        let column = MergeQueueColumn(content: queues)
+        let drawn = Set(column.content.merge.flatMap { [$0.owner] + $0.items.map(\.branch) })
+        #expect(drawn.isDisjoint(with: waits.map(\.id)), Comment(rawValue: "\(drawn)"))
+        // A card whose tickets are gone draws the column exactly as before: the tickets were never in it.
+        var noTickets = queues
+        noTickets.waits = []
+        let size = (width: CGFloat(440), height: CGFloat(500))
+        #expect(try Pixels.distance(dark(MergeQueueColumn(content: queues), width: size.width, height: size.height),
+                                    dark(MergeQueueColumn(content: noTickets), width: size.width, height: size.height)).largest <= 1)
+        // The tickets stand behind their pools instead, and the resource-wait section is the queues region's alone.
+        let ghosts = (content.resources?.pools ?? []).flatMap { ResourceRows.ghosts($0, waits: waits) }.filter { $0.kind == .ticket }
+        #expect(!ghosts.isEmpty && Set(ghosts.map(\.id)).isSubset(of: Set(waits.map(\.id))))
+    }
+    @Test func theWideCardSetsThePoolsBesideTheQueuesAndTheCompactOneStacksThem() async throws {
+        let content = try await oneScreen()
+        // Compact and tall enough for both: at 760 by 900 every pool full leaves the queues no room (D-27).
+        let compactSize = CaptureSize(width: 760, height: 1300)
+        #expect(StudioCard.arrangement(content, layout: CardLayout()) == .sideBySide)
+        #expect(StudioCard.arrangement(content, layout: CardLayout(size: compactSize.size)) == .stacked)
+        #expect(StudioCard.arrangement(content.showing(.queues), layout: CardLayout()) == nil)
+        // Against the same card whose queues list only the branch that needs him, the branches the column lists are what
+        // differ, and nothing else: the read-only note that branch calls for is drawn in both.
+        let fewer = try merging(content, try #require(content.queues).merge.map {
+            QueuesContent.MergeQueue(owner: $0.owner, state: $0.state, reason: $0.reason, runnerState: $0.runnerState, lastKnown: $0.lastKnown,
+                                     ageSeconds: $0.ageSeconds, membershipComplete: $0.membershipComplete, memberCount: $0.memberCount,
+                                     items: $0.items.filter(\.needsAttention), ownerErrors: $0.ownerErrors)
+        })
+        // Wide: the queues change rows of the host's column that the pools' tiles also cross, and no row of the pools' column.
+        let wide = try NativeCapture.png(content, appearance: .dark), wideFewer = try NativeCapture.png(fewer, appearance: .dark)
+        let besideRows = try differingRows(wide, wideFewer, columns: 24..<464)
+        let held = try rows(wide, .held, columns: 488..<1076)
+        try #require(!besideRows.isEmpty && !held.isEmpty)
+        #expect(try differingRows(wide, wideFewer, columns: 488..<1076).isEmpty)
+        #expect(besideRows.min()! < held.max()!, Comment(rawValue: "queues from \(besideRows.min()!), tiles to \(held.max()!)"))
+        // Compact: the queues come after the pools, every changed row below the last tile.
+        let compact = try NativeCapture.png(content, appearance: .dark, size: compactSize)
+        Attachment.record(Attachment(compact, named: "s65-one-screen-compact-dark.png"))
+        Attachment.record(Attachment(try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1800)),
+                                     named: "s65-one-screen-760x1800-dark.png"))
+        // The Demonstrate step's captures: the overview replay, dark, at the default size and at 760 by 900.
+        let demonstrate = CardContent.service(try await overviewReplay()).showing(.overview)
+        Attachment.record(Attachment(try NativeCapture.png(demonstrate, appearance: .dark), named: "s65-demonstrate-1100x760-dark.png"))
+        Attachment.record(Attachment(try NativeCapture.png(demonstrate, appearance: .dark, size: CaptureSize(width: 760, height: 900)),
+                                     named: "s65-demonstrate-760x900-dark.png"))
+        let compactFewer = try NativeCapture.png(fewer, appearance: .dark, size: compactSize)
+        let underRows = try differingRows(compact, compactFewer, columns: 24..<736)
+        let compactHeld = try rows(compact, .held, columns: 24..<736)
+        try #require(!compactHeld.isEmpty)
+        #expect(!underRows.isEmpty && underRows.min()! > compactHeld.max()!,
+                Comment(rawValue: "queues \(underRows.min() ?? -1)…\(underRows.max() ?? -1), tiles to \(compactHeld.max()!)"))
+    }
+    @Test func theSwitchOffersTheOneScreenAndTheInspectorAndTheQueuesAreACaptureRegion() async throws {
+        // The switch has two entries, neither a separate overview nor a separate queues; S-66 removes it.
+        #expect(Destination.offered == [.overview, .inspector] && !Destination.offered.contains(.queues))
+        #expect(Destination.captured == [.overview, .queues, .inspector])
+        // The launcher still takes each capture region, and nothing else, whatever the window offers.
+        for word in ["overview", "queues", "inspector"] {
+            #expect(try PreviewOptions.parse(["--service", "live", "--capture", "/o.png", "--destination", word]).destination?.rawValue == word)
+        }
+        for word in ["automatic", "Queues", "pools", ""] {
+            #expect(throws: PreviewError.invalidArguments, Comment(rawValue: word)) {
+                try PreviewOptions.parse(["--service", "live", "--capture", "/o.png", "--destination", word])
+            }
+        }
+        // A window asked for the queues opens the one screen, which holds them.
+        let state = try await overviewReplay(pools: "pools-full.json")
+        let service = CardContent.service(state)
+        #expect(Destination.queues.windowed == .overview && Destination.inspector.windowed == .inspector)
+        #expect(ServiceStudioView.shown(service, requested: .queues, picked: nil).destination == .overview)
+        // `--destination queues` still captures the queues alone, and its export is still the queues content.
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let picture = directory.appendingPathComponent("queues.png"), export = directory.appendingPathComponent("queues.json")
+        try NativeCapture.write(PreviewOptions.parse(["--service", "live", "--destination", "queues", "--capture", picture.path]), service: state)
+        try NativeCapture.write(PreviewOptions.parse(["--service", "live", "--destination", "queues", "--capture", export.path,
+                                                      "--capture-format", "inspector-json"]), service: state)
+        #expect(try Data(contentsOf: export) == (try #require(service.queues)).json())
+        let alone = try Data(contentsOf: picture)
+        #expect(try Pixels.distance(alone, NativeCapture.png(service.showing(.queues))).largest <= 1)
+        #expect(try Pixels.distance(alone, NativeCapture.png(service.showing(.overview))).pixels > 10_000)
+        #expect(CardHeader(service.showing(.queues)).titleKey == "queues.title" && CardHeader(service.showing(.overview)).titleKey == "Overview")
+    }
+    @Test func aQueueWithMoreBranchesThanFitSaysHowManyAreBelowInEveryLanguage() async throws {
+        let content = try await oneScreen()
+        var merge = try #require(content.queues).merge
+        let lvla = try #require(merge.firstIndex { $0.owner == "lvla" })
+        merge[lvla] = crowded(merge[lvla], 40)
+        let full = try merging(content, merge)
+        // A render tries the queues region's limits first, then one branch fewer at a time, down to none.
+        let candidates = MergeQueueColumn.candidates(merge)
+        let rows = MergeQueueColumn.limits(merge)
+        #expect(rows.first == QueuesView.itemLimits(merge) && rows.last == merge.map { _ in 0 })
+        #expect(zip(rows, rows.dropFirst()).allSatisfy { $0.reduce(0, +) == $1.reduce(0, +) + 1 })
+        // The same limits with each queue that lists no branch folded to one line, down to every queue one line, and last the
+        // title alone, which says how many branches are below in all.
+        #expect(candidates == rows.map(MergeQueueColumn.Candidate.rows) + rows.map(MergeQueueColumn.Candidate.folded) + [.title])
+        // A queue folded to one line still says how many of its branches are below.
+        #expect(MergeQueueColumn.summary(merge[lvla]) == "40 more branches below")
+        // In a column too short for them all, the one drawn is one of those, with fewer branches than the queue has, so the
+        // queue says how many are below it.
+        let queues = try #require(full.queues)
+        let column = try dark(MergeQueueColumn(content: queues, width: 440), width: 440, height: 420)
+        let match = try candidates.firstIndex {
+            try Pixels.distance(column, dark(MergeQueueColumn(content: queues, width: 440, drawn: $0), width: 440, height: 420)).largest <= 1
+        }
+        let drawn = try #require(match.map { candidates[$0] }, "no candidate matches the drawn column")
+        switch drawn {
+        case .rows(let limits), .folded(let limits): #expect(limits[lvla] < rows[0][lvla], Comment(rawValue: "\(drawn)"))
+        case .title: break
+        }
+        #expect(drawn != candidates[0], Comment(rawValue: "\(drawn)"))
+        // Nothing runs off the card: wide and compact, the drawn content ends inside the bottom margin. Wide, the crowded
+        // queue fills the host's column down to the room's end.
+        for size in [CaptureSize.standard, CaptureSize(width: 760, height: 1300)] {
+            let png = try NativeCapture.png(full, appearance: .dark, size: size)
+            Attachment.record(Attachment(png, named: "s65-crowded-\(size.width)x\(size.height)-dark.png"))
+            let lowest = try #require(try lowestDrawnRow(png, columns: 24..<(size.width - 24)))
+            #expect(lowest < size.height - Int(CardLayout.margin) / 2, Comment(rawValue: "\(size) \(lowest)"))
+            if size == .standard {
+                let column = try #require(try lowestDrawnRow(png, columns: 24..<464))
+                #expect(column > 600, Comment(rawValue: "\(column)"))
+            }
+        }
+        // The count is plural-correct in each of the five languages.
+        let expected = ["en": ["1 more branch below", "2 more branches below"], "es": ["1 rama más debajo", "2 ramas más debajo"],
+                        "de": ["1 weiterer Branch darunter", "2 weitere Branches darunter"],
+                        "fr": ["1 autre branche plus bas", "2 autres branches plus bas"],
+                        "ja": ["下にあと 1 件のブランチ", "下にあと 2 件のブランチ"]]
+        for (language, forms) in expected {
+            #expect([1, 2].map { MergeQueueColumn.more($0, language: language) } == forms, Comment(rawValue: language))
+            #expect(MergeQueueColumn.more(26, language: language).contains("26"))
         }
     }
 }

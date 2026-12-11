@@ -1449,7 +1449,8 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         // The window opens on the pools when they are observed, on what the launch asked for when it
         // asked, and on what was picked once someone picks.
         #expect(ServiceStudioView.shown(card, requested: nil, picked: nil) == card.showing(.overview))
-        #expect(ServiceStudioView.shown(card, requested: .queues, picked: nil) == card.showing(.queues))
+        // Since S-65 the queues are a capture region, not a place: a window asked for them opens the one screen.
+        #expect(ServiceStudioView.shown(card, requested: .queues, picked: nil) == card.showing(.overview))
         #expect(ServiceStudioView.shown(card, requested: .queues, picked: .inspector).destination == .inspector)
         let model = ServiceModel(connection: ServiceConnection(endpoint: host))
         await model.refresh()
@@ -1477,7 +1478,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(try JSONDecoder().decode(ResourceReading.self, from: JSONEncoder().encode(ResourceReading.notObserved)) == .notObserved)
 
         // Which part the window shows first: what was asked for, else the pools when they are observed.
-        #expect(Destination.initial(card, requested: nil) == .overview && Destination.initial(card, requested: .queues) == .queues)
+        #expect(Destination.initial(card, requested: nil) == .overview && Destination.initial(card, requested: .queues) == .overview)
         #expect(Destination.initial(plainCard, requested: .inspector) == .inspector)
         // A window that runs the Worker link keeps its link panel in front until someone picks.
         var linked = card
@@ -1490,7 +1491,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(Destination.initial(linked, requested: nil) == .automatic && Destination.initial(linked, requested: .overview) == .overview)
         #expect(ServiceStudioView.shown(linked, requested: nil, picked: nil) == linked)
         #expect(ServiceStudioView.shown(linked, requested: nil, picked: .overview).destination == .overview)
-        #expect(Destination.offered == [.overview, .queues, .inspector] && !Destination.offered.contains(.automatic))
+        #expect(Destination.offered == [.overview, .inspector] && !Destination.offered.contains(.automatic))
         #expect(Destination.allCases.map(\.titleKey) == ["Overview", "Overview", "queues.title", "inspector.title"])
         // Asking for a part the source does not observe shows an honest unknown, never another panel.
         #expect(plainCard.showing(.queues).queues == .notObserved && plainCard.showing(.overview).resources == .notObserved)
@@ -1800,13 +1801,14 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
     @Test func matchingTheOverviewAddsNoString() throws {
         // The keys the view looks up are the ones it looked up before S-38; the dotted names it adds are symbols, not words.
         // S-45 adds the stale mark's two keys, and its status line no longer looks up `queues.lastKnown`. S-46 adds the attention gloss and count.
+        // S-65 adds the one screen's count of a queue's branches below.
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss", "queues.errors", "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
-                         "queues.merge.title", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
+                         "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
                          "queues.runner.unknown", "queues.stale", "queues.stale.undated", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",
                          "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",

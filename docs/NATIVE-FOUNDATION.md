@@ -1191,3 +1191,22 @@ Not done here: the three figures (S-53), hover on a span, scrolling back past a 
 - Three strings were added (`menubar.spoken`, `menubar.open`, `menubar.quit`) ([D-24](../DECISIONS.md)).
 Not done here: the Worker's own item, notifications (S-73), the compact window (S-69), Greg's look at the item in the
 real menu bar.
+# The pools and the queue share one screen — S-65
+- `Destination.overview` is now the one screen: the host and the merge queues in the host's column (`MergeQueueColumn` in
+  `Apps/Control/QueuesView.swift`), beside the pools where the card is wide, and under the pools where it is compact
+  (`StudioCard.arrangement`). The pools keep the width and place S-31 gave them. Resource waits stay behind their pools
+  as ghosts (S-32); the column holds merge queues only, so no ticket is drawn twice. A source that reads no queues
+  draws no column.
+- The queues are a capture region and no longer a place in the app. The window's switch offers two entries,
+  `Destination.offered` (`overview`, `inspector`); it is scaffolding that S-66 removes. `--destination` is checked against
+  `Destination.captured` (`overview`, `queues`, `inspector`), so `--destination queues` still captures the queues alone,
+  and its `inspector-json` export is still `QueuesContent`. A window asked for the queues (`Destination.windowed`) opens
+  the one screen.
+- A window scrolls the column and lists every branch. A render draws the first of `MergeQueueColumn.candidates` that fits
+  the room under the host, measured at the width it is drawn at: the queues region's branch limits, then one branch fewer
+  at a time, then the same with each queue that lists no branch folded to one line (`MergeQueueLine`), then the title
+  line alone. Each queue that lists fewer branches than it has says how
+  many are below (`queues.more`, plural in five languages). Compact, the pools and their devices take their room first:
+  at 760 by 900 with every pool full the column is its title line at the bottom of the picture ([D-27](../DECISIONS.md)).
+- A branch that needs him now calls for the read-only note in the overview too (`InfoNotes.branchNeedsHim`).
+Not done here: the inspector sidebar (S-66), resizing (S-68), filters (S-16), the crossfade (S-61), Greg's look.

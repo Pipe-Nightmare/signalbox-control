@@ -11,10 +11,18 @@ import SwiftUI
 // waiting, a merge item's place in its queue, and who waits for the UI gate.
 
 /// Which part of the window a card shows. `automatic` is the card as it was before S-04.
+/// Since S-65 `overview` is the one screen: the pools, their waiting tickets and the merge queues together.
 enum Destination: String, Equatable, CaseIterable {
     case automatic, overview, queues, inspector
-    /// The destinations a person can pick between.
-    static let offered: [Destination] = [.overview, .queues, .inspector]
+    /// The places a person can pick between in the window: the one screen and the inspector (S-65). The switch is
+    /// scaffolding: S-66 removes it when the inspector becomes a sidebar.
+    static let offered: [Destination] = [.overview, .inspector]
+    /// What `--destination` may name for a capture: every place offered, and the queues alone, which is a capture
+    /// region and no longer a place in the app (S-65).
+    static let captured: [Destination] = [.overview, .queues, .inspector]
+    /// Where a window goes for a destination. The queues are no longer a place in the app, so a window asked for
+    /// them opens the one screen, which holds them.
+    var windowed: Destination { self == .queues ? .overview : self }
     var titleKey: String {
         switch self {
         case .queues: "queues.title"
@@ -25,7 +33,7 @@ enum Destination: String, Equatable, CaseIterable {
     /// What a window shows before anyone picks: what the launch asked for, else the pools when they
     /// are observed. A window that runs the Worker link keeps its link panel in front, as before.
     static func initial(_ content: CardContent, requested: Destination?) -> Destination {
-        if let requested { return requested }
+        if let requested { return requested.windowed }
         return content.link == nil && content.resources != nil ? .overview : .automatic
     }
 }
@@ -374,64 +382,13 @@ struct QueuesView: View {
         .accessibilityLabel(text(title))
     }
     /// Lines that belong to one thing, apart from the hairline that parts it from the next.
-    private static let spacing = ResourceRows.poolSpacing
+    static let spacing = ResourceRows.poolSpacing
     /// Between a hairline and the line on either side of it, as between two pools.
-    private static let gap = ResourceRows.poolGap
+    static let gap = ResourceRows.poolGap
     /// Between one queue's section and the next.
     static let queueGap: CGFloat = 12
     private var mergeRows: some View {
-        let limits = Self.itemLimits(content.merge)
-        return VStack(alignment: .leading, spacing: Self.queueGap) {
-            ForEach(Array(content.merge.enumerated()), id: \.element.id) { index, queue in
-                let items = scrolling ? queue.items : Array(queue.items.prefix(limits[index]))
-                VStack(alignment: .leading, spacing: Self.spacing) {
-                    // The queue-wide facts, each said once, under its name (S-45).
-                    VStack(alignment: .leading, spacing: Self.spacing) {
-                        Text(verbatim: Self.ownerName(queue.owner)).typeStyle(.title)
-                        if let mark = Self.staleMark(queue, language: language) {
-                            Label(mark, systemImage: Self.staleSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
-                        }
-                        if let count = Self.attentionCount(queue, language: language) {
-                            Label(count, systemImage: Self.attentionSymbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
-                        }
-                        Text(verbatim: Self.status(queue, language: language)).typeStyle(.body)
-                            .foregroundStyle((queue.lastKnown ? Palette.secondaryText : Self.statusRole(queue)).color).lineLimit(2)
-                        if let order = Self.orderLine(queue, language: language) {
-                            Text(verbatim: order).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
-                        }
-                        Text(verbatim: Self.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Self.accessibilityText(queue, language: language))
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
-                            if offset > 0 { Hairline().padding(.vertical, Self.gap) }
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                // Branch names and runner states are display data from the source, shown verbatim.
-                                Text(verbatim: item.branch).typeStyle(.identifier).lineLimit(1)
-                                Text(verbatim: Self.stateWord(item)).typeStyle(.body).foregroundStyle(Self.stateRole(item).color)
-                                // Beside the owner's word, never in its place (S-46).
-                                if let mark = Self.attentionMark(item, language: language) {
-                                    Label(mark.text, systemImage: mark.symbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
-                                }
-                                Spacer()
-                                if let place = Self.position(item, in: queue, language: language) {
-                                    Text(verbatim: place).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
-                                }
-                            }
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(Self.accessibilityText(item, in: queue, language: language))
-                        }
-                    }
-                    if queue.items.count > items.count {
-                        Text(ResourceText.count("gate.more", queue.items.count - items.count, language: language)).typeStyle(.body)
-                            .foregroundStyle(Palette.secondaryText.color)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .contain)
-            }
-        }
+        MergeQueueRows(queues: content.merge, language: language, scrolling: scrolling, limits: Self.itemLimits(content.merge))
     }
     private var resourceRows: some View {
         let waits = scrolling ? content.waits : Array(content.waits.prefix(Self.renderedWaitLimit))
@@ -492,6 +449,216 @@ struct QueuesView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Self.accessibilityText(wait, language: language))
+    }
+}
+
+/// The merge queues' rows: each queue's facts under its name, then its branches parted by hairlines. The queues
+/// region draws them beside the resource waits, and the one screen in a column beside the pools (S-65).
+struct MergeQueueRows: View {
+    let queues: [QueuesContent.MergeQueue]
+    var language = "en"
+    /// A window scrolls and lists every branch; a render lists `limits[i]` of the i-th queue's.
+    var scrolling = false
+    let limits: [Int]
+    /// The line under a queue that lists fewer branches than it has, which says how many it left out.
+    var moreKey = "gate.more"
+    /// A queue that lists no branch is drawn as its one line (`MergeQueueLine`), in a render that has no room for more.
+    var folded = false
+    static let attentionSymbol = QueuesView.attentionSymbol
+    var body: some View {
+        VStack(alignment: .leading, spacing: QueuesView.queueGap) {
+            ForEach(Array(queues.enumerated()), id: \.element.id) { index, queue in
+                let items = scrolling ? queue.items : Array(queue.items.prefix(limits[index]))
+                if folded && !scrolling && items.isEmpty {
+                    MergeQueueLine(queue: queue, language: language)
+                } else {
+                VStack(alignment: .leading, spacing: QueuesView.spacing) {
+                    // The queue-wide facts, each said once, under its name (S-45).
+                    VStack(alignment: .leading, spacing: QueuesView.spacing) {
+                        Text(verbatim: QueuesView.ownerName(queue.owner)).typeStyle(.title)
+                        if let mark = QueuesView.staleMark(queue, language: language) {
+                            Label(mark, systemImage: QueuesView.staleSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
+                        }
+                        if let count = QueuesView.attentionCount(queue, language: language) {
+                            Label(count, systemImage: Self.attentionSymbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
+                        }
+                        Text(verbatim: QueuesView.status(queue, language: language)).typeStyle(.body)
+                            .foregroundStyle((queue.lastKnown ? Palette.secondaryText : QueuesView.statusRole(queue)).color).lineLimit(2)
+                        if let order = QueuesView.orderLine(queue, language: language) {
+                            Text(verbatim: order).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                        }
+                        Text(verbatim: QueuesView.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(QueuesView.accessibilityText(queue, language: language))
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+                            if offset > 0 { Hairline().padding(.vertical, QueuesView.gap) }
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                // Branch names and runner states are display data from the source, shown verbatim.
+                                Text(verbatim: item.branch).typeStyle(.identifier).lineLimit(1)
+                                Text(verbatim: QueuesView.stateWord(item)).typeStyle(.body).foregroundStyle(QueuesView.stateRole(item).color)
+                                // Beside the owner's word, never in its place (S-46).
+                                if let mark = QueuesView.attentionMark(item, language: language) {
+                                    Label(mark.text, systemImage: mark.symbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
+                                }
+                                Spacer()
+                                if let place = QueuesView.position(item, in: queue, language: language) {
+                                    Text(verbatim: place).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                                }
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(QueuesView.accessibilityText(item, in: queue, language: language))
+                        }
+                    }
+                    if queue.items.count > items.count {
+                        Text(ResourceText.count(moreKey, queue.items.count - items.count, language: language)).typeStyle(.body)
+                            .foregroundStyle(Palette.secondaryText.color)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                }
+            }
+        }
+    }
+}
+
+/// A queue in one line (S-65): its owner's name, how many of its branches need him, and its stale mark with how many
+/// branches it has below, or where it lists none, its status line. Spoken as the queue's header is.
+struct MergeQueueLine: View {
+    let queue: QueuesContent.MergeQueue
+    var language = "en"
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(verbatim: QueuesView.ownerName(queue.owner)).typeStyle(.title).lineLimit(1).fixedSize()
+            // A queue with a branch that needs him still says so, in the attention role (S-46).
+            if let count = QueuesView.attentionCount(queue, language: language) {
+                Label(count, systemImage: QueuesView.attentionSymbol).typeStyle(.body).foregroundStyle(Palette.attention.color)
+                    .lineLimit(1).fixedSize()
+            }
+            Text(verbatim: MergeQueueColumn.summary(queue, language: language)).typeStyle(.body)
+                .foregroundStyle((queue.lastKnown ? Palette.stale : QueuesView.statusRole(queue)).color).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(QueuesView.accessibilityText(queue, language: language))
+    }
+}
+
+/// The merge queues as the one screen shows them (S-65): one titled section, in the column beside the pools where the
+/// card is wide and under them where it is compact. The resource waits are not here: they stand behind their pools as
+/// ghosts (S-32), so no ticket is shown twice. A window scrolls the column and lists every branch. A render draws the
+/// first of its candidates that fits the room it is given: every branch it can, then fewer, each queue saying how many
+/// of its branches are below; then the same with each queue that lists no branch folded to one line; and last the title
+/// line alone saying how many branches are below, so nothing is cut silently.
+struct MergeQueueColumn: View {
+    /// What a render draws under its title: the queues' facts and `limits[i]` of the i-th queue's branches; the same with
+    /// each queue that lists none folded to its one line; or nothing, the title line then saying how many branches are below.
+    enum Candidate: Equatable {
+        case rows([Int])
+        case folded([Int])
+        case title
+    }
+    let content: QueuesContent
+    var language = "en"
+    var scrolling = false
+    /// The width the column is drawn at, so that each candidate is measured with its lines wrapped as they will be.
+    var width: CGFloat? = nil
+    /// The candidate a render draws in place of the first that fits: for a test to name the one it expects.
+    var drawn: Candidate? = nil
+    static let titleKey = "queues.merge.title"
+    static let symbol = "arrow.triangle.merge"
+    /// The line under a queue that a render lists only part of.
+    static let moreKey = "queues.more"
+    static func more(_ count: Int, language: String = "en") -> String { ResourceText.count(moreKey, count, language: language) }
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    /// The branch limits a render tries, most first: the queues region's own (`QueuesView.itemLimits`), then one branch
+    /// fewer at a time, taken from the queue listing the most, the later queue first on a tie, down to none at all.
+    static func limits(_ queues: [QueuesContent.MergeQueue]) -> [[Int]] {
+        var limits = QueuesView.itemLimits(queues)
+        var tried = [limits]
+        while let index = limits.indices.max(by: { limits[$0] < limits[$1] || (limits[$0] == limits[$1] && $0 < $1) }), limits[index] > 0 {
+            limits[index] -= 1
+            tried.append(limits)
+        }
+        return tried
+    }
+    /// The candidates a render tries, in order: every queue's facts with each of `limits`, then the same limits with each
+    /// queue that lists no branch folded to one line, down to every queue one line, and last the title alone.
+    static func candidates(_ queues: [QueuesContent.MergeQueue]) -> [Candidate] {
+        let tried = limits(queues)
+        return tried.map(Candidate.rows) + tried.map(Candidate.folded) + [.title]
+    }
+    /// A queue's one line once folded (`MergeQueueLine`), after its name: its stale mark where it shows its last word, then how many
+    /// branches it has below, or where it lists none, its status line.
+    static func summary(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
+        ([QueuesView.staleMark(queue, language: language)].compactMap { $0 }
+            + [queue.items.isEmpty ? QueuesView.status(queue, language: language) : more(queue.items.count, language: language)])
+            .joined(separator: " · ")
+    }
+    var body: some View {
+        Group {
+            if scrolling {
+                VStack(alignment: .leading, spacing: 6) {
+                    title(alone: false)
+                    ScrollView {
+                        MergeQueueRows(queues: content.merge, language: language, scrolling: true, limits: content.merge.map(\.items.count),
+                                       moreKey: Self.moreKey)
+                    }
+                }
+            } else if let drawn {
+                titled(drawn)
+            } else {
+                // The first that fits the room, measured at the width it is drawn at.
+                ViewThatFits(in: .vertical) {
+                    ForEach(Array(Self.candidates(content.merge).enumerated()), id: \.offset) { _, candidate in
+                        titled(candidate).frame(width: width, alignment: .topLeading)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text(Self.titleKey))
+    }
+    /// The title line: the section's name and its source's small state (S-44). Alone, with nothing drawn under it, it also
+    /// says how many branches are below and, where any does, how many need him.
+    private func title(alone: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Label(text(Self.titleKey), systemImage: Self.symbol).typeStyle(.title).lineLimit(1).fixedSize()
+            if alone {
+                let attention = content.merge.reduce(0) { $0 + $1.items.filter(\.needsAttention).count }
+                if attention > 0 {
+                    Label(ResourceText.count("queues.attention.count", attention, language: language), systemImage: QueuesView.attentionSymbol)
+                        .typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
+                }
+                if content.mergeItemCount > 0 {
+                    Text(verbatim: Self.more(content.mergeItemCount, language: language)).typeStyle(.body)
+                        .foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let state = SourceState.merge(content, language: language) {
+                SourceStateLabel(state: state, sectionKey: Self.titleKey, language: language)
+            }
+        }
+    }
+    private func titled(_ candidate: Candidate) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            title(alone: candidate == .title)
+            self.candidate(candidate)
+        }
+    }
+    @ViewBuilder private func candidate(_ candidate: Candidate) -> some View {
+        switch candidate {
+        case .title:
+            EmptyView()
+        case .rows(let limits):
+            MergeQueueRows(queues: content.merge, language: language, limits: limits, moreKey: Self.moreKey)
+        case .folded(let limits):
+            MergeQueueRows(queues: content.merge, language: language, limits: limits, moreKey: Self.moreKey, folded: true)
+        }
     }
 }
 

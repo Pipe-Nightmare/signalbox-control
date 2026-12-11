@@ -27,7 +27,7 @@ struct StudioCard: View {
         VStack(alignment: .leading, spacing: SlimLine.spacing) {
             // A window says these facts in its toolbar (S-41). A render has no toolbar, so it keeps them in one slim line.
             if !scrolling { SlimLine(header: header, language: language) }
-            VStack(alignment: .leading, spacing: 24) { sections }
+            VStack(alignment: .leading, spacing: Self.sectionSpacing) { sections }
         }
         .padding(CardLayout.margin)
         // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
@@ -40,6 +40,15 @@ struct StudioCard: View {
         .typeStyle(.body)
         .background(Palette.surface.color)
         .accessibilityLabel(text(content.accessibilityKey))
+    }
+    /// The room between the card's part and whatever follows it: the footer, or the space left.
+    static let sectionSpacing: CGFloat = 24
+    /// The height a wide card's host column has (S-65): the card less its margins, in a render the slim line (one line as
+    /// tall as the mark) and the room under it, and the room after the part. The merge queues take what the host leaves,
+    /// so the column ends where the pools column's room does. The proposal the column would be given is not that room.
+    var hostColumnHeight: CGFloat {
+        let header = scrolling ? 0 : CardHeader.Mark.side + SlimLine.spacing
+        return max(0, layout.size.height - 2 * CardLayout.margin - header - Self.sectionSpacing)
     }
     /// What the card shows under its header: one part of the window, then the footer.
     @ViewBuilder private var sections: some View {
@@ -84,19 +93,42 @@ struct StudioCard: View {
     /// The overview: the host, and beside it where the card is wide, under it where it is compact, the machine tracks
     /// (S-49). The Studio's track is its pools as block sections, with the tickets waiting for them (S-32), and its devices
     /// hang on a branch beneath that track at every width. Each further machine's track goes under the one before it.
+    /// Since S-65 this is the one screen: the merge queues share it, in the host's column beside the pools where the card is
+    /// wide, and under the pools where it is compact. The pools keep their width and place. A source that reads no queues
+    /// draws no column.
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 overview
                 Hairline()
                 tracks
+                if let queues = content.queues {
+                    Hairline()
+                    // The pools take the room first; the queues list what is left and say how many are below.
+                    MergeQueueColumn(content: queues, language: language, scrolling: scrolling,
+                                     width: layout.size.width - 2 * CardLayout.margin).layoutPriority(-1)
+                }
             }
         } else {
             HStack(alignment: .top, spacing: CardLayout.gap) {
-                overview.frame(width: layout.hostColumn, alignment: .top)
+                VStack(alignment: .leading, spacing: 12) {
+                    overview
+                    if let queues = content.queues {
+                        Hairline()
+                        MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
+                    }
+                }
+                .frame(width: layout.hostColumn, height: content.queues == nil ? nil : hostColumnHeight, alignment: .top)
                 tracks
             }
         }
+    }
+    /// How the one screen sets its two regions (S-65): the pools and the merge queues beside each other where the card is
+    /// wide, the queues under the pools where it is compact. Nil where the card draws no merge queues.
+    enum Arrangement: Equatable { case sideBySide, stacked }
+    static func arrangement(_ content: CardContent, layout: CardLayout) -> Arrangement? {
+        guard content.destination == .overview, content.resources != nil, content.queues != nil else { return nil }
+        return layout.sizeClass == .compact ? .stacked : .sideBySide
     }
     /// Every machine's track, the Studio's first. A render gives a track's devices what height the blocks leave: as many
     /// rows as fit it and the line that says how many were left out, and where not even one fits, the branch is its title

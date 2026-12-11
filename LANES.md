@@ -27,18 +27,17 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, B-08, S-73 (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+Ready now: B-08, S-73 (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
 (CONTROL-COORDINATION); S-56, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
 Service wiring and composition, the five hub files, the launcher and capture seams, the window's layout and
 commands, the menu-bar item, notifications, the real unit pilot and the final signed rollout. Landed: S-01, S-06,
-S-23, S-24, S-29, S-31, S-40, S-41, S-54.
+S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 1 | S-65 — The pools and the queue share one screen | ready | — |
 | 2 | B-08 — Two renders of one card are not always identical | ready | — |
 | 3 | S-73 — Debris and a branch that needs him each raise one notification | ready | — |
 | 4 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
