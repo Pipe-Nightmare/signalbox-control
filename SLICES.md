@@ -166,7 +166,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-68~~ | ~~The window resizes with its content~~ | ~~Dragging the window from 760 to 1400 points wide reflows the pools and the queue with no horizontal scroll bar~~ | ~~S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | S-69 | A compact window stays above the others | Choosing Compact shrinks the window to the headline and the tile rows and keeps it above other apps' windows until it is switched off | S-68 | | CONTROL-INTEGRATION |
 | S-70 | Arrow keys move the selection across slots | With a slot selected, Right Arrow selects the next slot in its row and Down Arrow the nearest slot in the pool below | S-66 | | CONTROL-PRESENTATION |
-| S-71 | Command-1 to Command-3 reach the views | Each of Command-1, Command-2 and Command-3 brings up the view D-10 assigns to it | D-10; S-66 | | CONTROL-INTEGRATION |
+| ~~S-71~~ | ~~Command-1 to Command-3 reach the views~~ | ~~Each of Command-1, Command-2 and Command-3 brings up the view D-10 assigns to it~~ | ~~D-10; S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-72~~ | ~~Slot names read as what they mean~~ | ~~A gate slot named after a runner's process number shows as "Gate · " and that runner's project, with the raw identifier in its hover text and export~~ | ~~S-47; S-63; S-66~~ | 2026-12-11 | CONTROL-OBSERVATION |
 | ~~S-73~~ | ~~Debris and a branch that needs him each raise one notification~~ | ~~The attention export lists exactly one notice for a slot whose holder is gone and one for a needs-intervention branch, and none on the next unchanged reading~~ | ~~S-29; S-40; S-46; S-54~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-74~~ | ~~The slot history survives a restart~~ | A history export taken after the service host restarts on the same history file still lists the intervals held before the restart, with the stopped span marked unknown | S-51 | 2026-12-09 | CONTROL-OBSERVATION |
@@ -2310,6 +2310,12 @@ inspector one at a time, and in the wide window they move keyboard focus to the 
 sidebar. Build it as written once S-66 has landed. Read "Blocked on D-10" and "must be re-read against the ruling"
 above as settled, and the parking clause as void. "The view D-10 assigns to it" in the row means exactly that mapping,
 and D-10 in its Depends on is satisfied.
+
+**Status 2026-12-11** Landed. `ViewShortcut` resolves each key from the layout alone: compact, Command-1 to Command-3 show
+the one screen, the queues and the job inspector, crossfading as S-61 does; wide, they bring up the one screen and focus
+the pools, the queue column and the sidebar. Command-3 with nothing selected selects the numbered pool's first place. The
+View menu holds the three commands, titled in five languages. The regions take focus only in a window, through one
+modifier in `StudioCard.swift`, so captures do not move ([D-35](DECISIONS.md)). Using the keys is Greg's look.
 
 ### S-72 — Slot names read as what they mean
 

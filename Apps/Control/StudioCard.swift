@@ -144,12 +144,15 @@ struct StudioCard: View {
                     overview
                     if let queues = content.queues {
                         Hairline()
+                        // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
                         MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
+                            .focusRegion(.queue)
                     }
                 }
                 .frame(width: layout.hostColumn, height: content.queues == nil ? nil : hostColumnHeight, alignment: .top)
-                tracks
-                if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top) }
+                // Command-1 focuses the pools and Command-3 the sidebar (S-71).
+                tracks.focusRegion(.pools)
+                if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
             }
         }
     }

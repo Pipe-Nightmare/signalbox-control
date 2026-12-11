@@ -86,3 +86,102 @@ enum WindowLayout {
     /// The card's layout in a window of this size: it scrolls what does not fit its height, and never sideways.
     static func card(_ size: CGSize) -> CardLayout { CardLayout(size: size, scrolling: true) }
 }
+// MARK: - Command-1 to Command-3 (S-71, D-10)
+/// The three view shortcuts, as D-10 rules them. In a compact window, where the pools, the queue and the inspector are shown
+/// one at a time, each key brings up its view. In a wide window, where all three are on the one screen, the same key moves
+/// keyboard focus to that region. Each is a command in the View menu, with its title, so it can be found and VoiceOver can
+/// reach it. What a key does is a pure function of the key and the layout, never of the view that is current.
+enum ViewShortcut: Int, CaseIterable, Identifiable {
+    case pools = 1, queue, inspector
+    /// A part of the wide window that a shortcut moves keyboard focus to.
+    enum Region: Hashable { case pools, queue, sidebar }
+    /// What a key does in a layout: bring up a view, or move focus to a region of the one screen.
+    enum Target: Equatable {
+        case view(Destination)
+        case focus(Region)
+    }
+    var id: Int { rawValue }
+    /// The key, held with Command: 1, 2 or 3.
+    var key: KeyEquivalent { KeyEquivalent(Character(String(rawValue))) }
+    static let modifiers: EventModifiers = .command
+    /// The menu item's title.
+    var titleKey: String {
+        switch self {
+        case .pools: "view.shortcut.pools"
+        case .queue: "view.shortcut.queue"
+        case .inspector: "view.shortcut.inspector"
+        }
+    }
+    func title(language: String = "en") -> String { PreviewStrings.text(titleKey, language: language) }
+    /// The view a compact window shows for this key.
+    var destination: Destination {
+        switch self {
+        case .pools: .overview
+        case .queue: .queues
+        case .inspector: .inspector
+        }
+    }
+    /// The region a wide window focuses for this key.
+    var region: Region {
+        switch self {
+        case .pools: .pools
+        case .queue: .queue
+        case .inspector: .sidebar
+        }
+    }
+    /// What this key does in a layout.
+    func target(in layout: CardLayout) -> Target {
+        layout.sizeClass == .compact ? .view(destination) : .focus(region)
+    }
+    /// The selection after this key. Command-3 with nothing selected selects the first numbered place, so the sidebar has
+    /// something to show; every other key, and Command-3 with a selection, leaves the selection as it is.
+    func selection(after current: SlotSelection?, in resources: ResourceRowsContent?) -> SlotSelection? {
+        guard self == .inspector, current == nil else { return current }
+        return Self.firstNumbered(in: resources)
+    }
+    /// The first place of the numbered pool, selected, or nil where the reading has no numbered pool or it lists no place.
+    static func firstNumbered(in resources: ResourceRowsContent?) -> SlotSelection? {
+        guard let pool = resources?.headlinePool, let place = ResourceRowsContent.places(pool).first else { return nil }
+        return SlotSelection.select(SlotSelection.key(pool: pool.id, place: place.id), in: resources)
+    }
+}
+/// The View menu's three commands. Each is enabled where the window in front can act on it, and does nothing elsewhere.
+struct ViewShortcutCommands: Commands {
+    @FocusedValue(\.viewShortcut) private var choose: ((ViewShortcut) -> Void)?
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            ForEach(ViewShortcut.allCases) { shortcut in
+                Button(shortcut.title()) { choose?(shortcut) }
+                    .keyboardShortcut(shortcut.key, modifiers: ViewShortcut.modifiers)
+                    .disabled(choose == nil)
+            }
+        }
+    }
+}
+private struct ViewShortcutKey: FocusedValueKey { typealias Value = (ViewShortcut) -> Void }
+private struct FocusRegionKey: EnvironmentKey { static let defaultValue: FocusState<ViewShortcut.Region?>.Binding? = nil }
+extension FocusedValues {
+    /// What the window in front does with a view shortcut.
+    var viewShortcut: ((ViewShortcut) -> Void)? {
+        get { self[ViewShortcutKey.self] }
+        set { self[ViewShortcutKey.self] = newValue }
+    }
+}
+extension EnvironmentValues {
+    /// The window's focus, which a wide card's regions take part in. Nil in a capture, where nothing has focus.
+    var focusRegion: FocusState<ViewShortcut.Region?>.Binding? {
+        get { self[FocusRegionKey.self] }
+        set { self[FocusRegionKey.self] = newValue }
+    }
+}
+extension View {
+    /// Makes this view a region a view shortcut can focus, in a window. In a capture it changes nothing.
+    func focusRegion(_ region: ViewShortcut.Region) -> some View { modifier(FocusRegionModifier(region: region)) }
+}
+private struct FocusRegionModifier: ViewModifier {
+    let region: ViewShortcut.Region
+    @Environment(\.focusRegion) private var focus
+    func body(content: Content) -> some View {
+        if let focus { content.focusable().focused(focus, equals: region) } else { content }
+    }
+}

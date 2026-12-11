@@ -1312,3 +1312,16 @@ Not done here: Reveal Worktree (S-67); a right-click in the running window, whic
   host's column comes beside the pools, and the count can rise once there ([D-33](../DECISIONS.md)).
 - Captures are unaffected and still name their size.
 Not done here: the compact window floating above others (S-69). Dragging the window's edge is Greg's look.
+# Command-1 to Command-3 reach the views — S-71
+- `ViewShortcut` (`Apps/Control/WindowLayout.swift`) is the three keys, as D-10 rules them. `target(in:)` is a function of the
+  key and the layout alone: in a compact card Command-1, Command-2 and Command-3 bring up the one screen (`overview`), the
+  queues and the job inspector, one at a time, crossfading as a pick does (S-61); in a wide card they move keyboard focus to
+  the pools, the queue column and the sidebar, bringing up the one screen first if another view is shown.
+- Command-3 with nothing selected selects the numbered pool's first place, so the sidebar has something to show
+  (`selection(after:in:)`). The other keys leave the selection as it is.
+- `ViewShortcutCommands` puts the three in the View menu after the toolbar items, titled `view.shortcut.pools`,
+  `view.shortcut.queue` and `view.shortcut.inspector`, and acts on the window in front through the focused value
+  `viewShortcut`. With no service window in front they are disabled.
+- A wide card's three regions take focus through `.focusRegion(_:)`, which does nothing without the window's focus binding:
+  a capture draws exactly what it drew before ([D-35](../DECISIONS.md)).
+Not done here: arrow keys (S-70). Pressing the keys in the running window is Greg's look.
