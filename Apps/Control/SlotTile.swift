@@ -116,6 +116,13 @@ struct SlotTile: View {
     static let height: CGFloat = 36
     /// A tile's least width at a text size: it grows with the text it holds.
     static func minimumWidth(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(minimumWidth, size) }
+    /// No tile is drawn wider than this at the default text size (S-68): a wider window gives its tiles room for longer labels
+    /// up to it, and then leaves the rest of the line bare, so a tile never grows into a billboard. It is the pools column of
+    /// the first-launch window and the default capture, 1100 points wide, where a pool of one place already fills its line,
+    /// so that capture does not move.
+    static let maximumWidth: CGFloat = 588
+    /// A tile's greatest width at a text size: it grows with the text, as the least width does.
+    static func maximumWidth(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(maximumWidth, size) }
     /// A tile's height at a text size: two lines of its text and the room round them.
     static func height(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(height, size) }
     /// How far a word on a tile's second line shrinks before it is cut: enough for the longest state and waste words of
@@ -400,7 +407,7 @@ struct SlotFace: View, Animatable {
         }
         .foregroundStyle(SlotTile.textRole(content.state, wasted: content.wasted).color)
         .padding(.horizontal, 6)
-        .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity,
+        .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: SlotTile.maximumWidth(size),
                minHeight: SlotTile.height(size), maxHeight: SlotTile.height(size), alignment: .leading)
     }
     private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: SlotTile.corner) }
@@ -713,7 +720,7 @@ struct GhostTile: View {
         }
         .foregroundStyle(Palette.secondaryText.color)
         .padding(.horizontal, 6)
-        .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity,
+        .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: SlotTile.maximumWidth(size),
                minHeight: SlotTile.height(size), maxHeight: SlotTile.height(size), alignment: .leading)
         .background(Palette.surface.color, in: outline)
         .overlay(outline.strokeBorder(Palette.secondaryText.color, style: StrokeStyle(lineWidth: 1, dash: Self.dash)))
@@ -1068,7 +1075,7 @@ struct SlotTileRows: View {
                         }
                     }
                     ForEach(Array(0..<(perLine - line.count)), id: \.self) { room in
-                        Color.clear.frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity, maxHeight: 0)
+                        Color.clear.frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: SlotTile.maximumWidth(size), maxHeight: 0)
                             .anchorPreference(key: RowCells.self, value: .bounds) { [number * perLine + line.count + room: $0] }
                     }
                 }

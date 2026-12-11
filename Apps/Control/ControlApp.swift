@@ -308,28 +308,33 @@ import SwiftUI
 
     var body: some Scene {
         WindowGroup("Signalbox Control", id: Self.windowID) {
-            Group {
-                if let pairing { StudioCard(content: CardContent.pairing(pairing)) }
-                else if let workers { StudioCard(content: CardContent.workers(workers)) }
-                else if let transfer { StudioCard(content: CardContent.transfer(transfer)) }
-                else if let partition { StudioCard(content: CardContent.partition(partition)) }
-                else if let gate { StudioCard(content: CardContent.gate(gate)) }
-                else if let freshness {
-                    let content = CardContent.freshnessReplay(freshness).showing(options.destination?.windowed)
-                    StudioCard(content: content, scrolling: true).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
+            // The window resizes with its content (S-68): the card is laid out for the window's own size, from the stated
+            // minimum up, with no maximum, and what does not fit its height scrolls.
+            GeometryReader { window in
+                let size = window.size
+                Group {
+                    if let pairing { StudioCard(content: CardContent.pairing(pairing), layout: CardLayout(size: size)) }
+                    else if let workers { StudioCard(content: CardContent.workers(workers), layout: CardLayout(size: size)) }
+                    else if let transfer { StudioCard(content: CardContent.transfer(transfer), layout: CardLayout(size: size)) }
+                    else if let partition { StudioCard(content: CardContent.partition(partition), layout: CardLayout(size: size)) }
+                    else if let gate { StudioCard(content: CardContent.gate(gate), layout: CardLayout(size: size)) }
+                    else if let freshness {
+                        let content = CardContent.freshnessReplay(freshness).showing(options.destination?.windowed)
+                        StudioCard(content: content, layout: WindowLayout.card(size)).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
+                    }
+                    else if let model { ServiceStudioView(model: model, requested: options.destination, attention: attention, size: size) }
+                    else { StudioCard(content: FixturePresentation(options.fixture).content, layout: CardLayout(size: size)) }
                 }
-                else if let model { ServiceStudioView(model: model, requested: options.destination, attention: attention) }
-                else { StudioCard(presentation: FixturePresentation(options.fixture)) }
             }
-            // The card no longer carries a frame of its own (S-31). Until the window can be resized (S-68) the scene
-            // pins it to the size it always had, so nothing in the window moves. Scaffolding: S-68 removes this line.
-            .frame(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
+            .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
             .onAppear {
                 if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
                     appearanceStore.apply()
                 }
             }
-        }.defaultSize(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
+        }
+        .defaultSize(width: WindowLayout.first.size.width, height: WindowLayout.first.size.height)
+        .windowResizability(.contentMinSize)
         Settings {
             VStack(alignment: .leading, spacing: 0) {
                 AppearanceSettingsView(store: appearanceStore)
@@ -354,6 +359,8 @@ struct ServiceStudioView: View {
     var requested: Destination? = nil
     /// The notices (S-73): while they are not delivered, the window's toolbar carries their mark.
     var attention: AttentionModel? = nil
+    /// The window's size, which the card is laid out for (S-68).
+    var size: CGSize = WindowLayout.first.size
     @State private var picked: Destination?
     /// The change of view in progress (S-61): the view it left and how far through it is. A wide card ignores it.
     @State private var fade: ViewFade?
@@ -370,7 +377,7 @@ struct ServiceStudioView: View {
     }
     var body: some View {
         let content = model.content
-        StudioCard(content: Self.shown(content, requested: requested, picked: picked), scrolling: true)
+        StudioCard(content: Self.shown(content, requested: requested, picked: picked), layout: WindowLayout.card(size))
             // What changed since the reading before (S-29). The point stays at rest until a view animates it.
             .environment(\.poolChanges, model.changes)
             // A change of view crossfades where the card is compact (S-61); the card reads the model's content for both views.

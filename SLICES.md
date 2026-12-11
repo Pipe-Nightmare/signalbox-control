@@ -163,7 +163,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-65~~ | ~~The pools and the queue share one screen~~ | ~~The window shows the pool rows and the merge queues at once, and the Queues entry is gone from the view switch~~ | ~~S-31; S-32; S-38; S-41~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-66~~ | ~~Selecting a slot opens its job in a sidebar~~ | ~~Clicking a held tile opens a sidebar showing that slot's job, and a capture launched with that slot selected shows the same~~ | ~~S-65~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | S-67 | A tile's menu reveals its job's worktree | Choosing Reveal Worktree on a tile whose holder publishes a path selects that folder in Finder; a tile with no path offers no such entry | D-11; S-64 | | CONTROL-PRESENTATION |
-| S-68 | The window resizes with its content | Dragging the window from 760 to 1400 points wide reflows the pools and the queue with no horizontal scroll bar | S-66 | | CONTROL-INTEGRATION |
+| ~~S-68~~ | ~~The window resizes with its content~~ | ~~Dragging the window from 760 to 1400 points wide reflows the pools and the queue with no horizontal scroll bar~~ | ~~S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | S-69 | A compact window stays above the others | Choosing Compact shrinks the window to the headline and the tile rows and keeps it above other apps' windows until it is switched off | S-68 | | CONTROL-INTEGRATION |
 | S-70 | Arrow keys move the selection across slots | With a slot selected, Right Arrow selects the next slot in its row and Down Arrow the nearest slot in the pool below | S-66 | | CONTROL-PRESENTATION |
 | S-71 | Command-1 to Command-3 reach the views | Each of Command-1, Command-2 and Command-3 brings up the view D-10 assigns to it | D-10; S-66 | | CONTROL-INTEGRATION |
@@ -2205,6 +2205,11 @@ flicker between line counts at a boundary width. Captures are unaffected and sti
 widths, with no sideways clipping. Dragging the window's edge is Greg's look.
 
 **Out of scope** The compact floating mode is S-69.
+
+**Status 2026-12-11** Landed. The window opens at 1100×760, can be made as small as 640×600 and has no maximum; its card is laid
+out for its own size. A tile stops at 588 points, the default capture's pools column, so that capture does not move. A pool's
+line count falls as the width grows within each size class, and can rise once at the compact threshold, where the host's
+column comes beside the pools ([D-33](DECISIONS.md)). `SlotTile.swift` was held by temporary transfer. Dragging is Greg's look.
 
 ### S-69 — A compact window stays above the others
 

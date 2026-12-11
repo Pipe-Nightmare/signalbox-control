@@ -34,11 +34,10 @@ Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); S-62
 
 Service wiring and composition, the five hub files, the launcher and capture seams, the window's layout and
 commands, the menu-bar item, notifications, the real unit pilot and the final signed rollout. Landed: S-01, S-06,
-S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-73.
+S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-73.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 4 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
 | 5 | S-71 — Command-1 to Command-3 reach the views | waits | S-66 (CONTROL-PRESENTATION); D-10 is ruled |
 | 6 | S-69 — A compact window stays above the others | waits | S-68 |
 | 7 | H-05 — The project names an accent colour the catalogue lacks | blocked | S-65, then accent pick (decision) |
