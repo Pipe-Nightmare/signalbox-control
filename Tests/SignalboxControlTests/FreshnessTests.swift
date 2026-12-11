@@ -1342,4 +1342,170 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         bare.freshness = []
         #expect(try NativeCapture.png(bare) != renders[0])
     }
+
+    // MARK: Colour lost by degrees (S-60)
+
+    /// The snapshot with these sources this many seconds since their last good read, stale or unavailable as the contract has it.
+    private func aged(_ snapshot: ServiceSnapshot, _ sources: Set<String>, seconds: Int) -> ServiceSnapshot {
+        let state = seconds >= 60 ? SourceAge.unavailable : SourceAge.stale
+        var shown = snapshot
+        shown.freshness = snapshot.freshness?.map { sources.contains($0.source) ? age($0.source, state, state, seconds) : $0 }
+        return shown
+    }
+    /// How saturated a pixel is: the spread of its channels over the largest, 0 for a grey.
+    private func saturation(_ colour: Palette.Value) -> Double {
+        let high = max(colour.red, colour.green, colour.blue), low = min(colour.red, colour.green, colour.blue)
+        return high == 0 ? 0 : (high - low) / high
+    }
+
+    @Test func saturationIsWholeUntilStaleThenFallsToNoneAtUnavailable() async throws {
+        let f = try await Fixtures.load()
+        // The service's own ledger, on the injected clock: the pools read well once, at t0.
+        var ledger = SourceLedger(generation: life)
+        ledger.record(SourceAge.pools, failure: nil, receivedAt: t0)
+        func shown(at seconds: UInt64) throws -> ResourceRowsContent {
+            let snapshot = whole(f, freshness: ledger.ages(now: t0 + seconds * second)).presented
+            return try #require(snapshot.resources?.resources)
+        }
+        for seconds: UInt64 in [0, 15, 29] { #expect(ResourceRows.saturation(try shown(at: seconds)) == 1, Comment(rawValue: "\(seconds) s")) }
+        // From the stale age to the unavailable age every second takes some colour away, and none is left from 60 on.
+        let ramp = try (30...60).map { ResourceRows.saturation(try shown(at: UInt64($0))) }
+        #expect(ramp.first == 1 && zip(ramp, ramp.dropFirst()).allSatisfy { $0 > $1 } && ramp.last == 0)
+        #expect(ResourceRows.saturation(try shown(at: 45)) == 0.5)
+        for seconds: UInt64 in [60, 61, 90, 3_600] { #expect(ResourceRows.saturation(try shown(at: seconds)) == 0, Comment(rawValue: "\(seconds) s")) }
+        // The same function of the age alone, with the freshness contract's own limits.
+        #expect(SlotTile.saturation(ageSeconds: 29) == 1 && SlotTile.saturation(ageSeconds: 30) == 1 && SlotTile.saturation(ageSeconds: 60) == 0)
+        #expect(FreshnessContract.staleAfterNanoseconds == 30 * second && FreshnessContract.unavailableAfterNanoseconds == 60 * second)
+        // An age that cannot be told is not made up, so it takes no colour away; nor does any age of a source read now.
+        #expect(SlotTile.saturation(ageSeconds: nil) == 1 && SlotTile.saturation(lastKnown: false, ageSeconds: 45) == 1)
+        // The next good reading gives the colour back at once, not by degrees.
+        ledger.record(SourceAge.pools, failure: nil, receivedAt: t0 + 50 * second)
+        let recovered = try shown(at: 50), after = try shown(at: 51)
+        #expect(ResourceRows.saturation(recovered) == 1 && ResourceRows.saturation(after) == 1)
+        // The waits behind the pools come from the same report and fade with them; the devices go by their own age.
+        let kept = aged(whole(f), [SourceAge.pools], seconds: 45).presented
+        let keptWaits = try #require(kept.resources?.queues), keptDevices = try #require(kept.devices)
+        #expect(QueuesView.waitSaturation(keptWaits) == 0.5 && PhysicalDeviceRows.saturation(keptDevices) == 1)
+        #expect(QueuesView.waitSaturation(f.reading.queues) == 1 && PhysicalDeviceRows.saturation(f.devices) == 1 && ResourceRows.saturation(f.reading.resources) == 1)
+        let devices = aged(whole(f), [SourceAge.devices], seconds: 54).presented
+        let staleDevices = try #require(devices.devices), currentPools = try #require(devices.resources?.resources)
+        #expect(PhysicalDeviceRows.saturation(staleDevices) == 0.2 && ResourceRows.saturation(currentPools) == 1)
+    }
+
+    @Test func aHeldTileGrowsGreyerWithItsSourcesAgeAndNeverBecomesTheSurface() async throws {
+        let f = try await Fixtures.load()
+        let held = try #require(Palette.held.value(in: .dark)), surface = try #require(Palette.surface.value(in: .dark))
+        func capture(_ seconds: Int) throws -> Capture {
+            let png = try NativeCapture.png(overview(aged(whole(f), [SourceAge.pools], seconds: seconds)), appearance: .dark)
+            Attachment.record(Attachment(png, named: "s60-pools-\(seconds)s-dark.png"))
+            return try Capture(png)
+        }
+        let at30 = try capture(30), at45 = try capture(45), at60 = try capture(60)
+        // At 30 seconds the pools are still in full colour, so their held tiles are found by the held colour itself.
+        let tiles = try at30.tiles(held)
+        try #require(!tiles.isEmpty)
+        // Nothing moved between the three: only the colour changed.
+        #expect(at45.width == at30.width && at45.height == at30.height && at60.width == at30.width && at60.height == at30.height)
+        #expect(try at45.tiles(held).isEmpty && at60.tiles(held).isEmpty)
+        for tile in tiles {
+            let (x, y) = tile.inside
+            let full = try at30.colour(x, y), half = try at45.colour(x, y), none = try at60.colour(x, y)
+            let note = Comment(rawValue: "tile at \(x),\(y)")
+            #expect(saturation(half) < saturation(full) && saturation(half) > saturation(none), note)
+            #expect(saturation(none) < 0.02, note)
+            // The fill stays: a held tile at no colour is a grey patch, never the surface, so it never reads as free.
+            for colour in [full, half, none] { #expect(Capture.steps(colour, surface) > 40, note) }
+        }
+    }
+
+    @Test func theOverviewReplayDrawnLaterHasGreyerPoolsStillMarkedStale() async throws {
+        // The demonstration through the launcher's own seam: the overview, dark, `--motion-elapsed` 30, 45 and 60.
+        let f = try await Fixtures.load()
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let held = try #require(Palette.held.value(in: .dark)), surface = try #require(Palette.surface.value(in: .dark))
+        let replay = ["--observe-snapshot", "/studio.json", "--pools-snapshot", "/pools.json", "--destination", "overview", "--appearance", "dark"]
+        func capture(_ elapsed: String, format: [String] = []) throws -> Data {
+            let out = directory.appendingPathComponent(elapsed + (format.isEmpty ? ".png" : ".json"))
+            try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path, "--motion-elapsed", elapsed] + format), service: .connected(whole(f)))
+            return try Data(contentsOf: out)
+        }
+        let pictures = try ["30", "45", "60"].map { elapsed -> Capture in
+            let png = try capture(elapsed)
+            Attachment.record(Attachment(png, named: "s60-overview-elapsed-\(elapsed)-dark.png"))
+            return try Capture(png)
+        }
+        let tiles = try pictures[0].tiles(held)
+        try #require(!tiles.isEmpty)
+        #expect(try pictures[1].tiles(held).isEmpty && pictures[2].tiles(held).isEmpty)
+        for tile in tiles {
+            let shades = try pictures.map { try $0.colour(tile.inside.x, tile.inside.y) }
+            #expect(saturation(shades[0]) > saturation(shades[1]) && saturation(shades[1]) > saturation(shades[2]), Comment(rawValue: "\(tile.inside)"))
+            #expect(shades.allSatisfy { Capture.steps($0, surface) > 40 }, Comment(rawValue: "\(tile.inside)"))
+        }
+        // Still marked stale, with their age, at each: the export says so as the picture does.
+        for elapsed in [30, 45, 60] {
+            let export = try #require(JSONSerialization.jsonObject(with: capture("\(elapsed)", format: ["--capture-format", "inspector-json"])) as? [String: Any])
+            #expect(export["lastKnown"] as? Bool == true && export["ageSeconds"] as? Int == elapsed, Comment(rawValue: "\(elapsed)"))
+        }
+    }
+
+    @Test func theStaleMarkAndAgeAreThereWhateverTheSaturation() async throws {
+        let f = try await Fixtures.load()
+        let stale = try #require(Palette.stale.value(in: .dark))
+        for seconds in [30, 45, 60, 90] {
+            let card = overview(aged(whole(f), [SourceAge.pools], seconds: seconds))
+            let pools = try #require(card.resources)
+            let state = try #require(SourceState.pools(pools))
+            let note = Comment(rawValue: "\(seconds) s")
+            #expect(state.kind == .lastKnown && state.ageSeconds == seconds && state.words() == "Last known, \(ResourceText.age(seconds)) ago" && state.role == .stale, note)
+            #expect(state.symbol == ResourceRows.lastKnownSymbol && ResourceRows.statusLine(pools) == "Last read \(ResourceText.age(seconds)) ago. Nothing shown here is current.", note)
+            // The mark is drawn outside what fades: the stale colour is still in the picture at no saturation.
+            let capture = try Capture(try NativeCapture.png(card, appearance: .dark))
+            #expect(try !capture.patches(stale).filter { $0.pixels >= 4 }.isEmpty, note)
+        }
+    }
+
+    /// One section drawn by itself, dark, at a column's width and the height it asks for.
+    private func section(_ view: some View) throws -> Data {
+        let renderer = ImageRenderer(content: view.frame(width: 700).environment(\.colorScheme, .dark))
+        renderer.scale = 1
+        var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+        try #require(NSAppearance(named: .darkAqua)).performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+        return try encoded.get()
+    }
+    /// How many pixels of a picture are coloured.
+    private func coloured(_ png: Data) throws -> Int {
+        let capture = try Capture(png)
+        var count = 0
+        for y in 0..<capture.height { for x in 0..<capture.width where saturation(try capture.colour(x, y)) > 0.3 { count += 1 } }
+        return count
+    }
+
+    @Test func onlyTheSourceThatIsStaleLosesItsColour() async throws {
+        let f = try await Fixtures.load()
+        let held = try #require(Palette.held.value(in: .dark))
+        let current = overview(whole(f)), pools = overview(aged(whole(f), [SourceAge.pools], seconds: 60))
+        let devices = overview(aged(whole(f), [SourceAge.devices], seconds: 60)), devicesAt30 = overview(aged(whole(f), [SourceAge.devices], seconds: 30))
+        func poolRows(_ card: CardContent) throws -> Data { try section(ResourceRows(content: try #require(card.resources))) }
+        func deviceRows(_ card: CardContent) throws -> Data { try section(PhysicalDeviceRows(content: try #require(card.devices))) }
+        // Grey pools beside current devices: the pools' held tiles are gone from the held colour, the devices are as they were.
+        #expect(try !Capture(poolRows(current)).tiles(held).isEmpty && Capture(poolRows(pools)).tiles(held).isEmpty)
+        #expect(try samePicture(deviceRows(pools), deviceRows(current)))
+        // And the reverse: grey devices beside current pools, which keep every held tile.
+        #expect(try samePicture(poolRows(devices), poolRows(current)))
+        let full = try coloured(deviceRows(devicesAt30)), none = try coloured(deviceRows(devices))
+        #expect(none < full, Comment(rawValue: "\(full) coloured at 30 s, \(none) at 60 s"))
+        // On the card, too, a source read now keeps its held colour while the other is grey.
+        let card = try Capture(try NativeCapture.png(devices, appearance: .dark)).tiles(held).count
+        #expect(card == (try Capture(try NativeCapture.png(current, appearance: .dark)).tiles(held).count) && card > 0)
+    }
+
+    @Test func fadingAddsNoString() {
+        for language in languages {
+            for name in ["saturation", "fade", "fading", "pools.fade", "freshness.fade", "freshness.saturation"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
+            }
+        }
+    }
 }
+
