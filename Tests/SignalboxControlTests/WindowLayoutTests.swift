@@ -97,6 +97,37 @@ private struct Drawn {
     }
 }
 
+/// The window as the compact mode moves it, recorded: its frame, every frame and level it was given, and no window.
+@MainActor private final class RecordingSeam: WindowSeam {
+    var frame: CGRect
+    var frames: [CGRect] = []
+    var levels: [Bool] = []
+    var raised: Bool { levels.last ?? false }
+    init(frame: CGRect) { self.frame = frame }
+    func setFrame(_ frame: CGRect) { self.frame = frame; frames.append(frame) }
+    func frame(holding content: CGSize) -> CGRect { CGRect(x: frame.minX, y: frame.maxY - content.height - 28, width: content.width, height: content.height + 28) }
+    func setRaised(_ raised: Bool) { levels.append(raised) }
+}
+/// A view drawn once at a size, with the frames its tiles and ghosts report (S-70).
+@MainActor private func drawn(_ view: some View, size: CaptureSize) throws -> (png: Data, grid: SlotGrid) {
+    final class Box { var grid = SlotGrid(cells: []) }
+    let box = Box()
+    let framed = view.frame(width: size.size.width, height: size.size.height)
+        .overlayPreferenceValue(SlotCells.self) { items in
+            GeometryReader { proxy in
+                let _ = { box.grid = SlotCells.grid(items, in: proxy, headline: "numbered") }()
+                Color.clear
+            }
+        }
+        .environment(\.colorScheme, .dark)
+    let renderer = ImageRenderer(content: framed)
+    renderer.scale = 1
+    var png: Data?
+    CaptureAppearance.dark.drawing.performAsCurrentDrawingAppearance {
+        png = renderer.nsImage?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
+    }
+    return (try #require(png), box.grid)
+}
 @Suite(.serialized) @MainActor struct WindowLayoutTests {
     // MARK: The default capture
 
@@ -681,5 +712,125 @@ private struct Drawn {
             #expect(!titles.contains("MISSING") && Set(titles).count == 3, Comment(rawValue: language + " \(titles)"))
             #expect(ViewShortcut.allCases.map { $0.title(language: language) } == titles, Comment(rawValue: language))
         }
+    }
+
+    // MARK: A compact window stays above the others (S-69)
+
+    @Test func theCompactMeterHoldsTheHeadlineAndEveryNumberedTileAndNoQueueOrSidebar() async throws {
+        let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
+        let size = WindowLayout.meter
+        let meter = try drawn(CompactMeter(content: content), size: size)
+        Attachment.record(Attachment(meter.png, named: "s69-compact-pools-partial-dark.png"))
+        let frame = CGRect(origin: .zero, size: size.size)
+        // Every numbered place is drawn, wholly inside the meter.
+        let numbered = try #require(content.resources?.headlinePool)
+        let keys = ResourceRowsContent.places(numbered).map { "numbered:" + $0.id }
+        for key in keys {
+            let cell = try #require(meter.grid.cell(key), Comment(rawValue: key))
+            #expect(frame.contains(cell.frame), Comment(rawValue: "\(key) \(cell.frame)"))
+        }
+        // The headline stands above them, drawn.
+        let picture = try Drawn(meter.png)
+        let top = Int(try #require(keys.compactMap { meter.grid.cell($0)?.frame.minY }.min()))
+        #expect((24..<top).contains { picture.drawn(row: $0, columns: 24..<size.width - 24) })
+        // No queue column: the meter is the same picture with every merge queue gone, the tickets waiting for the pools kept.
+        var bare = content
+        bare.queues?.merge = []
+        #expect(try samePicture(meter.png, drawn(CompactMeter(content: bare), size: size).png))
+        // No sidebar: with a place selected the meter draws no rule in the hairline role down the card, as a sidebar's would be.
+        let selection = SlotSelection.select("numbered:slot-2", in: content.resources)
+        let selected = try Capture(drawn(CompactMeter(content: content).environment(\.slotSelection, selection), size: size).png)
+        let hairline = try #require(Palette.hairline.value(in: .dark))
+        for x in 0..<size.width {
+            var run = 0, longest = 0
+            for y in 0..<size.height { run = Capture.steps(try selected.colour(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
+            #expect(longest < 40, Comment(rawValue: "a rule at \(x)"))
+        }
+        // It is the Studio's track without its devices, whatever devices the card read.
+        let track = try #require(CompactMeter.track(content))
+        #expect(track.id == MachineTrack.studioID && track.branch == nil && MachineTrack.tracks(content).first?.branch != nil)
+        #expect(track.blocks == MachineTrack.tracks(content).first?.blocks)
+    }
+
+    @Test func togglingTwiceRestoresTheFrameAndTheLayoutAndTheLevelIsRaisedOnlyWhileCompact() {
+        let earlier = CGRect(x: 200, y: 100, width: 1100, height: 788)
+        let seam = RecordingSeam(frame: earlier)
+        let compact = CompactMode(seam: seam)
+        #expect(!compact.on && compact.minimum == WindowLayout.minimum && seam.levels.isEmpty)
+        compact.toggle()
+        // Compact: the meter's size, at the same top left corner, raised, and the meter's least size.
+        #expect(compact.on && seam.raised && compact.minimum == WindowLayout.meter)
+        #expect(seam.frame.size == CGSize(width: WindowLayout.meter.size.width, height: WindowLayout.meter.size.height + 28))
+        #expect(seam.frame.minX == earlier.minX && seam.frame.maxY == earlier.maxY)
+        compact.toggle()
+        // Again: the earlier frame, the normal layout's least size, the normal level.
+        #expect(!compact.on && !seam.raised && seam.frame == earlier && compact.minimum == WindowLayout.minimum)
+        #expect(seam.levels == [true, false] && seam.frames.last == earlier)
+        // Closing a compact window puts its level back.
+        compact.toggle()
+        compact.closed()
+        #expect(!compact.on && seam.levels == [true, false, true, false])
+        // With no window known it only changes the layout.
+        let unseen = CompactMode()
+        unseen.toggle()
+        #expect(unseen.on && unseen.minimum == WindowLayout.meter)
+        #expect(WindowLayout.meter.width < WindowLayout.minimum.width && WindowLayout.meter.height < WindowLayout.minimum.height)
+    }
+
+    @Test func aLaunchAfterCompactWasLeftOnStartsNormal() {
+        let seam = RecordingSeam(frame: CGRect(x: 0, y: 0, width: 1100, height: 788))
+        let before = CompactMode(seam: seam)
+        before.toggle()
+        #expect(before.on)
+        // The mode keeps nothing anywhere: the next window's starts off, at the normal least size, and raises nothing.
+        let next = CompactMode(seam: RecordingSeam(frame: seam.frame))
+        #expect(!next.on && next.saved == nil && next.minimum == WindowLayout.minimum)
+        #expect(!UserDefaults.standard.dictionaryRepresentation().keys.contains { $0.lowercased().contains("compact") || $0.lowercased().contains("float") })
+    }
+
+    @Test func noLauncherFlagRaisesTheLevel() throws {
+        let capture = ["--capture", "/tmp/s69.png"]
+        // `--capture-layout compact` only renders the layout, at the meter's size unless a size is named.
+        let options = try PreviewOptions.parse(replay("pools-partial.json") + capture + ["--capture-layout", "compact"])
+        #expect(options.captureLayout == .compact && options.captureSize == WindowLayout.meter)
+        #expect(try PreviewOptions.parse(replay() + capture + ["--capture-layout", "compact", "--capture-size", "600x500"]).captureSize == CaptureSize(width: 600, height: 500))
+        #expect(try PreviewOptions.parse(replay() + capture).captureLayout == nil)
+        // It is a picture's option: with no picture, in another format, or naming anything else, it is refused.
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(replay() + ["--capture-layout", "compact"]) }
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(replay() + capture + ["--capture-layout", "compact", "--capture-format", "inspector-json"]) }
+        for word in ["floating", "above", "wide", ""] {
+            #expect(throws: PreviewError.invalidArguments, Comment(rawValue: word)) { try PreviewOptions.parse(replay() + capture + ["--capture-layout", word]) }
+        }
+        // No option of the launcher names a level, and every window's mode starts off.
+        let names = Mirror(reflecting: options).children.compactMap(\.label).map { $0.lowercased() }
+        #expect(!names.contains { $0.contains("float") || $0.contains("level") || $0.contains("raise") || $0.contains("ontop") }, Comment(rawValue: "\(names)"))
+        #expect(!CompactMode().on)
+    }
+
+    @Test func unreadAndUnconfirmedKeepTheirSymbolAndWordInCompact() async throws {
+        let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
+        let meter = try #require(CompactMeter.track(content)), full = try #require(MachineTrack.tracks(content).first)
+        let waits = ResourceRows.waits(content.queues)
+        let shown = meter.blocks.flatMap { $0.tiles(waits: waits) }, onScreen = full.blocks.flatMap { $0.tiles(waits: waits) }
+        // Every tile is the one screen's own, symbol and word.
+        #expect(shown == onScreen)
+        let unread = shown.filter { $0.state == .unread }, unconfirmed = shown.filter { $0.state == .unconfirmed }
+        #expect(!unread.isEmpty && !unconfirmed.isEmpty)
+        #expect((unread + unconfirmed).allSatisfy { $0.symbol != nil && !($0.status ?? "").isEmpty })
+        // And the meter draws them: each such place reports its frame inside the meter.
+        let grid = try drawn(CompactMeter(content: content), size: WindowLayout.meter).grid
+        for tile in unread + unconfirmed {
+            #expect(grid.cell(SlotSelection.key(pool: tile.pool, place: tile.id)) != nil, Comment(rawValue: tile.id))
+        }
+    }
+
+    @Test func theCompactCommandAndTheButtonsLabelExistInEveryLanguage() {
+        for language in languages {
+            for key in [CompactCommand.titleKey, CompactCommand.buttonKey] {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
+            }
+        }
+        #expect(PreviewStrings.text(CompactCommand.titleKey) == "Compact" && PreviewStrings.text(CompactCommand.buttonKey) == "Compact Window")
     }
 }
