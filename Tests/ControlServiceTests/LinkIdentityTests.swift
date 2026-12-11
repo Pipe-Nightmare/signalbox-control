@@ -107,7 +107,94 @@ private func refusal(_ body: () throws -> LinkIdentity) -> LinkIdentityError? {
     do { _ = try body(); return nil } catch { return error as? LinkIdentityError }
 }
 
+/// The file-Keychain calls a throwaway Keychain needs (H-01), deprecated and kept here. A test makes its file in a
+/// scratch folder and deletes it; none of these reads or writes the login Keychain.
+private protocol ThrowawayKeychainCalls {
+    static func create(_ path: String) -> SecKeychain?
+    static func delete(_ keychain: SecKeychain) -> OSStatus
+    /// The paths of the user's Keychain search list, and of the default Keychain.
+    static func searchList() -> [String]
+    static func defaultPath() -> String?
+}
+private enum LegacyThrowawayKeychain: ThrowawayKeychainCalls {
+    @available(macOS, deprecated: 10.10)
+    static func create(_ path: String) -> SecKeychain? {
+        let password = UUID().uuidString
+        var made: SecKeychain?
+        guard SecKeychainCreate(path, UInt32(password.utf8.count), password, false, nil, &made) == errSecSuccess else { return nil }
+        return made
+    }
+    @available(macOS, deprecated: 10.10)
+    static func delete(_ keychain: SecKeychain) -> OSStatus { SecKeychainDelete(keychain) }
+    @available(macOS, deprecated: 10.10)
+    static func searchList() -> [String] {
+        var list: CFArray?
+        guard SecKeychainCopySearchList(&list) == errSecSuccess, let keychains = list as? [SecKeychain] else { return [] }
+        return keychains.compactMap(path)
+    }
+    @available(macOS, deprecated: 10.10)
+    static func defaultPath() -> String? {
+        var keychain: SecKeychain?
+        guard SecKeychainCopyDefault(&keychain) == errSecSuccess, let keychain else { return nil }
+        return path(keychain)
+    }
+    @available(macOS, deprecated: 10.10)
+    private static func path(_ keychain: SecKeychain) -> String? {
+        var length = UInt32(PATH_MAX)
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard SecKeychainGetPath(keychain, &length, &buffer) == errSecSuccess else { return nil }
+        return String(cString: buffer)
+    }
+}
+private let throwaway = LegacyThrowawayKeychain.self as any ThrowawayKeychainCalls.Type
 @Suite(.serialized) @MainActor struct LinkIdentityTests {
+    // MARK: The real Keychain code (H-01)
+    @Test func theRealKeychainCodeMakesFindsAndSignsInAThrowawayKeychainFileAndNowhereElse() throws {
+        // No window can appear: a step that would need one fails instead.
+        SystemLinkKeychain.refusePrompts()
+        let folder = scratch()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let listed = throwaway.searchList(), standard = throwaway.defaultPath()
+        let keychain = try #require(throwaway.create(folder.appendingPathComponent("h01.keychain-db").path))
+        defer { _ = throwaway.delete(keychain) }
+        // A label of its own: never the production label.
+        let label = "com.signalbox.control.tests.h01-" + UUID().uuidString.lowercased()
+        #expect(label != LinkIdentityManager.label)
+        let system = SystemLinkKeychain(target: keychain)
+        // Nothing there yet.
+        #expect(try system.certificate(label: label) == nil && system.publicKey(label: label) == nil && system.identity(label: label) == nil)
+        #expect(throws: LinkKeychainFailure.status(errSecItemNotFound)) { try system.sign(Data("x".utf8), label: label) }
+        // The manager's whole create over the real calls: the key made in place, one signature, the certificate added.
+        var manager = LinkIdentityManager(keychain: system, records: MemoryRecords())
+        manager.label = label
+        #expect(ready(manager.status()) == nil)
+        let identity = try manager.create()
+        let publicKey = try #require(try system.publicKey(label: label))
+        #expect(LinkCertificate.fingerprint(publicKey: publicKey) == identity.fingerprint)
+        #expect(try system.certificate(label: label) == identity.certificate)
+        #expect(ready(manager.status()) == identity)
+        #expect(try manager.create() == identity)
+        // The private key signs where it is, and the signature verifies under the stored public key.
+        let message = Data("signalbox h-01".utf8)
+        let signature = try system.sign(message, label: label)
+        let verifier = try P256.Signing.PublicKey(x963Representation: publicKey)
+        #expect(verifier.isValidSignature(try P256.Signing.ECDSASignature(derRepresentation: signature), for: message))
+        // The listener's lookup pairs that certificate with its key.
+        let found = try #require(try system.identity(label: label))
+        var certificate: SecCertificate?
+        #expect(SecIdentityCopyCertificate(found, &certificate) == errSecSuccess)
+        #expect(SecCertificateCopyData(try #require(certificate)) as Data == identity.certificate)
+        // The same certificate again is the Keychain's own refusal; bytes that are no certificate never reach it.
+        #expect(throws: LinkKeychainFailure.status(errSecDuplicateItem)) { try system.addCertificate(identity.certificate, label: label) }
+        #expect(throws: LinkKeychainFailure.status(errSecParam)) { try system.addCertificate(Data("not a certificate".utf8), label: label) }
+        // A second pair under the label makes it ambiguous: no key is called this Mac's, for reading or signing.
+        _ = try system.createKey(label: label)
+        #expect(throws: LinkKeychainFailure.ambiguous) { try system.publicKey(label: label) }
+        #expect(throws: LinkKeychainFailure.ambiguous) { try system.sign(message, label: label) }
+        // The user's search list and default Keychain are as they were: nothing was added to either.
+        #expect(throwaway.searchList() == listed && throwaway.defaultPath() == standard)
+    }
     // MARK: Certificate
 
     @Test func theCertificateParsesPassesTheBasicPolicyAsItsOwnAnchorAndYieldsTheKeysFingerprint() throws {
