@@ -56,6 +56,11 @@ private func allowance(_ id: String = "render", members: [String], capacity: Int
          capacityOrigin: "owner_default", held: members.count, unknown: 0, free: capacity.map { $0 - members.count }, claims: [], slots: [],
          members: members, waitsRecorded: true, waiting: 0)
 }
+/// A pasteboard that keeps what it is given (S-64). Other sessions share this Mac's real one: no test writes to it.
+private final class RecordingPasteboard: TilePasteboard {
+    private(set) var written: [String] = []
+    func write(_ text: String) { written.append(text) }
+}
 private func shown(_ pools: [Pool]) -> ResourceRowsContent {
     ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: pools)
 }
@@ -330,7 +335,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let unconfirmed = SlotTile.contents(full.pools[7])[5]
         #expect(unconfirmed == SlotTile.Content(id: "ios-6", pool: "ui-gate-ios", state: .unconfirmed, title: "ghost", titleIsIdentifier: false,
                                                 symbol: "person.fill.questionmark", status: "Not confirmed",
-                                                spoken: "ios-6, holder not confirmed, verify-app.sh ghost, 50 min"))
+                                                spoken: "ios-6, holder not confirmed, verify-app.sh ghost, 50 min",
+                                                menu: [TileMenu.Entry(action: .copyProcessID, title: "Copy Process ID", value: "999999")]))
         // Unread: the unknown symbol, its word and the slot's name; no holder's label, because nothing current names one.
         let kept = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
         let unread = SlotTile.contents(kept.pools[0])[4]
@@ -1944,5 +1950,63 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let text = String(decoding: try full.json(), as: UTF8.self)
         Attachment.record(Attachment(Data(text.utf8), named: "pools-full-overview-help.json"))
         #expect(text.contains(#""help" : "Held by: verify-app.sh orchard-ios S-12 · slot-1 · Build slots · 9 min""#))
+    }
+    // MARK: The tile's menu (S-64)
+    @Test func aHeldTileOffersCopyProcessIDAndChoosingItWritesExactlyTheDigits() throws {
+        let pasteboard = RecordingPasteboard()
+        let held = SlotTile.contents(try pools("pools-full.json").pools[0])[0]
+        #expect(held.state == .held && held.menu.map(\.action) == [.copyProcessID] && held.menu.allSatisfy(\.enabled))
+        #expect(held.menu[0].title == "Copy Process ID")
+        #expect(TileMenu.choose(held.menu[0], on: pasteboard) && pasteboard.written == ["86587"])
+        #expect(pasteboard.written.allSatisfy { $0.allSatisfy { $0.isASCII && $0.isNumber } })
+        // A holder nothing confirms still has a process on record: the same entry.
+        let unconfirmed = SlotTile.contents(try pools("pools-full.json").pools[7])[5]
+        #expect(unconfirmed.state == .unconfirmed && unconfirmed.menu.map(\.value) == ["999999"])
+    }
+    @Test func aGatePlaceOffersBothEntriesAndEachCopiesItsOwnNumber() throws {
+        let gate = try #require(try pools("pools-full.json").pools.first { $0.id == "gate" })
+        let tile = SlotTile.contents(gate)[0]
+        #expect(tile.id == "slot-gate-86593" && tile.menu.map(\.action) == [.copyProcessID, .copyRunnerProcessID])
+        #expect(tile.menu.map(\.title) == ["Copy Process ID", "Copy Runner Process ID"])
+        let pasteboard = RecordingPasteboard()
+        for entry in tile.menu { TileMenu.choose(entry, on: pasteboard) }
+        #expect(pasteboard.written == ["86595", "86593"])
+    }
+    @Test func freeUnreadAndGhostTilesHaveNoMenuAndAMissingProcessIDIsDisabled() throws {
+        let partial = try pools("pools-partial.json")
+        let free = SlotTile.content(Place(id: "slot-5", state: .free), in: partial.pools[0])
+        let unread = SlotTile.contents(partial.lastKnown(reason: "adapterFailed", ageSeconds: 90).pools[0])[4]
+        #expect(free.menu.isEmpty && unread.state == .unread && unread.menu.isEmpty)
+        let row = pool([claim("slot-1", "verify-app.sh orchard-ios S-12")], free: 0)
+        let ghosts = ResourceRows.ghosts(row, waits: [wait("t1"), wait("t2")])
+        #expect(!ghosts.isEmpty && ghosts.allSatisfy { $0.menu.isEmpty })
+        // A held place whose record names no process: the entry is there, disabled, and choosing it writes nothing.
+        let bare = SlotTile.contents(row)[0]
+        let pasteboard = RecordingPasteboard()
+        #expect(bare.menu.map(\.action) == [.copyProcessID] && !bare.menu[0].enabled && bare.menu[0].value == nil)
+        #expect(!TileMenu.choose(bare.menu[0], on: pasteboard) && pasteboard.written.isEmpty)
+    }
+    @Test func everyEntryIsACopyOrARevealAndTheRealPasteboardIsUntouched() throws {
+        let before = NSPasteboard.general.changeCount
+        // The allow-list: an entry of any other kind fails here.
+        #expect(Set(TileMenu.Kind.allCases.map(\.rawValue)) == ["copy", "reveal"])
+        #expect(TileMenu.Action.allCases.allSatisfy { [TileMenu.Kind.copy, .reveal].contains($0.kind) })
+        for word in ["stop", "kill", "signal", "release", "prune", "retry", "cancel"] {
+            #expect(!TileMenu.Action.allCases.contains { $0.rawValue.lowercased().contains(word) }, Comment(rawValue: word))
+        }
+        // Every tile of every fixture, its menu chosen in full, on the recording pasteboard only.
+        let pasteboard = RecordingPasteboard()
+        for name in ["pools-full.json", "pools-partial.json", "pools-admitted.json"] {
+            for pool in try pools(name).pools { for tile in SlotTile.contents(pool) { for entry in tile.menu { TileMenu.choose(entry, on: pasteboard) } } }
+        }
+        #expect(!pasteboard.written.isEmpty)
+        #expect(NSPasteboard.general.changeCount == before)
+    }
+    @Test func bothEntriesExistInEveryLanguage() {
+        for language in languages {
+            let titles = TileMenu.Action.allCases.map { PreviewStrings.bundle(language).localizedString(forKey: $0.titleKey, value: "MISSING", table: nil) }
+            #expect(!titles.contains("MISSING") && Set(titles).count == 2, Comment(rawValue: language))
+            #expect(language == "en" || titles[0] != PreviewStrings.text(TileMenu.Action.copyProcessID.titleKey), Comment(rawValue: language))
+        }
     }
 }

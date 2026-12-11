@@ -1287,3 +1287,12 @@ in the running window is Greg's look.
   exported). A gate tied to its work is headed by its name on its tile, which is spoken after the raw id and written in the
   resting text beside it; the overview export adds each place's `name` beside its raw `id`. Tiles, `--select`, history and
   motion still key places by the raw id ([D-34](../DECISIONS.md)).
+# A tile's menu copies its holder's process ID — S-64
+- `TileMenu` (`Apps/Control/SlotTile.swift`) is the model of a held or unconfirmed tile's context menu, carried on
+  `SlotTile.Content.menu`: Copy Process ID (`tile.menu.copyProcessID`), shown disabled where the claim names no process, and on
+  a place whose claim names a runner, Copy Runner Process ID (`tile.menu.copyRunnerProcessID`). Choosing one writes the decimal
+  digits and nothing else through `TilePasteboard`; the app's is `GeneralTilePasteboard`, and tests inject a recording one so
+  the shared pasteboard is never written. The same entries are the tile's accessibility actions.
+- A free, unread or ghost tile has no menu. Every entry's kind is `copy` or `reveal`; nothing in the menu stops, signals,
+  releases, prunes or retries anything.
+Not done here: Reveal Worktree (S-67); a right-click in the running window, which needs the macOS UI gate; Greg's use of it.
