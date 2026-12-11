@@ -7,7 +7,11 @@ struct StudioCard: View {
     /// The space the card is laid out for, and whether it scrolls: a window scrolls its inspector; a render
     /// has no scroll view and caps its rows. Whoever shows the card gives it the frame (S-31).
     var layout = CardLayout()
+    /// True for one layer of a change of view (S-61): the card's parts alone, drawn by the card that holds it.
+    private var layer = false
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.motionPoint) private var point
+    @Environment(\.viewFade) private var fade
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
@@ -17,6 +21,10 @@ struct StudioCard: View {
     init(content: CardContent, language: String = "en", layout: CardLayout) {
         self.content = content; self.language = language; self.layout = layout
     }
+    private init(layer content: CardContent, language: String, layout: CardLayout) {
+        self.init(content: content, language: language, layout: layout)
+        layer = true
+    }
     private var scrolling: Bool { layout.scrolling }
     /// What the slim line says, and what the window's toolbar says for the same content (S-41).
     var header: CardHeader { CardHeader(content) }
@@ -24,10 +32,19 @@ struct StudioCard: View {
     var notes: InfoNotes { InfoNotes(content) }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
+        if layer { VStack(alignment: .leading, spacing: Self.sectionSpacing) { sections } } else { card }
+    }
+    private var card: some View {
         VStack(alignment: .leading, spacing: SlimLine.spacing) {
             // A window says these facts in its toolbar (S-41). A render has no toolbar, so it keeps them in one slim line.
             if !scrolling { SlimLine(header: header, language: language) }
-            VStack(alignment: .leading, spacing: Self.sectionSpacing) { sections }
+            // The part of the window shown, or during a change of view in a compact card both parts, one fading out as the
+            // other fades in (S-61). Each layer is drawn from this card's own reading.
+            ZStack(alignment: .topLeading) {
+                ForEach(ViewFade.layers(content, fade: fade, progress: fade?.progress ?? point.progress, layout: layout)) { layer in
+                    StudioCard(layer: layer.content, language: language, layout: layout).opacity(layer.opacity)
+                }
+            }
         }
         .padding(CardLayout.margin)
         // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
@@ -624,21 +641,26 @@ private extension CaptureAppearance {
     /// final frame, which is what a view that reads neither draws in any case.
     ///
     /// A capture supplies the card's frame (S-31): `size`, which is 1100×760 unless one is named.
+    ///
+    /// `from` is the view a change of view left (`--motion-from-view`, S-61): the card is drawn that far through the crossfade.
     static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                    point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard) throws -> Data {
-        try render(card(content, language: language, size: size).environment(\.motionPoint, point).environment(\.poolChanges, changes),
+                    point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
+                    from: Destination? = nil) throws -> Data {
+        try render(card(content, language: language, size: size, from: from).environment(\.motionPoint, point).environment(\.poolChanges, changes),
                    appearance: appearance)
     }
     /// The card as a capture draws it: laid out for the capture's size, never scrolling, in a frame of exactly that size.
-    private static func card(_ content: CardContent, language: String, size: CaptureSize) -> some View {
+    private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil) -> some View {
         StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
             .frame(width: size.size.width, height: size.size.height)
+            .environment(\.viewFade, from.map { ViewFade(from: $0) })
     }
     /// The card drawn once at each of `points`, side by side in that order, each frame labelled with its point
     /// in a band above it. Every frame is the whole card: the strip is as many cards wide as it has points.
     static func strip(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                      points: [MotionPoint], changes: PoolMotion.Changes = .none, size: CaptureSize = .standard) throws -> Data {
-        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size) }, appearance: appearance)
+                      points: [MotionPoint], changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
+                      from: Destination? = nil) throws -> Data {
+        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size, from: from) }, appearance: appearance)
     }
     private static func render(_ view: some View, appearance: CaptureAppearance) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, appearance.colorScheme))
@@ -653,10 +675,11 @@ private extension CaptureAppearance {
         // The meter is drawn only from a service reading (S-54); no other route draws a card in its place.
         guard options.captureFormat != .menubarPNG else { throw PreviewError.invalidArguments }
         guard let frames = options.motionStrip else {
-            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize)
+            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize,
+                           from: options.motionFromView)
         }
         return try strip(content, appearance: options.appearance, points: PoolMotion.points(to: options.motionPoint, frames: frames),
-                         changes: changes, size: options.captureSize)
+                         changes: changes, size: options.captureSize, from: options.motionFromView)
     }
     static func encode(_ image: NSImage?) throws -> Data {
         guard let image,
@@ -785,5 +808,41 @@ private extension CaptureAppearance {
             data = try picture(live.map(CardContent.live) ?? FixturePresentation(options.fixture).content, for: options)
         }
         try emit(data, to: destination)
+    }
+}
+
+/// A change of view (S-61, D-10). In a compact card, where the three views are shown one at a time, the outgoing view's
+/// opacity falls as the incoming one's rises over S-29's progress, with no slide, so nothing seems to move to a place it does
+/// not hold. In a wide card nothing is replaced, so nothing fades. Both layers are drawn from the reading the card holds now,
+/// each time it is drawn: the outgoing view keeps no copy of its own, so a reading that arrives mid-fade is in both.
+struct ViewFade: Equatable {
+    /// The view the change left.
+    let from: Destination
+    /// How far through the change, 0 to 1, where a window drives it. Nil follows the capture's motion point.
+    var progress: Double? = nil
+    /// One part of the window as the card draws it during the change, and how opaque.
+    struct Layer: Equatable, Identifiable {
+        let content: CardContent
+        let opacity: Double
+        var id: Destination { content.destination }
+    }
+    /// The layers a card draws, the outgoing view first: the card alone where nothing fades, at the end of a change, in a
+    /// wide card, or where the change names the view already shown.
+    static func layers(_ content: CardContent, fade: ViewFade?, progress: Double, layout: CardLayout) -> [Layer] {
+        guard let fade, layout.sizeClass == .compact, fade.from != content.destination, progress < 1 else {
+            return [Layer(content: content, opacity: 1)]
+        }
+        let incoming = max(0, progress)
+        return [Layer(content: content.showing(fade.from), opacity: 1 - incoming), Layer(content: content, opacity: incoming)]
+    }
+    /// How long a window's change of view takes: as long as a place takes to fill (S-30).
+    static let seconds = SlotTile.travelSeconds
+}
+private struct ViewFadeKey: EnvironmentKey { static let defaultValue: ViewFade? = nil }
+extension EnvironmentValues {
+    /// The change of view a card is drawn in, if one: set by a capture's `--motion-from-view` or by the window's switch.
+    var viewFade: ViewFade? {
+        get { self[ViewFadeKey.self] }
+        set { self[ViewFadeKey.self] = newValue }
     }
 }

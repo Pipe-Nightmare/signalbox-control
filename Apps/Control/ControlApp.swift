@@ -353,6 +353,8 @@ struct ServiceStudioView: View {
     /// The notices (S-73): while they are not delivered, the window's toolbar carries their mark.
     var attention: AttentionModel? = nil
     @State private var picked: Destination?
+    /// The change of view in progress (S-61): the view it left and how far through it is. A wide card ignores it.
+    @State private var fade: ViewFade?
     /// The card this window shows: what was picked, else what the launch asked for, else its opening view.
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
         content.showing(picked ?? Destination.initial(content, requested: requested))
@@ -367,6 +369,8 @@ struct ServiceStudioView: View {
         StudioCard(content: Self.shown(content, requested: requested, picked: picked), scrolling: true)
             // What changed since the reading before (S-29). The point stays at rest until a view animates it.
             .environment(\.poolChanges, model.changes)
+            // A change of view crossfades where the card is compact (S-61); the card reads the model's content for both views.
+            .environment(\.viewFade, fade)
             // The mark, name, connection label, view title and ages, from the card's own header (S-41).
             .headerToolbar(Self.header(content, requested: requested, picked: picked))
             // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
@@ -377,13 +381,23 @@ struct ServiceStudioView: View {
                 // Offered only when the source observes pools or queues; otherwise the card is as it was. Two entries since
                 // S-65, the one screen and the inspector; scaffolding that S-66 removes.
                 if content.resources != nil || content.queues != nil {
-                    Picker(PreviewStrings.text("destination.picker"), selection: Binding(get: { shown == .automatic ? .inspector : shown }, set: { picked = $0 })) {
+                    Picker(PreviewStrings.text("destination.picker"), selection: Binding(get: { shown == .automatic ? .inspector : shown }, set: { pick($0, leaving: shown) })) {
                         ForEach(Destination.offered, id: \.self) { Text(PreviewStrings.text($0.titleKey)).tag($0) }
                     }.pickerStyle(.segmented)
                 }
             }
             .onAppear { Self.opened(model) }
             .onDisappear { Self.closed(model) }
+    }
+    /// A pick from the switch: the card shows it at once, and the view it left fades out over `ViewFade.seconds` (S-61).
+    private func pick(_ destination: Destination, leaving shown: Destination) {
+        picked = destination
+        guard destination != shown else { return }
+        fade = ViewFade(from: shown, progress: 0)
+        withAnimation(.linear(duration: ViewFade.seconds)) { fade = ViewFade(from: shown, progress: 1) } completion: {
+            // A later pick has its own fade; this one ends only its own.
+            if fade == ViewFade(from: shown, progress: 1) { fade = nil }
+        }
     }
     /// Opening a window starts the app's refresh loop only if nothing has yet (S-54); one already running is left alone.
     static func opened(_ model: ServiceModel) { model.start() }

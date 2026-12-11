@@ -1238,3 +1238,14 @@ Not done here: the inspector sidebar (S-66), resizing (S-68), filters (S-16), th
   the capture and writes nothing.
 Not done here: a real banner, which needs Greg to grant permission at the Studio himself (F-21's acceptance); sound,
 email or anything about a Worker.
+# Views crossfade — S-61
+- A change of view crossfades in a compact card ([D-10](../DECISIONS.md)): the view it left fades out as the view it went to
+  fades in, over S-29's progress, with no slide. A wide card replaces nothing, so nothing fades. `ViewFade.layers` is the
+  pure rule: the card alone where nothing fades, else the view left at `1 - progress` and the destination at `progress`,
+  both drawn from the reading the card holds at that moment. The slim line names the destination throughout.
+- `--motion-from-view overview|queues|inspector` names the view left, beside `--destination`, which it needs. Like the other
+  motion options it needs `--capture` and an observed source or the service; any other word is exit 2. The picture is drawn
+  at the motion's point: `--motion-at`, or each frame of `--motion-strip`. At progress 1 it is the destination's plain capture.
+- The window's switch drives the same fade over `ViewFade.seconds`. The window is pinned wide until S-68, so it does not fade yet.
+Not done here: S-66's selection surviving a change of view, which lands with S-66; the shortcuts (S-71). Nobody has looked at
+the fade on glass; that is Greg's look.
