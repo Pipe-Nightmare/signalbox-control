@@ -1259,3 +1259,17 @@ email or anything about a Worker.
 - The window's switch drives the same fade over `ViewFade.seconds`. The window is pinned wide until S-68, so it does not fade yet.
 Not done here: S-66's selection surviving a change of view, which lands with S-66; the shortcuts (S-71). Nobody has looked at
 the fade on glass; that is Greg's look.
+# Selecting a slot opens its job in a sidebar — S-66
+- A place is selected by its key, `pool:slot`, which `JobInspectorContent.Row.heldSlots` already uses (`SlotSelection`). The
+  sidebar (`InspectorView`) shows the jobs whose held slots hold that key, as the inspector's own rows. A held place with no
+  joined job shows the place's words and says no job is linked; a free place says free and an unread one unread.
+- The selected tile is ringed just outside its edge in the text role ([D-32](../DECISIONS.md)). With a selection the sidebar
+  trails the pools in a wide card, 300 points wide, and overlays the tiles in a compact one. With none it takes no width,
+  and the capture is the one screen as S-65 drew it.
+- The selection follows its place: a new reading keeps it, another holder keeps it on the place and adds a line saying the
+  holder changed, and a reading without the place clears it. In the window a click on a tile selects, and the sidebar's
+  close control or Escape clears. The view switch is gone: `Destination.offered` is empty.
+- `--select <pool:slot>` draws the selection in a capture of the one screen (`--destination overview`) from an observed
+  source or the service. Any other form, or a place the pools read do not hold, is exit 2 with `SlotSelection.usage`.
+Not done here: filters, attempts, evidence links and activity (S-16), arrow keys (S-70), the shortcuts (S-71). Clicking a tile
+in the running window is Greg's look.

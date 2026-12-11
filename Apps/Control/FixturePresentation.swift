@@ -62,6 +62,9 @@ enum PreviewError: Error {
     case motionReadingUnreadable
     /// `--capture-size` was not followed by a width and a height; the launcher answers with `CaptureSize.usage`.
     case invalidCaptureSize
+    /// `--select` did not name a place as `pool:slot`, or named one the pools read do not hold; the launcher answers with
+    /// `SlotSelection.usage` (S-66).
+    case invalidSelection
 }
 /// The appearance a capture is drawn in. The words are the ones the Worker launcher takes for the same option.
 enum CaptureAppearance: String, CaseIterable, Equatable {
@@ -203,6 +206,9 @@ struct PreviewOptions: Equatable {
     /// went to, drawn as far through the crossfade as the motion's point (S-61). A compact `--capture-size` fades; a wide one
     /// replaces nothing, so nothing fades.
     var motionFromView: Destination? = nil
+    /// `--select <pool:slot>`: the place a capture of the one screen draws selected, ringed, with its job in the sidebar
+    /// (S-66). A place the pools read do not hold is a usage error, as is any other form.
+    var select: String? = nil
     /// The point a capture is drawn at: rest unless an option names another.
     var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
@@ -245,6 +251,7 @@ struct PreviewOptions: Equatable {
         var motionStrip: Int?
         var queuesBefore: URL?
         var motionFromView: Destination?
+        var select: String?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -267,6 +274,7 @@ struct PreviewOptions: Equatable {
             guard index + 1 < arguments.count else {
                 if key == "--appearance" { throw PreviewError.invalidAppearance }
                 if key == "--capture-size" { throw PreviewError.invalidCaptureSize }
+                if key == "--select" { throw PreviewError.invalidSelection }
                 throw key == "--pairing" || key == "--code" ? PreviewError.invalidPairingCommand : PreviewError.invalidArguments
             }
             let value = arguments[index + 1]
@@ -398,6 +406,9 @@ struct PreviewOptions: Equatable {
                 motionFrom = try absolute(value)
             case "--queues-before":
                 queuesBefore = try absolute(value)
+            case "--select":
+                guard SlotSelection.parts(value) != nil else { throw PreviewError.invalidSelection }
+                select = value
             case "--motion-from-view":
                 // The views a capture may name (S-65), so a change can leave the queues region as well as the one screen.
                 guard let parsed = Destination(rawValue: value), Destination.captured.contains(parsed) else { throw PreviewError.invalidArguments }
@@ -429,6 +440,10 @@ struct PreviewOptions: Equatable {
         // with no capture nothing would read it, and no other source has a reading of the pools to compare.
         let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON || motionFromView != nil
         if motion && (capture == nil || (observe == nil && !service) || linkState != nil) { throw PreviewError.invalidArguments }
+        // A selection is drawn on the one screen of a capture, from the pools an observed source or the service reads.
+        if select != nil && (capture == nil || (observe == nil && !service) || destination != .overview || linkState != nil) {
+            throw PreviewError.invalidArguments
+        }
         // A change of view goes to the view the capture shows: without a destination there is none to go to.
         if motionFromView != nil && destination == nil { throw PreviewError.invalidArguments }
         // The motion export says what changed since the reading before: without one there is nothing to say.
@@ -554,7 +569,7 @@ struct PreviewOptions: Equatable {
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? .standard,
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
-                    queuesBefore: queuesBefore, motionFromView: motionFromView)
+                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {
