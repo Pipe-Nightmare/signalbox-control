@@ -12,6 +12,9 @@ import SwiftUI
 // state also has its own shape, which still reads where a colour does not.
 //
 // Its menu says the headline in words and offers Open Signalbox Control and Quit. Nothing in it touches a lease or a queue.
+//
+// While notices are not delivered, the items that would raise one (S-73) add one mark after the segments: an
+// exclamation mark in the attention role, spoken as how many items need action.
 enum MenuBarMeter {
     /// One numbered place as the meter draws it, or the single mark that stands for a pool not read now.
     enum Segment: Equatable { case held, unconfirmed, free, unknown }
@@ -53,7 +56,12 @@ enum MenuBarMeter {
 
     // MARK: Words
 
-    /// What the item is spoken as: "5 of 6 build slots held", then any holders nothing confirms.
+    /// What the item is spoken as: "5 of 6 build slots held", then any holders nothing confirms, then how many items need
+    /// action where the attention mark is drawn (S-73).
+    static func spoken(_ segments: [Segment], attention: Int, language: String = "en") -> String {
+        let meter = spoken(segments, language: language)
+        return attention > 0 ? meter + ", " + AttentionNotices.count(attention, language: language) : meter
+    }
     static func spoken(_ segments: [Segment], language: String = "en") -> String {
         guard !segments.contains(.unknown) else { return PreviewStrings.text("pools.headline.unknown", language: language) }
         let held = segments.filter { $0 == .held }.count, unconfirmed = segments.filter { $0 == .unconfirmed }.count
@@ -81,6 +89,15 @@ enum MenuBarMeter {
         guard segments != [.unknown] else { return NSSize(width: markWidth, height: barHeight) }
         return NSSize(width: CGFloat(segments.count) * segmentWidth + CGFloat(max(0, segments.count - 1)) * gap, height: barHeight)
     }
+    /// The meter with the attention mark after it, where one is drawn.
+    static func size(_ segments: [Segment], attention: Bool) -> NSSize {
+        let meter = size(segments)
+        return attention ? NSSize(width: meter.width + gap + markWidth, height: barHeight) : meter
+    }
+    /// The attention mark's frame: after the segments, a gap away.
+    static func attentionFrame(_ segments: [Segment]) -> NSRect {
+        NSRect(x: size(segments).width + gap, y: (barHeight - segmentHeight) / 2, width: markWidth, height: segmentHeight)
+    }
     /// Each segment's frame inside the meter, left to right, centred on the bar's height.
     static func frames(_ segments: [Segment]) -> [NSRect] {
         guard segments != [.unknown] else { return [NSRect(x: 0, y: (barHeight - segmentHeight) / 2, width: markWidth, height: segmentHeight)] }
@@ -89,11 +106,21 @@ enum MenuBarMeter {
         }
     }
     /// The item's image. Its colours are resolved each time it is drawn, so it follows the bar it is drawn on.
-    static func image(_ segments: [Segment], language: String = "en") -> NSImage {
-        let image = NSImage(size: size(segments), flipped: false) { _ in draw(segments, at: .zero); return true }
+    static func image(_ segments: [Segment], attention: Int = 0, language: String = "en") -> NSImage {
+        let image = NSImage(size: size(segments, attention: attention > 0), flipped: false) { _ in
+            draw(segments, at: .zero); if attention > 0 { drawAttention(segments, at: .zero) }; return true
+        }
         image.isTemplate = false
-        image.accessibilityDescription = spoken(segments, language: language)
+        image.accessibilityDescription = spoken(segments, attention: attention, language: language)
         return image
+    }
+    /// The attention mark: one exclamation mark in the attention role, after the segments (S-73).
+    static func drawAttention(_ segments: [Segment], at origin: NSPoint) {
+        let rect = attentionFrame(segments).offsetBy(dx: origin.x, dy: origin.y)
+        let color = NSColor(named: Palette.attention.assetName, bundle: .main) ?? .clear
+        let words = NSAttributedString(string: "!", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .heavy), .foregroundColor: color])
+        let measured = words.size()
+        words.draw(at: NSPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2))
     }
     /// Draws the meter with its lower-left corner at `origin`, in the current drawing appearance.
     static func draw(_ segments: [Segment], at origin: NSPoint) {
@@ -129,8 +156,8 @@ enum MenuBarMeter {
     static let captureBars: [CaptureAppearance] = [.light, .dark]
     /// `--capture-format menubar-png`: the meter on a light bar above the same meter on a dark one, each bar the palette's
     /// surface in that appearance. It draws into a bitmap and nothing else: no status item is made.
-    static func capture(_ segments: [Segment]) throws -> Data {
-        let meter = size(segments)
+    static func capture(_ segments: [Segment], attention: Int = 0) throws -> Data {
+        let meter = size(segments, attention: attention > 0)
         let bar = NSSize(width: meter.width + 2 * captureMargin, height: barHeight)
         let total = NSSize(width: bar.width, height: bar.height * CGFloat(captureBars.count))
         guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(total.width * captureScale),
@@ -149,6 +176,7 @@ enum MenuBarMeter {
                 (NSColor(named: Palette.surface.assetName, bundle: .main) ?? .clear).setFill()
                 NSRect(x: 0, y: y, width: bar.width, height: bar.height).fill()
                 draw(segments, at: NSPoint(x: captureMargin, y: y))
+                if attention > 0 { drawAttention(segments, at: NSPoint(x: captureMargin, y: y)) }
             }
         }
         context.flushGraphics()
@@ -158,12 +186,17 @@ enum MenuBarMeter {
     }
 }
 
-/// The item in the menu bar: the meter, spoken as its count.
+/// The item in the menu bar: the meter, spoken as its count, and the attention mark while notices are not delivered.
 struct MenuBarLabel: View {
     @ObservedObject var model: ServiceModel
+    @ObservedObject var attention: AttentionModel
+    @Environment(\.openWindow) private var openWindow
     var body: some View {
         let segments = MenuBarMeter.segments(model.content.resources)
-        Image(nsImage: MenuBarMeter.image(segments)).accessibilityLabel(MenuBarMeter.spoken(segments))
+        let marks = attention.marked ? attention.standing.count : 0
+        Image(nsImage: MenuBarMeter.image(segments, attention: marks)).accessibilityLabel(MenuBarMeter.spoken(segments, attention: marks))
+            // A notice's one action opens the window as the menu's item does (S-73).
+            .onAppear { attention.openWindow = { MenuBarMenu.bringForward(openWindow) } }
     }
 }
 
@@ -175,14 +208,15 @@ struct MenuBarMenu: View {
         let items = MenuBarMeter.menuItems(model.content.resources)
         Text(verbatim: items[0])
         Divider()
-        Button(items[1]) {
-            NSApp.activate(ignoringOtherApps: true)
-            // An open Studio window is brought forward; only with none open is one opened.
-            if let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix(SignalboxControlApp.windowID) == true }) {
-                window.makeKeyAndOrderFront(nil)
-            }
-            else { openWindow(id: SignalboxControlApp.windowID) }
-        }
+        Button(items[1]) { Self.bringForward(openWindow) }
         Button(items[2]) { NSApp.terminate(nil) }.keyboardShortcut("q")
+    }
+    /// An open Studio window is brought forward; only with none open is one opened.
+    static func bringForward(_ openWindow: OpenWindowAction) {
+        NSApp.activate(ignoringOtherApps: true)
+        if let window = NSApp.windows.first(where: { $0.isVisible && $0.identifier?.rawValue.hasPrefix(SignalboxControlApp.windowID) == true }) {
+            window.makeKeyAndOrderFront(nil)
+        }
+        else { openWindow(id: SignalboxControlApp.windowID) }
     }
 }

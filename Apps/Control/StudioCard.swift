@@ -688,6 +688,10 @@ private extension CaptureAppearance {
         if options.captureFormat == .menubarPNG {
             // The menu-bar meter as the item draws it, on a light and a dark bar (S-54). It makes no status item.
             data = try MenuBarMeter.capture(MenuBarMeter.segments(content.resources))
+        } else if options.captureFormat == .attentionJSON {
+            // The notices this reading raises against the reading before, if one is named, and what is true now (S-73).
+            data = try AttentionNotices.export(from: try AttentionNotices.before(pools: options.motionFrom, queues: options.queuesBefore),
+                                               to: AttentionNotices.reading(content)).json()
         } else if options.captureFormat == .motionJSON {
             data = try PoolMotion.Export(changes, point: options.motionPoint, frames: options.motionStrip).json()
         } else if options.captureFormat == .historyJSON {

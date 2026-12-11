@@ -57,7 +57,8 @@ enum PreviewError: Error {
     case invalidPairingCommand
     /// `--appearance` was not followed by one of its accepted words; the launcher answers with `CaptureAppearance.usage`.
     case invalidAppearance
-    /// `--motion-from` named a file that is not a supported pools report: the capture fails and writes nothing.
+    /// `--motion-from` named a file that is not a supported pools report, or `--queues-before` one that is not a supported
+    /// queue report: the capture fails and writes nothing.
     case motionReadingUnreadable
     /// `--capture-size` was not followed by a width and a height; the launcher answers with `CaptureSize.usage`.
     case invalidCaptureSize
@@ -139,9 +140,10 @@ struct PreviewOptions: Equatable {
     /// `motion-json` writes what changed between `--motion-from` and the current reading.
     /// `history-json` writes who held each place over the last day (S-51).
     /// `menubar-png` draws the menu-bar meter on a light and a dark bar (S-54), for the service route only.
+    /// `attention-json` writes the notices the reading raises against the reading before, and what is true now (S-73).
     enum CaptureFormat: String, Equatable {
         case png, inspectorJSON = "inspector-json", devicesJSON = "devices-json", motionJSON = "motion-json", historyJSON = "history-json"
-        case menubarPNG = "menubar-png"
+        case menubarPNG = "menubar-png", attentionJSON = "attention-json"
     }
     /// `--pairing approve <worker name> --code <code>` or `--pairing revoke <worker name>`: changes one
     /// Worker in the pairing store file, prints the outcome and opens no window. The code is what a
@@ -194,6 +196,9 @@ struct PreviewOptions: Equatable {
     /// `--motion-strip <n>`: the picture is n frames side by side, from the start of the change to the point
     /// named, each labelled with its point. At most `MotionStripMetrics.mostFrames`.
     var motionStrip: Int? = nil
+    /// `--queues-before <absolute queue report>`: the merge queues of the reading before, for `attention-json` (S-73), as
+    /// `--motion-from` gives its pools.
+    var queuesBefore: URL? = nil
     /// The point a capture is drawn at: rest unless an option names another.
     var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
@@ -234,6 +239,7 @@ struct PreviewOptions: Equatable {
         var motionAt: Double?
         var motionElapsed: Double?
         var motionStrip: Int?
+        var queuesBefore: URL?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -385,6 +391,8 @@ struct PreviewOptions: Equatable {
                 captureSize = parsed
             case "--motion-from":
                 motionFrom = try absolute(value)
+            case "--queues-before":
+                queuesBefore = try absolute(value)
             case "--motion-at":
                 let point = try decimal(value)
                 guard point <= 1 else { throw PreviewError.invalidArguments }
@@ -450,6 +458,12 @@ struct PreviewOptions: Equatable {
         if format == .menubarPNG && (capture == nil || (observe == nil && !service) || linkState != nil || motion) {
             throw PreviewError.invalidArguments
         }
+        // The notices are raised from the pools and queues an observed source or the service reads, captured (S-73). The
+        // queues before are read by that export alone.
+        if format == .attentionJSON && (capture == nil || (observe == nil && !service) || linkState != nil || linkLive) {
+            throw PreviewError.invalidArguments
+        }
+        if queuesBefore != nil && format != .attentionJSON { throw PreviewError.invalidArguments }
         // A registered service and an isolated one are different sources; never combine them.
         if service && (observe != nil || fixtureGiven) { throw PreviewError.invalidArguments }
         // The inspector only exists for a live source; a fixture has no job identities to export.
@@ -528,7 +542,8 @@ struct PreviewOptions: Equatable {
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? .standard,
-                    motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip)
+                    motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
+                    queuesBefore: queuesBefore)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {
