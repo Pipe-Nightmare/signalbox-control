@@ -156,7 +156,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-58~~ | ~~A changed count rolls to its new value~~ | ~~The frame strip for a headline going from 5 to 6 shows both numerals mid-roll at the midpoint and "6 of 6" at the end~~ | ~~S-28; S-29~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | ~~S-59~~ | ~~Held slots breathe~~ | ~~The frame strip across one breath shows a held tile at two different brightnesses, while a plain capture always shows it at rest~~ | ~~S-30~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | ~~S-60~~ | ~~Stale data loses its colour by degrees~~ | ~~Captures of one pool at ages of 30, 45 and 60 seconds show its tiles progressively less saturated, each still carrying its stale mark and age~~ | ~~S-29; S-44~~ | 2026-12-11 | CONTROL-PRESENTATION |
-| S-61 | Views crossfade | The frame strip for a change of view shows both views blended at the midpoint and only the new one at the end | D-10; S-29; S-65 | | CONTROL-PRESENTATION |
+| ~~S-61~~ | ~~Views crossfade~~ | ~~The frame strip for a change of view shows both views blended at the midpoint and only the new one at the end~~ | ~~D-10; S-29; S-65~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | S-62 | Status symbols move with the state they stand for | The motion export marks the antenna as moving only while the link is listening, and a device glyph only in the reading where it connects | S-29; S-39; S-48 | | CONTROL-COORDINATION |
 | ~~S-63~~ | ~~Resting on a tile shows its whole label~~ | ~~Hovering a tile whose label is truncated shows the complete label and its raw slot identifier~~ | ~~S-32~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | S-64 | A tile's menu copies its holder's process ID | Right-clicking a held tile and choosing Copy Process ID puts that holder's process ID on the pasteboard | S-27 | | CONTROL-PRESENTATION |
@@ -1959,6 +1959,11 @@ brief already assumes: the three views are what a narrow or compact window shows
 there; the wide window replaces nothing and fades nothing. Build it as written once S-65 has landed (S-29 has). Read
 "Blocked on D-10" and "must be re-read against the ruling" above as settled, and the parking clause as void; D-10 in
 the row's Depends on is satisfied.
+
+**Status 2026-12-11** Landed. `ViewFade.layers` draws the view left and the destination over one surface from the card's
+own reading; `--motion-from-view` needs `--destination`; the window's switch drives the same fade, which shows once S-68
+lets the window be compact. S-66's selection does not exist yet, so keeping it through a change of view is S-66's to do
+([D-31](DECISIONS.md)). The fade on glass is Greg's look.
 
 ### S-62 — Status symbols move with the state they stand for
 

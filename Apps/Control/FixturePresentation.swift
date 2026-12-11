@@ -199,6 +199,10 @@ struct PreviewOptions: Equatable {
     /// `--queues-before <absolute queue report>`: the merge queues of the reading before, for `attention-json` (S-73), as
     /// `--motion-from` gives its pools.
     var queuesBefore: URL? = nil
+    /// `--motion-from-view overview|queues|inspector`: the view a change of view left, for a capture of the `--destination` it
+    /// went to, drawn as far through the crossfade as the motion's point (S-61). A compact `--capture-size` fades; a wide one
+    /// replaces nothing, so nothing fades.
+    var motionFromView: Destination? = nil
     /// The point a capture is drawn at: rest unless an option names another.
     var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
@@ -240,6 +244,7 @@ struct PreviewOptions: Equatable {
         var motionElapsed: Double?
         var motionStrip: Int?
         var queuesBefore: URL?
+        var motionFromView: Destination?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -393,6 +398,10 @@ struct PreviewOptions: Equatable {
                 motionFrom = try absolute(value)
             case "--queues-before":
                 queuesBefore = try absolute(value)
+            case "--motion-from-view":
+                // The views a capture may name (S-65), so a change can leave the queues region as well as the one screen.
+                guard let parsed = Destination(rawValue: value), Destination.captured.contains(parsed) else { throw PreviewError.invalidArguments }
+                motionFromView = parsed
             case "--motion-at":
                 let point = try decimal(value)
                 guard point <= 1 else { throw PreviewError.invalidArguments }
@@ -418,8 +427,10 @@ struct PreviewOptions: Equatable {
         if captureSize != nil && capture == nil { throw PreviewError.invalidArguments }
         // A motion is a change between two readings of an observed source or the service, drawn by a capture:
         // with no capture nothing would read it, and no other source has a reading of the pools to compare.
-        let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON
+        let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON || motionFromView != nil
         if motion && (capture == nil || (observe == nil && !service) || linkState != nil) { throw PreviewError.invalidArguments }
+        // A change of view goes to the view the capture shows: without a destination there is none to go to.
+        if motionFromView != nil && destination == nil { throw PreviewError.invalidArguments }
         // The motion export says what changed since the reading before: without one there is nothing to say.
         if format == .motionJSON && motionFrom == nil { throw PreviewError.invalidArguments }
         // A fixture and a live source are different claims; never combine them.
@@ -543,7 +554,7 @@ struct PreviewOptions: Equatable {
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? .standard,
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
-                    queuesBefore: queuesBefore)
+                    queuesBefore: queuesBefore, motionFromView: motionFromView)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {
