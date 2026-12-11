@@ -1,0 +1,37 @@
+Apps/Control/ControlApp.swift
+  s_797cc6621dfc55::t_4bbe820862abc9 356-357,372-373,384,392-400
+  s_797cc6621dfc55::t_c18ab8ac54bfd2 401
+docs/NATIVE-FOUNDATION.md
+  s_797cc6621dfc55::t_4bbe820862abc9 1241-1251
+Apps/Control/StudioCard.swift
+  s_797cc6621dfc55::t_4bbe820862abc9 10-11,13-14,24-27,35-37,41-47,644-645,647-649,653,656,661-663,678-679,682,813-848
+DECISIONS.md
+  s_797cc6621dfc55::t_4bbe820862abc9 391-399
+ROADMAP.md
+  s_797cc6621dfc55::t_4bbe820862abc9 37
+SLICES.md
+  s_797cc6621dfc55::t_4bbe820862abc9 159,1963-1966
+  s_797cc6621dfc55::t_d731bea7eae83b 1967
+LANES.md
+  s_797cc6621dfc55::t_4bbe820862abc9 84
+Tests/SignalboxControlTests/MotionTests.swift
+  s_797cc6621dfc55::t_4bbe820862abc9 788-937
+Apps/Control/FixturePresentation.swift
+  s_797cc6621dfc55::t_4bbe820862abc9 202-205,247,401-404,430,432-433,557
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "015b8e936e2d90ad9ba514cfa2268932d5ead239",
+  "prompts": {},
+  "sessions": {
+    "s_797cc6621dfc55": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-61-views-crossfade",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
