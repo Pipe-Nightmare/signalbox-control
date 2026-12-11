@@ -21,6 +21,8 @@ import SwiftUI
     private let freshness: FreshnessReplay.Result?
     /// Whether the menu-bar meter is in the menu bar (S-54): only for a live source in a run that is not a capture or a test.
     private let showsMeter: Bool
+    /// The notices (S-73), from the same model. Only a live run that is not a capture or a test has a notification centre.
+    @StateObject private var attention: AttentionModel
     /// The window's scene identity, which the meter's Open Signalbox Control asks for.
     static let windowID = "studio"
     init() {
@@ -38,6 +40,8 @@ import SwiftUI
         _ = options.isolatedDefaults()
         let store = AppearanceStore(defaults: Self.appDefaults(for: options))
         _appearanceStore = StateObject(wrappedValue: store)
+        let attention = AttentionModel(defaults: Self.appDefaults(for: options), center: Self.notifies(options) ? SystemAttentionCenter() : nil)
+        _attention = StateObject(wrappedValue: attention)
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil, options.capture == nil {
             ControlAppDelegate.pendingAppearance = store.choice.nsAppearance
         }
@@ -90,7 +94,17 @@ import SwiftUI
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         // The one refresh loop is the app's (S-54): the window and the menu-bar meter both read it, and no window stops it.
+        // The notices read it too (S-73); asking at launch only whether permission is already given, never for it.
+        if let model {
+            attention.follow(model)
+            Task { await attention.start() }
+        }
         model?.start()
+    }
+    /// Whether this run may post notifications (S-73): the same runs that install the menu-bar item. A capture, a launcher
+    /// command and the app-hosted test run never make a notification centre, so none of them can ask or post.
+    static func notifies(_ options: PreviewOptions, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        showsMeter(options, environment: environment)
     }
     /// Whether the menu-bar item is installed. A capture never installs one (ISSUES.md B-05: no launcher surfaces
     /// interface unasked on the Studio), the app-hosted test run never does, and a source with no service has nothing to show.
@@ -302,7 +316,7 @@ import SwiftUI
                     let content = CardContent.freshnessReplay(freshness).showing(options.destination?.windowed)
                     StudioCard(content: content, scrolling: true).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
                 }
-                else if let model { ServiceStudioView(model: model, requested: options.destination) }
+                else if let model { ServiceStudioView(model: model, requested: options.destination, attention: attention) }
                 else { StudioCard(presentation: FixturePresentation(options.fixture)) }
             }
             // The card no longer carries a frame of its own (S-31). Until the window can be resized (S-68) the scene
@@ -315,13 +329,20 @@ import SwiftUI
             }
         }.defaultSize(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height)
         Settings {
-            AppearanceSettingsView(store: appearanceStore)
+            VStack(alignment: .leading, spacing: 0) {
+                AppearanceSettingsView(store: appearanceStore)
+                // The notices' toggle (S-73), for a live source; it is the only thing that asks for permission.
+                if model != nil {
+                    AttentionSettingsView(model: attention).padding([.horizontal, .bottom], 20).frame(width: 360, alignment: .leading)
+                }
+            }
+            .background(Palette.surface.color).foregroundStyle(Palette.text.color).typeStyle(.body)
         }
         // The numbered build slots with the window shut (S-54), from the same model as the window.
         MenuBarExtra(isInserted: .constant(showsMeter)) {
             if let model { MenuBarMenu(model: model) }
         } label: {
-            if let model { MenuBarLabel(model: model) }
+            if let model { MenuBarLabel(model: model, attention: attention) }
         }
     }
 }
@@ -329,6 +350,8 @@ struct ServiceStudioView: View {
     @ObservedObject var model: ServiceModel
     /// The destination the launch asked for, if it asked.
     var requested: Destination? = nil
+    /// The notices (S-73): while they are not delivered, the window's toolbar carries their mark.
+    var attention: AttentionModel? = nil
     @State private var picked: Destination?
     /// The card this window shows: what was picked, else what the launch asked for, else its opening view.
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
@@ -348,6 +371,8 @@ struct ServiceStudioView: View {
             .headerToolbar(Self.header(content, requested: requested, picked: picked))
             // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
             .infoToolbar(InfoNotes(Self.shown(content, requested: requested, picked: picked)))
+            // While notices are not delivered, what needs action marks the window too (S-73).
+            .toolbar { if let attention { ToolbarItem(placement: .status) { AttentionMark(model: attention) } } }
             .toolbar {
                 // Offered only when the source observes pools or queues; otherwise the card is as it was. Two entries since
                 // S-65, the one screen and the inspector; scaffolding that S-66 removes.

@@ -1210,3 +1210,31 @@ real menu bar.
   at 760 by 900 with every pool full the column is its title line at the bottom of the picture ([D-28](../DECISIONS.md)).
 - A branch that needs him now calls for the read-only note in the overview too (`InfoNotes.branchNeedsHim`).
 Not done here: the inspector sidebar (S-66), resizing (S-68), filters (S-16), the crossfade (S-61), Greg's look.
+# Debris and a branch that needs him each raise one notification — S-73
+- `AttentionNotices` (`Apps/Control/AttentionNotices.swift`) turns a reading into items: debris, a pool place whose
+  claim's liveness word is `absent` (keyed by pool, place and process), and a merge-queue branch in a state on
+  `QueuesContent.attentionStates` (keyed by owner, branch and state). A half-written, unreadable or unconfirmed claim is
+  not debris. Each pool and each merge queue is a scope: a scope that is kept from an earlier read, unread, or that the
+  freshness contract calls stale, unavailable or unknown, says nothing and forgets nothing.
+- `AttentionNotices.diff` is pure: an item is new when its scope is read now and it was not true at that scope's last
+  current reading, so it is said once, never while it stays true, and again only after clearing and returning. The first
+  reading after launch says everything true once. More than `mostSeparate` (three) new items fold into one notice. A
+  notice says what and where (`attention.debris.*`, `attention.branch.*`, folded `attention.count` with
+  `attention.folded.debris` and `queues.attention.count`); its one action, `open`, brings the window forward as the
+  menu-bar item's Open does. Nothing offers to prune, release or retry.
+- `AttentionModel` is the app's one, fed by the same `ServiceModel` refresh loop as the window and the menu-bar item. It
+  posts only when the Settings toggle (`settings.attention`, stored under `attention.notify`) is on and permission is
+  given. Permission is requested only when the toggle is turned on; at launch the app checks, and only if the toggle is
+  already on, whether permission was given before. A notification centre (`SystemAttentionCenter`) is made only for
+  the runs that install the menu-bar item (`SignalboxControlApp.notifies`): never for a capture, a launcher command or
+  the app-hosted test run. Tests inject a recording `AttentionCenter`.
+- While notices are not delivered (toggle off, or refused), what is true now marks the menu-bar item (an exclamation mark
+  in the attention role after the segments, spoken as "N items need action") and the window's toolbar (`AttentionMark`).
+  A refusal also says so under the toggle (`settings.attention.refused`).
+- `--capture-format attention-json` (with `--capture` and an observed source or `--service`) writes
+  `AttentionNotices.Export`: the notices this reading raises against the reading before, and what is true now. The
+  reading before is the pools of `--motion-from` and the merge queues of `--queues-before <absolute queue report>`, which
+  only this format accepts; neither named is the first reading after launch. A file that is not a supported report fails
+  the capture and writes nothing.
+Not done here: a real banner, which needs Greg to grant permission at the Studio himself (F-21's acceptance); sound,
+email or anything about a Worker.
