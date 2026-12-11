@@ -1016,7 +1016,7 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         let result = try FreshnessReplay.run(journal)
         let picture = directory.appendingPathComponent("stale.png"), exported = directory.appendingPathComponent("stale.json")
         try NativeCapture.write(try PreviewOptions.parse(["--freshness-replay", journal.path, "--destination", "overview", "--capture", picture.path]), freshness: result)
-        #expect(try Data(contentsOf: picture) == NativeCapture.png(CardContent.freshnessReplay(result).showing(.overview)))
+        #expect(try samePicture(Data(contentsOf: picture), NativeCapture.png(CardContent.freshnessReplay(result).showing(.overview))))
         try NativeCapture.write(try PreviewOptions.parse(["--freshness-replay", journal.path, "--capture", exported.path, "--capture-format", "inspector-json"]),
                                 freshness: result)
         #expect(try JSONDecoder.pairing.decode(FreshnessReplay.Report.self, from: Data(contentsOf: exported)) == result.report)

@@ -27,7 +27,7 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: B-08, S-73 (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+Ready now: S-73 (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
 (CONTROL-COORDINATION); S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
@@ -38,7 +38,6 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 2 | B-08 — Two renders of one card are not always identical | ready | — |
 | 3 | S-73 — Debris and a branch that needs him each raise one notification | ready | — |
 | 4 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
 | 5 | S-71 — Command-1 to Command-3 reach the views | waits | S-66 (CONTROL-PRESENTATION); D-10 is ruled |
@@ -119,7 +118,6 @@ text and the condition that makes it runnable are there.
 | B-05 | CONTROL-INTEGRATION | `scripts/run-link.sh` and the live link's launch options | blocked: "the macOS UI gate and a person's desktop" | — |
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
 | B-07 | CONTROL-COORDINATION | `LinkReplay.swift` (the stand-in's dial), `LinkCompositionTests.swift` by temporary transfer from CONTROL-INTEGRATION | ready | — |
-| B-08 | CONTROL-INTEGRATION | `StudioCard.swift` (`NativeCapture`'s render), `FixtureTests.swift`, `LifecycleTests.swift`, `LinkCompositionTests.swift`; `FreshnessTests.swift` by temporary transfer from CONTROL-OBSERVATION | ready | — |
 | B-09 | CONTROL-INTEGRATION | `FixturePresentation.swift`, `StudioCard.swift` (the capture's size) | blocked: "Greg's choice" | — |
 | B-10 | CONTROL-COORDINATION | `LinkSession.swift` (the silence rule), if the fix is the Studio's | blocked: "two real Macs" | the fix may land in signalbox-worker (`HeartbeatPublisher.swift`); no signalbox-worker row records it yet |
 | B-11 | CONTROL-COORDINATION | `LinkListener.swift`, `LinkReplay.swift`, `LinkListenerTests.swift` | blocked: "the new exchange is a change to the endpoint contract, which `signalbox-worker` `docs/INSTALLATION.md` owns" | Control's half of `signalbox-worker` B-05; both land together, before Control S-18 and Worker S-13 |

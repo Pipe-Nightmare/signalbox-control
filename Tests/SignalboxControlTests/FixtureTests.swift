@@ -53,7 +53,7 @@ private struct Pixels {
     /// How far apart two captures are: how many pixels differ at all, and the largest step in any channel, in 255ths.
     /// The renderer does not repeat itself to the last bit within one process: its first pictures of a card can sit
     /// one step away from its later ones in a few hundred scattered pixels (B-08). So "the same picture" is a largest
-    /// step of at most one, and a different appearance is hundreds of thousands of pixels and many steps away.
+    /// step of at most one (`samePicture`), and a different appearance is hundreds of thousands of pixels and many steps away.
     static func distance(_ one: Data, _ other: Data) throws -> (pixels: Int, largest: Int) {
         let a = try Pixels(one).bitmap, b = try Pixels(other).bitmap
         try #require(a.pixelsWide == b.pixelsWide && a.pixelsHigh == b.pixelsHigh && a.samplesPerPixel == b.samplesPerPixel)
@@ -72,6 +72,14 @@ private struct Pixels {
         return (pixels, largest)
     }
 }
+
+/// Whether two captures are the same picture (B-08): the same size, and no channel of any pixel more than one step in 255
+/// from the other's. Within one process the renderer's first two pictures differ from every later one by one step in about
+/// fourteen hundred pixels, nearly all of them grey, on the anti-aliased edges of text and symbols. It changes after the
+/// second picture, not after a time: a pause of three seconds between the first two moves nothing. After that it repeats
+/// itself exactly, for that card and for others. A launcher capture is one picture in its own process. So two renders
+/// are compared this way, and never byte for byte.
+func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distance(one, other).largest <= 1 }
 
 @Suite(.serialized) @MainActor struct FixtureTests {
     @Test func distinctTruthfulStates() {
@@ -101,13 +109,34 @@ private struct Pixels {
             let presentation = FixturePresentation(fixture)
             let first = try NativeCapture.png(presentation)
             let second = try NativeCapture.png(presentation)
-            #expect(first == second)
+            #expect(try samePicture(first, second))
             let bitmap = try #require(NSBitmapImageRep(data: first))
             #expect(bitmap.pixelsWide == 1100)
             #expect(bitmap.pixelsHigh == 760)
             captures.append(first)
         }
         #expect(Set(captures).count == 3)
+    }
+    @Test func rendersOfOneCardInOneProcessAreTheSamePictureToWithinOneStep() throws {
+        // B-08: a card's third and later renders in one process can sit one step from its first two. Four in a row are all
+        // the same picture, the first and the last included.
+        let pairing = try PairingReplay.run(PairingReplay.load(fixtureFile("pairing-replay.json")))
+        let renders = try (0..<4).map { _ in try NativeCapture.png(CardContent.pairing(pairing)) }
+        for (one, other) in zip(renders, renders.dropFirst()) { #expect(try samePicture(one, other)) }
+        #expect(try samePicture(renders[0], renders[3]))
+        // One step in a channel is the same picture; two steps are not, and another appearance is far from it.
+        func grey(_ level: UInt8) throws -> Data {
+            let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+                                                       hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 16, bitsPerPixel: 32))
+            let bytes = try #require(bitmap.bitmapData)
+            for offset in 0..<64 { bytes[offset] = offset % 4 == 3 ? 255 : 100 }
+            bytes[20] = level
+            return try #require(bitmap.representation(using: .png, properties: [:]))
+        }
+        #expect(try samePicture(grey(100), grey(101)) && samePicture(grey(100), grey(99)))
+        #expect(try !samePicture(grey(100), grey(102)))
+        #expect(try !samePicture(NativeCapture.png(CardContent.pairing(pairing), appearance: .dark),
+                                 NativeCapture.png(CardContent.pairing(pairing), appearance: .light)))
     }
     @Test func failedCaptureCannotProduceEvidence() throws {
         #expect(throws: (any Error).self) { try NativeCapture.encode(nil) }

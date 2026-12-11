@@ -429,7 +429,7 @@ private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
         let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let out = root.appendingPathComponent("live.png")
         try NativeCapture.write(try PreviewOptions.parse(["--capture", out.path, "--observe-snapshot", "/s.json"]), live: model.state)
-        #expect(try Data(contentsOf: out) == NativeCapture.png(CardContent.live(model.state)))
+        #expect(try samePicture(Data(contentsOf: out), NativeCapture.png(CardContent.live(model.state))))
         let blocking = LiveCapture.observeOnce(StudioModel(client: client(ScriptedExecutor([.success(adapterJSON(slots: [slot(1), slot(2)]))]))))
         #expect(blocking.status == .idle)
     }
