@@ -1,0 +1,25 @@
+LANES.md
+  s_01cd8ddcf7a051::t_80fde39d409679 30
+docs/NATIVE-FOUNDATION.md
+  s_01cd8ddcf7a051::t_80fde39d409679 370-374
+Services/ControlService/LinkReplay.swift
+  s_01cd8ddcf7a051::t_80fde39d409679 23-46,81-84,107-112,166-171,181-184
+Tests/ControlServiceTests/LinkCompositionTests.swift
+  s_01cd8ddcf7a051::t_80fde39d409679 568-605
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "98cbdb55232faad7fb6203d226c727d0cfb872d7",
+  "prompts": {},
+  "sessions": {
+    "s_01cd8ddcf7a051": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-07-link-test-dial-refusals",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
