@@ -12,6 +12,9 @@ struct StudioCard: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.motionPoint) private var point
     @Environment(\.viewFade) private var fade
+    /// The selected place and how its sidebar is closed (S-66).
+    @Environment(\.slotSelection) private var selection
+    @Environment(\.dismissSlotSelection) private var dismissSelection
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
@@ -113,12 +116,21 @@ struct StudioCard: View {
     /// Since S-65 this is the one screen: the merge queues share it, in the host's column beside the pools where the card is
     /// wide, and under the pools where it is compact. The pools keep their width and place. A source that reads no queues
     /// draws no column.
+    ///
+    /// A selected place opens the inspector as a trailing sidebar on its job (S-66): beside the pools where the card is wide,
+    /// taking its width from them, and over the tiles where it is compact. With no selection it takes no width at all.
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
+        let sidebar = selection?.sidebar(resources: resources, inspector: content.inspector, language: language)
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 overview
                 Hairline()
-                tracks
+                tracks.overlay(alignment: .topTrailing) {
+                    if let sidebar {
+                        inspector(sidebar).frame(width: min(InspectorView.width, layout.size.width * 0.6), alignment: .top)
+                            .background(Palette.surface.color)
+                    }
+                }
                 if let queues = content.queues {
                     Hairline()
                     // The pools take the room first; the queues list what is left and say how many are below.
@@ -137,8 +149,12 @@ struct StudioCard: View {
                 }
                 .frame(width: layout.hostColumn, height: content.queues == nil ? nil : hostColumnHeight, alignment: .top)
                 tracks
+                if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top) }
             }
         }
+    }
+    private func inspector(_ sidebar: SlotSelection.Sidebar) -> some View {
+        InspectorView(sidebar: sidebar, language: language, scrolling: scrolling, dismiss: dismissSelection)
     }
     /// How the one screen sets its two regions (S-65): the pools and the merge queues beside each other where the card is
     /// wide, the queues under the pools where it is compact. Nil where the card draws no merge queues.
@@ -645,22 +661,26 @@ private extension CaptureAppearance {
     /// `from` is the view a change of view left (`--motion-from-view`, S-61): the card is drawn that far through the crossfade.
     static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                     point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
-                    from: Destination? = nil) throws -> Data {
-        try render(card(content, language: language, size: size, from: from).environment(\.motionPoint, point).environment(\.poolChanges, changes),
-                   appearance: appearance)
+                    from: Destination? = nil, selection: SlotSelection? = nil) throws -> Data {
+        try render(card(content, language: language, size: size, from: from, selection: selection).environment(\.motionPoint, point)
+                    .environment(\.poolChanges, changes), appearance: appearance)
     }
     /// The card as a capture draws it: laid out for the capture's size, never scrolling, in a frame of exactly that size.
-    private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil) -> some View {
+    /// `selection` is the place `--select` names (S-66): ringed, with its job in the sidebar.
+    private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil,
+                             selection: SlotSelection? = nil) -> some View {
         StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
             .frame(width: size.size.width, height: size.size.height)
             .environment(\.viewFade, from.map { ViewFade(from: $0) })
+            .environment(\.slotSelection, selection)
     }
     /// The card drawn once at each of `points`, side by side in that order, each frame labelled with its point
     /// in a band above it. Every frame is the whole card: the strip is as many cards wide as it has points.
     static func strip(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                       points: [MotionPoint], changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
-                      from: Destination? = nil) throws -> Data {
-        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size, from: from) }, appearance: appearance)
+                      from: Destination? = nil, selection: SlotSelection? = nil) throws -> Data {
+        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size, from: from, selection: selection) },
+                   appearance: appearance)
     }
     private static func render(_ view: some View, appearance: CaptureAppearance) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, appearance.colorScheme))
@@ -671,15 +691,16 @@ private extension CaptureAppearance {
     }
     /// The picture every `write` below makes: no capture leaves the appearance or the size it was asked for out, nor
     /// the point of a motion it was asked for. With `--motion-strip` it is that many frames, the last at the point.
-    private static func picture(_ content: CardContent, for options: PreviewOptions, changes: PoolMotion.Changes = .none) throws -> Data {
+    private static func picture(_ content: CardContent, for options: PreviewOptions, changes: PoolMotion.Changes = .none,
+                                selection: SlotSelection? = nil) throws -> Data {
         // The meter is drawn only from a service reading (S-54); no other route draws a card in its place.
         guard options.captureFormat != .menubarPNG else { throw PreviewError.invalidArguments }
         guard let frames = options.motionStrip else {
             return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize,
-                           from: options.motionFromView)
+                           from: options.motionFromView, selection: selection)
         }
         return try strip(content, appearance: options.appearance, points: PoolMotion.points(to: options.motionPoint, frames: frames),
-                         changes: changes, size: options.captureSize, from: options.motionFromView)
+                         changes: changes, size: options.captureSize, from: options.motionFromView, selection: selection)
     }
     static func encode(_ image: NSImage?) throws -> Data {
         guard let image,
@@ -707,6 +728,11 @@ private extension CaptureAppearance {
         let content = CardContent.service(state).showing(options.destination)
         let now = content.resources.map { ResourceReading(resources: $0, queues: content.queues ?? .notObserved) }
         let changes = try options.motionFrom.map { PoolMotion.changes(from: try PoolMotion.resourceReading($0), to: now) } ?? .none
+        // A place `--select` names must be in the pools read: anything else is a usage error that states the form (S-66).
+        let selection = try options.select.map { key in
+            guard let selected = SlotSelection.select(key, in: content.resources) else { throw PreviewError.invalidSelection }
+            return selected
+        }
         let data: Data
         if options.captureFormat == .menubarPNG {
             // The menu-bar meter as the item draws it, on a light and a dark bar (S-54). It makes no status item.
@@ -735,7 +761,7 @@ private extension CaptureAppearance {
                 data = try inspector.json()
             }
         } else {
-            data = try picture(content, for: options, changes: changes)
+            data = try picture(content, for: options, changes: changes, selection: selection)
         }
         try emit(data, to: destination)
     }
