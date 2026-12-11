@@ -1,0 +1,36 @@
+Apps/Control/ResourceRows.swift
+  s_7965685fd5fb22::t_9cba5a1863f3a7 636-637,665-666
+ROADMAP.md
+  s_7965685fd5fb22::t_9cba5a1863f3a7 37
+SLICES.md
+  s_7965685fd5fb22::t_9cba5a1863f3a7 158,1923
+  s_7965685fd5fb22::t_57761994c55253 1924
+Apps/Control/SlotTile.swift
+  s_7965685fd5fb22::t_9cba5a1863f3a7 417-433
+Apps/Control/PhysicalDeviceRows.swift
+  s_7965685fd5fb22::t_9cba5a1863f3a7 336-337,357-358
+DECISIONS.md
+  s_7965685fd5fb22::t_9cba5a1863f3a7 382-390
+Apps/Control/QueuesView.swift
+  s_7965685fd5fb22::t_9cba5a1863f3a7 349-353,419,426
+LANES.md
+  s_7965685fd5fb22::t_9cba5a1863f3a7 31,83
+Tests/SignalboxControlTests/FreshnessTests.swift
+  s_7965685fd5fb22::t_9cba5a1863f3a7 1345-1509,1511
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "368624a2e08b86d9754127c58cb51862738e3c56",
+  "prompts": {},
+  "sessions": {
+    "s_7965685fd5fb22": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-02-unconfirmed-cleanup-hold",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
