@@ -165,7 +165,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | S-67 | A tile's menu reveals its job's worktree | Choosing Reveal Worktree on a tile whose holder publishes a path selects that folder in Finder; a tile with no path offers no such entry | D-11; S-64 | | CONTROL-PRESENTATION |
 | ~~S-68~~ | ~~The window resizes with its content~~ | ~~Dragging the window from 760 to 1400 points wide reflows the pools and the queue with no horizontal scroll bar~~ | ~~S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | S-69 | A compact window stays above the others | Choosing Compact shrinks the window to the headline and the tile rows and keeps it above other apps' windows until it is switched off | S-68 | | CONTROL-INTEGRATION |
-| S-70 | Arrow keys move the selection across slots | With a slot selected, Right Arrow selects the next slot in its row and Down Arrow the nearest slot in the pool below | S-66 | | CONTROL-PRESENTATION |
+| ~~S-70~~ | ~~Arrow keys move the selection across slots~~ | ~~With a slot selected, Right Arrow selects the next slot in its row and Down Arrow the nearest slot in the pool below~~ | ~~S-66~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | ~~S-71~~ | ~~Command-1 to Command-3 reach the views~~ | ~~Each of Command-1, Command-2 and Command-3 brings up the view D-10 assigns to it~~ | ~~D-10; S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-72~~ | ~~Slot names read as what they mean~~ | ~~A gate slot named after a runner's process number shows as "Gate · " and that runner's project, with the raw identifier in its hover text and export~~ | ~~S-47; S-63; S-66~~ | 2026-12-11 | CONTROL-OBSERVATION |
 | ~~S-73~~ | ~~Debris and a branch that needs him each raise one notification~~ | ~~The attention export lists exactly one notice for a slot whose holder is gone and one for a needs-intervention branch, and none on the next unchanged reading~~ | ~~S-29; S-40; S-46; S-54~~ | 2026-12-11 | CONTROL-INTEGRATION |
@@ -2273,6 +2273,12 @@ leaving it. Keys are not taken while a text field has focus.
 `slot-2`: the ring is on `slot-3`. Pressing the keys is Greg's look.
 
 **Out of scope** Command-1 to Command-3 are S-71. No type-to-search.
+
+**Status 2026-12-11** Landed. `SlotSelection.move(_:from:in:)` is pure over a `SlotGrid` of keys, pools and frames, read
+from the tiles' and ghosts' own layout. Left and Right keep to a pool's order, places then ghosts; Up and Down take the
+nearest cell on the next line above or below, so a wrapped pool's lines come first; edges stay; no selection starts at
+the numbered pool's first place; Escape clears. A ghost reached by keys is ringed and opens no sidebar. Devices are not
+reached, since a device is no place a selection can hold ([D-36](DECISIONS.md)). Pressing the keys is Greg's look.
 
 ### S-71 — Command-1 to Command-3 reach the views
 

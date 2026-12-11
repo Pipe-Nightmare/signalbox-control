@@ -75,11 +75,10 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 Palette, tiles, type and surface, tracks, the history strip, the drawing of motion, pointer and keyboard
 interaction, the inspector, and from S-16 the transferred native views. Landed: S-26, S-27, S-30, S-32, S-35 to
-S-37, S-42, S-49, S-52, S-56, S-57, S-58, S-59, S-60, S-61, S-63, S-64, S-66.
+S-37, S-42, S-49, S-52, S-56, S-57, S-58, S-59, S-60, S-61, S-63, S-64, S-66, S-70.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 5 | S-70 — Arrow keys move the selection across slots | waits | S-66 |
 | 7 | S-67 — A tile's menu reveals its job's worktree | blocked | the claude-config holder working-directory contract (cross-repo, D-11, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed; then S-64 |
 | 8 | S-16 — One inspector follows queue to proof | blocked | S-14, and through it S-12's real run |
 | 9 | S-17 — The native hierarchy earns a first look | blocked | S-16 |
