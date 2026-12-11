@@ -633,8 +633,8 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
                 Comment(rawValue: "queues \(underRows.min() ?? -1)…\(underRows.max() ?? -1), tiles to \(compactHeld.max()!)"))
     }
     @Test func theSwitchOffersTheOneScreenAndTheInspectorAndTheQueuesAreACaptureRegion() async throws {
-        // The switch has two entries, neither a separate overview nor a separate queues; S-66 removes it.
-        #expect(Destination.offered == [.overview, .inspector] && !Destination.offered.contains(.queues))
+        // The switch had two entries, neither a separate overview nor a separate queues; S-66 removed it.
+        #expect(Destination.offered.isEmpty)
         #expect(Destination.captured == [.overview, .queues, .inspector])
         // The launcher still takes each capture region, and nothing else, whatever the window offers.
         for word in ["overview", "queues", "inspector"] {

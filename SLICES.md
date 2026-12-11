@@ -161,7 +161,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-63~~ | ~~Resting on a tile shows its whole label~~ | ~~Hovering a tile whose label is truncated shows the complete label and its raw slot identifier~~ | ~~S-32~~ | 2026-12-10 | CONTROL-PRESENTATION |
 | S-64 | A tile's menu copies its holder's process ID | Right-clicking a held tile and choosing Copy Process ID puts that holder's process ID on the pasteboard | S-27 | | CONTROL-PRESENTATION |
 | ~~S-65~~ | ~~The pools and the queue share one screen~~ | ~~The window shows the pool rows and the merge queues at once, and the Queues entry is gone from the view switch~~ | ~~S-31; S-32; S-38; S-41~~ | 2026-12-11 | CONTROL-INTEGRATION |
-| S-66 | Selecting a slot opens its job in a sidebar | Clicking a held tile opens a sidebar showing that slot's job, and a capture launched with that slot selected shows the same | S-65 | | CONTROL-PRESENTATION |
+| ~~S-66~~ | ~~Selecting a slot opens its job in a sidebar~~ | ~~Clicking a held tile opens a sidebar showing that slot's job, and a capture launched with that slot selected shows the same~~ | ~~S-65~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | S-67 | A tile's menu reveals its job's worktree | Choosing Reveal Worktree on a tile whose holder publishes a path selects that folder in Finder; a tile with no path offers no such entry | D-11; S-64 | | CONTROL-PRESENTATION |
 | S-68 | The window resizes with its content | Dragging the window from 760 to 1400 points wide reflows the pools and the queue with no horizontal scroll bar | S-66 | | CONTROL-INTEGRATION |
 | S-69 | A compact window stays above the others | Choosing Compact shrinks the window to the headline and the tile rows and keeps it above other apps' windows until it is switched off | S-68 | | CONTROL-INTEGRATION |
@@ -2127,6 +2127,11 @@ tiles. S-65's two-entry switch goes here. `--select` selects for a capture, sinc
 and its job is in the sidebar.
 
 **Out of scope** Filters, attempts, evidence links and activity are S-16. Arrow keys are S-70.
+
+**Status 2026-12-11** Landed. `SlotSelection` and `InspectorView` are new; the selected tile is ringed in the text role, the
+sidebar trails the pools 300 points wide (over the tiles where compact), and the switch is gone (`Destination.offered` is
+empty). `QueuesView.swift`, `QueueProjectionTests.swift` and `FixtureTests.swift` were held by temporary transfer for the
+switch's removal ([D-32](DECISIONS.md)). Clicking a tile in the window is Greg's look.
 
 ### S-67 — A tile's menu reveals its job's worktree
 

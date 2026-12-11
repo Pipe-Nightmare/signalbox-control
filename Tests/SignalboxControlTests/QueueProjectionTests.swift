@@ -1491,7 +1491,8 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(Destination.initial(linked, requested: nil) == .automatic && Destination.initial(linked, requested: .overview) == .overview)
         #expect(ServiceStudioView.shown(linked, requested: nil, picked: nil) == linked)
         #expect(ServiceStudioView.shown(linked, requested: nil, picked: .overview).destination == .overview)
-        #expect(Destination.offered == [.overview, .inspector] && !Destination.offered.contains(.automatic))
+        // Since S-66 the window offers no switch: the inspector is the sidebar a selected place opens.
+        #expect(Destination.offered.isEmpty)
         #expect(Destination.allCases.map(\.titleKey) == ["Overview", "Overview", "queues.title", "inspector.title"])
         // Asking for a part the source does not observe shows an honest unknown, never another panel.
         #expect(plainCard.showing(.queues).queues == .notObserved && plainCard.showing(.overview).resources == .notObserved)
