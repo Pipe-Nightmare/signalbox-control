@@ -1,0 +1,51 @@
+docs/NATIVE-FOUNDATION.md
+  s_a38fdba71111e4::t_a7537b2a9669b1 1213-1240
+SignalboxControl.xcodeproj/project.pbxproj
+  s_a38fdba71111e4::t_a7537b2a9669b1 94-95,202-203,325-326,515,531
+Apps/Control/StudioCard.swift
+  s_a38fdba71111e4::t_a7537b2a9669b1 691-694
+LANES.md
+  s_a38fdba71111e4::t_a7537b2a9669b1 30,37
+ROADMAP.md
+  s_a38fdba71111e4::t_a7537b2a9669b1 39
+Resources/Localizable.xcstrings
+  s_a38fdba71111e4::t_a7537b2a9669b1 21915-22328
+Apps/Control/FixturePresentation.swift
+  s_a38fdba71111e4::t_a7537b2a9669b1 60-61,143,146,199-201,242,394-395,461-466,545-546
+Apps/Control/ControlApp.swift
+  s_a38fdba71111e4::t_a7537b2a9669b1 24-25,43-44,97-101,104-108,319,332-339,345,353-354,374-375
+Apps/Control/MenuBarMeter.swift
+  s_a38fdba71111e4::t_a7537b2a9669b1 15-17,59-64,92-100,109-112,114,117-124,159-160,179,189,192-193,196-199,211,214-221
+SLICES.md
+  s_a38fdba71111e4::t_a7537b2a9669b1 171
+Apps/Control/AttentionNotices.swift
+  s_a38fdba71111e4::t_a7537b2a9669b1 2,19,97-100,174-188,190,196,223-225,230-235,253-255,258,260-265,268-269,274,281-290,299-301
+  s_48016a5367ac25::t_02b1d5b85aeb3e 1,3-18,20-96,101-173,189,191-195,197-222,226-229,236-252,256-257,259,266-267,270-273,275-280,291-298,302-333
+Tests/SignalboxControlTests/AttentionTests.swift
+  s_a38fdba71111e4::t_a7537b2a9669b1 164,166
+  s_48016a5367ac25::t_296fe10c71bda5 1-163,165,167-333
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d86959df6db64fd9725f621d545f6f193cbf577",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_a38fdba71111e4": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-73-attention-notices",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
