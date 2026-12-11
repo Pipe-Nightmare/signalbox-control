@@ -37,7 +37,8 @@ Memory shows observed pressure, compression, swap and physical memory, not a fre
 health guess. Missing capacity never becomes fake empty tiles. Keep ordering and selection
 stable, with virtualized rows, bounded history and paginated details.
 
-Merge queues describe work waiting to land, preserving each runner's own state. Resource
+Merge queues are drawn as their Lockkeeper runners ([Merge runners](#merge-runners)), preserving each runner's own
+state. Resource
 queues describe admission waits, holders, position and reason. They are separate sections
 with repository and machine filters. Parent gates and child partitions link without double
 counting throughput. Activity is a bounded lifecycle journal, not an unbounded terminal.
@@ -46,20 +47,41 @@ provenance and safe evidence links. Untrusted branch/log text is never executed 
 
 ## Pure observation and identity
 
-Control's service consumes structured, genuinely read-only `claude-config` snapshots.
+Control's service consumes structured, genuinely read-only `claude-config` snapshots for leases, pools and devices,
+and reads Lockkeeper's status files for merge queues ([D-38](DECISIONS.md)).
 Existing lease `status()` functions can acquire locks or prune claims; never use them as
 pure observers. Opening/refreshing must not acquire/prune/create locks, boot simulators,
 clean caches, build, test, fetch Git or change capacities. Fixture fingerprints prove this,
 including missing roots, partial records, stale owners and reused PIDs. The resource owner
 alone cleans its state. Resolve Git common directories and each queue's configured source.
-Observe LVLA, Exodrive, Moon Cola, Matter and YIELD with explicit adapters and capability flags.
-Matter's journal is not found by a generic queue-directory glob; YIELD retains its custom gate.
+Merge queues come only from Lockkeeper's `queue-observation-v2.json` ([D-38](DECISIONS.md)); a queue still on its
+old runner is not shown until it moves, and no v1 publication or claude-config queue report is read.
 
 Reuse core identities: machine installation UUID, boot/session plus process-start identity,
 resource tuple, run ID, repo, branch/submitted commit, exact candidate commit/tree, all batch
 members, gate/plan/configuration, partition and attempt generation. Keep supplied, inferred
 and unknown metadata distinct. Cache tracker titles by repository and source revision.
 Never silently extend the existing twelve-column queue log; correlation uses versioned metadata.
+
+## Merge runners
+
+Lockkeeper is the one merge-queue runner every queue moves to; each runner writes `queue-observation-v2.json`
+(schema `lockkeeper-observation/v2`) under its repository's git common directory every cycle and every 30 seconds
+while a gate runs. Control reads that file and nothing else for merge queues ([D-38](DECISIONS.md)). Which files it
+reads is the caller's configuration; Control bundles, defaults and discovers none ([D-40](DECISIONS.md) settles its
+form). Opening a file is the whole observation: no lock, no git, no fetch, no call to Lockkeeper.
+
+A publication is current only when its schema is `lockkeeper-observation/v2`, it is a regular file of at most 1 MiB,
+its `source.key` is the configured queue's, and it has not passed its own `expires_at`. Anything else shows the queue
+unknown with that reason, keeping the last good publication as last known with its age. Lockkeeper's own words, its
+twelve member states, the runner's `running`, `stopped` or `shadow`, the batch tier and the gate's stage, are shown
+as themselves; an unfamiliar word stays neutral and verbatim.
+
+Control shows the runners, the machine view ([D-39](DECISIONS.md)): each runner's state, its current batch with its
+tier and members, the gate's stage and elapsed time, which build-lease slot the gate holds (a gate labels its slots
+`lockkeeper <repo-key> <batch-id>`), the members waiting and those held with what each is held behind, the last red
+batch with its failing test ids and the member it rejected, and the prose lane's state. An item's journey to master is
+Croisquessein's, not drawn here. Control never enqueues, withdraws, retries or reorders.
 
 ## Freshness
 

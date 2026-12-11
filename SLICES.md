@@ -24,12 +24,23 @@ written; S-34 and S-67 no longer wait on a decision but on two shared-tooling ch
 [docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation); and S-74 was added
 under F-13 so the slot history survives a restart, making fifty-one interface slices.
 
+Eight Lockkeeper slices, S-75 to S-82, were added on 2026-12-11. Lockkeeper is the one merge-queue runner every queue
+is moving to, and Greg ruled that day that Control reads only its status file, with no backwards compatibility
+([D-38](DECISIONS.md)), and shows the runners while Croisquessein shows each item's journey ([D-39](DECISIONS.md)).
+They build F-22 and F-23 under v1.0.0, as the gap case above. S-75 waits on Lockkeeper's S-12 (its observation v2
+schema and fixtures, in a private repository, written `lockkeeper S-12`) and on nothing else, so it and then S-78 to
+S-82 can be taken as soon as that lands; S-76, the live reading, also waits on D-40. No earlier row is reworded.
+
 In these briefs **the overview replay** is
 `scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,
 headless, with the pools fixture the brief names (`pools-full.json` when it names none) and any option it adds.
 `--built` as the first argument reuses a build that verification already made. **Dark** adds `--appearance dark`
 (S-24). **The overview export** is the same command with `--capture-format inspector-json`, which writes the pools
 content as JSON. A **plain capture** names no motion option.
+
+From S-77 on, the overview replay names `--runner-snapshot <abs>/Tests/Fixtures/lockkeeper/mixed.json` in place of
+`--queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json`, which S-77 removes; a brief written before S-77 that names
+`queues-mixed.json` means `mixed.json` once S-77 has landed.
 
 ---
 
@@ -170,6 +181,14 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-72~~ | ~~Slot names read as what they mean~~ | ~~A gate slot named after a runner's process number shows as "Gate · " and that runner's project, with the raw identifier in its hover text and export~~ | ~~S-47; S-63; S-66~~ | 2026-12-11 | CONTROL-OBSERVATION |
 | ~~S-73~~ | ~~Debris and a branch that needs him each raise one notification~~ | ~~The attention export lists exactly one notice for a slot whose holder is gone and one for a needs-intervention branch, and none on the next unchanged reading~~ | ~~S-29; S-40; S-46; S-54~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-74~~ | ~~The slot history survives a restart~~ | A history export taken after the service host restarts on the same history file still lists the intervals held before the restart, with the stopped span marked unknown | S-51 | 2026-12-09 | CONTROL-OBSERVATION |
+| S-75 | A Lockkeeper runner's file replays as its merge queue | The queues capture of a replay naming two Lockkeeper status files shows exactly those two runners, each with its runner state and its member branches in Lockkeeper's own state words | lockkeeper S-12 | | CONTROL-OBSERVATION |
+| S-76 | The service reads each configured runner's file live | A live service whose runner configuration names two folders lists both runners as current, while a folder whose file is gone reads unknown, not published | S-75; D-40 | | CONTROL-OBSERVATION |
+| S-77 | The old queue report is no longer read | The launcher refuses `--queue-owners`, `--queues-snapshot` and `--queues-before` with exit 2, naming `--runner-config`, `--runner-snapshot` and `--runners-before` | S-76 | | CONTROL-INTEGRATION |
+| S-78 | Each runner shows the batch it is gating | The gating fixture's runner shows its batch id, tier and members with the gate's stage and elapsed time; the idle fixture's runner shows no batch | S-75 | | CONTROL-OBSERVATION |
+| S-79 | Waiting and held members stand apart | The gating fixture's runner lists its waiting members in Lockkeeper's order and shows its held member with the branch it is held behind | S-78 | | CONTROL-OBSERVATION |
+| S-80 | The last red names its failing tests | The after-red fixture's runner shows when its last batch went red, its two failing test ids and the branch it rejected | S-78 | | CONTROL-OBSERVATION |
+| S-81 | The prose lane says what it is doing | A runner whose prose lane is landing shows the lane's state and branch beside its gating batch, and an idle lane adds no line | S-78; S-79 | | CONTROL-OBSERVATION |
+| S-82 | A runner names the build slot its gate holds | The gating runner's batch line names the place whose holder is labelled `lockkeeper <key> <batch-id>` for its batch, that place's tile reading "Gate · " and the runner's title | S-78 | | CONTROL-OBSERVATION |
 
 ### S-02 — A live Studio observation stays read only
 
@@ -2434,6 +2453,280 @@ takes both clocks from its fixture.
 unknown hour, then the resumed ones. Garble the file and rerun the second: an unknown earlier day, exit 0.
 
 **Out of scope** The strip (S-52) and the figures (S-53) are unchanged. Nothing older than 24 hours is kept.
+
+### S-75 — A Lockkeeper runner's file replays as its merge queue
+
+**Feature** F-22 — Lockkeeper status as the only merge-queue source, mapped in `ROADMAP-LINKS.md`. Walking skeleton.
+
+**Owns** new `Services/ControlService/RunnerObservation.swift` (`RunnerPublication`, decoder, reader rules);
+`Apps/Control/QueuesView.swift` (a `QueuesContent` initializer from runner publications);
+`Services/ControlService/ResourceObservation.swift` (`ObserveOptions.resourceClient()`); new
+`Tests/SignalboxControlTests/RunnerObservationTests.swift`; new `Tests/Fixtures/lockkeeper/` (Lockkeeper's
+`schemas/fixtures/queue-observation-v2/valid/` copied unchanged, and a `SOURCE.md` naming its commit); by hub handoff
+`Apps/Control/FixturePresentation.swift` (`--runner-snapshot <abs file>`, repeatable) and the project file;
+`docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners), [D-38](DECISIONS.md). Lockkeeper is private
+(`~/Projects/Tools/lockkeeper`): read its SPEC §6.2 and §7 and its S-12 and S-13 briefs, copy only its fixtures
+(example names, its D-02), never its code; its landed schema wins over its S-12 brief. Decode `schema`, `source.key`
+and `version`, `authority.pid`, `observed_at`, `expires_at`, `membership`, `runner.state` and member `items[]`; ignore
+unknown keys. Map into today's `QueuesContent.MergeQueue` and `MergeItem`, so the column, S-46's attention words,
+S-73's notices and S-72's `runnerPID` keep working: owner is `source.key`, titled by `QueuesView.ownerName`. Reader
+rules, each an unknown queue with a word already in `QueuesContent.reasons`: another schema `unsupported_format`;
+over 1,048,576 bytes `publication_unreadable`; undecodable `malformed`; at or past `expires_at` `expired`, rows kept
+as last known; `observed_at` after now `from_future`. A replay judges each file at its own `observed_at`, so a fixture
+always reads current; tests inject the clock. The trap: `--queues-snapshot`, `--queue-owners` and the five fixed rows
+stay until S-77; `--runner-snapshot` beside either is exit 2, never a merge of the two.
+
+**Tests** Swift Testing in new `RunnerObservationTests.swift`, clock injected:
+- every copied fixture decodes, and its member items, runner state and authority pid reach `QueuesContent`;
+- a non-member item is not shown; only a positive `position` is a place;
+- a v1 schema, 1 MiB plus one byte (built in the test) and truncated JSON each read unknown with their reason;
+- one second before `expires_at` is current, at it `expired` with rows last known; `observed_at` ahead `from_future`;
+- a `needs-intervention` member needs him and a `rejected` one stays neutral (S-46's list is unchanged);
+- two files with one `source.key`, a relative path, and `--runner-snapshot` beside `--queues-snapshot` exit 2.
+
+**Demonstrate** The overview replay with a `--runner-snapshot <abs>/Tests/Fixtures/lockkeeper/<file>` per fixture in
+place of `--queues-snapshot`, `--destination queues`: one runner per file, titled by its key, with its state and
+branches; with `--capture-format inspector-json` the export lists exactly those merge queues.
+
+**Out of scope** Live reading (S-76). Coexisting with `--queues-snapshot` is scaffolding S-77 removes. Batch,
+waiting, held, last red and prose lane are S-78 to S-81.
+
+### S-76 — The service reads each configured runner's file live
+
+**Feature** F-22 — Lockkeeper status as the only merge-queue source, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/RunnerObservation.swift` (the configuration and the bounded read);
+`Services/ControlService/ResourceObservation.swift` (`ResourceObservationClient` reads every configured runner on the
+queues cycle); `RunnerObservationTests.swift`, `FreshnessTests.swift`; by hub handoff
+`Apps/Control/FixturePresentation.swift` (`--runner-config <abs file>`); `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners). Build [D-40](DECISIONS.md) as ruled; this brief assumes its
+recommended form, a JSON list of `{key, home}`, `home` the absolute folder holding `queue-observation-v2.json`, and is
+rewritten first if the ruling differs. Open exactly that file as claude-config's
+`scripts/verification_fleet/queue_owners.py` `_read` does: a directory descriptor, `O_NOFOLLOW`, a regular file only,
+at most 1 MiB plus one byte read. No lock, no git, no write. Missing is `publication_missing`; refused or oversized
+`publication_unreadable` with the error's name; a `source.key` other than the configured key `identity_mismatch`;
+then S-75's rules against `PresentationClock`. Each runner is its own row; one failing marks no other. The queues
+source's age (S-15, `FreshnessContract`) stays the monotonic age of the whole read. Without `--runner-config` or
+`--queue-owners` the merge queues read `not_configured`; both together are exit 2. Reuse S-02's fingerprint helper
+(`ObservationTests.swift`) for the read-only proof. The trap: the service is a LaunchAgent, which gets EPERM under
+`~/BuildDrive` on the Studio, so a home there reads `publication_unreadable`; real homes are git common directories
+under `~/Projects`.
+
+**Tests** in `RunnerObservationTests.swift`, on temporary folders:
+- two entries are read; a relative home, a repeated key, an unknown field and a non-list are refused, exit 2; an
+  empty list shows no runner;
+- a missing file, a symlink at its name, a folder in its place and a 1 MiB-plus-one file each read unknown with their
+  reason; a key mismatch reads `identity_mismatch`; one runner's failure leaves the other current;
+- the folder's fingerprint is unchanged after ten reads and nothing is created beside the file;
+- in `FreshnessTests.swift`: a failed whole read keeps every runner last known with the source's age, as S-15's do.
+
+**Demonstrate** A configuration naming two scratch folders, each with a copied fixture whose times are moved to now
+(the script kept in the evidence folder); `scripts/run-control.sh --observe live --runner-config <abs> --destination
+queues --capture <abs> --capture-format inspector-json`: both current. Delete one file and capture again: that runner
+unknown, `publication_missing`, the other current.
+
+**Out of scope** Removing `--queue-owners` and the v1 decoder (S-77). Writing the Studio's configuration is setup.
+
+### S-77 — The old queue report is no longer read
+
+**Feature** F-22 — Lockkeeper status as the only merge-queue source, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** Removed: `QueueOwnerReport` and `ResourceObservationConfig.queueOwners`/`queueArguments`
+(`ResourceObservation.swift`); `ProcessExecutor`'s `queues` mode (`ObservationClient.swift`); the v1 initializer and
+the five fixed rows, `QueuesContent.owners` (`QueuesView.swift`; `ownerNames` stays); `Tests/Fixtures/queues-mixed.json`.
+Changed: `AttentionNotices.swift` (`before` reads runner files); `FixturePresentation.swift` (`--queue-owners`,
+`--queues-snapshot`, `--queues-before` refused; new repeatable `--runners-before <abs file>`); `StudioCard.swift` (only
+`NativeCapture`'s `AttentionNotices.before` call); new `Tests/Fixtures/lockkeeper/mixed.json`; argument lists and
+decoders in `QueueProjectionTests`, `AttentionTests`, `MotionTests`, `WorkLabelTests`, `PhysicalDeviceTests`,
+`FixtureTests`, `JobIdentityTests`, `PaletteTests`, `SelectionTests`, `WindowLayoutTests`; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [D-38](DECISIONS.md): no backwards compatibility, so nothing of v1 stays behind a flag; this removes
+S-75's scaffolding. `MergeQueue` and `MergeItem` keep their shape, so the `freshness-*.jsonl` journals and S-72's
+`runnerPID` need no rewrite. `mixed.json` is Control's own: a copied fixture with one member `needs-intervention` and
+one `conflict`, standing in for `queues-mixed.json`; check it with `bin/lockkeeper validate` from the maintainer's
+Lockkeeper checkout before committing (private, never in CI). Most test edits swap a fixture in an argument list; a
+test that edited `queues-mixed.json` in memory (S-72's runner pid, S-73's reading before) edits `mixed.json` the same
+way. From here the overview replay is the one the SLICES.md preamble names for S-77. It holds four lanes' files by
+temporary transfer ([LANES.md](LANES.md#views-before-s-16)) and runs alone. Afterwards `git grep -n
+'QueueOwnerReport\|queues-mixed\|queue-owners\|queues-snapshot\|queues-before'` finds only docs history and landed briefs.
+
+**Tests** in the files above:
+- `--queue-owners`, `--queues-snapshot` and `--queues-before` each exit 2 with a usage line naming the replacement;
+- `ProcessExecutor.permits` refuses `--mode queues` and every queue flag;
+- `--runners-before` with `attention-json` raises one notice for a member that became `needs-intervention`, against
+  `mixed.json` with it `queued`, and none against itself;
+- with no runner named the column draws nothing and the export lists no merge queue;
+- every test that named `queues-mixed.json` passes on `mixed.json`, its expectations changed only in owner keys.
+
+**Demonstrate** The overview replay as named for S-77, dark: the column shows the named runners and no others.
+`scripts/run-control.sh` with `--queues-snapshot <abs>` exits 2 naming `--runner-snapshot`.
+
+**Out of scope** The runner's batch and the rest (S-78 to S-82). Nothing in claude-config is changed or removed.
+
+### S-78 — Each runner shows the batch it is gating
+
+**Feature** F-23 — Runners drawn as they run, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/RunnerObservation.swift` (`batch`); `Apps/Control/QueuesView.swift`
+(`MergeQueue.batch`, optional; the batch line in `MergeQueueRows`, the folded `MergeQueueLine`,
+`MergeQueueColumn.candidates`); by hub handoff `Resources/Localizable.xcstrings` (`queues.batch.*`);
+`Tests/SignalboxControlTests/RunnerObservationTests.swift`, `QueueProjectionTests.swift`; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners), [D-39](DECISIONS.md). `batch` is null or `{id, tier, members[],
+base, tip, gate}`, `gate` null or `{stage, started_at, elapsed_seconds}` (Lockkeeper S-12; its landed schema wins).
+Tier (`prose`, `smoke`, `full`, its SPEC §3) and stage (the gate's own word) are verbatim, never translated; only the
+labels round them are localised. Elapsed is `elapsed_seconds` plus the publication's age while current, formatted as
+tiles format running times (`SlotTile.swift`, read only); a last-known runner keeps the published figure under S-43's
+stale mark. `base` and `tip` go to the export only. Members follow Lockkeeper's order, at most
+`QueuesView.renderedItemLimit` in a render with `queues.more`; the window lists all. The line sits under the runner's
+line; a queue folded by S-65's fitting shows tier and stage after its state. The trap: S-65's `candidates` measure
+each queue's height, so the new line must be counted there or a compact render overlaps the host card. A branch drawn
+in the batch is drawn once; S-79 regroups the rest.
+
+**Tests** Swift Testing:
+- in `RunnerObservationTests.swift`: the gating fixture's batch decodes with id, tier, members and gate; the idle
+  fixture's is null; a batch whose `gate` is null (batched, not yet gating) decodes;
+- in `QueueProjectionTests.swift`: at a clock 30 s after `observed_at` the line reads id, tier, member count, stage and
+  elapsed plus 30 s; no gate reads `queues.batch.notGating`; a last-known runner's elapsed is the same at two clocks;
+- an export written before this slice, without `batch`, still decodes;
+- a runner with a batch is one line taller in `candidates` than without;
+- the new keys exist in en, es, de, fr and ja; tier and stage are never translated.
+
+**Demonstrate** The overview replay with the gating fixture, dark, `--destination queues`: the runner's line, then
+its batch id, tier, stage and elapsed, then its members. With the idle fixture there is no batch line.
+
+**Out of scope** Waiting and held (S-79), last red (S-80), prose lane (S-81), the slot its gate holds (S-82). The
+elapsed time does not tick between reads (S-57 ticks tiles only).
+
+### S-79 — Waiting and held members stand apart
+
+**Feature** F-23 — Runners drawn as they run, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/RunnerObservation.swift` (`waiting`, `held`); `Apps/Control/QueuesView.swift`
+(`MergeQueue.waiting` and `held`, optional; the grouping in `MergeQueueRows`; `QueuesView.orderLine`); by hub handoff
+`Resources/Localizable.xcstrings` (`queues.waiting.*`, `queues.held.*`); `RunnerObservationTests.swift`,
+`QueueProjectionTests.swift`; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners). `waiting[]` lists branches in the order the runner will take
+them; `held[]` is `{branch, behind}`, a member that conflicts only with a batch-mate ahead of it, held until that one
+lands or leaves, or stacked one deep on a queued member (Lockkeeper SPEC §6.3). Group a runner's member rows: its
+batch (S-78), then the waiting in Lockkeeper's order with their places, then the held each with the branch it is
+behind, then every other member as today. A place is Lockkeeper's order and nothing worked out by Control: a branch
+in no list has no place. Each branch is drawn once, the first group that names it winning; a listed branch that is
+no member item is not drawn (Lockkeeper's S-13 refuses that file; Control only skips it). A `behind` naming a branch
+that is not a member is still shown, by its name. S-45's one line saying the owner publishes no order is not drawn for
+a runner that publishes `waiting`. Group headings take the column's existing type styles (S-36); an empty group draws
+nothing.
+
+**Tests** Swift Testing:
+- in `RunnerObservationTests.swift`: the gating fixture's waiting and held decode in order;
+- in `QueueProjectionTests.swift`: waiting branches carry places 1, 2, … in Lockkeeper's order; the held member reads
+  held behind its branch; a branch in both the batch and `waiting` is drawn once, in the batch; a listed non-member
+  is not drawn; a `behind` naming a non-member is shown by name;
+- `orderLine` is nil for a runner publishing `waiting`, and as before for one that does not;
+- the new keys exist in en, es, de, fr and ja, plural-correct where they count.
+
+**Demonstrate** The overview replay with the gating fixture, `--destination queues`: its waiting branches in order,
+then its held branch with the one it is held behind.
+
+**Out of scope** Any control to reorder, withdraw or retry: Control never has one ([SPEC](SPEC.md#merge-runners)).
+
+### S-80 — The last red names its failing tests
+
+**Feature** F-23 — Runners drawn as they run, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/RunnerObservation.swift` (`last_red`); `Apps/Control/QueuesView.swift`
+(`MergeQueue.lastRed`, optional; its lines in `MergeQueueRows`); by hub handoff `Resources/Localizable.xcstrings`
+(`queues.red.*`); `RunnerObservationTests.swift`, `QueueProjectionTests.swift`; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners). `last_red` is null or `{batch, at, failing_tests[], rejected}`
+(Lockkeeper S-12); `failing_tests` are the gate's test ids and `rejected` the member that broke the batch, or null
+when no member was found to blame, such as a master that fails the same tests (Lockkeeper SPEC §6.5). Draw it under
+the runner's batch: when it went red as an age from `at` on the wall clock, its batch id, the failing test ids, and
+the rejected branch or a line saying none was rejected. Test ids are verbatim, never translated, in the monospace
+style (S-36, `TypeScale`); a render shows the first three and `queues.more` for the rest, a long id is truncated with
+its whole text in the hover (S-63's pattern), and the export lists every id. No new colour: the lines take the
+secondary text role and a symbol (D-07's palette); `rejected` is not one of S-46's attention words and stays neutral.
+A runner shown as last known keeps its last red under S-43's stale mark.
+
+**Tests** Swift Testing:
+- in `RunnerObservationTests.swift`: the after-red fixture's `last_red` decodes; the idle fixture's is null;
+- in `QueueProjectionTests.swift`: the after-red runner shows its batch, both test ids and the rejected branch; five
+  ids show three and "2 more"; a null `rejected` shows the none-rejected line; a null `last_red` adds no line;
+- the export lists every failing id unshortened;
+- the new keys exist in en, es, de, fr and ja, plural-correct for the count; test ids are never translated.
+
+**Demonstrate** The overview replay with the after-red fixture, `--destination queues`: the runner's last red with
+its age, batch, two failing test ids and the branch it rejected.
+
+**Out of scope** Opening a log or a test report: no evidence link is followed from here (S-16 owns evidence links).
+
+### S-81 — The prose lane says what it is doing
+
+**Feature** F-23 — Runners drawn as they run, mapped in `ROADMAP-LINKS.md`.
+
+**Owns** `Services/ControlService/RunnerObservation.swift` (`prose_lane`); `Apps/Control/QueuesView.swift`
+(`MergeQueue.proseLane`, optional; its line in `MergeQueueRows`); by hub handoff `Resources/Localizable.xcstrings`
+(`queues.prose.*`); new `Tests/Fixtures/lockkeeper/prose-landing.json`; `RunnerObservationTests.swift`,
+`QueueProjectionTests.swift`; `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners). `prose_lane` is `{state, branch}` with state `idle`, `checking`
+or `landing` (Lockkeeper S-12): a member whose whole range is prose is checked on the side and pushed without waiting
+for a code gate in progress (its SPEC §6.4), so a runner can be landing prose while its batch is gating. Draw one line
+under the runner's line, beside the batch, with the lane's state word verbatim and its branch; an idle lane draws
+nothing, and an unfamiliar word is shown neutral and verbatim. `prose-landing.json` is Control's own: the gating
+fixture with its prose lane `landing` a prose branch that is also a member item, since Lockkeeper's fixtures may all
+hold an idle lane; check it with `bin/lockkeeper validate` from the maintainer's Lockkeeper checkout before committing
+(private, never in CI). The prose branch is drawn on the lane's line and not again among the waiting (S-79's
+draw-once rule, with the lane after the batch).
+
+**Tests** Swift Testing:
+- in `RunnerObservationTests.swift`: `prose-landing.json` decodes with its lane; the idle fixture's lane is idle;
+- in `QueueProjectionTests.swift`: `checking` and `landing` each show their word and branch; idle adds no line; a lane
+  with no branch shows its word alone; `resting` is shown verbatim and neutral; the lane's branch is drawn once;
+- the new keys exist in en, es, de, fr and ja; the state word is never translated.
+
+**Demonstrate** The overview replay with `prose-landing.json`, `--destination queues`: the runner's batch gating and,
+beside it, the prose lane landing its branch.
+
+**Out of scope** The slot its gate holds (S-82). A prose landing's history is Croisquessein's journey view (D-39).
+
+### S-82 — A runner names the build slot its gate holds
+
+**Feature** F-23 — Runners drawn as they run, mapped in `ROADMAP-LINKS.md`. Also serves F-18's legible work.
+
+**Owns** `Apps/Control/WorkLabel.swift` (the `lockkeeper <key> <batch-id>` shape; `SlotName`'s tie);
+`Apps/Control/QueuesView.swift` (`CardContent.showing` joins places onto each runner; `MergeQueue.heldPlaces`, raw ids,
+exported); by hub handoff `Resources/Localizable.xcstrings` (`queues.batch.slots`); new
+`Tests/Fixtures/pools-lockkeeper.json`; `Tests/SignalboxControlTests/WorkLabelTests.swift`, `QueueProjectionTests.swift`;
+`docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Merge runners](SPEC.md#merge-runners), [legible work](SPEC.md#legible-work). A Lockkeeper gate takes
+lease slots through `build-lease.sh` labelled `lockkeeper <repo-key> <batch-id>` (Lockkeeper SPEC §4.1), numbered
+slots or a landing gate. Teach S-47's label reader that shape (project = the key, the batch id as the item, a kind of
+its own, per D-18's rules). Join in `CardContent.showing`, as S-72 joined runners onto pools ([D-34](DECISIONS.md)):
+a place ties to a runner read now whose key and current `batch.id` its holder's label names exactly. The batch line
+(S-78) then names each tied place by `SlotName`; a gate place tied this way reads "Gate · " and the runner's title even
+when S-72's process-number tie finds nothing, which stays the fallback. A label naming another batch id, a runner
+shown as last known, or two runners with one key tie nothing. Raw ids stay in the hover, the sidebar and every export
+([D-34](DECISIONS.md)). `pools-lockkeeper.json` is `pools-full.json` with one landing-gate place and numbered slot 3
+held under the gating fixture's key and batch id; every other byte is unchanged.
+
+**Tests** Swift Testing:
+- in `WorkLabelTests.swift`: `lockkeeper glass-darkly b-0042` reads project, kind and batch; an extra word, a missing
+  id or another prefix is not this shape and falls to S-47's other shapes or the whole label;
+- the gate place reads "Gate · " and the runner's title by label alone; numbered slot 3 keeps its pool name and 3;
+- in `QueueProjectionTests.swift`: the batch line names both places; another batch id, a last-known runner and two
+  runners with one key tie nothing; `heldPlaces` exports the raw ids;
+- the new key exists in en, es, de, fr and ja.
+
+**Demonstrate** The overview replay with `--pools-snapshot pools-lockkeeper.json` and the gating fixture, dark: the
+gate tile reads "Gate · " and the runner's key, and the runner's batch line names that gate and Build slots · 3.
+
+**Out of scope** Nothing in build-lease or Lockkeeper is renamed. A Worker's slots are not tied to runners.
 
 ---
 
