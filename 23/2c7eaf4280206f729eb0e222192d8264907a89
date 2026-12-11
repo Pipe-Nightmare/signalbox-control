@@ -1,0 +1,39 @@
+Apps/Control/StudioCard.swift
+  s_b24562c8213ddc::t_cef446b629a360 147,149,153-155
+LANES.md
+  s_b24562c8213ddc::t_cef446b629a360 37
+ROADMAP.md
+  s_b24562c8213ddc::t_cef446b629a360 38
+Apps/Control/WindowLayout.swift
+  s_b24562c8213ddc::t_cef446b629a360 89-187
+DECISIONS.md
+  s_b24562c8213ddc::t_cef446b629a360 427-435
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_b24562c8213ddc::t_cef446b629a360 625-684
+Resources/Localizable.xcstrings
+  s_b24562c8213ddc::t_cef446b629a360 22635-22736
+docs/NATIVE-FOUNDATION.md
+  s_b24562c8213ddc::t_cef446b629a360 1315-1327
+Apps/Control/ControlApp.swift
+  s_b24562c8213ddc::t_cef446b629a360 338-339,372-373,394-396,407-420
+  s_b24562c8213ddc::t_3c6f93680bb8c6 421
+SLICES.md
+  s_b24562c8213ddc::t_cef446b629a360 169,2314-2318
+  s_b24562c8213ddc::t_99b04934cf1f26 2319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "232c7eaf4280206f729eb0e222192d8264907a89",
+  "prompts": {},
+  "sessions": {
+    "s_b24562c8213ddc": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-71-view-shortcuts",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
