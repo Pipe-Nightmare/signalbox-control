@@ -1,0 +1,40 @@
+Apps/Control/ResourceRows.swift
+  s_45fdc71c14e6f2::t_100212dbe87a60 417-431,754-755
+LANES.md
+  s_45fdc71c14e6f2::t_100212dbe87a60 31,86
+DECISIONS.md
+  s_45fdc71c14e6f2::t_100212dbe87a60 355-364
+SLICES.md
+  s_45fdc71c14e6f2::t_100212dbe87a60 154
+Apps/Control/PoolMotion.swift
+  s_45fdc71c14e6f2::t_100212dbe87a60 12-13,51-55,58-60,117-119
+Tests/SignalboxControlTests/FixtureTests.swift
+  s_45fdc71c14e6f2::t_100212dbe87a60 570
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_45fdc71c14e6f2::t_100212dbe87a60 247-249,253,868-1078
+  s_45fdc71c14e6f2::t_8623dad53e570e 1079
+Apps/Control/ServiceConnection.swift
+  s_45fdc71c14e6f2::t_100212dbe87a60 98-99,101-104
+ROADMAP.md
+  s_45fdc71c14e6f2::t_100212dbe87a60 37
+Apps/Control/SlotTile.swift
+  s_45fdc71c14e6f2::t_100212dbe87a60 24-33,668-832,935-936,938,942-945,977-982,985-987,991-992,997-1001,1004-1006,1009,1011,1016-1021
+docs/NATIVE-FOUNDATION.md
+  s_45fdc71c14e6f2::t_100212dbe87a60 1210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa5f877247c420d7f0de751cb7a6374d63a08c5a",
+  "prompts": {},
+  "sessions": {
+    "s_45fdc71c14e6f2": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-65-one-screen",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
