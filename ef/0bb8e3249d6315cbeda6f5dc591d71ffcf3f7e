@@ -1,0 +1,29 @@
+Apps/Control/PartitionRows.swift
+  s_7965685fd5fb22::t_edf73a9385ea6e 38-42,203
+Resources/Localizable.xcstrings
+  s_7965685fd5fb22::t_edf73a9385ea6e 22329-22362
+Services/ControlService/PartitionDispatch.swift
+  s_7965685fd5fb22::t_edf73a9385ea6e 230-232,620-624,661
+Tests/ControlServiceTests/DispatchTests.swift
+  s_7965685fd5fb22::t_edf73a9385ea6e 244-279,503
+docs/NATIVE-FOUNDATION.md
+  s_7965685fd5fb22::t_edf73a9385ea6e 234-238
+LANES.md
+  s_7965685fd5fb22::t_edf73a9385ea6e 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ef0bb8e3249d6315cbeda6f5dc591d71ffcf3f7e",
+  "prompts": {},
+  "sessions": {
+    "s_7965685fd5fb22": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-02-unconfirmed-cleanup-hold",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
