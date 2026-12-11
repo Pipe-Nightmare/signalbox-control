@@ -1,0 +1,36 @@
+ROADMAP.md
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 38
+docs/NATIVE-FOUNDATION.md
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 1276-1291
+DECISIONS.md
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 409-417
+Apps/Control/WindowLayout.swift
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 5-6,78-87
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 464-467,469-471,486-488,504-624
+LANES.md
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 37
+Apps/Control/ControlApp.swift
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 311-326,329,335-337,362-363,380
+Apps/Control/SlotTile.swift
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 110-116,391,704,1056
+SLICES.md
+  s_5a3f6cfe6aea4a::t_91bf70eb78d372 166,2209-2212
+  s_5a3f6cfe6aea4a::t_3d0feee0a04320 2213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "513c52dc01f9ced728dbbd0070f7fd770bd99978",
+  "prompts": {},
+  "sessions": {
+    "s_5a3f6cfe6aea4a": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-68-window-resizes",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
