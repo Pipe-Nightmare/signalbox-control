@@ -1,0 +1,35 @@
+ROADMAP-LINKS.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 289-314
+SPEC.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 40-41,50-51,57-58,66-84
+  s_dd097a9edc21f0::t_38d6f740737096 85
+DECISIONS.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 7-8,455-539
+LANES.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 7,12-13,49,61-67,139,291-301,320-322,361-362
+SLICES.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 27-33,41-44,184-191,2025,2464-2736
+  s_dd097a9edc21f0::t_b040d7611c09d8 2737
+docs/NATIVE-FOUNDATION.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 1369
+ROADMAP.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 40-41,46-50,59-60
+docs/INTEGRATION.md
+  s_dd097a9edc21f0::t_c5dd13e810edf1 36,46,52,56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "76b8b3b6c1da64719c255859e43b02b9c4106706",
+  "prompts": {},
+  "sessions": {
+    "s_dd097a9edc21f0": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-62-symbols-move",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
