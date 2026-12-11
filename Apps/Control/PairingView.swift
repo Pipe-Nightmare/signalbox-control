@@ -21,8 +21,13 @@ struct PairingView: View {
             Text(text("pairing.title")).typeStyle(.title)
             if let identity = content.identity { Hairline(); LinkIdentityRow(identity: identity, language: language) }
             if let link = content.link {
-                Label(Self.listening(link, language: language),
-                      systemImage: "antenna.radiowaves.left.and.right").foregroundStyle(Palette.secondaryText.color)
+                // A replay's listener is shown only while it listens, so its antenna pulses wherever it is shown (S-62).
+                Label {
+                    Text(Self.listening(link, language: language))
+                } icon: {
+                    Image(systemName: SymbolMotion.antennaSymbol).symbolEffect(.variableColor.iterative, isActive: SymbolMotion.antennaMoves(link))
+                }
+                .foregroundStyle(Palette.secondaryText.color)
             }
             if content.storeUnreadable {
                 Label(text("pairing.store.unreadable"), systemImage: "exclamationmark.triangle").foregroundStyle(Palette.attention.color)

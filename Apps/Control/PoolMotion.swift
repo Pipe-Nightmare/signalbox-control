@@ -164,6 +164,11 @@ enum PoolMotion {
     /// The reading before, from a pools report file. A file that is not a supported pools report is an error:
     /// a capture that was told what to compare with never quietly compares with nothing.
     static func reading(_ file: URL) throws -> ResourceRowsContent { try resourceReading(file).resources }
+    /// The devices of `--devices-before`, read as the overview shows them (S-62). One that cannot be read fails the capture.
+    static func devices(_ file: URL) throws -> PhysicalDeviceContent {
+        guard let data = try? Data(contentsOf: file), let report = try? DeviceReport.decode(data) else { throw PreviewError.motionReadingUnreadable }
+        return PhysicalDeviceContent(report, failure: nil, ageSeconds: nil)
+    }
 
     /// The points a strip's frames are drawn at: evenly from the start of the change to `point`. One frame is `point` itself.
     static func points(to point: MotionPoint, frames: Int) -> [MotionPoint] {
@@ -192,9 +197,12 @@ enum PoolMotion {
         var admissions: [Admission]
         var point: MotionPoint
         var frames: [MotionPoint]
-        init(_ changes: Changes, point: MotionPoint, frames: Int?) {
+        /// Which status symbols move in this reading (S-62).
+        var symbols: SymbolMotion
+        init(_ changes: Changes, point: MotionPoint, frames: Int?, symbols: SymbolMotion = SymbolMotion()) {
             filled = changes.filled; drained = changes.drained; admissions = changes.admissions; self.point = point
             self.frames = PoolMotion.points(to: point, frames: frames ?? 1)
+            self.symbols = symbols
         }
         /// Sorted keys so two exports of one pair of readings are byte-identical.
         func json() throws -> Data {
@@ -252,4 +260,40 @@ enum MotionStripMetrics {
     static let labelInset: CGFloat = 24
     /// The most frames one strip holds: twelve cards side by side is already 13,200 points wide.
     static let mostFrames = 12
+}
+// MARK: - Status symbols that move (S-62)
+/// Which status symbols move, as pure values, since `ImageRenderer` cannot capture a symbol effect in flight: a frame cannot be
+/// the test, the trigger is. Two symbols move. The antenna pulses its waves while the link is listening for or holding a
+/// Worker, and is still when the link is not running, has no identity or could not open its port. A device glyph plays one
+/// short effect in the reading where the device goes from not attached to attached, and not again until it has left and come
+/// back. The state word beside each symbol already says listening, linked or attached, so a still frame lacks nothing.
+struct SymbolMotion: Codable, Equatable {
+    /// The symbols moving while their state holds, by name, sorted: `antenna`, or nothing.
+    var active: [String] = []
+    /// The one-shot effects this reading fires against the one before, sorted: `device:<id>` for each device that connected.
+    var fired: [String] = []
+    static let antenna = "antenna"
+    static let antennaSymbol = "antenna.radiowaves.left.and.right"
+    static func device(_ id: String) -> String { "device:" + id }
+    /// The live link's antenna moves while it listens, with a Worker linked or not; starting, stopped, stale and every setup
+    /// failure (no identity, a port that would not open) leave it still.
+    static func antennaMoves(_ link: LinkSnapshot) -> Bool { link.state == "listening" }
+    /// A replay's listener is shown only while it listens: its antenna moves wherever it is shown.
+    static func antennaMoves(_ link: LinkContent?) -> Bool { link != nil }
+    /// Whether a device connected between two readings: not attached before, attached now. A first reading, or a device
+    /// whose attachment nothing said before, fires nothing, because no change was observed.
+    static func connects(from before: PhysicalDeviceContent.Device?, to now: PhysicalDeviceContent.Device) -> Bool {
+        before?.connection == DeviceConnection.disconnected.rawValue && now.connection == DeviceConnection.attached.rawValue
+    }
+    /// The devices that connected between two readings, by id, in the order the reading now lists them.
+    static func connected(from before: PhysicalDeviceContent?, to now: PhysicalDeviceContent?) -> [String] {
+        guard let before, let now else { return [] }
+        let earlier = Dictionary(before.devices.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return now.devices.filter { connects(from: earlier[$0.id], to: $0) }.map(\.id)
+    }
+    /// What moves in a card, against the devices of the reading before.
+    static func of(_ content: CardContent, devicesBefore: PhysicalDeviceContent? = nil) -> SymbolMotion {
+        let listening = content.link.map { antennaMoves($0.link) } ?? (antennaMoves(content.pairing?.link) || antennaMoves(content.workers?.link))
+        return SymbolMotion(active: listening ? [antenna] : [], fired: connected(from: devicesBefore, to: content.devices).map(device).sorted())
+    }
 }
