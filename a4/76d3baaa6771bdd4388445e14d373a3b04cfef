@@ -1,0 +1,53 @@
+Apps/Control/SlotTile.swift
+  s_013e744ac64d83::t_a743710115ee8f 72-76,167-169,178,180,183-184,190-191,193,903-905,909,911
+Apps/Control/ResourceRows.swift
+  s_013e744ac64d83::t_a743710115ee8f 54-58,118-124,282-283,285,288,293,306-307
+Tests/Fixtures/freshness-clock-skew.jsonl
+  s_013e744ac64d83::t_a743710115ee8f 1,4
+ROADMAP.md
+  s_013e744ac64d83::t_a743710115ee8f 36
+Resources/Localizable.xcstrings
+  s_013e744ac64d83::t_a743710115ee8f 22465-22566
+Tests/SignalboxControlTests/QueueProjectionTests.swift
+  s_013e744ac64d83::t_a743710115ee8f 1109-1110,1115-1116
+Apps/Control/QueuesView.swift
+  s_013e744ac64d83::t_a743710115ee8f 101-103,182-183,685-695
+Tests/Fixtures/freshness-dropped-event.jsonl
+  s_013e744ac64d83::t_a743710115ee8f 1,5
+DECISIONS.md
+  s_013e744ac64d83::t_a743710115ee8f 409-417
+Apps/Control/WorkLabel.swift
+  s_013e744ac64d83::t_a743710115ee8f 106-167
+Tests/Fixtures/freshness-stale.jsonl
+  s_013e744ac64d83::t_a743710115ee8f 1
+docs/NATIVE-FOUNDATION.md
+  s_013e744ac64d83::t_a743710115ee8f 1279-1289
+Tests/Fixtures/freshness-reconnect.jsonl
+  s_013e744ac64d83::t_a743710115ee8f 1,4,6
+LANES.md
+  s_013e744ac64d83::t_a743710115ee8f 55
+SLICES.md
+  s_013e744ac64d83::t_a743710115ee8f 170
+Services/ControlService/ResourceObservation.swift
+  s_013e744ac64d83::t_a743710115ee8f 129-131,135
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_013e744ac64d83::t_a743710115ee8f 288-291
+Tests/SignalboxControlTests/WorkLabelTests.swift
+  s_013e744ac64d83::t_a743710115ee8f 43-70,219-336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a476d3baaa6771bdd4388445e14d373a3b04cfef",
+  "prompts": {},
+  "sessions": {
+    "s_013e744ac64d83": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-72-slot-names",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
