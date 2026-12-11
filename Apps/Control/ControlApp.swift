@@ -335,6 +335,8 @@ import SwiftUI
         }
         .defaultSize(width: WindowLayout.first.size.width, height: WindowLayout.first.size.height)
         .windowResizability(.contentMinSize)
+        // Command-1 to Command-3 in the View menu (S-71).
+        .commands { ViewShortcutCommands() }
         Settings {
             VStack(alignment: .leading, spacing: 0) {
                 AppearanceSettingsView(store: appearanceStore)
@@ -367,6 +369,8 @@ struct ServiceStudioView: View {
     /// The selected place (S-66): kept by its key through every new reading, and cleared when its place is gone or the
     /// sidebar is closed.
     @State private var selection: SlotSelection?
+    /// The region of a wide card that has keyboard focus, which a view shortcut moves (S-71).
+    @FocusState private var region: ViewShortcut.Region?
     /// The card this window shows: what was picked, else what the launch asked for, else its opening view.
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
         content.showing(picked ?? Destination.initial(content, requested: requested))
@@ -387,6 +391,9 @@ struct ServiceStudioView: View {
             .environment(\.selectSlot, { key in selection = SlotSelection.select(key, in: model.content.resources) })
             .environment(\.dismissSlotSelection, { selection = nil })
             .onChange(of: model.content) { _, new in selection = selection?.following(new.resources) }
+            // Command-1 to Command-3 (S-71): a wide card's regions take focus, and the View menu acts on this window.
+            .environment(\.focusRegion, $region)
+            .focusedSceneValue(\.viewShortcut, choose)
             // The mark, name, connection label, view title and ages, from the card's own header (S-41).
             .headerToolbar(Self.header(content, requested: requested, picked: picked))
             // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
@@ -396,6 +403,21 @@ struct ServiceStudioView: View {
             // No view switch (S-66): the inspector is the sidebar a selected place opens. S-71's shortcuts pick views by `pick`.
             .onAppear { Self.opened(model) }
             .onDisappear { Self.closed(model) }
+    }
+    /// A view shortcut (S-71). Compact, it brings up its view, crossfading as a pick does; wide, it brings up the one screen
+    /// if another view is shown and moves focus to its region. Command-3 with nothing selected first selects the first
+    /// numbered place.
+    private func choose(_ shortcut: ViewShortcut) {
+        let shown = Self.shown(model.content, requested: requested, picked: picked).destination
+        selection = shortcut.selection(after: selection, in: model.content.resources)
+        switch shortcut.target(in: WindowLayout.card(size)) {
+        case .view(let destination):
+            pick(destination, leaving: shown)
+        case .focus(let focused):
+            if shown != .overview { picked = .overview }
+            // The region may appear only with this change (the sidebar with its selection), so focus it once it is drawn.
+            DispatchQueue.main.async { region = focused }
+        }
     }
     /// A pick of a view: the card shows it at once, and the view it left fades out over `ViewFade.seconds` (S-61).
     private func pick(_ destination: Destination, leaving shown: Destination) {

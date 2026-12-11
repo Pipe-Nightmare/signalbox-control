@@ -622,4 +622,64 @@ private struct Drawn {
         }
         #expect(compact.first!.1 >= compact.last!.1 && wide.first!.1 > wide.last!.1, Comment(rawValue: "\(compact) \(wide)"))
     }
+
+    // MARK: Command-1 to Command-3 (S-71)
+
+    @Test func inACompactLayoutEachShortcutBringsUpItsView() {
+        for size in [WindowLayout.minimum.size, CGSize(width: 760, height: 900), CGSize(width: 999, height: 760)] {
+            let layout = WindowLayout.card(size)
+            #expect(layout.sizeClass == .compact)
+            #expect(ViewShortcut.allCases.map { $0.target(in: layout) } == [.view(.overview), .view(.queues), .view(.inspector)], Comment(rawValue: "\(size)"))
+        }
+    }
+
+    @Test func inAWideLayoutEachShortcutMovesFocusToItsRegion() {
+        for size in [CGSize(width: 1000, height: 760), WindowLayout.first.size, CGSize(width: 1400, height: 900)] {
+            let layout = WindowLayout.card(size)
+            #expect(layout.sizeClass == .wide)
+            #expect(ViewShortcut.allCases.map { $0.target(in: layout) } == [.focus(.pools), .focus(.queue), .focus(.sidebar)], Comment(rawValue: "\(size)"))
+        }
+    }
+
+    @Test func commandThreeWithNothingSelectedSelectsTheFirstNumberedPlace() async throws {
+        let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
+        let first = try #require(ViewShortcut.inspector.selection(after: nil, in: content.resources))
+        #expect(first.key == "numbered:slot-1" && first == SlotSelection.select("numbered:slot-1", in: content.resources))
+        // A selection already made stays, and the other two keys select nothing.
+        let other = SlotSelection.select("numbered:slot-3", in: content.resources)
+        #expect(other != nil && ViewShortcut.inspector.selection(after: other, in: content.resources) == other)
+        #expect(ViewShortcut.pools.selection(after: nil, in: content.resources) == nil && ViewShortcut.queue.selection(after: nil, in: content.resources) == nil)
+        #expect(ViewShortcut.pools.selection(after: other, in: content.resources) == other && ViewShortcut.queue.selection(after: other, in: content.resources) == other)
+        // With no numbered pool in the reading there is nothing to select.
+        #expect(ViewShortcut.inspector.selection(after: nil, in: nil) == nil)
+    }
+
+    @Test func aShortcutGivesTheSameTargetWhicheverViewIsCurrent() async throws {
+        let content = CardContent.service(try await replayed("pools-full.json"))
+        for size in [CGSize(width: 760, height: 900), CGSize(width: 1400, height: 900)] {
+            let layout = WindowLayout.card(size)
+            for shortcut in ViewShortcut.allCases {
+                // Whichever view the window shows, the key's target and the selection it makes are the same.
+                let targets = Set(Destination.allCases.map { "\(shortcut.target(in: layout))" + "\(String(describing: shortcut.selection(after: nil, in: content.showing($0).resources)))" })
+                #expect(targets.count == 1, Comment(rawValue: "\(size) \(shortcut) \(targets)"))
+            }
+        }
+    }
+
+    @Test func theViewMenuHoldsThreeItemsWithCommandOneToThree() {
+        #expect(ViewShortcut.allCases.count == 3 && ViewShortcut.allCases.map(\.rawValue) == [1, 2, 3])
+        #expect(ViewShortcut.allCases.map(\.key.character) == ["1", "2", "3"] && ViewShortcut.modifiers == .command)
+        #expect(ViewShortcut.allCases.map { $0.title() } == ["Pools", "Queue", "Inspector"])
+        #expect(Set(ViewShortcut.allCases.map(\.titleKey)) == ["view.shortcut.pools", "view.shortcut.queue", "view.shortcut.inspector"])
+    }
+
+    @Test func theThreeTitlesExistInEveryLanguage() {
+        for language in languages {
+            let titles = ViewShortcut.allCases.map { shortcut in
+                PreviewStrings.bundle(language).localizedString(forKey: shortcut.titleKey, value: "MISSING", table: nil)
+            }
+            #expect(!titles.contains("MISSING") && Set(titles).count == 3, Comment(rawValue: language + " \(titles)"))
+            #expect(ViewShortcut.allCases.map { $0.title(language: language) } == titles, Comment(rawValue: language))
+        }
+    }
 }
