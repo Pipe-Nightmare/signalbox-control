@@ -27,8 +27,8 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); H-01, S-62
-(CONTROL-COORDINATION); S-64 (CONTROL-PRESENTATION).
+Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); S-62
+(CONTROL-COORDINATION); S-70 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
@@ -51,11 +51,10 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-73.
 ### CONTROL-OBSERVATION
 
 Local observation and its decoders, the pools, queues, devices and job identity views until S-16, work labels,
-hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-48, S-51, S-53, S-55, S-74.
+hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-48, S-51, S-53, S-55, S-74, S-72.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 1 | S-72 — Slot names read as what they mean | waits | S-66 (CONTROL-PRESENTATION) |
 | 2 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 3 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
 | 4 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |
@@ -67,7 +66,6 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 3 | H-01 — The real Keychain code is run by no test | ready | — |
 | 4 | S-62 — Status symbols move with the state they stand for | ready | — |
 | 6 | B-11 — The pairing code can be steered by an impostor | blocked | the endpoint contract change in `signalbox-worker` `docs/INSTALLATION.md` (decision, cross-repo); lands with `signalbox-worker` B-05, before S-18 |
 | 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
@@ -78,11 +76,10 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 Palette, tiles, type and surface, tracks, the history strip, the drawing of motion, pointer and keyboard
 interaction, the inspector, and from S-16 the transferred native views. Landed: S-26, S-27, S-30, S-32, S-35 to
-S-37, S-42, S-49, S-52, S-56, S-57, S-58, S-59, S-60, S-61, S-63, S-66.
+S-37, S-42, S-49, S-52, S-56, S-57, S-58, S-59, S-60, S-61, S-63, S-64, S-66.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 3 | S-64 — A tile's menu copies its holder's process ID | ready | — |
 | 5 | S-70 — Arrow keys move the selection across slots | waits | S-66 |
 | 7 | S-67 — A tile's menu reveals its job's worktree | blocked | the claude-config holder working-directory contract (cross-repo, D-11, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed; then S-64 |
 | 8 | S-16 — One inspector follows queue to proof | blocked | S-14, and through it S-12's real run |
@@ -112,7 +109,6 @@ text and the condition that makes it runnable are there.
 | B-09 | CONTROL-INTEGRATION | `FixturePresentation.swift`, `StudioCard.swift` (the capture's size) | blocked: "Greg's choice" | — |
 | B-10 | CONTROL-COORDINATION | `LinkSession.swift` (the silence rule), if the fix is the Studio's | blocked: "two real Macs" | the fix may land in signalbox-worker (`HeartbeatPublisher.swift`); no signalbox-worker row records it yet |
 | B-11 | CONTROL-COORDINATION | `LinkListener.swift`, `LinkReplay.swift`, `LinkListenerTests.swift` | blocked: "the new exchange is a change to the endpoint contract, which `signalbox-worker` `docs/INSTALLATION.md` owns" | Control's half of `signalbox-worker` B-05; both land together, before Control S-18 and Worker S-13 |
-| H-01 | CONTROL-COORDINATION | `LinkIdentity.swift`, `LinkListener.swift` (`SystemLinkKeychain`), `LinkIdentityTests.swift`, `LinkListenerTests.swift` | ready | — |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
 | H-05 | CONTROL-INTEGRATION | `SignalboxControl.xcodeproj/project.pbxproj` or `Resources/Assets.xcassets/` | blocked: "S-65 and Greg's look" | — |

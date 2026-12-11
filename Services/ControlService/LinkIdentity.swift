@@ -117,13 +117,30 @@ private enum LegacyKeychainInteraction: KeychainInteraction {
 /// The user's login Keychain. The certificate's subject is the label, because the file Keychain names
 /// a certificate after its subject and ignores a label given when it is added; the key pair carries
 /// the label directly. Lookups ask for certificates and public keys only.
-struct SystemLinkKeychain: LinkKeychain {
+struct SystemLinkKeychain: LinkKeychain, @unchecked Sendable {
+    /// The one Keychain file every call reads and writes, or nil for the user's own search list and default
+    /// Keychain, which is what the app uses. Only a test names one: a throwaway file it made and deletes (H-01).
+    var target: SecKeychain? = nil
     /// Makes the file Keychain fail (`errSecInteractionNotAllowed`) where it would put up a password
     /// or approval window. A launch-argument request runs with nobody there to answer one.
     static func refusePrompts() { _ = (LegacyKeychainInteraction.self as any KeychainInteraction.Type).deny() }
+    /// A lookup kept to the target, where there is one.
+    func searching(_ query: [CFString: Any]) -> [CFString: Any] {
+        guard let target else { return query }
+        var query = query
+        query[kSecMatchSearchList] = [target] as CFArray
+        return query
+    }
+    /// An item made or added in the target, where there is one.
+    private func storing(_ attributes: [CFString: Any]) -> [CFString: Any] {
+        guard let target else { return attributes }
+        var attributes = attributes
+        attributes[kSecUseKeychain] = target
+        return attributes
+    }
 
     private func matches(_ query: [CFString: Any]) throws -> [AnyObject] {
-        var query = query
+        var query = searching(query)
         query[kSecMatchLimit] = kSecMatchLimitAll
         var found: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &found)
@@ -157,7 +174,7 @@ struct SystemLinkKeychain: LinkKeychain {
             kSecAttrIsPermanent: true, kSecAttrIsExtractable: false, kSecAttrIsSensitive: true,
         ]
         var error: Unmanaged<CFError>?
-        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, &error) else { throw LinkKeychainFailure.status(Self.code(error)) }
+        guard let key = SecKeyCreateRandomKey(storing(attributes) as CFDictionary, &error) else { throw LinkKeychainFailure.status(Self.code(error)) }
         guard let publicKey = SecKeyCopyPublicKey(key), let bytes = SecKeyCopyExternalRepresentation(publicKey, &error) as Data? else {
             throw LinkKeychainFailure.status(Self.code(error))
         }
@@ -173,7 +190,7 @@ struct SystemLinkKeychain: LinkKeychain {
     }
     func addCertificate(_ certificate: Data, label: String) throws {
         guard let parsed = SecCertificateCreateWithData(nil, certificate as CFData) else { throw LinkKeychainFailure.status(errSecParam) }
-        let status = SecItemAdd([kSecClass: kSecClassCertificate, kSecValueRef: parsed] as CFDictionary, nil)
+        let status = SecItemAdd(storing([kSecClass: kSecClassCertificate, kSecValueRef: parsed]) as CFDictionary, nil)
         guard status == errSecSuccess else { throw LinkKeychainFailure.status(status) }
     }
 }

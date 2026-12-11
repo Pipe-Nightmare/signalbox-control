@@ -40,6 +40,34 @@ private func row(_ provenance: String, label: String?, detail: String? = nil, re
                             heldSlots: ["numbered:slot-1"], members: [], itemCount: 0, isLastKnown: false)
 }
 
+/// The queue report with each named owner's current runner given that process ID, and the rest as the fixture has them.
+private func queues(_ runners: [String: Any?] = [:], failure: String? = nil) throws -> QueuesContent {
+    var object = try #require(JSONSerialization.jsonObject(with: try fixture("queues-mixed.json")) as? [String: Any])
+    var rows = try #require(object["queues"] as? [[String: Any]])
+    for index in rows.indices {
+        guard let owner = rows[index]["owner"] as? String, let pid = runners[owner] else { continue }
+        for key in ["current", "last_known"] {
+            guard var publication = rows[index][key] as? [String: Any] else { continue }
+            if let pid { var authority = publication["authority"] as? [String: Any] ?? [:]; authority["pid"] = pid; publication["authority"] = authority }
+            else { publication["authority"] = nil }
+            rows[index][key] = publication
+        }
+    }
+    object["queues"] = rows
+    let report = try QueueOwnerReport.decode(try JSONSerialization.data(withJSONObject: object))
+    return QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, queues: report, queueFailure: failure, queueAgeSeconds: nil)
+}
+/// The full pools as a card shows them beside these queues: the gate pool joined to their runners.
+private func shown(_ queues: QueuesContent?) throws -> ResourceRowsContent {
+    var content = CardContent.service(.connecting)
+    content.resources = try pools("pools-full.json"); content.queues = queues
+    return try #require(content.showing(.overview).resources)
+}
+private func gate(_ resources: ResourceRowsContent) throws -> ResourceRowsContent.Pool { try #require(resources.pools.first { $0.id == "gate" }) }
+private func gateClaim(_ id: String, label: String?, runner: Int32?) -> ResourceRowsContent.Claim {
+    ResourceRowsContent.Claim(id: id, lease: "occupied", label: label, liveness: "live", ageSeconds: 60, workload: nil, reason: nil,
+                              exclusive: false, processID: runner, runnerPID: runner)
+}
 @Suite @MainActor struct WorkLabelTests {
     @Test func eachShapeParsesToItsPartsAndAnUnrecognisedLabelComesBackWhole() throws {
         // (label, project, item, kind): nil project, item and kind is a label read whole.
@@ -187,5 +215,123 @@ private func row(_ provenance: String, label: String?, detail: String? = nil, re
                         Comment(rawValue: language + " " + kind))
             }
         }
+    }
+    // MARK: Slot names (S-72)
+    @Test func aGatePlaceWhoseRunnerMatchesOneQueueReadsGateAndThatProject() throws {
+        let read = try queues(["lvla": 86593])
+        // Only a queue read now carries its runner: a queue shown from its last word names nobody.
+        #expect(read.merge.first { $0.owner == "lvla" }?.runnerPID == 86593 && read.merge.first { $0.owner == "moon-cola" }?.runnerPID == 4104)
+        #expect(read.merge.filter { $0.lastKnown }.allSatisfy { $0.runnerPID == nil })
+        let resources = try shown(read)
+        let pool = try gate(resources)
+        #expect(pool.runners?.contains(SlotName.Runner(pid: 86593, owner: "lvla")) == true)
+        // Only a pool keyed by runners is joined.
+        #expect(resources.pools.filter { $0.id != "gate" }.allSatisfy { $0.runners == nil })
+        let name = SlotName("slot-gate-86593", in: pool)
+        #expect(name == SlotName("slot-gate-86593", in: pool) && name.readable == "Gate · LVLA" && name.source == .queue && name.raw == "slot-gate-86593")
+        // The tile is headed by it and still keyed by the raw id; the label stays in what is spoken and the resting text.
+        let tile = try #require(SlotTile.contents(pool).first { $0.id == "slot-gate-86593" })
+        #expect(tile.title == "Gate · LVLA" && !tile.titleIsIdentifier)
+        #expect(tile.spoken.hasPrefix("slot-gate-86593, Gate · LVLA, verify-app.sh orchard-merge-queue-runner"))
+        let help = SlotTile.help(ResourceRowsContent.Place(id: "slot-gate-86593", state: .held), in: pool)
+        #expect(help.contains("Gate · LVLA") && help.contains("slot-gate-86593") && help.contains("verify-app.sh orchard-merge-queue-runner"))
+    }
+    @Test func noMatchTwoMatchesAndAnUnreadQueueSourceFallBackAndNameNoUnmatchedProject() throws {
+        // No queue has this runner: the holder's label names the project.
+        let none = SlotName("slot-gate-86594", in: try gate(try shown(try queues(["lvla": 86593]))))
+        #expect(none.readable == "Gate · lantern-merge-queue-runner" && none.source == .label)
+        // Two queues with the same runner: neither is named.
+        let two = SlotName("slot-gate-86593", in: try gate(try shown(try queues(["lvla": 86593, "moon-cola": 86593]))))
+        #expect(two.readable == "Gate · orchard-merge-queue-runner" && two.source == .label)
+        // A queue source not read now, a card with no queues, and a queue shown from its last word: no runner is matched.
+        let unread = try queues(["lvla": 86593], failure: "adapterFailed")
+        #expect(SlotName.runners(unread) == nil && SlotName.runners(nil) == nil)
+        #expect(try gate(try shown(unread)).runners == nil)
+        #expect(SlotName("slot-gate-86593", in: try gate(try shown(unread))).source == .label)
+        #expect(SlotName("slot-gate-86593", in: try gate(try shown(nil))).source == .label)
+        let kept = SlotName("slot-gate-86593", in: try gate(try shown(try queues(["exodrive": 86593]))))
+        #expect(kept.source == .label)
+        // With no label that names a project, the pool's name and the raw id; nothing names an unmatched project.
+        var pool = try gate(try shown(try queues(["lvla": 86593])))
+        pool = ResourceRowsContent.Pool(id: pool.id, poolClass: pool.poolClass, claimKind: pool.claimKind, owner: pool.owner, state: pool.state,
+                                        capacity: pool.capacity, capacityOrigin: pool.capacityOrigin, held: 2, unknown: 0, free: pool.free,
+                                        claims: [gateClaim("slot-gate-7", label: "runner", runner: 7), gateClaim("slot-gate-8", label: nil, runner: 8)],
+                                        slots: ["slot-gate-7", "slot-gate-8"], members: [], waitsRecorded: true, waiting: 0, runners: pool.runners)
+        for id in ["slot-gate-7", "slot-gate-8"] {
+            let name = SlotName(id, in: pool)
+            #expect(name.readable == "Landing gates · " + id && name.source == .pool && !name.namesItsWork)
+            #expect(!name.readable.contains("LVLA"))
+            // The tile keeps what it showed before: the holder's label, or the raw id.
+            let tile = try #require(SlotTile.contents(pool).first { $0.id == id })
+            #expect(tile.title == (id == "slot-gate-7" ? "runner" : "No label recorded"))
+        }
+        for name in [none, two, kept] { #expect(!name.readable.contains("LVLA") && !name.readable.contains("Moon Cola")) }
+    }
+    @Test func aNumberedPlaceReadsAsItsPoolAndOrdinalAndAnUnknownIdIsShownRaw() throws {
+        let full = try pools("pools-full.json")
+        let numbered = full.pools[0]
+        #expect(SlotName("slot-3", in: numbered).readable == "Build slots · 3" && SlotName("slot-3", in: numbered).source == .numbered)
+        #expect(SlotName("slot-12", in: numbered).readable == "Build slots · 12")
+        for odd in ["slot-0", "slot-x", "slot-03", "slot-", "numbered#5", "ios-6", "slot-gate-x"] {
+            #expect(SlotName(odd, in: numbered).readable == odd && SlotName(odd, in: numbered).source == .raw, Comment(rawValue: odd))
+        }
+        // A place of another pool's shape keeps its id: `slot-3` names an ordinal only in the numbered pool.
+        let ios = try #require(full.pools.first { $0.id == "ui-gate-ios" })
+        #expect(SlotName("ios-6", in: ios).readable == "ios-6" && SlotName("slot-3", in: ios).source == .raw)
+    }
+    @Test func theRestingTextTheSidebarAndTheExportStillHoldTheRawId() throws {
+        let resources = try shown(try queues(["lvla": 86593]))
+        let key = SlotSelection.key(pool: "gate", place: "slot-gate-86593")
+        // `--select` still takes the raw key, and the sidebar writes it and the gate's name in its facts.
+        let options = try PreviewOptions.parse(["--observe-snapshot", "/s.json", "--pools-snapshot", "/p.json", "--destination", "overview",
+                                                "--select", key, "--capture", "/tmp/out.png"])
+        #expect(options.select == key)
+        let selection = try #require(SlotSelection.select(key, in: resources))
+        let sidebar = try #require(selection.sidebar(resources: resources, inspector: nil))
+        #expect(sidebar.key == key && sidebar.facts?.contains("slot-gate-86593") == true && sidebar.facts?.contains("Gate · LVLA") == true)
+        // The export keys every place by its raw id and writes the readable name beside it.
+        let export = try #require(JSONSerialization.jsonObject(with: try resources.json()) as? [String: Any])
+        let rows = try #require(export["pools"] as? [[String: Any]])
+        let places = try #require(rows.first { $0["id"] as? String == "gate" }?["places"] as? [[String: Any]])
+        let place = try #require(places.first { $0["id"] as? String == "slot-gate-86593" })
+        #expect(place["name"] as? String == "Gate · LVLA" && (place["help"] as? String)?.contains("slot-gate-86593") == true)
+        let first = try #require((rows.first { $0["id"] as? String == "numbered" }?["places"] as? [[String: Any]])?.first)
+        #expect(first["id"] as? String == "slot-1" && first["name"] as? String == "Build slots · 1")
+        // A changed name changes no key: selection, history and motion still join on the raw id.
+        #expect(SlotTile.contents(try gate(resources)).map(\.id) == ResourceRowsContent.places(try gate(resources)).map(\.id))
+    }
+    @Test func aQueueReportWithoutTheRunnerFieldDecodesAsBefore() throws {
+        // Removed, or present in a form that is not a number: the report still decodes, and no runner is named.
+        for runners in [["lvla": nil], ["lvla": "86593"], ["lvla": ["nested": 1]]] as [[String: Any?]] {
+            let read = try queues(runners)
+            #expect(read.mergeState == "observed" && read.merge.first { $0.owner == "lvla" }?.runnerPID == nil)
+            #expect(read.merge.first { $0.owner == "lvla" }?.items.count == 4)
+        }
+        var object = try #require(JSONSerialization.jsonObject(with: try fixture("queues-mixed.json")) as? [String: Any])
+        var rows = try #require(object["queues"] as? [[String: Any]])
+        var current = try #require(rows[1]["current"] as? [String: Any])
+        current["authority"] = "not an object"
+        rows[1]["current"] = current; object["queues"] = rows
+        let report = try QueueOwnerReport.decode(try JSONSerialization.data(withJSONObject: object))
+        #expect(report.queues[1].current?.authority?.value == nil && report.queues[1].current?.items?.count == 4)
+        // The fixture as it is names each current runner.
+        let plain = try QueueOwnerReport.decode(try fixture("queues-mixed.json"))
+        #expect(plain.queues.compactMap { $0.current?.authority?.value?.pid } == [4102, 4104])
+    }
+    @Test func gateAndThePoolNamesExistInEveryLanguageAndProjectsAreNeverTranslated() throws {
+        let pool = try gate(try shown(try queues(["lvla": 86593])))
+        let numbered = try pools("pools-full.json").pools[0]
+        for language in languages {
+            let note = Comment(rawValue: language)
+            for key in ["slots.gate", "slots.numbered", "slots.pooled", "pools.name.gate", "pools.name.numbered"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", note)
+            }
+            let gate = SlotName("slot-gate-86593", in: pool, language: language).readable
+            #expect(gate.hasSuffix(" · LVLA") && !gate.contains("%"), note)
+            #expect(SlotName("slot-gate-86594", in: pool, language: language).readable.hasSuffix(" · lantern-merge-queue-runner"), note)
+            let slot = SlotName("slot-3", in: numbered, language: language).readable
+            #expect(slot == ResourceText.pool("numbered", language: language) + " · 3", note)
+        }
+        #expect(SlotName("slot-gate-86593", in: pool, language: "ja").readable == "ゲート · LVLA")
     }
 }

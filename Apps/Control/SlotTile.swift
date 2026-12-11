@@ -1,3 +1,4 @@
+import AppKit
 import SignalboxCore
 import SwiftUI
 
@@ -69,6 +70,11 @@ import SwiftUI
 // clock ticking over dead data claims knowledge Control does not have. A holder nothing confirms does not tick: its process
 // may be gone. A new reading's age is adopted directly, even when it is lower than the time shown: nothing runs backwards.
 // The digits are of one width (`TypeStyle.body`), so a tick does not move the words around them.
+//
+// A landing-gate place is headed by what it is (S-72, `SlotName`): "Gate · " and the project whose queue runner holds it,
+// or the project its holder's label names. That name is spoken after the raw id and written in the resting text beside
+// it; the label stays in both, and the tile is still keyed by the raw id. Every other place's tile is as before: it stands
+// in a row already named for its pool.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -99,6 +105,9 @@ struct SlotTile: View {
         var running: Running? = nil
         /// The running time shown is not current (S-57): it has stopped, and carries the last-known mark.
         var stale = false
+        /// The tile's menu (S-64): copying its holder's process ID, and a gate's runner's. Empty for a place no process
+        /// holds, which then has no menu at all.
+        var menu: [TileMenu.Entry] = []
     }
 
     /// No tile is drawn narrower than this at the default text size: a label cut shorter says nothing. A row wraps first.
@@ -166,6 +175,11 @@ struct SlotTile: View {
         let time = claim?.ageSeconds.map { ResourceText.running($0, language: language) }
         let exclusive = claim?.exclusive == true ? text("pools.claim.exclusive") : nil
         let word = wordKey(place.state).map(text)
+        // Copy only (S-64): the holder's process ID, and a gate's runner's.
+        let menu = TileMenu.entries(claim, language: language)
+        // A gate tied to its work is headed by that, before the label (S-72).
+        let slot = SlotName(place.id, in: pool, language: language)
+        let named = slot.namesItsWork ? slot.readable : nil
         switch place.state {
         case .held:
             let title = label ?? text("pools.claim.unlabelled")
@@ -174,21 +188,24 @@ struct SlotTile: View {
             // keeps the label as written.
             let work = label.map(WorkLabel.init)
             let shown = (work?.beneath ?? []) + facts
-            var tile = Content(id: place.id, pool: pool.id, state: .held, title: work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
+            var tile = Content(id: place.id, pool: pool.id, state: .held, title: named ?? work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
                                status: shown.isEmpty ? nil : shown.joined(separator: " · "),
-                               spoken: ([place.id, title] + facts).joined(separator: ", "), breathes: pool.state == "available")
+                               spoken: ([place.id, named, title].compactMap { $0 } + facts).joined(separator: ", "), breathes: pool.state == "available",
+                               menu: menu)
             // The time and the words around it, so it can tick (S-57). As read, a pool read now shows exactly the words above.
             guard let age = claim?.ageSeconds else { return tile }
-            tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [], spokenBefore: [place.id, title],
+            tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [],
+                                   spokenBefore: [place.id, named, title].compactMap { $0 },
                                    after: [exclusive].compactMap { $0 }, language: language)
             return ticked(tile, elapsed: 0)
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full. The second line is the word, so
             // the label's project heads the tile and its item and kind are in what is spoken and the resting text (S-47).
-            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: label.map { WorkLabel($0).heading } ?? place.id,
-                           titleIsIdentifier: label == nil,
+            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: named ?? label.map { WorkLabel($0).heading } ?? place.id,
+                           titleIsIdentifier: named == nil && label == nil,
                            symbol: symbol(.unconfirmed), status: word,
-                           spoken: [place.id, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "))
+                           spoken: [place.id, named, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "),
+                           menu: menu)
         case .free:
             // An owner that names no slot for a free place has no name to show: the id is then this app's own key.
             let name = (pool.slots ?? []).contains(place.id) ? place.id : nil
@@ -304,6 +321,8 @@ struct SlotTile: View {
                      given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath)
         }
         .modifier(RestingText(text: help))
+        // Copy only (S-64): a place a process holds offers its number, and a gate its runner's too.
+        .modifier(TileMenuModifier(entries: content.menu))
         // A selected place is ringed, outside its own shape, so its fill, words and outline are as they were (S-66).
         .overlay {
             if Self.selected(content, selection) {
@@ -898,12 +917,15 @@ extension SlotTile {
         let time = claim?.ageSeconds.map { ResourceText.running($0, language: language) }
         let exclusive = claim?.exclusive == true ? text("pools.claim.exclusive") : nil
         let name = ResourceText.pool(pool.id, language: language)
+        // A gate tied to its work is named beside its raw id (S-72).
+        let slot = SlotName(place.id, in: pool, language: language)
+        let named = slot.namesItsWork ? escaped(slot.readable) : nil
         let parts: [String?]
         switch place.state {
         case .held:
-            parts = [ResourceText.named("devices.claim.held", label, language: language), place.id, name, time, exclusive]
+            parts = [ResourceText.named("devices.claim.held", label, language: language), named, place.id, name, time, exclusive]
         case .unconfirmed:
-            parts = [ResourceText.named("devices.claim.unconfirmed", label, language: language), place.id, name, time, exclusive]
+            parts = [ResourceText.named("devices.claim.unconfirmed", label, language: language), named, place.id, name, time, exclusive]
         case .free:
             let slot = (pool.slots ?? []).contains(place.id) ? place.id : nil
             // The waste's count, without the reasons, which need the tickets: the export has none, and the tile says them.
@@ -1066,4 +1088,84 @@ struct SlotTileRows: View {
             }
         }
     }
+}
+
+// MARK: - The tile's menu (S-64)
+
+/// A held or unconfirmed tile's context menu, as a model a test reads without a pointer. It copies the holder's process ID,
+/// and on a gate place its runner's, as decimal digits and nothing else. A place no process holds (free, unread, a ghost)
+/// has no menu, not an empty one.
+///
+/// Read-only is the whole design. Every entry copies or reveals; none stops, signals, releases, prunes or retries anything,
+/// and none ever may. Whoever adds the next entry gives it one of `Kind`'s two kinds, which a test holds to copy and reveal.
+enum TileMenu {
+    /// What an entry does. Only these two kinds exist.
+    enum Kind: String, CaseIterable { case copy, reveal }
+    enum Action: String, CaseIterable {
+        case copyProcessID, copyRunnerProcessID
+        var kind: Kind { .copy }
+        var titleKey: String { "tile.menu." + rawValue }
+    }
+    struct Entry: Equatable, Identifiable {
+        let action: Action
+        /// The entry's words, in the tile's language.
+        let title: String
+        /// What choosing it copies; nil where the place records no such number, and the entry is then shown disabled.
+        let value: String?
+        var id: String { action.rawValue }
+        var enabled: Bool { value != nil }
+    }
+    /// The entries for a place's claim. A gate place's claim also names its runner, which gets a second entry.
+    static func entries(_ claim: ResourceRowsContent.Claim?, language: String = "en") -> [Entry] {
+        guard let claim else { return [] }
+        let text = { PreviewStrings.text($0, language: language) }
+        var entries = [Entry(action: .copyProcessID, title: text(Action.copyProcessID.titleKey), value: claim.processID.map { String($0) })]
+        if let runner = claim.runnerPID {
+            entries.append(Entry(action: .copyRunnerProcessID, title: text(Action.copyRunnerProcessID.titleKey), value: String(runner)))
+        }
+        return entries
+    }
+    /// Choosing an entry: its digits on the pasteboard, or nothing where it is disabled.
+    @discardableResult static func choose(_ entry: Entry, on pasteboard: any TilePasteboard) -> Bool {
+        guard let value = entry.value else { return false }
+        pasteboard.write(value)
+        return true
+    }
+}
+
+/// Where a copy goes. The app's is the general pasteboard; a test injects its own, since other sessions share this Mac's.
+protocol TilePasteboard { func write(_ text: String) }
+struct GeneralTilePasteboard: TilePasteboard {
+    func write(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+}
+
+/// The menu and the same entries as accessibility actions, so the keyboard reaches them. No entries, no menu.
+struct TileMenuModifier: ViewModifier {
+    let entries: [TileMenu.Entry]
+    var pasteboard: any TilePasteboard = GeneralTilePasteboard()
+    func body(content: Content) -> some View {
+        if entries.isEmpty {
+            content
+        } else {
+            content
+                .contextMenu {
+                    ForEach(entries) { entry in
+                        Button(entry.title) { TileMenu.choose(entry, on: pasteboard) }.disabled(!entry.enabled)
+                    }
+                }
+                .accessibilityActions {
+                    ForEach(entries.filter(\.enabled)) { entry in
+                        Button(entry.title) { TileMenu.choose(entry, on: pasteboard) }
+                    }
+                }
+        }
+    }
+}
+
+extension SlotTile.Ghost {
+    /// A ghost stands for a waiting ticket, which holds no place: it has no menu (S-64).
+    var menu: [TileMenu.Entry] { [] }
 }

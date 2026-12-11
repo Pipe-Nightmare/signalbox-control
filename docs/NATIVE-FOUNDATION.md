@@ -353,8 +353,11 @@ exits 1 when no identity is ready afterwards and says why on standard error. Wit
 (`--capture-format inspector-json` for its view model). It never combines with a fixture, a replay, `--observe` or `--service`. It
 turns Keychain windows off for the process first, so a locked Keychain or a withheld approval is a failed request, not a prompt.
 Not done here: no listener and nothing on the network (S-20); no rotation, replacement or removal of an identity; no certificate
-authority; nothing copied to or from another Mac. Tests reach the Keychain only through an in-memory double, so the login Keychain
-adapter (`SystemLinkKeychain`) is exercised by the launcher on a real Mac and by no test.
+authority; nothing copied to or from another Mac. The manager's tests reach the Keychain through an in-memory double. The real adapter
+(`SystemLinkKeychain`) takes an optional `target` Keychain; the app names none and uses the login Keychain. One test
+(`LinkIdentityTests`, H-01) names a throwaway Keychain file it makes in a scratch folder and deletes, with Keychain windows turned off
+and a label of its own, and runs every call (create, read, sign, add, the listener's `identity(label:)` and the ambiguous case) there;
+it checks that the user's search list and default Keychain are unchanged. No test touches the login Keychain or the production label.
 
 # Link listener — S-20
 `Services/ControlService/LinkListener.swift` is the Studio's listener for Worker links; `LinkReplay.swift` holds a stand-in Worker and
@@ -407,8 +410,8 @@ Tests run real mutual TLS over loopback on a system-chosen port with three throw
 (`Tests/Fixtures/link-test-*.p12`, password `fixture-only`), imported into the test process's memory (macOS 15 or later) and never
 into a Keychain. Their private keys are public: never pair a real Mac with one. The shipping app contains none of them.
 Not done here: approval (S-21, below); the `control` and `bulk` lanes and readiness over the link (S-22); the live listener, its port and
-its export (S-23); discovery. The login Keychain lookup (`SystemLinkKeychain.identity`) is exercised by the launcher on a real Mac
-and by no test (ISSUES.md H-01). Real Studio/MacBook pairing and Greg's first look remain pending.
+its export (S-23); discovery. The Keychain lookup (`SystemLinkKeychain.identity`) is tested against a throwaway Keychain file (H-01);
+against the login Keychain only the launcher on a real Mac runs it. Real Studio/MacBook pairing and Greg's first look remain pending.
 # Only the Worker's code approves it — S-21
 A pending request becomes approved only when the code typed at this Mac equals the code that request derived. The person reads the
 code from the Worker's own screen; it is never copied from this Mac's display, and nothing here prints it back.
@@ -1273,6 +1276,26 @@ the fade on glass; that is Greg's look.
   source or the service. Any other form, or a place the pools read do not hold, is exit 2 with `SlotSelection.usage`.
 Not done here: filters, attempts, evidence links and activity (S-16), arrow keys (S-70), the shortcuts (S-71). Clicking a tile
 in the running window is Greg's look.
+# Slot names read as what they mean — S-72
+- `QueueOwnerReport.Publication.authority` reads the runner lock holder's `pid` leniently: a report without it, or with it in
+  another form, decodes as before. `QueuesContent.MergeQueue.runnerPID` carries it from a publication read now only.
+- `SlotName` (`Apps/Control/WorkLabel.swift`) names a place: `slot-gate-<n>` whose claim's `runnerPID` matches exactly one
+  merge queue read now reads "Gate · " and that queue's project as the queue column names it (`slots.gate`); otherwise the
+  project its holder's label names (S-47), else the pool's name and the raw id (`slots.pooled`). `slot-<n>` in the numbered
+  pool reads as the pool's name and n (`slots.numbered`); any other id is itself.
+- `CardContent.showing` joins the queues' runners onto each pool keyed by them (`Pool.runners`, never compared, sent or
+  exported). A gate tied to its work is headed by its name on its tile, which is spoken after the raw id and written in the
+  resting text beside it; the overview export adds each place's `name` beside its raw `id`. Tiles, `--select`, history and
+  motion still key places by the raw id ([D-34](../DECISIONS.md)).
+# A tile's menu copies its holder's process ID — S-64
+- `TileMenu` (`Apps/Control/SlotTile.swift`) is the model of a held or unconfirmed tile's context menu, carried on
+  `SlotTile.Content.menu`: Copy Process ID (`tile.menu.copyProcessID`), shown disabled where the claim names no process, and on
+  a place whose claim names a runner, Copy Runner Process ID (`tile.menu.copyRunnerProcessID`). Choosing one writes the decimal
+  digits and nothing else through `TilePasteboard`; the app's is `GeneralTilePasteboard`, and tests inject a recording one so
+  the shared pasteboard is never written. The same entries are the tile's accessibility actions.
+- A free, unread or ghost tile has no menu. Every entry's kind is `copy` or `reveal`; nothing in the menu stops, signals,
+  releases, prunes or retries anything.
+Not done here: Reveal Worktree (S-67); a right-click in the running window, which needs the macOS UI gate; Greg's use of it.
 # The window resizes with its content — S-68
 - The scene no longer pins the window (`WindowLayout.pinned` is gone). It opens first at `WindowLayout.first`, 1100×760, the
   default capture's size, and the system restores its frame after that. It can be made as small as `WindowLayout.minimum`,
