@@ -34,11 +34,10 @@ Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); S-62
 
 Service wiring and composition, the five hub files, the launcher and capture seams, the window's layout and
 commands, the menu-bar item, notifications, the real unit pilot and the final signed rollout. Landed: S-01, S-06,
-S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-71, S-73.
+S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 6 | S-69 — A compact window stays above the others | waits | S-68 |
 | 7 | H-05 — The project names an accent colour the catalogue lacks | blocked | S-65, then accent pick (decision) |
 | 8 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate; what it checks changes when S-65 lands |
 | 9 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (a run that holds the gate) |

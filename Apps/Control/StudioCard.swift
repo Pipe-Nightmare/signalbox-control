@@ -699,6 +699,13 @@ private extension CaptureAppearance {
                                 selection: SlotSelection? = nil) throws -> Data {
         // The meter is drawn only from a service reading (S-54); no other route draws a card in its place.
         guard options.captureFormat != .menubarPNG else { throw PreviewError.invalidArguments }
+        // The compact meter (S-69): its layout alone, at the capture's size. A capture raises no window.
+        if options.captureLayout == .compact {
+            let size = options.captureSize.size
+            return try render(CompactMeter(content: content, size: size).frame(width: size.width, height: size.height)
+                                .environment(\.motionPoint, options.motionPoint).environment(\.poolChanges, changes)
+                                .environment(\.slotSelection, selection), appearance: options.appearance)
+        }
         guard let frames = options.motionStrip else {
             return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize,
                            from: options.motionFromView, selection: selection)

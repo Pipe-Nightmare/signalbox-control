@@ -209,6 +209,9 @@ struct PreviewOptions: Equatable {
     /// `--select <pool:slot>`: the place a capture of the one screen draws selected, ringed, with its job in the sidebar
     /// (S-66). A place the pools read do not hold is a usage error, as is any other form.
     var select: String? = nil
+    /// `--capture-layout compact`: a capture of the compact meter (S-69), at the meter's size unless `--capture-size` names
+    /// another. It only renders the layout: nothing a launcher or a capture is given raises a window above others.
+    var captureLayout: CaptureLayout? = nil
     /// The point a capture is drawn at: rest unless an option names another.
     var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
@@ -252,6 +255,7 @@ struct PreviewOptions: Equatable {
         var queuesBefore: URL?
         var motionFromView: Destination?
         var select: String?
+        var captureLayout: CaptureLayout?
         var fixtureGiven = false
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
@@ -409,6 +413,9 @@ struct PreviewOptions: Equatable {
             case "--select":
                 guard SlotSelection.parts(value) != nil else { throw PreviewError.invalidSelection }
                 select = value
+            case "--capture-layout":
+                guard let parsed = CaptureLayout(rawValue: value) else { throw PreviewError.invalidArguments }
+                captureLayout = parsed
             case "--motion-from-view":
                 // The views a capture may name (S-65), so a change can leave the queues region as well as the one screen.
                 guard let parsed = Destination(rawValue: value), Destination.captured.contains(parsed) else { throw PreviewError.invalidArguments }
@@ -436,6 +443,8 @@ struct PreviewOptions: Equatable {
         if appearance != nil && capture == nil { throw PreviewError.invalidArguments }
         // A size is likewise the size of a capture: the window's is not this option's to choose.
         if captureSize != nil && capture == nil { throw PreviewError.invalidArguments }
+        // A layout is how a capture's picture is drawn (S-69): with no picture it would be read by nothing.
+        if captureLayout != nil && (capture == nil || format != .png || motionStrip != nil) { throw PreviewError.invalidArguments }
         // A motion is a change between two readings of an observed source or the service, drawn by a capture:
         // with no capture nothing would read it, and no other source has a reading of the pools to compare.
         let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON || motionFromView != nil
@@ -567,9 +576,9 @@ struct PreviewOptions: Equatable {
                     pairing: pairing, pairingStore: pairingStore, pairingHelp: pairingHelp,
                     linkLive: linkLive, linkPort: linkPort, linkState: linkState, linkStandIn: linkStandIn,
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
-                    captureSize: captureSize ?? .standard,
+                    captureSize: captureSize ?? (captureLayout == .compact ? WindowLayout.meter : .standard),
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
-                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select)
+                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

@@ -164,7 +164,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-66~~ | ~~Selecting a slot opens its job in a sidebar~~ | ~~Clicking a held tile opens a sidebar showing that slot's job, and a capture launched with that slot selected shows the same~~ | ~~S-65~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | S-67 | A tile's menu reveals its job's worktree | Choosing Reveal Worktree on a tile whose holder publishes a path selects that folder in Finder; a tile with no path offers no such entry | D-11; S-64 | | CONTROL-PRESENTATION |
 | ~~S-68~~ | ~~The window resizes with its content~~ | ~~Dragging the window from 760 to 1400 points wide reflows the pools and the queue with no horizontal scroll bar~~ | ~~S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
-| S-69 | A compact window stays above the others | Choosing Compact shrinks the window to the headline and the tile rows and keeps it above other apps' windows until it is switched off | S-68 | | CONTROL-INTEGRATION |
+| ~~S-69~~ | ~~A compact window stays above the others~~ | ~~Choosing Compact shrinks the window to the headline and the tile rows and keeps it above other apps' windows until it is switched off~~ | ~~S-68~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-70~~ | ~~Arrow keys move the selection across slots~~ | ~~With a slot selected, Right Arrow selects the next slot in its row and Down Arrow the nearest slot in the pool below~~ | ~~S-66~~ | 2026-12-11 | CONTROL-PRESENTATION |
 | ~~S-71~~ | ~~Command-1 to Command-3 reach the views~~ | ~~Each of Command-1, Command-2 and Command-3 brings up the view D-10 assigns to it~~ | ~~D-10; S-66~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-72~~ | ~~Slot names read as what they mean~~ | ~~A gate slot named after a runner's process number shows as "Gate · " and that runner's project, with the raw identifier in its hover text and export~~ | ~~S-47; S-63; S-66~~ | 2026-12-11 | CONTROL-OBSERVATION |
@@ -2242,6 +2242,12 @@ level, behind a small seam so a test opens no window, and reset it when the wind
 with the figure and tiles. Floating above other windows is Greg's look.
 
 **Out of scope** The menu-bar meter is S-54. No second window, and no shortcut for this command.
+
+**Status 2026-12-11** Landed. Compact, in the View menu (checked while on) and the toolbar, keeps the window's frame,
+shrinks it to a 480×420 meter of the Studio's headline and tile rows, and raises it to the floating level through
+`WindowSeam`, AppKit's window behind a seam; choosing it again gives back the frame, the layout and the level, and closing
+the window puts the level back. The mode is per window, never stored and never on at launch. `--capture-layout compact`
+renders the meter at its size and raises nothing ([D-37](DECISIONS.md)). Floating above other windows is Greg's look.
 
 ### S-70 — Arrow keys move the selection across slots
 

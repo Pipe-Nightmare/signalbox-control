@@ -309,9 +309,8 @@ import SwiftUI
     var body: some Scene {
         WindowGroup("Signalbox Control", id: Self.windowID) {
             // The window resizes with its content (S-68): the card is laid out for the window's own size, from the stated
-            // minimum up, with no maximum, and what does not fit its height scrolls.
-            GeometryReader { window in
-                let size = window.size
+            // minimum up, with no maximum, and what does not fit its height scrolls. A service window can be made compact (S-69).
+            CompactWindow { size, compact in
                 Group {
                     if let pairing { StudioCard(content: CardContent.pairing(pairing), layout: CardLayout(size: size)) }
                     else if let workers { StudioCard(content: CardContent.workers(workers), layout: CardLayout(size: size)) }
@@ -322,11 +321,10 @@ import SwiftUI
                         let content = CardContent.freshnessReplay(freshness).showing(options.destination?.windowed)
                         StudioCard(content: content, layout: WindowLayout.card(size)).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
                     }
-                    else if let model { ServiceStudioView(model: model, requested: options.destination, attention: attention, size: size) }
+                    else if let model { ServiceStudioView(model: model, requested: options.destination, attention: attention, size: size, compact: compact, compacted: compact.on) }
                     else { StudioCard(content: FixturePresentation(options.fixture).content, layout: CardLayout(size: size)) }
                 }
             }
-            .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
             .onAppear {
                 if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
                     appearanceStore.apply()
@@ -336,7 +334,7 @@ import SwiftUI
         .defaultSize(width: WindowLayout.first.size.width, height: WindowLayout.first.size.height)
         .windowResizability(.contentMinSize)
         // Command-1 to Command-3 in the View menu (S-71).
-        .commands { ViewShortcutCommands() }
+        .commands { ViewShortcutCommands(); CompactCommands() }
         Settings {
             VStack(alignment: .leading, spacing: 0) {
                 AppearanceSettingsView(store: appearanceStore)
@@ -363,6 +361,10 @@ struct ServiceStudioView: View {
     var attention: AttentionModel? = nil
     /// The window's size, which the card is laid out for (S-68).
     var size: CGSize = WindowLayout.first.size
+    /// The window's compact mode (S-69). Nil where nothing can make the view compact, as in a render.
+    var compact: CompactMode? = nil
+    /// Whether the window is compact now: the meter instead of the card.
+    var compacted = false
     @State private var picked: Destination?
     /// The change of view in progress (S-61): the view it left and how far through it is. A wide card ignores it.
     @State private var fade: ViewFade?
@@ -381,7 +383,11 @@ struct ServiceStudioView: View {
     }
     var body: some View {
         let content = model.content
-        StudioCard(content: Self.shown(content, requested: requested, picked: picked), layout: WindowLayout.card(size))
+        Group {
+            // Compact (S-69): the headline and the tile rows alone, scrolling what does not fit.
+            if compacted { CompactMeter(content: content, scrolling: true, size: size) }
+            else { StudioCard(content: Self.shown(content, requested: requested, picked: picked), layout: WindowLayout.card(size)) }
+        }
             // What changed since the reading before (S-29). The point stays at rest until a view animates it.
             .environment(\.poolChanges, model.changes)
             // A change of view crossfades where the card is compact (S-61); the card reads the model's content for both views.
@@ -400,6 +406,18 @@ struct ServiceStudioView: View {
             .infoToolbar(InfoNotes(Self.shown(content, requested: requested, picked: picked)))
             // While notices are not delivered, what needs action marks the window too (S-73).
             .toolbar { if let attention { ToolbarItem(placement: .status) { AttentionMark(model: attention) } } }
+            // Compact, in the toolbar and the View menu (S-69). Choosing it again gives back the frame, the layout and the level.
+            .toolbar {
+                if let compact {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { compact.toggle() } label: {
+                            Label(PreviewStrings.text(CompactCommand.buttonKey), systemImage: CompactCommand.symbol)
+                        }
+                        .help(PreviewStrings.text(CompactCommand.buttonKey))
+                    }
+                }
+            }
+            .focusedSceneValue(\.compactCommand, CompactCommand(on: compacted, toggle: { compact?.toggle() }))
             // No view switch (S-66): the inspector is the sidebar a selected place opens. S-71's shortcuts pick views by `pick`.
             .onAppear { Self.opened(model) }
             .onDisappear { Self.closed(model) }

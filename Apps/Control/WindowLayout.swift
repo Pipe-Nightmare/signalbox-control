@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // The window and a capture draw one card but no longer share one frame (S-31). The card lays out in
@@ -85,6 +86,8 @@ enum WindowLayout {
     static let maximum: CaptureSize? = nil
     /// The card's layout in a window of this size: it scrolls what does not fit its height, and never sideways.
     static func card(_ size: CGSize) -> CardLayout { CardLayout(size: size, scrolling: true) }
+    /// The compact meter's size (S-69): what the window shrinks to, the least it may then be made, and a compact capture's.
+    static let meter = CaptureSize(width: 480, height: 420)
 }
 // MARK: - Command-1 to Command-3 (S-71, D-10)
 /// The three view shortcuts, as D-10 rules them. In a compact window, where the pools, the queue and the inspector are shown
@@ -184,4 +187,156 @@ private struct FocusRegionModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let focus { content.focusable().focused(focus, equals: region) } else { content }
     }
+}
+// MARK: - A compact window above the others (S-69)
+/// The window, as the compact mode moves it: its frame and its level. AppKit's in the app; a test gives a recording one, so no
+/// test opens a window.
+protocol WindowSeam: AnyObject {
+    /// The window's frame on the screen.
+    var frame: CGRect { get }
+    func setFrame(_ frame: CGRect)
+    /// The window frame that holds content of this size, with its top left corner where the window's is now.
+    func frame(holding content: CGSize) -> CGRect
+    /// The one place the window's level is set: above other apps' windows, or back among them.
+    func setRaised(_ raised: Bool)
+}
+/// The window's compact mode (S-69): a small meter of the headline and the tile rows, kept above other apps' windows until it
+/// is switched off. It is never on at launch, nothing restores it, and no launcher or capture option turns it on: a floating
+/// window nobody asked for on the unattended Studio would cover whatever is there.
+@MainActor final class CompactMode: ObservableObject {
+    @Published private(set) var on = false
+    /// The frame the window had before it was made compact, which switching off gives back.
+    private(set) var saved: CGRect?
+    /// The window this mode moves. Nil until the window is known, and in a capture.
+    weak var seam: (any WindowSeam)?
+    init(seam: (any WindowSeam)? = nil) { self.seam = seam }
+    /// Choosing Compact: on, the frame is kept, the window shrinks to the meter and is raised; again, the kept frame and the
+    /// normal level come back.
+    func toggle() {
+        if on {
+            on = false
+            if let saved { seam?.setFrame(saved) }
+            seam?.setRaised(false)
+            saved = nil
+        } else {
+            saved = seam?.frame
+            on = true
+            if let seam { seam.setFrame(seam.frame(holding: WindowLayout.meter.size)) }
+            seam?.setRaised(true)
+        }
+    }
+    /// The window closed: its level goes back, and the mode is off for whatever opens next.
+    func closed() {
+        if on { seam?.setRaised(false) }
+        on = false
+        saved = nil
+    }
+    /// The least content size the window may take: the meter's while compact, else the window's own minimum (S-68).
+    var minimum: CaptureSize { on ? WindowLayout.meter : WindowLayout.minimum }
+}
+/// AppKit's window, behind the seam.
+final class AppKitWindowSeam: WindowSeam {
+    weak var window: NSWindow?
+    var frame: CGRect { window?.frame ?? .zero }
+    func setFrame(_ frame: CGRect) {
+        // After SwiftUI has applied the new least size, so AppKit does not hold the window at the old one.
+        DispatchQueue.main.async { [weak window] in window?.setFrame(frame, display: true, animate: true) }
+    }
+    func frame(holding content: CGSize) -> CGRect {
+        guard let window else { return CGRect(origin: .zero, size: content) }
+        let size = window.frameRect(forContentRect: CGRect(origin: .zero, size: content)).size
+        return CGRect(x: window.frame.minX, y: window.frame.maxY - size.height, width: size.width, height: size.height)
+    }
+    func setRaised(_ raised: Bool) { window?.level = raised ? .floating : .normal }
+}
+/// Hands the seam the window this view is in.
+struct WindowSeamReader: NSViewRepresentable {
+    let seam: AppKitWindowSeam
+    func makeNSView(context: Context) -> ReaderView { ReaderView(seam: seam) }
+    func updateNSView(_ view: ReaderView, context: Context) {}
+    final class ReaderView: NSView {
+        let seam: AppKitWindowSeam
+        init(seam: AppKitWindowSeam) { self.seam = seam; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { nil }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); seam.window = window }
+    }
+}
+/// The compact meter: the Studio's headline figure and its tile rows, and nothing else. No queue column, no sidebar, no host
+/// lines and no devices. Honest occupancy holds at this size: the rows are the one screen's own, so an unread pool still
+/// draws unknown, unconfirmed keeps its colour and symbol, and a track with nothing read is drawn broken. Compact drops
+/// detail, not truth. A card with no pools read is the compact card itself, which says what it does know.
+struct CompactMeter: View {
+    let content: CardContent
+    var language = "en"
+    /// A window scrolls what does not fit; a capture runs off the bottom.
+    var scrolling = false
+    var size = WindowLayout.meter.size
+    /// The Studio's track as the one screen draws it, without its devices.
+    static func track(_ content: CardContent) -> MachineTrack? {
+        guard let resources = content.resources else { return nil }
+        var track = MachineTrack.studio(resources, devices: nil)
+        track.history = content.history
+        return track
+    }
+    var body: some View {
+        if let track = Self.track(content) {
+            // The arrow keys move the selection here as on the one screen (S-70); in a capture they do nothing.
+            let rows = MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues))
+                .slotKeys(headline: content.resources?.headlinePool?.id)
+            Group {
+                if scrolling { ScrollView(.vertical) { rows.padding(CardLayout.margin) } } else { rows.padding(CardLayout.margin) }
+            }
+            .frame(minWidth: 0, idealWidth: size.width, maxWidth: .infinity, minHeight: 0, idealHeight: size.height, maxHeight: .infinity, alignment: .topLeading)
+            .foregroundStyle(Palette.text.color)
+            .typeStyle(.body)
+            .background(Palette.surface.color)
+        } else {
+            StudioCard(content: content, language: language, layout: CardLayout(size: size, scrolling: scrolling))
+        }
+    }
+}
+/// The View menu's Compact command (S-69): checked while the window in front is compact. It has no shortcut.
+struct CompactCommand {
+    let on: Bool
+    let toggle: () -> Void
+    static let titleKey = "window.compact"
+    /// The toolbar button's label.
+    static let buttonKey = "window.compact.button"
+    static let symbol = "rectangle.compress.vertical"
+}
+struct CompactCommands: Commands {
+    @FocusedValue(\.compactCommand) private var command: CompactCommand?
+    var body: some Commands {
+        CommandGroup(after: .toolbar) {
+            Toggle(PreviewStrings.text(CompactCommand.titleKey), isOn: Binding(get: { command?.on ?? false }, set: { _ in command?.toggle() }))
+                .disabled(command == nil)
+        }
+    }
+}
+private struct CompactCommandKey: FocusedValueKey { typealias Value = CompactCommand }
+extension FocusedValues {
+    /// The Compact command of the window in front.
+    var compactCommand: CompactCommand? {
+        get { self[CompactCommandKey.self] }
+        set { self[CompactCommandKey.self] = newValue }
+    }
+}
+/// The window's content, laid out for the window's own size (S-68), with its compact mode (S-69): one mode per window, off
+/// when the window opens, with the least size it sets, and the window's level put back when it closes.
+struct CompactWindow<Content: View>: View {
+    @StateObject private var compact = CompactMode()
+    @State private var seam = AppKitWindowSeam()
+    let content: (CGSize, CompactMode) -> Content
+    init(@ViewBuilder content: @escaping (CGSize, CompactMode) -> Content) { self.content = content }
+    var body: some View {
+        GeometryReader { window in content(window.size, compact) }
+            .frame(minWidth: compact.minimum.size.width, minHeight: compact.minimum.size.height)
+            .background(WindowSeamReader(seam: seam))
+            .onAppear { compact.seam = seam }
+            .onDisappear { compact.closed() }
+    }
+}
+/// `--capture-layout`: a layout a capture draws in place of the card (S-69).
+enum CaptureLayout: String, Equatable {
+    case compact
 }
