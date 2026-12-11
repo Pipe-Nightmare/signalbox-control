@@ -1273,3 +1273,19 @@ the fade on glass; that is Greg's look.
   source or the service. Any other form, or a place the pools read do not hold, is exit 2 with `SlotSelection.usage`.
 Not done here: filters, attempts, evidence links and activity (S-16), arrow keys (S-70), the shortcuts (S-71). Clicking a tile
 in the running window is Greg's look.
+# The window resizes with its content — S-68
+- The scene no longer pins the window (`WindowLayout.pinned` is gone). It opens first at `WindowLayout.first`, 1100×760, the
+  default capture's size, and the system restores its frame after that. It can be made as small as `WindowLayout.minimum`,
+  640×600, and has no maximum (`.windowResizability(.contentMinSize)`). At the minimum it is compact, and the numbered pool's
+  headline and its first line of tiles are in the window under the host's lines.
+- The window's card is laid out for the window's own size (`WindowLayout.card`, read through a `GeometryReader`), so the
+  size class, the host column and the sidebar follow the window as they follow a capture. What does not fit its height
+  scrolls, through `scrolling`; nothing scrolls sideways.
+- A tile grows with the width up to `SlotTile.maximumWidth`, 588 points at the default text size: the pools column of the
+  default capture, which a pool of one place already fills. Past that the rest of the line is bare. The default capture does
+  not move.
+- Tiles wrap by `ViewThatFits`, a function of the width alone: one width gives one count of lines, so dragging does not make
+  them flicker, and within each size class the count of lines only falls as the width grows. At the compact threshold the
+  host's column comes beside the pools, and the count can rise once there ([D-33](../DECISIONS.md)).
+- Captures are unaffected and still name their size.
+Not done here: the compact window floating above others (S-69). Dragging the window's edge is Greg's look.

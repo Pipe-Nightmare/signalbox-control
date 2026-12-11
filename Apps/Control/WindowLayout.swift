@@ -2,7 +2,8 @@ import SwiftUI
 
 // The window and a capture draw one card but no longer share one frame (S-31). The card lays out in
 // the space it is given, told by a `CardLayout`; whoever shows it supplies the frame. A capture's is
-// `CaptureSize`: 1100×760 unless `--capture-size` names another. The window's is `WindowLayout.pinned`.
+// `CaptureSize`: 1100×760 unless `--capture-size` names another. The window's is whatever the person sizes it to (S-68):
+// from `WindowLayout.minimum` up, with no maximum, opening first at `WindowLayout.first`.
 
 /// The size of one capture, in whole points: what `--capture-size <width>x<height>` names.
 struct CaptureSize: Equatable {
@@ -74,7 +75,14 @@ struct CardLayout: Equatable {
 }
 
 enum WindowLayout {
-    /// The frame the window keeps until it can be resized (S-68): the default capture's, so that nothing in the
-    /// window moves while the card learns to lay out in other sizes. Scaffolding; it is applied at the scene.
-    static let pinned = CaptureSize.standard
+    /// The window's size the first time it opens: the default capture's. After that the system restores the frame it had.
+    static let first = CaptureSize.standard
+    /// The smallest the window can be made (S-68): the least at which the numbered pool's headline and its first line of
+    /// tiles are wholly in the window, under the host's lines, with nothing cut at the side. Compact, so the pools have the
+    /// whole width.
+    static let minimum = CaptureSize(width: 640, height: 600)
+    /// The window has no greatest size: a wider window gives its tiles room up to `SlotTile.maximumWidth`, and the rest is bare.
+    static let maximum: CaptureSize? = nil
+    /// The card's layout in a window of this size: it scrolls what does not fit its height, and never sideways.
+    static func card(_ size: CGSize) -> CardLayout { CardLayout(size: size, scrolling: true) }
 }

@@ -461,12 +461,14 @@ private struct Drawn {
 
     // MARK: The window
 
-    @Test func theWindowKeepsTheDefaultCapturesFrameAndTheCardFillsWhateverFrameItIsGiven() throws {
-        // The scene pins the window to the frame the card used to carry itself.
-        #expect(WindowLayout.pinned == CaptureSize.standard && WindowLayout.pinned.size == CGSize(width: 1100, height: 760))
-        // The window's card scrolls, and is laid out for that frame.
+    @Test func theWindowOpensAtTheDefaultCapturesFrameAndTheCardFillsWhateverFrameItIsGiven() throws {
+        // The window opens first at the frame the card used to carry itself (S-68), and from then on is the size it is made.
+        #expect(WindowLayout.first == CaptureSize.standard && WindowLayout.first.size == CGSize(width: 1100, height: 760))
+        // The window's card scrolls, and is laid out for the window's own size.
         let content = FixturePresentation(.active).content
-        #expect(StudioCard(content: content, scrolling: true).layout == CardLayout(size: WindowLayout.pinned.size, scrolling: true))
+        #expect(StudioCard(content: content, scrolling: true).layout == CardLayout(size: WindowLayout.first.size, scrolling: true))
+        #expect(WindowLayout.card(WindowLayout.first.size) == CardLayout(size: WindowLayout.first.size, scrolling: true))
+        #expect(WindowLayout.card(CGSize(width: 1400, height: 900)) == CardLayout(size: CGSize(width: 1400, height: 900), scrolling: true))
         #expect(StudioCard(presentation: FixturePresentation(.active)).layout == CardLayout(size: CaptureSize.standard.size, scrolling: false))
         #expect(CardLayout(scrolling: true) != CardLayout(scrolling: false))
         func render(_ view: some View) throws -> Drawn {
@@ -481,9 +483,9 @@ private struct Drawn {
         let unframed = try render(StudioCard(content: content))
         let apart = try unframed.largestStep(to: capture)
         #expect(unframed.wide == 1100 && unframed.high == 760 && apart <= 1)
-        // In the frame the scene gives it, it is that picture too: nothing in the window moved.
-        let pinned = try render(StudioCard(content: content).frame(width: WindowLayout.pinned.size.width, height: WindowLayout.pinned.size.height))
-        #expect(try pinned.largestStep(to: capture) <= 1)
+        // In the frame the window first opens at, it is that picture too: nothing in the window moved.
+        let first = try render(StudioCard(content: content).frame(width: WindowLayout.first.size.width, height: WindowLayout.first.size.height))
+        #expect(try first.largestStep(to: capture) <= 1)
         // In any other frame it fills that frame: its surface reaches all four corners and its footer the bottom.
         for size in [CGSize(width: 760, height: 900), CGSize(width: 1400, height: 500)] {
             let dark = ImageRenderer(content: StudioCard(content: content, layout: CardLayout(size: size)).frame(width: size.width, height: size.height)
@@ -498,5 +500,126 @@ private struct Drawn {
             // The host's hairline ends on the last column before the margin (S-37; the card's border crossed one column into it).
             #expect(filled.extent.right == filled.wide - Int(CardLayout.margin) - 1 && filled.titleStart == 52, Comment(rawValue: "\(size) \(filled.extent)"))
         }
+    }
+
+    // MARK: The window resizes with its content (S-68)
+
+    /// A pool of `count` held places built in memory, one more of capacity than it lists so it stays open (S-35) and each
+    /// tile is its own patch, with no device read and nothing else on the card.
+    private func onePool(_ count: Int, label: String = "job") -> CardContent {
+        let claims = (1...count).map {
+            ResourceRowsContent.Claim(id: "slot-\($0)", lease: "occupied", label: "\(label) \($0)", liveness: "live", ageSeconds: 60, workload: nil,
+                                      reason: nil, exclusive: false, processID: nil, runnerPID: nil)
+        }
+        let pool = ResourceRowsContent.Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: "available",
+                                            capacity: count + 1, capacityOrigin: "configuration", held: count, unknown: 0, free: 0, claims: claims,
+                                            slots: claims.map(\.id), members: [], waitsRecorded: true, waiting: 0)
+        let resources = ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: [pool])
+        return CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                              resources: ResourceReading(resources: resources, queues: .notObserved)))).showing(.overview)
+    }
+
+    @Test func theWindowHasAStatedMinimumNoMaximumAndAFlexibleLayout() {
+        // Resizable from the minimum up, with no greatest size, opening first at the default capture's size.
+        #expect(WindowLayout.minimum == CaptureSize(width: 640, height: 600) && WindowLayout.maximum == nil)
+        #expect(WindowLayout.minimum.width < WindowLayout.first.width && WindowLayout.minimum.height < WindowLayout.first.height)
+        // The minimum is compact, so the pools have the whole width there; the first size is wide.
+        #expect(CardLayout(size: WindowLayout.minimum.size).sizeClass == .compact && CardLayout(size: WindowLayout.first.size).sizeClass == .wide)
+        // The layout follows the size it is given and nothing else: every size is a layout of its own.
+        let sizes = [WindowLayout.minimum.size, CGSize(width: 760, height: 900), WindowLayout.first.size, CGSize(width: 1400, height: 900)]
+        #expect(Set(sizes.map { "\(WindowLayout.card($0))" }).count == sizes.count && sizes.allSatisfy { WindowLayout.card($0).scrolling })
+        // A tile has a greatest width, larger than its least, which the default capture's single places already fill.
+        #expect(SlotTile.maximumWidth == 588 && SlotTile.maximumWidth > SlotTile.minimumWidth)
+        #expect(CaptureSize.standard.size.width - 2 * CardLayout.margin - CardLayout.gap - CardLayout().hostColumn == SlotTile.maximumWidth)
+        #expect(SlotTile.maximumWidth(.accessibility3) > SlotTile.maximumWidth(.large))
+        // No string is added.
+        for language in languages {
+            for name in ["window.minimum", "window.resize", "window.size", "tile.maximum"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
+            }
+        }
+    }
+
+    @Test func atEveryWidthNothingIsCutAtTheSideAndTheClassIsAsStated() async throws {
+        let state = try await replayed("pools-full.json")
+        let content = CardContent.service(state).showing(.overview)
+        let selected = SlotSelection.select("numbered:slot-2", in: content.resources)
+        let sizes: [(CaptureSize, CardLayout.SizeClass)] = [(WindowLayout.minimum, .compact), (CaptureSize(width: 760, height: 900), .compact),
+                                                            (CaptureSize(width: 1100, height: 760), .wide), (CaptureSize(width: 1400, height: 900), .wide)]
+        for (size, kind) in sizes {
+            #expect(CardLayout(size: size.size).sizeClass == kind, Comment(rawValue: "\(size)"))
+            // With nothing selected and with a place in the sidebar (S-66), the drawing ends on the last column before the margin.
+            for selection in [nil, selected] {
+                let png = try NativeCapture.png(content, appearance: .dark, size: size, selection: selection)
+                Attachment.record(Attachment(png, named: "s68-\(size.width)x\(size.height)\(selection == nil ? "" : "-selected")-dark.png"))
+                let picture = try Drawn(png), margin = size.width - Int(CardLayout.margin)
+                let note = Comment(rawValue: "\(size) \(selection == nil ? "plain" : "selected") \(picture.extent)")
+                #expect(picture.wide == size.width && picture.high == size.height, note)
+                #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) } && picture.extent.right <= margin - 1, note)
+                #expect(picture.extent.left == 24 && picture.extent.top == 24, note)
+            }
+        }
+    }
+
+    @Test func atTheMinimumSizeTheHeadlineAndTheFirstLineOfTilesAreInside() async throws {
+        let held = try #require(Palette.held.value(in: .dark))
+        for pools in ["pools-partial.json", "pools-full.json"] {
+            let content = CardContent.service(try await replayed(pools)).showing(.overview)
+            let size = WindowLayout.minimum
+            let png = try NativeCapture.png(content, appearance: .dark, size: size)
+            Attachment.record(Attachment(png, named: "s68-minimum-\(pools).png"))
+            let tiles = try Capture(png).tiles(held)
+            let top = try #require(tiles.map(\.top).min(), Comment(rawValue: pools))
+            let first = tiles.filter { abs($0.top - top) <= 1 }
+            // A render also draws the slim line, which the window has in its toolbar: the window has more room than this.
+            let margin = size.width - Int(CardLayout.margin)
+            #expect(!first.isEmpty && first.allSatisfy { $0.bottom < size.height && $0.left >= 24 && $0.right <= margin }, Comment(rawValue: "\(pools) \(first)"))
+            #expect(first.allSatisfy { $0.wide >= Int(SlotTile.minimumWidth) - 1 }, Comment(rawValue: pools))
+            // The headline stands above the first line of tiles, in the numbered pool's first line, and is drawn: the rows above
+            // the tiles and below the host's lines hold ink, the large numeral among them.
+            let picture = try Drawn(png)
+            #expect((top - 60..<top).contains { picture.drawn(row: $0, columns: 24..<margin) }, Comment(rawValue: pools))
+            #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) }, Comment(rawValue: pools))
+        }
+    }
+
+    @Test func aTileStopsGrowingAtItsMaximumAndTheRestOfTheLineIsBare() throws {
+        let held = try #require(Palette.held.value(in: .dark))
+        func widths(_ content: CardContent, _ size: CaptureSize) throws -> [Int] {
+            try Capture(NativeCapture.png(content, appearance: .dark, size: size)).tiles(held).map(\.wide)
+        }
+        let one = onePool(1), two = onePool(2)
+        // A pool of one place fills the pools column in the default capture, which is exactly the maximum: it does not move.
+        #expect(try widths(one, .standard).allSatisfy { abs($0 - Int(SlotTile.maximumWidth)) <= 1 })
+        // Compact at 760 the column is 712 wide, and wide at 1400 it is 760: the tile stops at the maximum in both.
+        for size in [CaptureSize(width: 760, height: 900), CaptureSize(width: 1400, height: 900), CaptureSize(width: 2400, height: 900)] {
+            let shown = try widths(one, size)
+            #expect(shown.count == 1 && shown.allSatisfy { abs($0 - Int(SlotTile.maximumWidth)) <= 1 }, Comment(rawValue: "\(size) \(shown)"))
+        }
+        // Under the maximum a wider window gives the tiles more room: two places are wider at 1400 than at 1100.
+        let at1100 = try widths(two, .standard), at1400 = try widths(two, CaptureSize(width: 1400, height: 900))
+        #expect(at1100.count == 2 && at1400.count == 2 && at1400.allSatisfy { $0 > at1100.max()! } && at1400.allSatisfy { $0 < Int(SlotTile.maximumWidth) },
+                Comment(rawValue: "\(at1100) \(at1400)"))
+    }
+
+    @Test func aPoolsLineCountNeverRisesAsTheWindowWidensWithinEachLayout() throws {
+        let held = try #require(Palette.held.value(in: .dark))
+        let content = onePool(12)
+        func lines(_ width: Int) throws -> Int {
+            let png = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: width, height: 640))
+            return Set(try Capture(png).tiles(held).map(\.top)).count
+        }
+        // Each width gives one count, drawn twice the same: nothing flickers at a boundary.
+        for width in [700, 760, 1000, 1180] { #expect(try lines(width) == lines(width), Comment(rawValue: "\(width)")) }
+        // Compact, from the minimum to the threshold, and wide, from the threshold up, the count only ever falls. The one place
+        // it rises is the threshold itself, once, where the host's column comes beside the pools.
+        let compact = try stride(from: WindowLayout.minimum.width, to: Int(CardLayout.compactBelow), by: 12).map { ($0, try lines($0)) }
+        let wide = try stride(from: Int(CardLayout.compactBelow), through: 1400, by: 12).map { ($0, try lines($0)) }
+        for run in [compact, wide] {
+            for (one, next) in zip(run, run.dropFirst()) {
+                #expect(next.1 <= one.1, Comment(rawValue: "\(one.0): \(one.1) lines, \(next.0): \(next.1)"))
+            }
+        }
+        #expect(compact.first!.1 >= compact.last!.1 && wide.first!.1 > wide.last!.1, Comment(rawValue: "\(compact) \(wide)"))
     }
 }
