@@ -20,6 +20,30 @@ enum LinkStandIn {
         case notConnected, unanswered, invalidReply
         /// A held lane: the listener closed it, or nothing arrived in time.
         case closed, timedOut
+        /// The system turned the dial down before any listener's certificate was seen, in its own words (B-07). It is
+        /// dialled again `dialAttempts` times in all before this is thrown.
+        case refused(String)
+    }
+    /// How many times one dial is tried while the system turns it down before it reaches a listener (B-07).
+    static let dialAttempts = 3
+    static let redialPause: Duration = .milliseconds(100)
+    /// A connection the system refused before any TLS was spoken: a local address it could not use, or nobody
+    /// answering on loopback. A certificate refused, a timeout or any other failure is not dialled again.
+    static func refusedBeforeLeaving(_ error: NWError) -> Bool {
+        guard case .posix(let code) = error else { return false }
+        return [.EADDRINUSE, .EADDRNOTAVAIL, .ECONNREFUSED].contains(code)
+    }
+    /// Runs `attempt` until it is not refused by the system, at most `attempts` times, a pause apart. The last refusal,
+    /// with the system's reason, is what is thrown; every other failure is thrown at once.
+    static func redialing<T>(attempts: Int = dialAttempts, pause: Duration = redialPause, _ attempt: () async throws -> T) async throws -> T {
+        var tries = 0
+        while true {
+            tries += 1
+            do { return try await attempt() }
+            catch Failure.refused where tries < attempts {
+                try? await Task.sleep(for: pause)
+            }
+        }
     }
     /// What a Worker would hold after its introduction was answered.
     struct Proposal: Equatable, Sendable {
@@ -54,6 +78,10 @@ enum LinkStandIn {
     /// clock's time and, when `pin` is given, carry exactly that key.
     static func send(_ bytes: Data, port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint? = nil,
                      clock: any PresentationClock, timeout: TimeInterval = 10) async throws -> Answer {
+        try await redialing { try await sendOnce(bytes, port: port, credential: credential, pin: pin, clock: clock, timeout: timeout) }
+    }
+    private static func sendOnce(_ bytes: Data, port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint?,
+                                 clock: any PresentationClock, timeout: TimeInterval) async throws -> Answer {
         let queue = DispatchQueue(label: "com.signalbox.control.link.standin", qos: .userInitiated)
         let seen = Seen()
         guard let connection = dial(port: port, credential: credential, pin: pin, clock: clock, queue: queue, seen: seen) else { throw Failure.notConnected }
@@ -76,8 +104,12 @@ enum LinkStandIn {
                             finish(payload?.count == count ? payload : nil)
                         }
                     }
-                // Before the listener's certificate was accepted this is no connection; after, a closed one.
-                case .failed, .waiting, .cancelled: finish(nil)
+                // Before the listener's certificate was accepted this is no connection; after, a closed one. A dial the
+                // system turned down says why, and is dialled again.
+                case .failed(let error), .waiting(let error):
+                    if seen.get() == nil, refusedBeforeLeaving(error) { once.finish(.failure(Failure.refused(String(describing: error)))) }
+                    else { finish(nil) }
+                case .cancelled: finish(nil)
                 default: break
                 }
             }
@@ -131,6 +163,12 @@ enum LinkStandIn {
         /// a listener that closed without replying, which is how it refuses.
         static func open(_ lane: String, worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity,
                          pin: PublicKeyFingerprint? = nil, clock: any PresentationClock, timeout: TimeInterval = 10) async throws -> Lane {
+            try await LinkStandIn.redialing {
+                try await openOnce(lane, worker: worker, port: port, credential: credential, pin: pin, clock: clock, timeout: timeout)
+            }
+        }
+        private static func openOnce(_ lane: String, worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity,
+                                     pin: PublicKeyFingerprint?, clock: any PresentationClock, timeout: TimeInterval) async throws -> Lane {
             let queue = DispatchQueue(label: "com.signalbox.control.link.standin.lane", qos: .userInitiated)
             let seen = Seen()
             guard let connection = LinkStandIn.dial(port: port, credential: credential, pin: pin, clock: clock, queue: queue, seen: seen) else { throw Failure.notConnected }
@@ -140,7 +178,10 @@ enum LinkStandIn {
                     connection.stateUpdateHandler = { state in
                         switch state {
                         case .ready: once.finish(.success(()))
-                        case .failed, .waiting, .cancelled: once.finish(.failure(Failure.notConnected))
+                        case .failed(let error), .waiting(let error):
+                            let refused = seen.get() == nil && LinkStandIn.refusedBeforeLeaving(error)
+                            once.finish(.failure(refused ? Failure.refused(String(describing: error)) : Failure.notConnected))
+                        case .cancelled: once.finish(.failure(Failure.notConnected))
                         default: break
                         }
                     }

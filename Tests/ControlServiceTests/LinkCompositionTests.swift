@@ -565,6 +565,44 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         #expect(LiveStandIn.Pace() == .init(retry: .seconds(3), report: .seconds(5), attempts: 60))
     }
 
+    @Test func aDialTheSystemTurnsDownSaysWhyAndIsDialledAgain() async throws {
+        // B-07: a dial the system refused before any TLS was spoken is dialled again; nothing else is.
+        for code in [POSIXErrorCode.EADDRINUSE, .EADDRNOTAVAIL, .ECONNREFUSED] { #expect(LinkStandIn.refusedBeforeLeaving(.posix(code))) }
+        for error in [NWError.posix(.ETIMEDOUT), .posix(.ECONNRESET), .tls(errSSLBadCert)] { #expect(!LinkStandIn.refusedBeforeLeaving(error)) }
+        final class Tries: @unchecked Sendable { var count = 0 }
+        let tries = Tries()
+        let value = try await LinkStandIn.redialing(pause: .milliseconds(1)) { () async throws -> Int in
+            tries.count += 1
+            if tries.count < LinkStandIn.dialAttempts { throw LinkStandIn.Failure.refused("POSIXErrorCode(rawValue: 48): Address already in use") }
+            return 7
+        }
+        #expect(value == 7 && tries.count == LinkStandIn.dialAttempts)
+        // Refused every time: the last refusal is thrown with the system's words, after the last try.
+        tries.count = 0
+        await #expect(throws: LinkStandIn.Failure.refused("refused")) {
+            try await LinkStandIn.redialing(pause: .milliseconds(1)) { () async throws -> Int in tries.count += 1; throw LinkStandIn.Failure.refused("refused") }
+        }
+        #expect(tries.count == LinkStandIn.dialAttempts)
+        // Any other failure is thrown at once.
+        tries.count = 0
+        await #expect(throws: LinkStandIn.Failure.notConnected) {
+            try await LinkStandIn.redialing(pause: .milliseconds(1)) { () async throws -> Int in tries.count += 1; throw LinkStandIn.Failure.notConnected }
+        }
+        #expect(tries.count == 1)
+        // Over the wire: a loopback port nobody listens on any more is refused in the system's words, not a bare notConnected.
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let live = rig.link()
+        let started = try #require(await live.start())
+        live.stop()
+        var failure: (any Error)?
+        for _ in 0..<200 where failure == nil {
+            do { _ = try await rig.request(started.port); try await Task.sleep(for: .milliseconds(20)) } catch { failure = error }
+        }
+        let refused = try #require(failure as? LinkStandIn.Failure)
+        guard case .refused(let reason) = refused else { Issue.record("not refused by name: \(refused)"); return }
+        #expect(reason.contains("Connection refused"), Comment(rawValue: reason))
+    }
     // MARK: The bind
 
     @Test func onlyTheLiveBindNamesNoLocalAddressAndItIsStillTLSOnly() throws {
