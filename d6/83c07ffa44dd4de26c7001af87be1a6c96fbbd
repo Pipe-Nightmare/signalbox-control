@@ -1,0 +1,36 @@
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 111,114,126,723-732,743-744,821-839,841
+docs/NATIVE-FOUNDATION.md
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 1342-1356
+Apps/Control/FixturePresentation.swift
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 447
+ROADMAP.md
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 38
+Apps/Control/StudioCard.swift
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 702-708
+DECISIONS.md
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 445-453
+LANES.md
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 37
+SLICES.md
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 167,2246-2250
+  s_29f7a3aa56ae35::t_f70b377b1caf77 2251
+Apps/Control/WindowLayout.swift
+  s_29f7a3aa56ae35::t_89d17cc3c1f7cf 283,285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d683c07ffa44dd4de26c7001af87be1a6c96fbbd",
+  "prompts": {},
+  "sessions": {
+    "s_29f7a3aa56ae35": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-69-compact-on-top",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
