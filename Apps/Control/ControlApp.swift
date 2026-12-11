@@ -35,6 +35,7 @@ import SwiftUI
             if case PreviewError.invalidPairingCommand = error { fputs(PreviewStrings.text("pairing.command.help") + "\n", stderr) }
             if case PreviewError.invalidAppearance = error { fputs(CaptureAppearance.usage + "\n", stderr) }
             if case PreviewError.invalidCaptureSize = error { fputs(CaptureSize.usage + "\n", stderr) }
+            if case PreviewError.invalidSelection = error { fputs(SlotSelection.usage + "\n", stderr) }
             exit(2)
         }
         _ = options.isolatedDefaults()
@@ -91,6 +92,7 @@ import SwiftUI
                 try NativeCapture.write(options, service: live)
                 exit(0)
             }
+            catch PreviewError.invalidSelection { fputs("Invalid preview arguments\n" + SlotSelection.usage + "\n", stderr); exit(2) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         // The one refresh loop is the app's (S-54): the window and the menu-bar meter both read it, and no window stops it.
@@ -355,6 +357,9 @@ struct ServiceStudioView: View {
     @State private var picked: Destination?
     /// The change of view in progress (S-61): the view it left and how far through it is. A wide card ignores it.
     @State private var fade: ViewFade?
+    /// The selected place (S-66): kept by its key through every new reading, and cleared when its place is gone or the
+    /// sidebar is closed.
+    @State private var selection: SlotSelection?
     /// The card this window shows: what was picked, else what the launch asked for, else its opening view.
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
         content.showing(picked ?? Destination.initial(content, requested: requested))
@@ -365,31 +370,27 @@ struct ServiceStudioView: View {
     }
     var body: some View {
         let content = model.content
-        let shown = Self.shown(content, requested: requested, picked: picked).destination
         StudioCard(content: Self.shown(content, requested: requested, picked: picked), scrolling: true)
             // What changed since the reading before (S-29). The point stays at rest until a view animates it.
             .environment(\.poolChanges, model.changes)
             // A change of view crossfades where the card is compact (S-61); the card reads the model's content for both views.
             .environment(\.viewFade, fade)
+            // A click on a tile selects its place and opens its job in the sidebar; closing the sidebar clears it (S-66).
+            .environment(\.slotSelection, selection)
+            .environment(\.selectSlot, { key in selection = SlotSelection.select(key, in: model.content.resources) })
+            .environment(\.dismissSlotSelection, { selection = nil })
+            .onChange(of: model.content) { _, new in selection = selection?.following(new.resources) }
             // The mark, name, connection label, view title and ages, from the card's own header (S-41).
             .headerToolbar(Self.header(content, requested: requested, picked: picked))
             // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
             .infoToolbar(InfoNotes(Self.shown(content, requested: requested, picked: picked)))
             // While notices are not delivered, what needs action marks the window too (S-73).
             .toolbar { if let attention { ToolbarItem(placement: .status) { AttentionMark(model: attention) } } }
-            .toolbar {
-                // Offered only when the source observes pools or queues; otherwise the card is as it was. Two entries since
-                // S-65, the one screen and the inspector; scaffolding that S-66 removes.
-                if content.resources != nil || content.queues != nil {
-                    Picker(PreviewStrings.text("destination.picker"), selection: Binding(get: { shown == .automatic ? .inspector : shown }, set: { pick($0, leaving: shown) })) {
-                        ForEach(Destination.offered, id: \.self) { Text(PreviewStrings.text($0.titleKey)).tag($0) }
-                    }.pickerStyle(.segmented)
-                }
-            }
+            // No view switch (S-66): the inspector is the sidebar a selected place opens. S-71's shortcuts pick views by `pick`.
             .onAppear { Self.opened(model) }
             .onDisappear { Self.closed(model) }
     }
-    /// A pick from the switch: the card shows it at once, and the view it left fades out over `ViewFade.seconds` (S-61).
+    /// A pick of a view: the card shows it at once, and the view it left fades out over `ViewFade.seconds` (S-61).
     private func pick(_ destination: Destination, leaving shown: Destination) {
         picked = destination
         guard destination != shown else { return }

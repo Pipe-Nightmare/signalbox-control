@@ -93,6 +93,9 @@
 		5A1D0C0E1B2C3D4E5F61017C /* MenuBarMeterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61017B /* MenuBarMeterTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61017E /* AttentionNotices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61017D /* AttentionNotices.swift */; };
 		5A1D0C0E1B2C3D4E5F610180 /* AttentionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61017F /* AttentionTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610182 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610181 /* InspectorView.swift */; };
+		5A1D0C0E1B2C3D4E5F610184 /* SlotSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610183 /* SlotSelection.swift */; };
+		5A1D0C0E1B2C3D4E5F610186 /* SelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610185 /* SelectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610156 /* TypeScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
@@ -201,6 +204,9 @@
 		5A1D0C0E1B2C3D4E5F61017B /* MenuBarMeterTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MenuBarMeterTests.swift; path = Tests/SignalboxControlTests/MenuBarMeterTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61017D /* AttentionNotices.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AttentionNotices.swift; path = Apps/Control/AttentionNotices.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61017F /* AttentionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = AttentionTests.swift; path = Tests/SignalboxControlTests/AttentionTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610181 /* InspectorView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = InspectorView.swift; path = Apps/Control/InspectorView.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610183 /* SlotSelection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SlotSelection.swift; path = Apps/Control/SlotSelection.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610185 /* SelectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SelectionTests.swift; path = Tests/SignalboxControlTests/SelectionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TypeScaleTests.swift; path = Tests/SignalboxControlTests/TypeScaleTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceTests.swift; path = Tests/SignalboxControlTests/PhysicalDeviceTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = EventJournal.swift; path = Services/ControlService/EventJournal.swift; sourceTree = "<group>"; };
@@ -324,6 +330,9 @@
 				5A1D0C0E1B2C3D4E5F61017B /* MenuBarMeterTests.swift */,
 				5A1D0C0E1B2C3D4E5F61017D /* AttentionNotices.swift */,
 				5A1D0C0E1B2C3D4E5F61017F /* AttentionTests.swift */,
+				5A1D0C0E1B2C3D4E5F610181 /* InspectorView.swift */,
+				5A1D0C0E1B2C3D4E5F610183 /* SlotSelection.swift */,
+				5A1D0C0E1B2C3D4E5F610185 /* SelectionTests.swift */,
 				5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */,
 				5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */,
 				5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */,
@@ -513,6 +522,8 @@
 				5A1D0C0E1B2C3D4E5F610176 /* HistoryStrip.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61017A /* MenuBarMeter.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61017E /* AttentionNotices.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610182 /* InspectorView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610184 /* SlotSelection.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -529,6 +540,7 @@
 				5A1D0C0E1B2C3D4E5F610178 /* HistoryStripTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61017C /* MenuBarMeterTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610180 /* AttentionTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610186 /* SelectionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F600006 /* ObservationTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100A6 /* JobIdentityTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100B8 /* LifecycleTests.swift in Sources */,

@@ -276,6 +276,9 @@ struct SlotTile: View {
     var breath: Double = 0
     @Environment(\.motionPoint) private var point
     @Environment(\.poolChanges) private var changes
+    /// The selected place and what a click does (S-66).
+    @Environment(\.slotSelection) private var selection
+    @Environment(\.selectSlot) private var select
     /// The travel this tile's own animation is showing. It is kept here because the change that started it
     /// is gone from the environment at the next read, which may come before the travel ends.
     @State private var driven: Travel?
@@ -294,6 +297,17 @@ struct SlotTile: View {
                      given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath)
         }
         .modifier(RestingText(text: help))
+        // A selected place is ringed, outside its own shape, so its fill, words and outline are as they were (S-66).
+        .overlay {
+            if Self.selected(content, selection) {
+                RoundedRectangle(cornerRadius: Self.corner + Self.ringGap).strokeBorder(Palette.text.color, lineWidth: Self.ringWidth)
+                    .padding(-Self.ringGap).accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { select?(SlotSelection.key(pool: content.pool, place: content.id)) }
+        .accessibilityAddTraits(Self.selected(content, selection) ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select?(SlotSelection.key(pool: content.pool, place: content.id)) }
         .onChange(of: shown) { old, new in
             guard Self.starts(from: old, to: new) else { return }
             driven = new
@@ -307,6 +321,14 @@ struct SlotTile: View {
             received = now
         }
     }
+    /// Whether a tile's place is the one selected (S-66): its pool and id make the selection's key.
+    static func selected(_ content: Content, _ selection: SlotSelection?) -> Bool {
+        selection?.key == SlotSelection.key(pool: content.pool, place: content.id)
+    }
+    /// The ring round a selected tile: this far outside its edge, in the text role, this thick. The gap between two tiles
+    /// (`spacing`) is wider than the ring reaches into it, so it never touches the next tile.
+    static let ringGap: CGFloat = 2
+    static let ringWidth: CGFloat = 1.5
     /// The seconds since this tile's reading: the point's, and in the window the whole seconds its timeline has counted.
     private func elapsed(at date: Date) -> Double { point.elapsed + max(0, date.timeIntervalSince(received)).rounded(.down) }
 }

@@ -14,9 +14,9 @@ import SwiftUI
 /// Since S-65 `overview` is the one screen: the pools, their waiting tickets and the merge queues together.
 enum Destination: String, Equatable, CaseIterable {
     case automatic, overview, queues, inspector
-    /// The places a person can pick between in the window: the one screen and the inspector (S-65). The switch is
-    /// scaffolding: S-66 removes it when the inspector becomes a sidebar.
-    static let offered: [Destination] = [.overview, .inspector]
+    /// The places a person can pick between in the window's view switch: none since S-66, where the inspector became the
+    /// sidebar a selected place opens and the switch went. S-71's shortcuts reach the views without it.
+    static let offered: [Destination] = []
     /// What `--destination` may name for a capture: every place offered, and the queues alone, which is a capture
     /// region and no longer a place in the app (S-65).
     static let captured: [Destination] = [.overview, .queues, .inspector]
