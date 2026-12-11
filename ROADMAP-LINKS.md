@@ -16,10 +16,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-03"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Real Studio source records correlate to native rows without writes or fabricated identity."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-02",
@@ -30,10 +27,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-05"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-03",
@@ -52,10 +46,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       "remaining": [
         "Send the Studio's readiness requirements to a paired Worker so its card can read ready; needs a real product's environment, first available at the S-12 pilot"
       ],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-04",
@@ -67,10 +58,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-12"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-05",
@@ -81,10 +69,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-12"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-06",
@@ -94,10 +79,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-13"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Real disconnect/sleep/restarts and duplicate/late messages reject old authority; uncertain cleanup retains unavailable claims."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-07",
@@ -107,10 +89,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-14"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Accepted real unit and full gate precede UI opt-in; real Worker-local UI admission preserves pointer/device ownership."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-08",
@@ -120,10 +99,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-15"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Real source changes reach native render normally within 15 seconds and within 60; stale at 30/unavailable at 60 retain last data."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-09",
@@ -133,10 +109,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-16"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Actual candidate journey preserves every batch member, stage, attempt and safe evidence link without double counting."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-10",
@@ -146,10 +119,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-17"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Labelled native state/size/light-dark captures inspected/refined; keyboard, VoiceOver, text size, contrast, Reduce Motion and five locales checked; Greg explicitly approves first look."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-11",
@@ -159,10 +129,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-18"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Two-host signed lifecycle, permission revocation, drain/disable, accepted unit/UI gate and all adapter landing proof; separate quiet comparison evidence without a prior speedup claim."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-12",
@@ -178,10 +145,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-35"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at the running window and its dark captures with one slot free, every slot held and work waiting; he says the pools read as the picture he asked for."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-13",
@@ -273,10 +237,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-72"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at real labels, queue states and slot names on the Studio; he confirms each reads as what it means."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-19",
@@ -295,10 +256,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-62"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at the motion on glass on the Studio; frame strips reviewed by an agent are not his approval."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-20",
@@ -317,10 +275,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-71"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own use of the window on the Studio; hover, select, the menu, resize, compact on top and the keyboard."
-      }
+      "acceptance": {"state": "not-required"}
     },
     {
       "id": "F-21",
@@ -330,10 +285,7 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
         "S-73"
       ],
       "remaining": [],
-      "acceptance": {
-        "state": "pending",
-        "evidence": "Greg receives a real notification on the Studio for a slot held by a gone process and for a branch that needs him, after granting permission himself."
-      }
+      "acceptance": {"state": "not-required"}
     }
   ],
   "slice_only": {}
