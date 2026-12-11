@@ -1106,12 +1106,14 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                 }
             }
         }
-        // The export is the content, which this slice does not change: the same keys (S-46 adds `needsAttention`), and it reads back as itself.
+        // The export is the content, which this slice does not change: the same keys (S-46 adds `needsAttention`, S-72 a current
+        // runner's `runnerPID`), and it reads back as itself.
         let data = try shown.json()
         #expect(try JSONDecoder().decode(QueuesContent.self, from: data) == shown)
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let merge = try rows(object, "merge")
-        let queueKeys: Set<String> = ["owner", "state", "reason", "runnerState", "lastKnown", "ageSeconds", "membershipComplete", "memberCount", "items", "ownerErrors"]
+        let queueKeys: Set<String> = ["owner", "state", "reason", "runnerState", "lastKnown", "ageSeconds", "membershipComplete", "memberCount", "items", "ownerErrors",
+                                     "runnerPID"]
         #expect(merge.allSatisfy { Set($0.keys).isSubset(of: queueKeys) })
         let itemKeys: Set<String> = ["kind", "branch", "submittedCommit", "state", "detail", "position", "needsAttention"]
         #expect(try merge.flatMap { try rows($0, "items") }.allSatisfy { Set($0.keys).isSubset(of: itemKeys) })

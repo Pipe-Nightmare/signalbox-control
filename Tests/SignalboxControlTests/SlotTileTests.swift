@@ -285,8 +285,10 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
                 let claim = try #require(pool.claims.first { $0.id == tile.id })
                 let age = try #require(claim.ageSeconds)
                 let work = WorkLabel(try #require(claim.label))
-                #expect(tile.title == work.heading && tile.status == (work.beneath + [ResourceText.running(age)]).joined(separator: " · "),
-                        Comment(rawValue: tile.id))
+                // A landing gate is headed by its name (S-72); its label's parts are still beneath.
+                let slot = SlotName(tile.id, in: pool)
+                #expect(tile.title == (slot.namesItsWork ? slot.readable : work.heading)
+                        && tile.status == (work.beneath + [ResourceText.running(age)]).joined(separator: " · "), Comment(rawValue: tile.id))
             }
         }
 

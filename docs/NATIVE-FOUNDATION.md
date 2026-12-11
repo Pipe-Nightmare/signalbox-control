@@ -1276,3 +1276,14 @@ the fade on glass; that is Greg's look.
   source or the service. Any other form, or a place the pools read do not hold, is exit 2 with `SlotSelection.usage`.
 Not done here: filters, attempts, evidence links and activity (S-16), arrow keys (S-70), the shortcuts (S-71). Clicking a tile
 in the running window is Greg's look.
+# Slot names read as what they mean — S-72
+- `QueueOwnerReport.Publication.authority` reads the runner lock holder's `pid` leniently: a report without it, or with it in
+  another form, decodes as before. `QueuesContent.MergeQueue.runnerPID` carries it from a publication read now only.
+- `SlotName` (`Apps/Control/WorkLabel.swift`) names a place: `slot-gate-<n>` whose claim's `runnerPID` matches exactly one
+  merge queue read now reads "Gate · " and that queue's project as the queue column names it (`slots.gate`); otherwise the
+  project its holder's label names (S-47), else the pool's name and the raw id (`slots.pooled`). `slot-<n>` in the numbered
+  pool reads as the pool's name and n (`slots.numbered`); any other id is itself.
+- `CardContent.showing` joins the queues' runners onto each pool keyed by them (`Pool.runners`, never compared, sent or
+  exported). A gate tied to its work is headed by its name on its tile, which is spoken after the raw id and written in the
+  resting text beside it; the overview export adds each place's `name` beside its raw `id`. Tiles, `--select`, history and
+  motion still key places by the raw id ([D-34](../DECISIONS.md)).
