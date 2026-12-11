@@ -1,0 +1,34 @@
+Tests/ControlServiceTests/LinkCompositionTests.swift
+  s_79f5a6660652d9::t_b805529423aba0 410
+Tests/ControlServiceTests/LifecycleTests.swift
+  s_79f5a6660652d9::t_b805529423aba0 340
+Tests/SignalboxControlTests/FreshnessTests.swift
+  s_79f5a6660652d9::t_b805529423aba0 1019
+DECISIONS.md
+  s_79f5a6660652d9::t_b805529423aba0 373-381
+Tests/SignalboxControlTests/FixtureTests.swift
+  s_79f5a6660652d9::t_b805529423aba0 56,76-83,112,120-139
+  s_79f5a6660652d9::t_be9fccec7bc6da 140
+Tests/SignalboxControlTests/ObservationTests.swift
+  s_79f5a6660652d9::t_b805529423aba0 432
+LANES.md
+  s_79f5a6660652d9::t_b805529423aba0 30
+Tests/SignalboxControlTests/QueueProjectionTests.swift
+  s_79f5a6660652d9::t_b805529423aba0 1680
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "811603b0d4a33877d7dc5f77fce1829a6c283889",
+  "prompts": {},
+  "sessions": {
+    "s_79f5a6660652d9": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-08-stable-renders",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
