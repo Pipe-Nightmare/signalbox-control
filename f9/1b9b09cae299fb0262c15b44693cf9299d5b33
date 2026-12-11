@@ -1,0 +1,31 @@
+SLICES.md
+  s_ff26f78272017c::t_7e3ff40913514f 162
+Resources/Localizable.xcstrings
+  s_ff26f78272017c::t_7e3ff40913514f 22567-22634
+ROADMAP.md
+  s_ff26f78272017c::t_7e3ff40913514f 38
+Tests/SignalboxControlTests/SlotTileTests.swift
+  s_ff26f78272017c::t_7e3ff40913514f 59-63,338-339,1954-2011
+docs/NATIVE-FOUNDATION.md
+  s_ff26f78272017c::t_7e3ff40913514f 1290-1298
+LANES.md
+  s_ff26f78272017c::t_7e3ff40913514f 31,80
+Apps/Control/SlotTile.swift
+  s_ff26f78272017c::t_7e3ff40913514f 1,108-110,171-172,186-187,200-201,317-318,1085-1164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f91b9b09cae299fb0262c15b44693cf9299d5b33",
+  "prompts": {},
+  "sessions": {
+    "s_ff26f78272017c": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-64-copy-process-id",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
