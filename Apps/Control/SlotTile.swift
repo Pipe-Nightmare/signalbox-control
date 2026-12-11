@@ -414,6 +414,23 @@ extension SlotTile {
     }
     /// How long a reading is current: the freshness contract's stale age. A time stops before it.
     static let tickLimit = Double(FreshnessContract.staleAfterNanoseconds) / 1_000_000_000
+    /// How much of its colour a section of tiles keeps, from its source's own receipt age (S-60): all of it while current,
+    /// a straight ramp from the stale age (30 seconds, still whole) to the unavailable age (60, none), and none beyond. A
+    /// pure function of the age and `FreshnessContract`'s two limits, which it never changes. The fade is an addition: the
+    /// stale mark, word and age say the same at 30 seconds whatever this is, and a held tile keeps its fill, label and
+    /// last-known mark at 0, so it never reads as free. A source with no age to count from keeps its colour. A section
+    /// draws it as `.grayscale(1 - saturation)`: a capture's `ImageRenderer` draws `.grayscale` and ignores `.saturation`.
+    static func saturation(ageSeconds: Int?) -> Double {
+        guard let age = ageSeconds else { return 1 }
+        let stale = tickLimit, unavailable = Double(FreshnessContract.unavailableAfterNanoseconds) / 1_000_000_000
+        let seconds = Double(age)
+        if seconds <= stale { return 1 }
+        if seconds >= unavailable { return 0 }
+        return (unavailable - seconds) / (unavailable - stale)
+    }
+    /// A section's saturation: a source read now is whole, whatever age it gives, so colour returns at once on recovery; only
+    /// what is kept as last known fades, by its age.
+    static func saturation(lastKnown: Bool, ageSeconds: Int?) -> Double { lastKnown ? saturation(ageSeconds: ageSeconds) : 1 }
     /// Whether a tile's time ticks: a confirmed holder with an age, in a pool read now.
     static func ticks(_ content: Content) -> Bool { content.running?.current == true }
     /// The running time `elapsed` seconds after its reading was received: the age as read plus the whole seconds since, while

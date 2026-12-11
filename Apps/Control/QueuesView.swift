@@ -346,6 +346,11 @@ struct QueuesView: View {
     }
     /// The role of the line saying the resource waits could not be read: stale beside the last good read, else attention.
     static func unreadRole(_ content: QueuesContent) -> Palette { content.resourceLastKnown ? .stale : .attention }
+    /// How much colour the resource waits keep: the pool source's own age, as the pools' (S-60). The merge queues carry no
+    /// age of their own source, only each publication's, so they keep theirs ([D-30](DECISIONS.md)).
+    static func waitSaturation(_ content: QueuesContent) -> Double {
+        SlotTile.saturation(lastKnown: content.resourceLastKnown, ageSeconds: content.resourceAgeSeconds)
+    }
     /// The role of a ticket's reason line: neutral while it is waiting, apart when the owner cannot say it is.
     static func waitRole(_ wait: QueuesContent.Wait) -> Palette { wait.state == "waiting" ? .secondaryText : .attention }
     /// The role a branch's state word is written in: attention for a word on the list, the same neutral role for every other.
@@ -411,12 +416,14 @@ struct QueuesView: View {
                 Text(text("queues.resource.empty")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             }
             if !waits.isEmpty {
+                // The waits come from the pool report, so they lose their colour with the pools (S-60); the lines above keep theirs.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(waits.enumerated()), id: \.element.id) { offset, wait in
                         if offset > 0 { Hairline().padding(.vertical, Self.gap) }
                         ticket(wait)
                     }
                 }
+                .grayscale(1 - Self.waitSaturation(content))
             }
             if content.waits.count > waits.count {
                 Text(ResourceText.count("gate.more", content.waits.count - waits.count, language: language)).typeStyle(.body)
