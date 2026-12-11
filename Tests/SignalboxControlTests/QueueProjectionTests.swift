@@ -1677,7 +1677,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         }
         // The title follows the destination, and a card with neither is the card as it was.
         base.resources = nil; base.queues = nil
-        #expect(try NativeCapture.png(base) == NativeCapture.png(base.showing(.inspector)))
+        #expect(try samePicture(NativeCapture.png(base), NativeCapture.png(base.showing(.inspector))))
         #expect(ResourceRows.tint("occupied") != ResourceRows.tint("unknown") && ResourceRows.tint("available") != ResourceRows.tint("occupied"))
     }
 

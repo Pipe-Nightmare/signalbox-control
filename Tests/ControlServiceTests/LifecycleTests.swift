@@ -337,7 +337,7 @@ private func startService(validator: any PeerValidating = Accepting(), requireme
         let state = ConnectionState.setup(.missingFromApp)
         let out = root.appendingPathComponent("service.png")
         try NativeCapture.write(try PreviewOptions.parse(["--service", "live", "--capture", out.path]), service: state)
-        #expect(try Data(contentsOf: out) == NativeCapture.png(CardContent.service(state)))
+        #expect(try samePicture(Data(contentsOf: out), NativeCapture.png(CardContent.service(state))))
         let json = root.appendingPathComponent("inspector.json")
         let inspectorOptions = try PreviewOptions.parse(["--service", "live", "--capture", json.path, "--capture-format", "inspector-json"])
         // A setup state has no inspector to export; it is refused, never written as an empty one.
