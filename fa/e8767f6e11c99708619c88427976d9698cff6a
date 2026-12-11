@@ -1,0 +1,36 @@
+Apps/Control/StudioCard.swift
+  s_4f93223d0d56bf::t_a41e8b18badfdd 128-129,155
+LANES.md
+  s_4f93223d0d56bf::t_a41e8b18badfdd 78
+DECISIONS.md
+  s_4f93223d0d56bf::t_a41e8b18badfdd 436-444
+ROADMAP.md
+  s_4f93223d0d56bf::t_a41e8b18badfdd 38
+docs/NATIVE-FOUNDATION.md
+  s_4f93223d0d56bf::t_a41e8b18badfdd 1328-1341
+Apps/Control/SlotTile.swift
+  s_4f93223d0d56bf::t_a41e8b18badfdd 707-708,729-735,738,1077-1080,1089-1092
+SLICES.md
+  s_4f93223d0d56bf::t_a41e8b18badfdd 168,2277-2281
+  s_4f93223d0d56bf::t_70019663dc69b3 2282
+Tests/SignalboxControlTests/SelectionTests.swift
+  s_4f93223d0d56bf::t_a41e8b18badfdd 53-84,263-371
+Apps/Control/SlotSelection.swift
+  s_4f93223d0d56bf::t_a41e8b18badfdd 1,111-287
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fae8767f6e11c99708619c88427976d9698cff6a",
+  "prompts": {},
+  "sessions": {
+    "s_4f93223d0d56bf": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-70-arrow-keys",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
