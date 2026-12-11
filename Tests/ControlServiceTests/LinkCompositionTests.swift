@@ -154,6 +154,20 @@ private func bundled(_ name: String) throws -> SecIdentity {
     }
 }
 
+/// A loopback port the system handed out and took straight back: nothing is bound to it, so a dial to it is refused at
+/// once (B-07). A port still bound by a socket that does not listen is no use: this Mac drops the dial until it times out.
+private func releasedPort() -> UInt16? {
+    let made = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard made >= 0 else { return nil }
+    defer { close(made) }
+    var address = sockaddr_in(sin_len: UInt8(MemoryLayout<sockaddr_in>.size), sin_family: sa_family_t(AF_INET), sin_port: 0,
+                              sin_addr: in_addr(s_addr: inet_addr("127.0.0.1")), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let bound = withUnsafeMutablePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(made, $0, length) == 0 && getsockname(made, $0, &length) == 0 }
+    }
+    return bound ? UInt16(bigEndian: address.sin_port) : nil
+}
 /// What another queue does shows a moment later. Real time, because the lanes are real connections.
 @MainActor private func eventually(_ what: String, within seconds: TimeInterval = 10, _ condition: () -> Bool) async {
     let deadline = Date().addingTimeInterval(seconds)
@@ -589,19 +603,20 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             try await LinkStandIn.redialing(pause: .milliseconds(1)) { () async throws -> Int in tries.count += 1; throw LinkStandIn.Failure.notConnected }
         }
         #expect(tries.count == 1)
-        // Over the wire: a loopback port nobody listens on any more is refused in the system's words, not a bare notConnected.
+        // Over the wire: a loopback port nothing is bound to is refused by the system at once, and the stand-in says so in
+        // the system's words, not as a bare notConnected. A stopped listener's port is not used: how soon it refuses
+        // depends on the Mac.
         guard let rig = try Rig.make() else { return }
         defer { rig.remove() }
-        let live = rig.link()
-        let started = try #require(await live.start())
-        live.stop()
-        var failure: (any Error)?
-        for _ in 0..<200 where failure == nil {
-            do { _ = try await rig.request(started.port); try await Task.sleep(for: .milliseconds(20)) } catch { failure = error }
+        let port = try #require(releasedPort())
+        do {
+            _ = try await rig.request(port)
+            Issue.record("answered on a port nobody listens on")
+        } catch {
+            let refused = try #require(error as? LinkStandIn.Failure)
+            guard case .refused(let reason) = refused else { Issue.record("not refused by name: \(refused)"); return }
+            #expect(reason.contains("Connection refused"), Comment(rawValue: reason))
         }
-        let refused = try #require(failure as? LinkStandIn.Failure)
-        guard case .refused(let reason) = refused else { Issue.record("not refused by name: \(refused)"); return }
-        #expect(reason.contains("Connection refused"), Comment(rawValue: reason))
     }
     // MARK: The bind
 
