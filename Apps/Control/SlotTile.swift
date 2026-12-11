@@ -21,7 +21,16 @@ import SwiftUI
 //
 // Work waiting for a pool stands behind its last place as ghost tiles (S-32): outlined, unfilled, in the
 // row's neutral secondary colour, one per ticket and keyed by it. A ghost is not a place. It is never
-// among a pool's places, so it is in no headline, meter or count of places, and it never travels.
+// among a pool's places, so it is in no headline, meter or count of places, and it never fills or drains.
+//
+// An admitted ticket travels (S-56). Where the readings tie a filled place to the ticket that waited for it
+// (`PoolMotion.admissions`, S-55), that ticket's ghost leaves where it stood behind the pool, or the "+N more" tile it was
+// counted in, and moves to the place as the place fills, giving way to the place's own words as it arrives. The ghosts
+// behind it close up over the same progress; one the reading now folds goes into the fold, and a ticket that left with no
+// admission fades where it stood. Nothing is sent to a place the readings do not tie it to. A moving ghost's frame is a
+// pure function of the progress between the frame it leaves and the frame it reaches, both measured from the row as it
+// is drawn, because a render runs no matched-geometry animation; the window drives the same function. The row itself is
+// the reading now throughout, and at the end of the travel nothing is in mid-air.
 //
 // A free place while recorded work waits for its pool is waste (S-33): the same hollow tile, outlined and
 // worded in the waste role, with its own symbol and the words `ResourceRows.waste` gives. It travels as any
@@ -656,6 +665,171 @@ struct GhostTile: View {
     }
 }
 
+// MARK: Ticket travel (S-56)
+
+extension SlotTile {
+    /// How the ghosts of the reading before move to where the reading now puts them, for one pool.
+    struct GhostMotion: Equatable {
+        /// Where a ghost of the reading before goes.
+        enum Goal: Equatable {
+            /// An admitted ticket: into the place with this id, where it is gone on arrival.
+            case place(String)
+            /// A ticket still waiting: to the ghost at this index of the reading now, where it stays.
+            case ghost(Int)
+            /// A ticket now folded into "+N more": into the fold at this index, where it is gone on arrival.
+            case folds(Int)
+            /// A ticket that left with no admission, or a tile the reading now lacks: it fades where it stood.
+            case fades
+        }
+        struct Mover: Equatable {
+            /// What is drawn moving: the ticket's ghost, as the reading now gives it where it still waits.
+            let ghost: Ghost
+            /// Its index among the ghosts of the reading before.
+            let from: Int
+            let goal: Goal
+        }
+        let movers: [Mover]
+        /// The movers in the order they are drawn: those that stay behind the pool first and those going to a place last, so a
+        /// ticket on its way is never hidden behind one that still waits.
+        var drawn: [Mover] {
+            let going = movers.filter { if case .place = $0.goal { return true } else { return false } }
+            return movers.filter { mover in !going.contains(mover) } + going
+        }
+        /// The ghosts of the reading now that the travel draws while it runs, in place of the row.
+        var hidden: Set<String> {
+            Set(movers.compactMap { mover -> String? in
+                guard case .ghost = mover.goal else { return nil }
+                return mover.ghost.id
+            })
+        }
+    }
+
+    /// How the ghosts behind one pool move between two readings, or nil where nothing moves. `places` are the pool's tiles
+    /// now, `before` and `now` its ghosts in each reading, `admissions` the pool's own and `admitted` the ghost of each
+    /// admitted ticket, keyed by its ticket. An admitted ticket leaves its own ghost, or the fold it was counted in, for its
+    /// place; a ghost that stays goes to its place now, closing up behind those that left; a ticket the reading now folds
+    /// goes into the fold; anything else the reading now lacks fades where it stood. A ticket travels only to a place the
+    /// readings tie it to, never to a place that merely filled.
+    static func ghostMotion(places: [Content], before: [Ghost], now: [Ghost], admitted: [String: Ghost],
+                            admissions: [PoolMotion.Admission]) -> GhostMotion? {
+        let fold = before.firstIndex { $0.kind == .more }, foldNow = now.firstIndex { $0.kind == .more }
+        let index = Dictionary(now.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        var movers: [GhostMotion.Mover] = [], left = Set<String>()
+        for admission in admissions {
+            guard let ghost = admitted[admission.ticket], places.contains(where: { $0.id == admission.place && $0.pool == admission.pool }),
+                  let from = before.firstIndex(where: { $0.kind == .ticket && $0.id == admission.ticket }) ?? fold else { continue }
+            movers.append(.init(ghost: ghost, from: from, goal: .place(admission.place)))
+            left.insert(admission.ticket)
+        }
+        for (from, ghost) in before.enumerated() where !left.contains(ghost.id) {
+            if let to = index[ghost.id] {
+                if to != from { movers.append(.init(ghost: now[to], from: from, goal: .ghost(to))) }
+            } else if ghost.kind == .ticket, let foldNow {
+                movers.append(.init(ghost: ghost, from: from, goal: .folds(foldNow)))
+            } else {
+                movers.append(.init(ghost: ghost, from: from, goal: .fades))
+            }
+        }
+        return movers.isEmpty ? nil : GhostMotion(movers: movers)
+    }
+
+    /// Where a moving tile is at a point of the travel: between the frame it leaves and the frame it reaches, along the
+    /// fill's own spring, so it arrives as its place fills. At 0 it is the frame it leaves and at 1 the one it reaches.
+    static func travelFrame(from start: CGRect, to end: CGRect, progress: Double) -> CGRect {
+        let level = CGFloat(fillFraction(progress))
+        func between(_ one: CGFloat, _ other: CGFloat) -> CGFloat { one + (other - one) * level }
+        return CGRect(x: between(start.minX, end.minX), y: between(start.minY, end.minY),
+                      width: between(start.width, end.width), height: between(start.height, end.height))
+    }
+    /// How strongly a moving ghost is drawn at a point of the travel. One that arrives in a place or the fold gives way to
+    /// it as the place's own words come in; one that fades is gone as a place fills; one that closes up stays whole.
+    static func travelOpacity(_ goal: GhostMotion.Goal, _ progress: Double) -> Double {
+        switch goal {
+        case .place, .folds: 1 - labelOpacity(progress)
+        case .ghost: 1
+        case .fades: 1 - fillFraction(progress)
+        }
+    }
+    /// The frame of the tile at an index of a pool's row: the one measured there, or, past the last one measured, the
+    /// next along the same line, so a ghost the reading now has no tile for still has somewhere to leave from.
+    static func cell(_ index: Int, in cells: [Int: CGRect]) -> CGRect? {
+        if let frame = cells[index] { return frame }
+        guard let last = cells.keys.filter({ $0 < index }).max(), let frame = cells[last] else { return nil }
+        return frame.offsetBy(dx: CGFloat(index - last) * (frame.width + spacing), dy: 0)
+    }
+    /// Where a moving ghost is drawn at a point of the travel, from the frames of the row's tiles, or nil where the row has
+    /// no frame to move it from or to. Ghosts stand after `places` tiles.
+    static func travelFrame(_ mover: GhostMotion.Mover, places: [Content], cells: [Int: CGRect], progress: Double) -> CGRect? {
+        guard let start = cell(places.count + mover.from, in: cells) else { return nil }
+        let end: CGRect?
+        switch mover.goal {
+        case .place(let id): end = places.firstIndex { $0.id == id }.flatMap { cells[$0] }
+        case .ghost(let to), .folds(let to): end = cell(places.count + to, in: cells)
+        case .fades: end = start
+        }
+        return end.map { travelFrame(from: start, to: $0, progress: progress) }
+    }
+}
+
+/// The tiles of one row, keyed by their index in it: places, then ghosts, then the room left on the last line.
+struct RowCells: PreferenceKey {
+    static let defaultValue: [Int: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [Int: Anchor<CGRect>], nextValue: () -> [Int: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { first, _ in first })
+    }
+}
+
+/// The ghosts of one row in their travel (S-56), drawn over the row from the frames of its tiles. `position` is what the
+/// window's animation moves; at the end of the travel, and with no travel, it draws nothing, so the row is as it is
+/// always drawn.
+struct GhostTravel: View, Animatable {
+    let motion: SlotTile.GhostMotion?
+    let places: [SlotTile.Content]
+    let cells: [Int: CGRect]
+    let given: Double
+    let target: Int
+    var position: Double
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let progress = SlotTile.progress(given: given, position: position, target: target)
+        // A tile's frame is measured at its top: a place with a strip beneath it (S-52) is a tile's height of it.
+        let tall = SlotTile.height(size)
+        let shown = cells.mapValues { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: tall) }
+        if let motion, progress < 1 {
+            ForEach(Array(motion.drawn.enumerated()), id: \.offset) { _, mover in
+                if let frame = SlotTile.travelFrame(mover, places: places, cells: shown, progress: progress) {
+                    GhostTile(ghost: mover.ghost).frame(width: frame.width, height: frame.height)
+                        .opacity(SlotTile.travelOpacity(mover.goal, progress))
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
+            .accessibilityHidden(true)
+        }
+    }
+}
+
+/// A ghost of the reading now in its place in the row, or, while the travel draws it moving to there, nothing.
+struct GhostStand: View, Animatable {
+    let ghost: SlotTile.Ghost
+    let moving: Bool
+    let given: Double
+    let target: Int
+    var position: Double
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+    var body: some View {
+        let away = moving && SlotTile.progress(given: given, position: position, target: target) < 1
+        GhostTile(ghost: ghost).opacity(away ? 0 : 1)
+    }
+}
+
 // MARK: Resting on a tile (S-63)
 
 extension SlotTile {
@@ -758,10 +932,17 @@ struct SlotTileRows: View {
     /// Each place's last 24 hours, keyed by its id, drawn beneath its tile (S-52). A ghost has none.
     var strips: [String: HistoryStrip] = [:]
     var language = "en"
+    /// How the ghosts of the reading before move to where these are (S-56). Nil where nothing behind the pool moves.
+    var motion: SlotTile.GhostMotion? = nil
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.motionPoint) private var point
     /// The row's one breath (S-59): moved from 0 to 1 a period by one repeating animation the window runs. A render runs no
     /// animation, and a whole period is no change, so a capture is drawn at its point whether this is 0 or 1.
     @State private var breath = 0.0
+    /// The ghosts' travel the window's own animation is showing, kept because the change that started it is gone at the
+    /// next read (S-56), and how many it has started, each one step of the animated position, as a tile keeps its own.
+    @State private var driven: SlotTile.GhostMotion?
+    @State private var runs = 0
 
     /// One tile of the row: a place, or a ghost behind the places.
     enum Entry: Identifiable {
@@ -793,29 +974,49 @@ struct SlotTileRows: View {
         .onAppear {
             withAnimation(.linear(duration: SlotTile.breathPeriod).repeatForever(autoreverses: false)) { breath = 1 }
         }
+        .onChange(of: motion) { old, new in
+            // As a tile's travel: it starts when a new one appears, never when it goes or a reading is delivered again.
+            guard let new, new != old else { return }
+            driven = new
+            withAnimation(.linear(duration: SlotTile.travelSeconds)) { runs += 1 }
+        }
     }
     private func lines(_ perLine: Int) -> some View {
-        VStack(alignment: .leading, spacing: SlotTile.spacing) {
-            ForEach(Array(SlotTile.lines(Self.entries(tiles, ghosts), perLine: perLine).enumerated()), id: \.offset) { _, line in
+        let moving = driven ?? motion, hidden = moving?.hidden ?? []
+        return VStack(alignment: .leading, spacing: SlotTile.spacing) {
+            ForEach(Array(SlotTile.lines(Self.entries(tiles, ghosts), perLine: perLine).enumerated()), id: \.offset) { number, line in
                 // Tops aligned: a ghost stands level with the tiles, not halfway down a tile's strip (S-52).
                 HStack(alignment: .top, spacing: SlotTile.spacing) {
                     ForEach(Array(line.enumerated()), id: \.element.id) { index, entry in
+                        // Each tile's frame, by its index in the row, for the ghosts' travel (S-56).
+                        let cell = number * perLine + index
                         switch entry {
                         case .place(let content):
                             // Behind a place, the joint to the next one: drawn under both, it is covered by the tiles but for the gap.
                             VStack(spacing: HistoryStrip.gap) {
-                                SlotTile(content: content, help: helps[content.id], breath: breath).background(alignment: .trailing) {
-                                    if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
-                                }
+                                SlotTile(content: content, help: helps[content.id], breath: breath)
+                                    .anchorPreference(key: RowCells.self, value: .bounds) { [cell: $0] }
+                                    .background(alignment: .trailing) {
+                                        if Self.joined(line, at: index) { TrackJoint(pool: content.pool, closed: closed, breath: breath) }
+                                    }
                                 if let strip = strips[content.id] { HistoryStripView(strip: strip, language: language) }
                             }
-                        case .ghost(let ghost): GhostTile(ghost: ghost)
+                        case .ghost(let ghost):
+                            GhostStand(ghost: ghost, moving: hidden.contains(ghost.id), given: point.progress, target: runs, position: Double(runs))
+                                .anchorPreference(key: RowCells.self, value: .bounds) { [cell: $0] }
                         }
                     }
-                    ForEach(Array(0..<(perLine - line.count)), id: \.self) { _ in
+                    ForEach(Array(0..<(perLine - line.count)), id: \.self) { room in
                         Color.clear.frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: .infinity, maxHeight: 0)
+                            .anchorPreference(key: RowCells.self, value: .bounds) { [number * perLine + line.count + room: $0] }
                     }
                 }
+            }
+        }
+        .overlayPreferenceValue(RowCells.self) { anchors in
+            GeometryReader { proxy in
+                GhostTravel(motion: moving, places: tiles, cells: anchors.mapValues { proxy[$0] }, given: point.progress, target: runs,
+                            position: Double(runs))
             }
         }
     }
