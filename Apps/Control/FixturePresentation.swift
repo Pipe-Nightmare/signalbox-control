@@ -444,7 +444,7 @@ struct PreviewOptions: Equatable {
         // A size is likewise the size of a capture: the window's is not this option's to choose.
         if captureSize != nil && capture == nil { throw PreviewError.invalidArguments }
         // A layout is how a capture's picture is drawn (S-69): with no picture it would be read by nothing.
-        if captureLayout != nil && (capture == nil || format != .png) { throw PreviewError.invalidArguments }
+        if captureLayout != nil && (capture == nil || format != .png || motionStrip != nil) { throw PreviewError.invalidArguments }
         // A motion is a change between two readings of an observed source or the service, drawn by a capture:
         // with no capture nothing would read it, and no other source has a reading of the pools to compare.
         let motion = motionFrom != nil || motionAt != nil || motionElapsed != nil || motionStrip != nil || format == .motionJSON || motionFromView != nil

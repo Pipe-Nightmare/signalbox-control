@@ -108,10 +108,10 @@ private struct Drawn {
     func frame(holding content: CGSize) -> CGRect { CGRect(x: frame.minX, y: frame.maxY - content.height - 28, width: content.width, height: content.height + 28) }
     func setRaised(_ raised: Bool) { levels.append(raised) }
 }
+private final class GridBox { var grid = SlotGrid(cells: []) }
 /// A view drawn once at a size, with the frames its tiles and ghosts report (S-70).
 @MainActor private func drawn(_ view: some View, size: CaptureSize) throws -> (png: Data, grid: SlotGrid) {
-    final class Box { var grid = SlotGrid(cells: []) }
-    let box = Box()
+    let box = GridBox()
     let framed = view.frame(width: size.size.width, height: size.size.height)
         .overlayPreferenceValue(SlotCells.self) { items in
             GeometryReader { proxy in
@@ -123,7 +123,7 @@ private struct Drawn {
     let renderer = ImageRenderer(content: framed)
     renderer.scale = 1
     var png: Data?
-    CaptureAppearance.dark.drawing.performAsCurrentDrawingAppearance {
+    (NSAppearance(named: .darkAqua) ?? NSAppearance.currentDrawing()).performAsCurrentDrawingAppearance {
         png = renderer.nsImage?.tiffRepresentation.flatMap { NSBitmapImageRep(data: $0)?.representation(using: .png, properties: [:]) }
     }
     return (try #require(png), box.grid)
@@ -720,7 +720,16 @@ private struct Drawn {
         let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
         let size = WindowLayout.meter
         let meter = try drawn(CompactMeter(content: content), size: size)
-        Attachment.record(Attachment(meter.png, named: "s69-compact-pools-partial-dark.png"))
+        // The demonstration: the overview replay, dark, with `--capture-layout compact`, is that picture at the meter's size.
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let out = directory.appendingPathComponent("compact.png")
+        try NativeCapture.write(PreviewOptions.parse(replay("pools-partial.json") + ["--capture", out.path, "--appearance", "dark", "--capture-layout", "compact"]),
+                                service: try await replayed("pools-partial.json"))
+        let written = try Data(contentsOf: out)
+        Attachment.record(Attachment(written, named: "s69-compact-pools-partial-dark.png"))
+        let shot = try Drawn(written)
+        let same = try samePicture(written, meter.png)
+        #expect(shot.wide == size.width && shot.high == size.height && same)
         let frame = CGRect(origin: .zero, size: size.size)
         // Every numbered place is drawn, wholly inside the meter.
         let numbered = try #require(content.resources?.headlinePool)
@@ -731,7 +740,8 @@ private struct Drawn {
         }
         // The headline stands above them, drawn.
         let picture = try Drawn(meter.png)
-        let top = Int(try #require(keys.compactMap { meter.grid.cell($0)?.frame.minY }.min()))
+        let tops = keys.compactMap { meter.grid.cell($0)?.frame.minY }
+        let top = Int(try #require(tops.min()))
         #expect((24..<top).contains { picture.drawn(row: $0, columns: 24..<size.width - 24) })
         // No queue column: the meter is the same picture with every merge queue gone, the tickets waiting for the pools kept.
         var bare = content
@@ -808,20 +818,27 @@ private struct Drawn {
     }
 
     @Test func unreadAndUnconfirmedKeepTheirSymbolAndWordInCompact() async throws {
-        let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
-        let meter = try #require(CompactMeter.track(content)), full = try #require(MachineTrack.tracks(content).first)
-        let waits = ResourceRows.waits(content.queues)
-        let shown = meter.blocks.flatMap { $0.tiles(waits: waits) }, onScreen = full.blocks.flatMap { $0.tiles(waits: waits) }
-        // Every tile is the one screen's own, symbol and word.
-        #expect(shown == onScreen)
-        let unread = shown.filter { $0.state == .unread }, unconfirmed = shown.filter { $0.state == .unconfirmed }
-        #expect(!unread.isEmpty && !unconfirmed.isEmpty)
-        #expect((unread + unconfirmed).allSatisfy { $0.symbol != nil && !($0.status ?? "").isEmpty })
-        // And the meter draws them: each such place reports its frame inside the meter.
-        let grid = try drawn(CompactMeter(content: content), size: WindowLayout.meter).grid
-        for tile in unread + unconfirmed {
-            #expect(grid.cell(SlotSelection.key(pool: tile.pool, place: tile.id)) != nil, Comment(rawValue: tile.id))
+        let live = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
+        // The same pools as an earlier read kept after a failed one: every free place is then unread.
+        var kept = live
+        kept.resources = live.resources?.lastKnown(reason: "adapterFailed", ageSeconds: 90)
+        var states: Set<ResourceRowsContent.Place.State> = []
+        for content in [live, kept] {
+            let meter = try #require(CompactMeter.track(content)), full = try #require(MachineTrack.tracks(content).first)
+            let waits = ResourceRows.waits(content.queues)
+            let shown = meter.blocks.flatMap { $0.tiles(waits: waits) }, onScreen = full.blocks.flatMap { $0.tiles(waits: waits) }
+            // Every tile is the one screen's own, symbol and word.
+            #expect(shown == onScreen)
+            let marked = shown.filter { $0.state == .unread || $0.state == .unconfirmed }
+            #expect(marked.allSatisfy { $0.symbol != nil && !($0.status ?? "").isEmpty })
+            states.formUnion(marked.map(\.state))
+            // And the meter draws them: each such place reports its frame inside the meter.
+            let grid = try drawn(CompactMeter(content: content), size: WindowLayout.meter).grid
+            for tile in marked {
+                #expect(grid.cell(SlotSelection.key(pool: tile.pool, place: tile.id)) != nil, Comment(rawValue: tile.id))
+            }
         }
+        #expect(states == [.unread, .unconfirmed])
     }
 
     @Test func theCompactCommandAndTheButtonsLabelExistInEveryLanguage() {

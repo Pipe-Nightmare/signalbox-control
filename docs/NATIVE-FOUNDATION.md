@@ -1339,3 +1339,18 @@ Not done here: arrow keys (S-70). Pressing the keys in the running window is Gre
   to show. Devices are not in the grid ([D-36](../DECISIONS.md)). In a capture the modifier does nothing.
 - No string is added: a tile and a ghost are announced by the labels they already had.
 Not done here: type-to-search. Pressing the keys in the running window is Greg's look.
+# A compact window stays above the others — S-69
+- Compact is a command in the View menu, checked while it is on and with no shortcut (`CompactCommands`), and a toolbar button
+  (`window.compact`, `window.compact.button`). Each window has its own `CompactMode` (`Apps/Control/WindowLayout.swift`),
+  made by `CompactWindow` when the window opens and off then: nothing stores it, so no launch starts compact.
+- Turning it on keeps the window's frame, sets the frame that holds `WindowLayout.meter` (480×420) at the same top left corner,
+  lowers the window's least size to the meter's and raises the window to the floating level. Turning it off gives back the
+  kept frame, the window's own least size (S-68) and the normal level. Closing the window puts the level back.
+- The level is set in one place, `WindowSeam.setRaised`; `AppKitWindowSeam` is AppKit's window behind it, and a test gives a
+  recording seam, so no test opens a window.
+- `CompactMeter` is the meter: the Studio's track as the one screen draws it (`MachineTrack.studio`) without its devices, so the
+  headline figure and every pool's tile rows with their honest states, and no host lines, queue column or sidebar. A card
+  with no pools read is the compact card itself. The arrow keys work there as on the one screen (S-70).
+- `--capture-layout compact` draws the meter for a picture (`png` only, not with `--motion-strip`), at the meter's size unless
+  `--capture-size` names another. No launcher or capture option raises a window ([D-37](../DECISIONS.md)).
+Not done here: a second window, the menu-bar meter (S-54). Floating above other apps' windows is Greg's look.

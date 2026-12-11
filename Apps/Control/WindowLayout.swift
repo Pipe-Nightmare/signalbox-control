@@ -280,7 +280,9 @@ struct CompactMeter: View {
     }
     var body: some View {
         if let track = Self.track(content) {
+            // The arrow keys move the selection here as on the one screen (S-70); in a capture they do nothing.
             let rows = MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues))
+                .slotKeys(headline: content.resources?.headlinePool?.id)
             Group {
                 if scrolling { ScrollView(.vertical) { rows.padding(CardLayout.margin) } } else { rows.padding(CardLayout.margin) }
             }
