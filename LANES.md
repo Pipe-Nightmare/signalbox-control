@@ -27,18 +27,17 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-73 (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
 (CONTROL-COORDINATION); S-64 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
 Service wiring and composition, the five hub files, the launcher and capture seams, the window's layout and
 commands, the menu-bar item, notifications, the real unit pilot and the final signed rollout. Landed: S-01, S-06,
-S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65.
+S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-73.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 3 | S-73 — Debris and a branch that needs him each raise one notification | ready | — |
 | 4 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
 | 5 | S-71 — Command-1 to Command-3 reach the views | waits | S-66 (CONTROL-PRESENTATION); D-10 is ruled |
 | 6 | S-69 — A compact window stays above the others | waits | S-68 |
