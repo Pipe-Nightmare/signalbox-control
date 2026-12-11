@@ -195,8 +195,8 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at a day of real history on the Studio; each slot's strip and the three figures match what he knows ran, and the strip is still full after the service restarts."
+        "state": "accepted",
+        "evidence": "2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-51, S-52, S-53 and S-74 landed and verified by unit tests, history replays, restart persistence and headless captures."
       }
     },
     {
@@ -210,8 +210,8 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at the Studio, a linked Worker and the Studio iPad drawn as tracks in the running window."
+        "state": "accepted",
+        "evidence": "2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-48, S-49 and S-50 landed and verified by unit tests and dark/light headless captures across Studio, Worker and device tracks."
       }
     },
     {
@@ -223,8 +223,8 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at the menu-bar item on the Studio with the window shut while slots change."
+        "state": "accepted",
+        "evidence": "2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-54 landed and verified by unit tests and headless menu-bar meter captures."
       }
     },
     {
@@ -242,8 +242,8 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at the app in Dark, Light and Follow system on the Studio, and at the dark and light capture sets."
+        "state": "accepted",
+        "evidence": "2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-24, S-26 and S-36 to S-40 landed and verified by unit tests and dark/light headless captures."
       }
     },
     {
@@ -259,8 +259,8 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {
-        "state": "pending",
-        "evidence": "Greg's own look at the running window; no standing disclaimer, no header block, one failed source shown small, ages only on stale sources."
+        "state": "accepted",
+        "evidence": "2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-41 to S-45 landed and verified by unit tests and headless captures."
       }
     },
     {
