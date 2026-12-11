@@ -414,6 +414,21 @@ struct ResourceRows: View {
         }
         return ghosts
     }
+    /// How what waits behind a pool moves since the reading before (S-56): its ghosts then are drawn from the tickets that
+    /// waited then, as `ghosts` draws them now, and each ticket admitted to one of its places travels as its own ghost,
+    /// even where it was folded into "+N more". Nil where the rows were handed no tickets, the comparison holds none from
+    /// before, or nothing behind the pool moves.
+    static func ghostMotion(_ pool: ResourceRowsContent.Pool, tiles: [SlotTile.Content], ghosts: [SlotTile.Ghost], waits: [QueuesContent.Wait]?,
+                            changes: PoolMotion.Changes, language: String = "en") -> SlotTile.GhostMotion? {
+        guard let before = changes.waitedBefore, standsBehind(pool, waits: waits) else { return nil }
+        let admissions = changes.admissions.filter { $0.pool == pool.id }
+        let admitted = admissions.reduce(into: [String: SlotTile.Ghost]()) { found, admission in
+            let ticket = before.filter { $0.id == admission.ticket && $0.pool == pool.id }.prefix(1)
+            if let ghost = Self.ghosts(pool, waits: Array(ticket), language: language).first, ghost.kind == .ticket { found[admission.ticket] = ghost }
+        }
+        return SlotTile.ghostMotion(places: tiles, before: Self.ghosts(pool, waits: before, language: language), now: ghosts,
+                                    admitted: admitted, admissions: admissions)
+    }
 
     // MARK: Waste (S-33)
 
@@ -736,7 +751,8 @@ struct ResourceRows: View {
             if !tiles.isEmpty || !ghosts.isEmpty {
                 SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool),
                              helps: SlotTile.helps(pool, reason: Self.unreadReason(content, pool, language: language), language: language),
-                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
+                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language,
+                             motion: Self.ghostMotion(pool, tiles: tiles, ghosts: ghosts, waits: waits, changes: changes, language: language))
             }
         }
         // Straight on the surface, the column's whole width: no box, no inset (S-37).

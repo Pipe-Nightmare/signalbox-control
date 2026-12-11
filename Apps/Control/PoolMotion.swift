@@ -9,7 +9,8 @@ import SwiftUI
 // `PoolMotion.changes` names what two readings show to have changed and never invents a change: a place is
 // compared only where both readings read its pool, and a place either reading could not vouch for says
 // nothing. Given both readings' waiting tickets it also names the fills that are admissions (S-55): a ticket
-// that waited before and whose own process holds the filled place now. `MotionPoint` says where in the change a frame is. Both travel in the SwiftUI environment and
+// that waited before and whose own process holds the filled place now. It keeps the tickets of the reading before,
+// so the ghosts can be drawn moving from where they stood (S-56). `MotionPoint` says where in the change a frame is. Both travel in the SwiftUI environment and
 // both default to rest, which is the still final frame, so a view that reads neither draws as it always did.
 
 /// Where in a motion a frame is drawn.
@@ -47,8 +48,16 @@ enum PoolMotion {
         /// Filled places the readings tie to the ticket that waited for them, in the order of `filled`. Only a
         /// comparison that was given both readings' tickets names any.
         var admissions: [Admission] = []
+        /// The tickets that waited in the reading before, in the owner's order, where both readings' pools and waits were
+        /// read now; nil otherwise (S-56). They say where each ghost stood, so an admitted ticket travels from there and a
+        /// ticket that left with no admission fades there. They are where a change is drawn from, not a change, so two
+        /// comparisons that name the same fills, drains and admissions are equal whatever they hold.
+        var waitedBefore: [QueuesContent.Wait]? = nil
         static let none = Changes()
         var isEmpty: Bool { filled.isEmpty && drained.isEmpty }
+        static func == (one: Changes, other: Changes) -> Bool {
+            one.filled == other.filled && one.drained == other.drained && one.admissions == other.admissions
+        }
         func filled(_ place: String, in pool: String) -> Bool { filled.contains(Place(pool: pool, place: place)) }
         func drained(_ place: String, in pool: String) -> Bool { drained.contains(Place(pool: pool, place: place)) }
     }
@@ -105,6 +114,9 @@ enum PoolMotion {
     static func changes(from before: ResourceReading?, to now: ResourceReading?) -> Changes {
         var changes = changes(from: before?.resources, to: now?.resources)
         changes.admissions = admissions(changes.filled, from: before, to: now)
+        if let before, let now, current(before.resources), current(now.resources), current(before.queues), current(now.queues) {
+            changes.waitedBefore = before.queues.waits
+        }
         return changes
     }
 

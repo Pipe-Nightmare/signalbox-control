@@ -1207,6 +1207,6 @@ real menu bar.
   at a time, then the same with each queue that lists no branch folded to one line (`MergeQueueLine`), then the title
   line alone. Each queue that lists fewer branches than it has says how
   many are below (`queues.more`, plural in five languages). Compact, the pools and their devices take their room first:
-  at 760 by 900 with every pool full the column is its title line at the bottom of the picture ([D-27](../DECISIONS.md)).
+  at 760 by 900 with every pool full the column is its title line at the bottom of the picture ([D-28](../DECISIONS.md)).
 - A branch that needs him now calls for the read-only note in the overview too (`InfoNotes.branchNeedsHim`).
 Not done here: the inspector sidebar (S-66), resizing (S-68), filters (S-16), the crossfade (S-61), Greg's look.

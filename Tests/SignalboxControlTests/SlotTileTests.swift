@@ -244,11 +244,13 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
     private let lock = NSLock()
     private var left: [ServiceSnapshot]
     private let client = UUID()
-    init(_ readings: [ResourceRowsContent]) {
+    convenience init(_ readings: [ResourceRowsContent]) { self.init(readings: readings.map { ResourceReading(resources: $0, queues: .notObserved) }) }
+    /// The readings with their waits, as the service gives the pools and queues together (S-56).
+    init(readings: [ResourceReading]) {
         let epoch = UUID()
         left = readings.enumerated().map {
             ServiceSnapshot(epoch: epoch, revision: UInt64($0.offset + 1), admission: .open, clients: 1, work: [], studio: .notObserved,
-                            resources: ResourceReading(resources: $0.element, queues: .notObserved))
+                            resources: $0.element)
         }
     }
     private func next() throws -> ServiceSnapshot {
@@ -861,6 +863,218 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
             }
         }
+    }
+
+    // MARK: Ticket travel (S-56)
+
+    /// The admission fixtures as two reads of the service: `pools-partial.json` before, `pools-admitted.json` now (S-55).
+    private func admittedPair() throws -> (before: ResourceReading, now: ResourceReading, changes: Changes) {
+        let partial = try reading("pools-partial.json"), admitted = try reading("pools-admitted.json")
+        let before = ResourceReading(resources: partial.pools, queues: partial.queues)
+        let now = ResourceReading(resources: admitted.pools, queues: admitted.queues)
+        return (before, now, PoolMotion.changes(from: before, to: now))
+    }
+    /// How the ghosts behind the numbered pool move between two readings, as the overview draws them.
+    private func numberedMotion(_ now: ResourceReading, _ changes: Changes) throws -> SlotTile.GhostMotion? {
+        let pool = try #require(now.resources.pools.first { $0.id == "numbered" })
+        let waits = ResourceRows.waits(now.queues)
+        return ResourceRows.ghostMotion(pool, tiles: SlotTile.contents(pool, waits: waits), ghosts: ResourceRows.ghosts(pool, waits: waits),
+                                        waits: waits, changes: changes)
+    }
+    private let admittedTicket = "1796760798-0086606"
+    /// A row's tiles laid out as the overview lays the numbered pool's: six to a line, 88 wide, 4 apart, a tile's height a line.
+    private func gridCells(_ count: Int) -> [Int: CGRect] {
+        Dictionary(uniqueKeysWithValues: (0..<count).map { index in
+            (index, CGRect(x: CGFloat(index % 6) * 92, y: CGFloat(index / 6) * (SlotTile.height + SlotTile.spacing), width: 88, height: SlotTile.height))
+        })
+    }
+    /// The first ghost behind the numbered pool in a dark overview: the leftmost on the line under its places.
+    private func firstGhost(_ capture: Capture, under place: Capture.Patch) throws -> Capture.Patch? {
+        try ghostsDrawn(capture, .dark).filter { $0.top > place.bottom && $0.top < place.bottom + Int(SlotTile.height) }.min { $0.left < $1.left }
+    }
+    private func travels(_ mover: SlotTile.GhostMotion.Mover) -> Bool {
+        guard case .place = mover.goal else { return false }
+        return true
+    }
+    private func centre(_ frame: CGRect) -> CGPoint { CGPoint(x: frame.midX, y: frame.midY) }
+    private func centre(_ patch: Capture.Patch) -> CGPoint { CGPoint(x: Double(patch.left + patch.right) / 2, y: Double(patch.top + patch.bottom) / 2) }
+    private func strictlyBetween(_ point: CGPoint, _ one: CGPoint, _ other: CGPoint) -> Bool {
+        func inside(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> Bool { value > min(low, high) && value < max(low, high) }
+        return inside(point.x, one.x, other.x) && inside(point.y, one.y, other.y)
+    }
+
+    @Test func midwayTheAdmittedTicketsGhostIsBetweenWhereItWaitedAndSlot5() throws {
+        let pair = try admittedPair()
+        #expect(pair.changes.admissions == [PoolMotion.Admission(ticket: admittedTicket, pool: "numbered", place: "slot-5")])
+        // The admitted ticket leaves the first place behind the pool for slot-5, the fifth place; the four behind it close up by one.
+        let motion = try #require(try numberedMotion(pair.now, pair.changes))
+        let rest = ["1796760628-0086607", "1796759628-0086608", "1796760178-0086610", "1796760818-0999998"]
+        #expect(motion.movers.map(\.ghost.id) == [admittedTicket] + rest)
+        #expect(motion.movers.map(\.from) == [0, 1, 2, 3, 4])
+        #expect(motion.movers.map(\.goal) == [.place("slot-5"), .ghost(0), .ghost(1), .ghost(2), .ghost(3)])
+        #expect(motion.hidden == Set(rest))
+        // The ticket on its way is drawn over those that still wait.
+        #expect(motion.drawn.map(\.ghost.id) == rest + [admittedTicket])
+        // Its frame is a pure function of the progress between the ghost's frame and the slot's: the ghost's at 0, the slot's
+        // at 1, and at 0.5 its centre strictly between the two.
+        let pool = try #require(pair.now.resources.pools.first { $0.id == "numbered" })
+        let tiles = SlotTile.contents(pool), cells = gridCells(12)
+        let ghostCell = try #require(cells[6]), slotCell = try #require(cells[4])
+        #expect(SlotTile.travelFrame(motion.movers[0], places: tiles, cells: cells, progress: 0) == ghostCell)
+        #expect(SlotTile.travelFrame(motion.movers[0], places: tiles, cells: cells, progress: 1) == slotCell)
+        let midway = try #require(SlotTile.travelFrame(motion.movers[0], places: tiles, cells: cells, progress: 0.5))
+        #expect(strictlyBetween(centre(midway), centre(ghostCell), centre(slotCell)), Comment(rawValue: "\(midway)"))
+        // It is whole midway and gone on arrival, giving way to the slot's own words as they come in.
+        #expect(SlotTile.travelOpacity(.place("slot-5"), 0.5) == 1 && SlotTile.travelOpacity(.place("slot-5"), 1) == 0)
+        // The last of the four leaves a place the reading now has no tile for: the next one along its line.
+        #expect(SlotTile.cell(10, in: gridCells(10)) == CGRect(x: 4 * 92, y: SlotTile.height + SlotTile.spacing, width: 88, height: SlotTile.height))
+
+        // Drawn, dark: midway one ghost stands strictly between the first ghost of the reading before and slot-5 of the reading now.
+        let content = overview(pair.now.resources, queues: pair.now.queues)
+        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark))
+        let after = try Capture(NativeCapture.png(content, appearance: .dark))
+        let held = try #require(Palette.held.value(in: .dark))
+        let slot5 = try fifth(after, held)
+        let waited = try #require(try firstGhost(before, under: slot5))
+        let frame = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: pair.changes))
+        let found = try ghostsDrawn(frame, .dark)
+        #expect(found.contains { strictlyBetween(centre($0), centre(waited), centre(slot5)) }, Comment(rawValue: "\(waited) \(slot5) \(found)"))
+        // It arrives as the slot fills (S-30): midway slot-5's lower part is the held colour and its upper part is not yet.
+        let lower = try away(frame, slot5.left + 3, slot5.bottom - 3, held), upper = try away(frame, slot5.left + 3, slot5.top + 3, held)
+        #expect(lower <= 1 && upper > 20, Comment(rawValue: "\(lower) \(upper)"))
+        // The demonstration: five frames from the reading before to the reading now.
+        let strip = try NativeCapture.strip(content, appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: pair.changes)
+        Attachment.record(Attachment(strip, named: "ticket-travel-strip-five-dark.png"))
+    }
+
+    @Test func atTheEndTheFrameIsThePlainCaptureOfTheLaterReading() throws {
+        let pair = try admittedPair()
+        let content = overview(pair.now.resources, queues: pair.now.queues)
+        for appearance in CaptureAppearance.allCases {
+            let plain = try Capture(NativeCapture.png(content, appearance: appearance))
+            let end = try Capture(NativeCapture.png(content, appearance: appearance, point: at(1), changes: pair.changes))
+            let apart = try largestStep(end, plain, wide: 1100, high: 760)
+            #expect(apart <= 1, Comment(rawValue: "\(appearance) \(apart)"))
+            // Midway it is not: something is in mid-air.
+            let midway = try Capture(NativeCapture.png(content, appearance: appearance, point: at(0.5), changes: pair.changes))
+            #expect(try largestStep(midway, plain, wide: 1100, high: 760) > 20)
+        }
+        // The last frame of a strip is the same picture: slot-5 held and labelled, one ghost fewer, nothing in mid-air.
+        let strip = try Capture(NativeCapture.strip(content, appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: pair.changes))
+        let plain = try Capture(NativeCapture.png(content, appearance: .dark))
+        let lastApart = try largestStep(strip, from: (4 * 1100, Int(MotionStripMetrics.labelHeight)), plain, wide: 1100, high: 760)
+        #expect(lastApart <= 1, Comment(rawValue: "\(lastApart)"))
+        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark))
+        #expect(try ghostsDrawn(plain, .dark).count == ghostsDrawn(before, .dark).count - 1)
+    }
+
+    @Test func aFillThatIsNotAnAdmissionDrawsNoTravellingTile() throws {
+        // pools-full.json fills slot-5 with a process no ticket had: the same five tickets wait in both readings.
+        let partial = try reading("pools-partial.json"), full = try reading("pools-full.json")
+        let before = ResourceReading(resources: partial.pools, queues: partial.queues), now = ResourceReading(resources: full.pools, queues: full.queues)
+        let changes = PoolMotion.changes(from: before, to: now)
+        #expect(changes.filled == [PoolMotion.Place(pool: "numbered", place: "slot-5")] && changes.admissions.isEmpty && changes.waitedBefore != nil)
+        #expect(try numberedMotion(now, changes) == nil)
+        // Midway it is the fill in place and nothing else (S-30): the same frame as the pools alone draw.
+        let content = overview(full.pools, queues: full.queues)
+        let travel = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: changes))
+        let fillOnly = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: PoolMotion.changes(from: partial.pools, to: full.pools)))
+        #expect(try largestStep(travel, fillOnly, wide: 1100, high: 760) <= 1)
+        // Whatever else moves behind a pool, only a ticket the readings tie to a place goes to one.
+        let pair = try admittedPair()
+        var fills = pair.changes
+        fills.admissions = []
+        let unmatched = try #require(try numberedMotion(pair.now, fills))
+        #expect(!unmatched.movers.contains(where: travels))
+    }
+
+    @Test func aVanishedTicketWithNoAdmissionFadesWhereItStoodAndNeverMovesTowardASlot() throws {
+        // The admission fixtures with slot-5's holder tied to no ticket: the first ticket is gone with nothing to say where.
+        let pair = try admittedPair()
+        var unmatched = pair.changes
+        unmatched.admissions = []
+        let motion = try #require(try numberedMotion(pair.now, unmatched))
+        let gone = try #require(motion.movers.first { $0.ghost.id == admittedTicket })
+        #expect(gone.goal == .fades && gone.from == 0)
+        let pool = try #require(pair.now.resources.pools.first { $0.id == "numbered" })
+        let tiles = SlotTile.contents(pool), cells = gridCells(12)
+        for progress in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            #expect(SlotTile.travelFrame(gone, places: tiles, cells: cells, progress: progress) == cells[6], Comment(rawValue: "\(progress)"))
+        }
+        // It fades: whole at the start, fainter as the slot fills, gone at the end.
+        let faint = [0.0, 0.25, 0.5, 0.75, 1.0].map { SlotTile.travelOpacity(.fades, $0) }
+        #expect(faint.first == 1 && faint.last == 0 && zip(faint, faint.dropFirst()).allSatisfy { $0 > $1 }, Comment(rawValue: "\(faint)"))
+        // A ticket that left a pool with no ghosts drawn behind it moves nothing at all.
+        #expect(ResourceRows.ghostMotion(pool, tiles: tiles, ghosts: [], waits: nil, changes: unmatched) == nil)
+        // Drawn, midway nothing stands between where it waited and slot-5.
+        let content = overview(pair.now.resources, queues: pair.now.queues)
+        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark))
+        let held = try #require(Palette.held.value(in: .dark))
+        let slot5 = try fifth(try Capture(NativeCapture.png(content, appearance: .dark)), held)
+        let waited = try #require(try firstGhost(before, under: slot5))
+        let frame = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: unmatched))
+        let found = try ghostsDrawn(frame, .dark)
+        #expect(!found.contains { strictlyBetween(centre($0), centre(waited), centre(slot5)) }, Comment(rawValue: "\(found)"))
+    }
+
+    @Test func twoAdmissionsGoToTwoSlotsAndTheRestEndWhereTheLaterReadingPutsThem() throws {
+        // Two free places taken by the first two of three tickets; the third closes up to the front.
+        let row = pool([claim("slot-1", "one"), claim("slot-2", "two")], slots: ["slot-1", "slot-2"])
+        let tiles = SlotTile.contents(row)
+        let before = ResourceRows.ghosts(row, waits: [wait("t1"), wait("t2"), wait("t3")]), now = ResourceRows.ghosts(row, waits: [wait("t3")])
+        let admissions = [PoolMotion.Admission(ticket: "t1", pool: "numbered", place: "slot-1"),
+                          PoolMotion.Admission(ticket: "t2", pool: "numbered", place: "slot-2")]
+        let admitted = Dictionary(uniqueKeysWithValues: before.prefix(2).map { ($0.id, $0) })
+        let motion = try #require(SlotTile.ghostMotion(places: tiles, before: before, now: now, admitted: admitted, admissions: admissions))
+        #expect(motion.movers.map(\.goal) == [.place("slot-1"), .place("slot-2"), .ghost(0)] && motion.movers.map(\.from) == [0, 1, 2])
+        // Each to its own slot, and the third, at the end, exactly where the later reading draws it.
+        let cells = gridCells(6)
+        let ends = motion.movers.compactMap { SlotTile.travelFrame($0, places: tiles, cells: cells, progress: 1) }
+        #expect(ends == [cells[0], cells[1], cells[2]] && Set(ends.prefix(2).map(\.minX)).count == 2)
+        // Drawn: at the end the row is the later reading's row, and midway it is not.
+        let later = SlotTileRows(tiles: tiles, ghosts: now)
+        let moving = SlotTileRows(tiles: tiles, ghosts: now, motion: motion)
+        let plain = try drawn(later, width: 588)
+        let end = try drawn(moving.environment(\.motionPoint, at(1)), width: 588)
+        let midway = try drawn(moving.environment(\.motionPoint, at(0.5)), width: 588)
+        #expect(end.height == plain.height && midway.height == plain.height)
+        #expect(try largestStep(end, plain, wide: 588, high: plain.height) <= 1 && largestStep(midway, plain, wide: 588, high: plain.height) > 20)
+        // A ticket counted in "+N more" emerges from that tile: seven waited, the sixth is admitted.
+        let seven = (1...7).map { wait("w\($0)") }
+        let folded = ResourceRows.ghosts(row, waits: seven), left = ResourceRows.ghosts(row, waits: seven.filter { $0.id != "w6" })
+        let sixth = try #require(ResourceRows.ghosts(row, waits: [seven[5]]).first)
+        let emerging = try #require(SlotTile.ghostMotion(places: tiles, before: folded, now: left, admitted: ["w6": sixth],
+                                                         admissions: [PoolMotion.Admission(ticket: "w6", pool: "numbered", place: "slot-1")]))
+        #expect(folded[SlotTile.mostGhosts].kind == .more && emerging.movers == [.init(ghost: sixth, from: SlotTile.mostGhosts, goal: .place("slot-1"))])
+        // A ticket admitted to a place of another pool, or with no ghost to leave, goes nowhere.
+        #expect(SlotTile.ghostMotion(places: tiles, before: folded, now: folded, admitted: ["w6": sixth],
+                                     admissions: [PoolMotion.Admission(ticket: "w6", pool: "gate", place: "slot-1")]) == nil)
+        #expect(SlotTile.ghostMotion(places: tiles, before: [], now: [], admitted: admitted, admissions: admissions) == nil)
+    }
+
+    @Test func theWindowsPairNamesTheAdmissionAndATravelAddsNoString() async throws {
+        // The window's own model, given the pools and the waits of each read, names the admission a capture names.
+        let pair = try admittedPair()
+        let model = ServiceModel(connection: ServiceConnection(endpoint: Readings(readings: [pair.before, pair.now, pair.now])))
+        await model.refresh()
+        #expect(model.changes.admissions.isEmpty)
+        await model.refresh()
+        #expect(model.changes == pair.changes && model.changes.waitedBefore?.map(\.id) == pair.before.queues.waits.map(\.id))
+        let motion = try numberedMotion(pair.now, model.changes), captured = try numberedMotion(pair.now, pair.changes)
+        #expect(motion == captured && motion != nil)
+        // The same reading delivered again moves nothing behind the pool.
+        await model.refresh()
+        let again = try numberedMotion(pair.now, model.changes)
+        #expect(model.changes == .none && again == nil)
+        // Every moving ghost is a ghost one of the two readings draws: its words are theirs, and none is added.
+        let pool = try #require(pair.now.resources.pools.first { $0.id == "numbered" })
+        let drawnGhosts = ResourceRows.ghosts(pool, waits: pair.before.queues.waits) + ResourceRows.ghosts(pool, waits: pair.now.queues.waits)
+        #expect(try #require(motion).movers.allSatisfy { drawnGhosts.contains($0.ghost) })
+        let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/SlotTile.swift"), encoding: .utf8)
+        let start = try #require(source.range(of: "// MARK: Ticket travel (S-56)"))
+        let end = try #require(source.range(of: "// MARK: Resting on a tile (S-63)", range: start.upperBound..<source.endIndex))
+        let section = source[start.upperBound..<end.lowerBound]
+        #expect(!section.isEmpty && !section.contains("PreviewStrings") && !section.contains("Text("))
     }
 
     // MARK: Ghost tiles (S-32)

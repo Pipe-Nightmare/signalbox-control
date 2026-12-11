@@ -567,7 +567,7 @@ private struct Pixels {
     }
     @Test func theWideCardSetsThePoolsBesideTheQueuesAndTheCompactOneStacksThem() async throws {
         let content = try await oneScreen()
-        // Compact and tall enough for both: at 760 by 900 every pool full leaves the queues no room (D-27).
+        // Compact and tall enough for both: at 760 by 900 every pool full leaves the queues no room (D-28).
         let compactSize = CaptureSize(width: 760, height: 1300)
         #expect(StudioCard.arrangement(content, layout: CardLayout()) == .sideBySide)
         #expect(StudioCard.arrangement(content, layout: CardLayout(size: compactSize.size)) == .stacked)
