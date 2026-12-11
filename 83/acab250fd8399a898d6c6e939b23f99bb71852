@@ -1,0 +1,52 @@
+LANES.md
+  s_a538c2157afd4b::t_7c339f69685c1e 31,85
+SLICES.md
+  s_a538c2157afd4b::t_7c339f69685c1e 158,1923
+  s_a538c2157afd4b::t_533c1507f97361 1924
+Tests/SignalboxControlTests/FreshnessTests.swift
+  s_a538c2157afd4b::t_7c339f69685c1e 1421-1451,1468-1483,1487-1500
+  s_48016a5367ac25::t_39338a68678a3d 1501-1502
+  s_48016a5367ac25::t_e70622cbe4c339 1345-1350,1354-1382,1385-1386,1390,1393-1420,1452-1459,1462-1467,1484-1486,1503-1509,1511
+  s_48016a5367ac25::t_4efdd8a3393b5d 1351-1353
+  s_48016a5367ac25::t_f5d9420dcf4b49 1383-1384
+  s_48016a5367ac25::t_cf4362835865a7 1387-1389
+  s_48016a5367ac25::t_52c95169fb95fd 1391-1392
+  s_48016a5367ac25::t_3ebc6af6cf723c 1460-1461
+ROADMAP.md
+  s_a538c2157afd4b::t_7c339f69685c1e 37
+Apps/Control/PhysicalDeviceRows.swift
+  s_a538c2157afd4b::t_7c339f69685c1e 336-337,357-358
+Apps/Control/ResourceRows.swift
+  s_a538c2157afd4b::t_7c339f69685c1e 636-637,665-666
+DECISIONS.md
+  s_a538c2157afd4b::t_7c339f69685c1e 382-390
+Apps/Control/SlotTile.swift
+  s_48016a5367ac25::t_3a7de5300bd990 421-422
+  s_48016a5367ac25::t_e7ae396f56aab4 417-420,423-433
+Apps/Control/QueuesView.swift
+  s_a538c2157afd4b::t_7c339f69685c1e 349-353,419,426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "83acab250fd8399a898d6c6e939b23f99bb71852",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_a538c2157afd4b": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-60-stale-colour-fades",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
