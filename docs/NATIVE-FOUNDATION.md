@@ -1325,3 +1325,17 @@ Not done here: the compact window floating above others (S-69). Dragging the win
 - A wide card's three regions take focus through `.focusRegion(_:)`, which does nothing without the window's focus binding:
   a capture draws exactly what it drew before ([D-35](../DECISIONS.md)).
 Not done here: arrow keys (S-70). Pressing the keys in the running window is Greg's look.
+# Arrow keys move the selection across slots — S-70
+- `SlotSelection.move(_:from:in:)` (`Apps/Control/SlotSelection.swift`) is where a key leaves the selection, by key, over a
+  `SlotGrid`: every place and ghost with its pool and frame, in reading order. Left and Right go through a pool's places
+  and then its ghosts, in the owner's order; Up and Down go to the nearest line above or below, whichever pool or machine
+  it belongs to, and to the cell there nearest the same horizontal middle. At an edge the selection stays. With nothing
+  selected, or a place the grid no longer holds, an arrow selects the numbered pool's first place. Escape clears.
+- Each tile and ghost reports its frame through the `SlotCells` preference (`SlotTile.swift`). `.slotKeys(headline:)` on
+  the card's tracks (`StudioCard.swift`, compact and wide) reads them into the grid and answers the arrows and Escape
+  with a key-down monitor for its own window, passing on any key held with Command, Option or Control and every key while
+  a text field is being edited. It selects a place by key exactly as a click does, so the sidebar is the click's.
+- A ghost reached by the keys is ringed like a selected place (`keyedGhost`) and clears the selection, since it has no job
+  to show. Devices are not in the grid ([D-36](../DECISIONS.md)). In a capture the modifier does nothing.
+- No string is added: a tile and a ghost are announced by the labels they already had.
+Not done here: type-to-search. Pressing the keys in the running window is Greg's look.

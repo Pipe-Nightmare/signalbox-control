@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // Selecting a slot (S-66). Clicking a tile selects its place, and the inspector opens as a trailing sidebar on that place's
@@ -105,5 +106,182 @@ extension EnvironmentValues {
     var dismissSlotSelection: (() -> Void)? {
         get { self[DismissSelectionKey.self] }
         set { self[DismissSelectionKey.self] = newValue }
+    }
+}
+// MARK: - Arrow keys (S-70)
+/// The places and ghosts as they are laid out, which the arrow keys move over: each by its key, its pool and its frame in one
+/// space, in reading order. A pool's ghosts follow its last place, in the owner's order, as the tiles draw them.
+struct SlotGrid: Equatable {
+    struct Cell: Equatable {
+        /// `pool:slot` for a place; `pool:ticket` for a ghost.
+        let key: String
+        let pool: String
+        let frame: CGRect
+        /// A ghost: a waiting ticket, the fold or the mark, which has no job to show.
+        var ghost = false
+    }
+    var cells: [Cell]
+    /// The numbered pool, whose first place an arrow selects when nothing is selected.
+    var headline: String?
+    /// Two cells whose tops are this close stand on one line.
+    static let tolerance: CGFloat = 1
+    func cell(_ key: String) -> Cell? { cells.first { $0.key == key } }
+}
+/// A key the selection answers to.
+enum SlotKey: Equatable, CaseIterable {
+    case left, right, up, down, escape
+    /// The key for a key code, or nil for any other: the four arrows and Escape.
+    init?(keyCode: UInt16) {
+        switch keyCode {
+        case 123: self = .left
+        case 124: self = .right
+        case 125: self = .down
+        case 126: self = .up
+        case 53: self = .escape
+        default: return nil
+        }
+    }
+}
+extension SlotSelection {
+    /// Where a key leaves the selection, by key, in a laid-out grid. A pure function, so it is tested with no window and no
+    /// key event.
+    /// - Left and Right go to the previous and next cell in the pool's order: its places, then its ghosts.
+    /// - Up and Down go to the nearest line above or below, whichever pool or machine it is in, so a pool's wrapped lines come
+    ///   before the next pool, and to the cell there nearest the same horizontal position.
+    /// - At an edge the selection stays: nothing wraps round, which would mislead about order.
+    /// - With nothing selected, or a selection the grid no longer holds, an arrow selects the numbered pool's first place.
+    /// - Escape clears.
+    static func move(_ key: SlotKey, from selected: String?, in grid: SlotGrid) -> String? {
+        if key == .escape { return nil }
+        guard let selected, let current = grid.cell(selected) else {
+            return (grid.cells.first { $0.pool == grid.headline } ?? grid.cells.first)?.key
+        }
+        switch key {
+        case .left, .right:
+            let pool = grid.cells.filter { $0.pool == current.pool }
+            guard let index = pool.firstIndex(of: current) else { return selected }
+            let next = key == .right ? index + 1 : index - 1
+            return pool.indices.contains(next) ? pool[next].key : selected
+        case .up, .down:
+            let lines = grid.cells.filter {
+                key == .down ? $0.frame.minY > current.frame.minY + SlotGrid.tolerance : $0.frame.minY < current.frame.minY - SlotGrid.tolerance
+            }
+            guard let edge = key == .down ? lines.map(\.frame.minY).min() : lines.map(\.frame.minY).max() else { return selected }
+            let line = lines.filter { abs($0.frame.minY - edge) <= SlotGrid.tolerance }
+            // The nearest by its middle; of two as near, the one on the left.
+            return line.min { a, b in
+                let da = abs(a.frame.midX - current.frame.midX), db = abs(b.frame.midX - current.frame.midX)
+                return da == db ? a.frame.minX < b.frame.minX : da < db
+            }?.key ?? selected
+        case .escape:
+            return nil
+        }
+    }
+}
+/// Every place's and ghost's frame, in reading order, as the tiles lay them out (S-70).
+struct SlotCells: PreferenceKey {
+    struct Item {
+        let key: String
+        let pool: String
+        let anchor: Anchor<CGRect>
+        var ghost = false
+    }
+    static let defaultValue: [Item] = []
+    static func reduce(value: inout [Item], nextValue: () -> [Item]) { value += nextValue() }
+    /// The grid these frames make in one space. A key listed twice keeps its first frame.
+    static func grid(_ items: [Item], in proxy: GeometryProxy, headline: String?) -> SlotGrid {
+        var seen = Set<String>()
+        let cells = items.filter { seen.insert($0.key).inserted }.map { SlotGrid.Cell(key: $0.key, pool: $0.pool, frame: proxy[$0.anchor], ghost: $0.ghost) }
+        return SlotGrid(cells: cells, headline: headline)
+    }
+}
+private struct KeyedGhostKey: EnvironmentKey { static let defaultValue: String? = nil }
+extension EnvironmentValues {
+    /// The ghost the arrow keys rest on, by key (S-70). A ghost is no place, so it is not a selection and opens no sidebar.
+    var keyedGhost: String? {
+        get { self[KeyedGhostKey.self] }
+        set { self[KeyedGhostKey.self] = newValue }
+    }
+}
+extension View {
+    /// The arrow keys and Escape move the selection over the tiles inside this view (S-70). In a capture, where nothing
+    /// selects, it changes nothing.
+    func slotKeys(headline: String?) -> some View { modifier(SlotKeys(headline: headline)) }
+}
+/// The window's arrow keys. It reads the tiles' laid-out frames, answers the four arrows and Escape in its own window while
+/// no text field is being edited, and sets the selection by key just as a click does. A key that lands on a ghost rings the
+/// ghost and clears the selection, since a ghost has no job to show.
+private struct SlotKeys: ViewModifier {
+    let headline: String?
+    @Environment(\.slotSelection) private var selection
+    @Environment(\.selectSlot) private var select
+    @Environment(\.dismissSlotSelection) private var dismiss
+    @State private var ghost: String?
+    @State private var grid = SlotGrid(cells: [])
+    func body(content: Content) -> some View {
+        if select == nil {
+            content
+        } else {
+            content
+                .environment(\.keyedGhost, selection == nil ? ghost : nil)
+                .overlayPreferenceValue(SlotCells.self) { items in
+                    GeometryReader { proxy in
+                        let laid = SlotCells.grid(items, in: proxy, headline: headline)
+                        Color.clear
+                            .onAppear { grid = laid }
+                            .onChange(of: laid) { _, new in grid = new }
+                    }
+                }
+                .background(KeyMonitor { key in press(key) })
+                .onChange(of: selection?.key) { _, new in if new != nil { ghost = nil } }
+        }
+    }
+    /// Answers a key; false lets it go on to whatever else would take it.
+    private func press(_ key: SlotKey) -> Bool {
+        let from = selection?.key ?? ghost
+        if key == .escape {
+            guard from != nil else { return false }
+            ghost = nil
+            dismiss?()
+            return true
+        }
+        guard !grid.cells.isEmpty, let next = SlotSelection.move(key, from: from, in: grid) else { return false }
+        if next == from { return true }
+        if grid.cell(next)?.ghost == true {
+            ghost = next
+            dismiss?()
+        } else {
+            ghost = nil
+            select?(next)
+        }
+        return true
+    }
+}
+/// A key-down monitor for the window that holds this view, removed with the view. It passes on every key it does not answer,
+/// any key held with Command, Option or Control, and every key while a text field is being edited.
+private struct KeyMonitor: NSViewRepresentable {
+    let handle: (SlotKey) -> Bool
+    func makeNSView(context: Context) -> MonitorView { MonitorView() }
+    func updateNSView(_ view: MonitorView, context: Context) { view.handle = handle }
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stop() }
+    final class MonitorView: NSView {
+        var handle: ((SlotKey) -> Bool)?
+        private var monitor: Any?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let window = self.window, event.window === window, window.isKeyWindow,
+                      !(window.firstResponder is NSText),
+                      event.modifierFlags.intersection([.command, .option, .control]).isEmpty,
+                      let key = SlotKey(keyCode: event.keyCode), self.handle?(key) == true else { return event }
+                return nil
+            }
+        }
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
     }
 }

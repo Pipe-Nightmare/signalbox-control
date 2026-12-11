@@ -50,6 +50,38 @@ private func scratch() throws -> URL {
     return url
 }
 
+/// A grid laid out by hand: each line is a pool, a top and its cells' left edges, 100 wide and 36 high. Keys are `pool:id`.
+private func grid(_ lines: [(pool: String, top: CGFloat, cells: [(id: String, left: CGFloat)])], ghosts: Set<String> = [],
+                  headline: String? = "numbered") -> SlotGrid {
+    SlotGrid(cells: lines.flatMap { line in
+        line.cells.map { cell in
+            let key = SlotSelection.key(pool: line.pool, place: cell.id)
+            return SlotGrid.Cell(key: key, pool: line.pool, frame: CGRect(x: cell.left, y: line.top, width: 100, height: 36), ghost: ghosts.contains(key))
+        }
+    }, headline: headline)
+}
+/// The numbered pool on one line, slot-1 to slot-6 then two waiting tickets; the gate pool under it, its two places
+/// standing under slot-2 and slot-5.
+private let table = grid([
+    ("numbered", 0, [("slot-1", 0), ("slot-2", 104), ("slot-3", 208), ("slot-4", 312), ("slot-5", 416), ("slot-6", 520), ("ticket-a", 624), ("ticket-b", 728)]),
+    ("gate", 80, [("slot-gate-1", 110), ("slot-gate-2", 420)]),
+], ghosts: ["numbered:ticket-a", "numbered:ticket-b"])
+/// The grid a card lays out, read from the tiles' own frames as the window reads them.
+@MainActor private func laidOut(_ content: CardContent, size: CaptureSize = .standard) -> SlotGrid {
+    final class Box { var grid = SlotGrid(cells: []) }
+    let box = Box()
+    let card = StudioCard(content: content, layout: CardLayout(size: size.size)).frame(width: size.size.width, height: size.size.height)
+        .overlayPreferenceValue(SlotCells.self) { items in
+            GeometryReader { proxy in
+                let _ = { box.grid = SlotCells.grid(items, in: proxy, headline: content.resources?.headlinePool?.id) }()
+                Color.clear
+            }
+        }
+    let renderer = ImageRenderer(content: card)
+    renderer.scale = 1
+    _ = renderer.nsImage
+    return box.grid
+}
 @Suite(.serialized) @MainActor struct SelectionTests {
     @Test func selectingAPlaceShowsTheJobWhoseHeldSlotsHoldItsKey() async throws {
         let card = CardContent.service(try await read()).showing(.overview)
@@ -226,6 +258,115 @@ private func scratch() throws -> URL {
                 seen.insert(value)
             }
             #expect(seen.count == 5, Comment(rawValue: key))
+        }
+    }
+
+    // MARK: Arrow keys (S-70)
+
+    @Test func rightGoesThroughThePoolsPlacesThenItsGhostsAndStopsAtTheEnd() {
+        #expect(SlotSelection.move(.right, from: "numbered:slot-2", in: table) == "numbered:slot-3")
+        #expect(SlotSelection.move(.right, from: "numbered:slot-6", in: table) == "numbered:ticket-a")
+        #expect(SlotSelection.move(.right, from: "numbered:ticket-a", in: table) == "numbered:ticket-b")
+        #expect(SlotSelection.move(.right, from: "numbered:ticket-b", in: table) == "numbered:ticket-b")
+        // Left runs back the same way and stops at the first place: nothing wraps round.
+        #expect(SlotSelection.move(.left, from: "numbered:ticket-a", in: table) == "numbered:slot-6")
+        #expect(SlotSelection.move(.left, from: "numbered:slot-1", in: table) == "numbered:slot-1")
+        // Right and Left keep to the pool: the gate pool's last place does not lead into another pool.
+        #expect(SlotSelection.move(.right, from: "gate:slot-gate-2", in: table) == "gate:slot-gate-2")
+    }
+
+    @Test func downGoesToTheNearestPlaceInThePoolBelowAndUpComesBack() {
+        #expect(SlotSelection.move(.down, from: "numbered:slot-5", in: table) == "gate:slot-gate-2")
+        #expect(SlotSelection.move(.up, from: "gate:slot-gate-2", in: table) == "numbered:slot-5")
+        #expect(SlotSelection.move(.down, from: "numbered:slot-2", in: table) == "gate:slot-gate-1")
+        #expect(SlotSelection.move(.up, from: "gate:slot-gate-1", in: table) == "numbered:slot-2")
+        // At the top and the bottom it stays.
+        #expect(SlotSelection.move(.up, from: "numbered:slot-3", in: table) == "numbered:slot-3")
+        #expect(SlotSelection.move(.down, from: "gate:slot-gate-1", in: table) == "gate:slot-gate-1")
+        // Down and Up cross from one machine's pools to the next as they cross pools: a line below is a line below.
+        let machines = grid([("numbered", 0, [("slot-1", 0), ("slot-2", 104)]), ("worker-numbered", 300, [("slot-1", 0), ("slot-2", 104)])])
+        #expect(SlotSelection.move(.down, from: "numbered:slot-2", in: machines) == "worker-numbered:slot-2")
+    }
+
+    @Test func withWrappedLinesDownGoesToThePoolsSecondLineFirst() {
+        let wrapped = grid([
+            ("numbered", 0, [("slot-1", 0), ("slot-2", 104), ("slot-3", 208)]),
+            ("numbered", 40, [("slot-4", 0), ("slot-5", 104)]),
+            ("gate", 120, [("slot-gate-1", 0)]),
+        ])
+        #expect(SlotSelection.move(.down, from: "numbered:slot-2", in: wrapped) == "numbered:slot-5")
+        #expect(SlotSelection.move(.down, from: "numbered:slot-5", in: wrapped) == "gate:slot-gate-1")
+        #expect(SlotSelection.move(.up, from: "gate:slot-gate-1", in: wrapped) == "numbered:slot-4")
+        // Down from the end of the longer line takes the nearest place on the shorter one.
+        #expect(SlotSelection.move(.down, from: "numbered:slot-3", in: wrapped) == "numbered:slot-5")
+        // Right runs on from the end of the first line to the start of the second: it is the pool's order.
+        #expect(SlotSelection.move(.right, from: "numbered:slot-3", in: wrapped) == "numbered:slot-4")
+    }
+
+    @Test func withNoSelectionAnArrowSelectsTheFirstNumberedPlaceAndEscapeClears() {
+        let gateFirst = grid([("gate", 0, [("slot-gate-1", 0)]), ("numbered", 80, [("slot-1", 0), ("slot-2", 104)])])
+        for key in [SlotKey.left, .right, .up, .down] {
+            #expect(SlotSelection.move(key, from: nil, in: gateFirst) == "numbered:slot-1")
+            // A selection whose place has gone from the grid starts over the same way.
+            #expect(SlotSelection.move(key, from: "numbered:slot-9", in: gateFirst) == "numbered:slot-1")
+        }
+        #expect(SlotSelection.move(.escape, from: "numbered:slot-2", in: gateFirst) == nil)
+        #expect(SlotSelection.move(.escape, from: nil, in: gateFirst) == nil)
+        #expect(SlotSelection.move(.right, from: nil, in: SlotGrid(cells: [])) == nil)
+        // The window answers the four arrows and Escape, by their key codes, and no other key.
+        #expect([123, 124, 125, 126, 53].map { SlotKey(keyCode: $0) } == [.left, .right, .down, .up, .escape])
+        #expect(SlotKey(keyCode: 36) == nil && SlotKey(keyCode: 49) == nil && SlotKey(keyCode: 18) == nil)
+    }
+
+    @Test func theGridIsReadFromTheTilesAsTheyAreLaidOutAndAKeyedSelectionShowsWhatAClickDoes() async throws {
+        let card = CardContent.service(try await read("pools-partial.json")).showing(.overview)
+        for size in [CaptureSize.standard, CaptureSize(width: 760, height: 900)] {
+            let laid = laidOut(card, size: size)
+            let keys = laid.cells.map(\.key)
+            // Every place of every pool, once each, in the pools' order, numbered first.
+            #expect(Set(keys).count == keys.count && keys.first == "numbered:slot-1" && laid.headline == "numbered", Comment(rawValue: "\(size) \(keys)"))
+            let numbered = try #require(card.resources?.headlinePool)
+            #expect(Array(keys.prefix(ResourceRowsContent.places(numbered).count)) == ResourceRowsContent.places(numbered).map { "numbered:" + $0.id })
+            // Right from slot-2 is slot-3 in the laid-out card too, and Down leaves the first line.
+            let right = try #require(SlotSelection.move(.right, from: "numbered:slot-2", in: laid))
+            #expect(right == "numbered:slot-3", Comment(rawValue: "\(size)"))
+            let down = try #require(SlotSelection.move(.down, from: "numbered:slot-1", in: laid))
+            #expect(try #require(laid.cell(down)).frame.minY > (try #require(laid.cell("numbered:slot-1"))).frame.minY, Comment(rawValue: "\(size) \(down)"))
+            // A key's selection is the click's: the same place, the same sidebar.
+            let keyed = SlotSelection.select(right, in: card.resources), clicked = SlotSelection.select("numbered:slot-3", in: card.resources)
+            #expect(keyed != nil && keyed == clicked)
+            #expect(keyed?.sidebar(resources: card.resources, inspector: card.inspector) == clicked?.sidebar(resources: card.resources, inspector: card.inspector))
+        }
+        // The demonstration: the overview replay, dark, selected where Right from slot-2 leads, which rings slot-3.
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let out = directory.appendingPathComponent("select-right-of-slot-2.png")
+        let state = try await read("pools-partial.json")
+        let right = try #require(SlotSelection.move(.right, from: "numbered:slot-2", in: laidOut(card)))
+        try NativeCapture.write(PreviewOptions.parse(replay("pools-partial.json") + ["--capture", out.path, "--appearance", "dark", "--select", right]), service: state)
+        let data = try Data(contentsOf: out)
+        Attachment.record(Attachment(data, named: "s70-select-right-of-slot-2-dark.png"))
+        #expect(try samePicture(data, NativeCapture.png(card, appearance: .dark, selection: SlotSelection.select("numbered:slot-3", in: card.resources))))
+    }
+
+    @Test func aGhostIsRingedWhenTheKeysRestOnItAndNoStringIsAdded() throws {
+        let ghost = SlotTile.Ghost(kind: .ticket, id: "ticket-a", pool: "numbered", title: "orchard-ios S-12", symbol: "hourglass", status: "2m",
+                                   spoken: "orchard-ios S-12, waiting", help: "")
+        func png(_ keyed: String?) throws -> Data {
+            let view = GhostTile(ghost: ghost).padding(8).environment(\.keyedGhost, keyed).environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let tiff = try #require(renderer.nsImage?.tiffRepresentation)
+            return try #require(NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]))
+        }
+        // Ringed only when the keys rest on that ghost, by its pool and its own name.
+        let plain = try png(nil)
+        #expect(try !samePicture(png("numbered:ticket-a"), plain))
+        #expect(try samePicture(png("numbered:ticket-b"), plain) && samePicture(png("gate:ticket-a"), plain))
+        // The keys add no words: a tile or a ghost says what it said before, and no key has a string of its own.
+        for language in languages {
+            for key in ["selection.move", "selection.keys", "selection.arrow", "slot.keyboard"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
+            }
         }
     }
 }
