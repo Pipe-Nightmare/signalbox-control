@@ -98,6 +98,9 @@ struct QueuesContent: Codable, Equatable {
         let memberCount: Int?
         let items: [MergeItem]
         let ownerErrors: Int
+        /// The process ID of the runner holding this queue's lock, from a publication read now (S-72). Nil for a queue shown
+        /// from its last word or not read: an old runner's number names nobody now.
+        var runnerPID: Int32? = nil
     }
     struct Wait: Codable, Equatable, Identifiable {
         /// The owner's ticket name.
@@ -176,7 +179,8 @@ struct QueuesContent: Codable, Equatable {
                               runnerState: publication?.runner?.state, lastKnown: !current && publication != nil,
                               ageSeconds: publication?.ageSeconds.map { Int($0) + (queueAgeSeconds ?? 0) },
                               membershipComplete: publication?.membership?.complete, memberCount: publication?.membership?.refs?.count,
-                              items: items, ownerErrors: publication?.errors?.count ?? 0)
+                              items: items, ownerErrors: publication?.errors?.count ?? 0,
+                              runnerPID: current ? row.current?.authority?.value?.pid : nil)
         }
         resourceState = poolFailure == nil ? "observed" : "unknown"
         resourceReason = poolFailure
@@ -678,6 +682,17 @@ extension CardContent {
         if content.destination == .overview && content.resources == nil { content.resources = .notObserved }
         if content.destination == .overview && content.devices == nil { content.devices = .notObserved }
         if content.destination == .queues && content.queues == nil { content.queues = .notObserved }
+        // A pool whose places are keyed by a queue runner learns the runners read now, so a place reads as the gate of the
+        // project whose runner holds it (S-72). A card's pools and queues are joined here, the one place both are shown.
+        if var resources = content.resources {
+            let runners = SlotName.runners(content.queues)
+            resources.pools = resources.pools.map { pool in
+                var pool = pool
+                pool.runners = pool.claims.contains { $0.runnerPID != nil } ? runners : nil
+                return pool
+            }
+            content.resources = resources
+        }
         return content
     }
 }

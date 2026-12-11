@@ -52,11 +52,10 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-73.
 ### CONTROL-OBSERVATION
 
 Local observation and its decoders, the pools, queues, devices and job identity views until S-16, work labels,
-hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-48, S-51, S-53, S-55, S-74.
+hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-48, S-51, S-53, S-55, S-74, S-72.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 1 | S-72 — Slot names read as what they mean | waits | S-66 (CONTROL-PRESENTATION) |
 | 2 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 3 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
 | 4 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |

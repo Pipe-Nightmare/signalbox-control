@@ -126,9 +126,13 @@ struct QueueOwnerReport: Decodable, Equatable {
         /// Null from every owner today; only a number is ever a position.
         let position: Lenient<Int>?
     }
+    /// Who holds the queue's runner lock (S-72): only its process ID is read. A report without it, or with one that is
+    /// not an object holding a number, reads as before.
+    struct Authority: Decodable, Equatable { let pid: Int32? }
     struct Publication: Decodable, Equatable {
         let ageSeconds: Double?
         let runner: Runner?
+        let authority: Lenient<Authority>?
         let membership: Membership?
         let items: [Item]?
         let errors: ListCount?

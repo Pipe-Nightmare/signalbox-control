@@ -69,6 +69,11 @@ import SwiftUI
 // clock ticking over dead data claims knowledge Control does not have. A holder nothing confirms does not tick: its process
 // may be gone. A new reading's age is adopted directly, even when it is lower than the time shown: nothing runs backwards.
 // The digits are of one width (`TypeStyle.body`), so a tick does not move the words around them.
+//
+// A landing-gate place is headed by what it is (S-72, `SlotName`): "Gate · " and the project whose queue runner holds it,
+// or the project its holder's label names. That name is spoken after the raw id and written in the resting text beside
+// it; the label stays in both, and the tile is still keyed by the raw id. Every other place's tile is as before: it stands
+// in a row already named for its pool.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -159,6 +164,9 @@ struct SlotTile: View {
         let time = claim?.ageSeconds.map { ResourceText.running($0, language: language) }
         let exclusive = claim?.exclusive == true ? text("pools.claim.exclusive") : nil
         let word = wordKey(place.state).map(text)
+        // A gate tied to its work is headed by that, before the label (S-72).
+        let slot = SlotName(place.id, in: pool, language: language)
+        let named = slot.namesItsWork ? slot.readable : nil
         switch place.state {
         case .held:
             let title = label ?? text("pools.claim.unlabelled")
@@ -167,21 +175,22 @@ struct SlotTile: View {
             // keeps the label as written.
             let work = label.map(WorkLabel.init)
             let shown = (work?.beneath ?? []) + facts
-            var tile = Content(id: place.id, pool: pool.id, state: .held, title: work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
+            var tile = Content(id: place.id, pool: pool.id, state: .held, title: named ?? work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
                                status: shown.isEmpty ? nil : shown.joined(separator: " · "),
-                               spoken: ([place.id, title] + facts).joined(separator: ", "), breathes: pool.state == "available")
+                               spoken: ([place.id, named, title].compactMap { $0 } + facts).joined(separator: ", "), breathes: pool.state == "available")
             // The time and the words around it, so it can tick (S-57). As read, a pool read now shows exactly the words above.
             guard let age = claim?.ageSeconds else { return tile }
-            tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [], spokenBefore: [place.id, title],
+            tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [],
+                                   spokenBefore: [place.id, named, title].compactMap { $0 },
                                    after: [exclusive].compactMap { $0 }, language: language)
             return ticked(tile, elapsed: 0)
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full. The second line is the word, so
             // the label's project heads the tile and its item and kind are in what is spoken and the resting text (S-47).
-            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: label.map { WorkLabel($0).heading } ?? place.id,
-                           titleIsIdentifier: label == nil,
+            return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: named ?? label.map { WorkLabel($0).heading } ?? place.id,
+                           titleIsIdentifier: named == nil && label == nil,
                            symbol: symbol(.unconfirmed), status: word,
-                           spoken: [place.id, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "))
+                           spoken: [place.id, named, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "))
         case .free:
             // An owner that names no slot for a free place has no name to show: the id is then this app's own key.
             let name = (pool.slots ?? []).contains(place.id) ? place.id : nil
@@ -891,12 +900,15 @@ extension SlotTile {
         let time = claim?.ageSeconds.map { ResourceText.running($0, language: language) }
         let exclusive = claim?.exclusive == true ? text("pools.claim.exclusive") : nil
         let name = ResourceText.pool(pool.id, language: language)
+        // A gate tied to its work is named beside its raw id (S-72).
+        let slot = SlotName(place.id, in: pool, language: language)
+        let named = slot.namesItsWork ? escaped(slot.readable) : nil
         let parts: [String?]
         switch place.state {
         case .held:
-            parts = [ResourceText.named("devices.claim.held", label, language: language), place.id, name, time, exclusive]
+            parts = [ResourceText.named("devices.claim.held", label, language: language), named, place.id, name, time, exclusive]
         case .unconfirmed:
-            parts = [ResourceText.named("devices.claim.unconfirmed", label, language: language), place.id, name, time, exclusive]
+            parts = [ResourceText.named("devices.claim.unconfirmed", label, language: language), named, place.id, name, time, exclusive]
         case .free:
             let slot = (pool.slots ?? []).contains(place.id) ? place.id : nil
             // The waste's count, without the reasons, which need the tickets: the export has none, and the tile says them.

@@ -51,6 +51,11 @@ import SwiftUI
 // slot-minutes, from the same history, counted only where every numbered place was observed, with a line saying how much
 // of the day that is whenever any of it is unknown. Rows handed no history say nothing of it.
 
+/// A value a type carries beside what it is, joined from elsewhere: two values that differ only in it are equal (S-72).
+@propertyWrapper struct NotCompared<Value>: Equatable {
+    var wrappedValue: Value
+    static func == (_: Self, _: Self) -> Bool { true }
+}
 struct ResourceRowsContent: Codable, Equatable {
     struct Claim: Codable, Equatable, Identifiable {
         /// The owner's slot name.
@@ -110,6 +115,13 @@ struct ResourceRowsContent: Codable, Equatable {
         /// Tickets waiting for this pool, or nil when none are recorded or the pool could not be read.
         /// An allowance counts tickets already counted under the pool they wait for.
         let waiting: Int?
+        /// The merge-queue runners read now, for a pool whose places are keyed by one (S-72, `SlotName`). Joined from the
+        /// queues where a card shows both (`CardContent.showing`); nil where no queue source was read now or none was joined.
+        /// It is the card's queues seen from here, not part of the pool: it is never compared, sent or exported.
+        @NotCompared var runners: [SlotName.Runner]? = nil
+        private enum CodingKeys: String, CodingKey {
+            case id, poolClass, claimKind, owner, state, capacity, capacityOrigin, held, unknown, free, claims, slots, members, waitsRecorded, waiting
+        }
     }
     /// How full the numbered build slots are: the one large figure of the overview.
     struct Headline: Codable, Equatable {
@@ -267,15 +279,18 @@ struct ResourceRowsContent: Codable, Equatable {
         return try encoder.encode(Export(content: self, language: language))
     }
     private struct Export: Encodable {
-        /// A place as it is exported: the place, and what resting on its tile shows.
+        /// A place as it is exported: the place, keyed by its raw id, what resting on its tile shows, and its readable name
+        /// beside the id (S-72).
         struct Shown: Encodable {
-            enum Key: CodingKey { case help }
+            enum Key: CodingKey { case help, name }
             let place: Place
             let help: String
+            let name: String
             func encode(to encoder: Encoder) throws {
                 try place.encode(to: encoder)
                 var derived = encoder.container(keyedBy: Key.self)
                 try derived.encode(help, forKey: .help)
+                try derived.encode(name, forKey: .name)
             }
         }
         struct Row: Encodable {
@@ -288,7 +303,8 @@ struct ResourceRowsContent: Codable, Equatable {
                 var derived = encoder.container(keyedBy: Key.self)
                 let reason = ResourceRows.unreadReason(content, pool, language: language)
                 try derived.encode(ResourceRowsContent.places(pool).map {
-                    Shown(place: $0, help: SlotTile.help($0, in: pool, reason: reason, language: language))
+                    Shown(place: $0, help: SlotTile.help($0, in: pool, reason: reason, language: language),
+                          name: SlotName($0.id, in: pool, language: language).readable)
                 }, forKey: .places)
                 try derived.encodeIfPresent(ResourceRowsContent.meter(pool), forKey: .meter)
                 try derived.encode(ResourceRowsContent.closed(pool), forKey: .closed)

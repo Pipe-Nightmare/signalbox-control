@@ -103,3 +103,65 @@ struct WorkLabel: Equatable {
     static func isQualifier(_ text: String) -> Bool { matches(text, "\\([a-z0-9][a-z0-9 -]*[a-z0-9]\\)|\\([a-z0-9]\\)") }
     static func isBranch(_ text: String) -> Bool { matches(text, "[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*") }
 }
+
+// A place's name read as what it means (S-72). The gate pool's owner names a place `slot-gate-<runner pid>`: a process
+// number in a name. Its claim carries that runner (`Claim.runnerPID`), and each queue owner's report names the process ID of
+// the runner holding its lock, so where exactly one queue read now has that runner the place is that project's landing
+// gate: "Gate · LVLA", the project named as the queue column names it. With no such queue, more than one, or no queue
+// source read, the project parsed from the holder's label (S-47) stands in, and with none the pool's name and the raw id.
+// A numbered place `slot-<n>` reads as its pool's name and n, and an id of no known shape is itself. Nothing here names a
+// project the data does not tie to the place, and no project name is translated.
+//
+// The readable name is added beside the raw id and never replaces it: tiles, selection, history and motion are keyed by
+// the raw id, the resting text and the sidebar still give it, and every export keys places by it.
+struct SlotName: Equatable {
+    /// One merge queue's runner read now: its process ID and the queue's owner.
+    struct Runner: Codable, Equatable {
+        let pid: Int32
+        let owner: String
+    }
+    /// How the name was arrived at.
+    enum Source: String, Equatable { case queue, label, pool, numbered, raw }
+    /// The place's id as its owner wrote it.
+    let raw: String
+    let readable: String
+    let source: Source
+    /// The runners of the merge queues read now, or nil where the queue source was not read now: then no runner can be
+    /// matched, which is not the same as matching none.
+    static func runners(_ queues: QueuesContent?) -> [Runner]? {
+        guard let queues, queues.mergeState == "observed" else { return nil }
+        return queues.merge.compactMap { queue in
+            guard queue.state == "observed", !queue.lastKnown, let pid = queue.runnerPID else { return nil }
+            return Runner(pid: pid, owner: queue.owner)
+        }
+    }
+    static func isGate(_ id: String) -> Bool { id.range(of: "^slot-gate-[0-9]+$", options: .regularExpression) != nil }
+    /// The ordinal of a numbered place, `slot-<n>` with n from 1.
+    static func ordinal(_ id: String) -> Int? {
+        guard id.range(of: "^slot-[1-9][0-9]*$", options: .regularExpression) != nil else { return nil }
+        return Int(id.dropFirst("slot-".count))
+    }
+    init(_ id: String, in pool: ResourceRowsContent.Pool, language: String = "en") {
+        raw = id
+        let text = { PreviewStrings.text($0, language: language) }
+        let locale = Locale(identifier: language)
+        let poolName = ResourceText.pool(pool.id, language: language)
+        if Self.isGate(id) {
+            let claim = pool.claims.first { $0.id == id }
+            let matched = claim?.runnerPID.flatMap { pid in pool.runners?.filter { $0.pid == pid } } ?? []
+            if matched.count == 1, let owner = matched.first?.owner {
+                readable = String(format: text("slots.gate"), locale: locale, QueuesView.ownerName(owner)); source = .queue
+            } else if let project = claim?.label.flatMap({ WorkLabel($0).project }) {
+                readable = String(format: text("slots.gate"), locale: locale, project); source = .label
+            } else {
+                readable = String(format: text("slots.pooled"), locale: locale, poolName, id); source = .pool
+            }
+        } else if pool.poolClass == "numbered", let ordinal = Self.ordinal(id) {
+            readable = String(format: text("slots.numbered"), locale: locale, poolName, ordinal); source = .numbered
+        } else {
+            readable = id; source = .raw
+        }
+    }
+    /// True where the name says what the place is for, beyond the row it stands in: a gate tied to its project.
+    var namesItsWork: Bool { source == .queue || source == .label }
+}
