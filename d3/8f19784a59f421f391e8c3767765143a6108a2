@@ -1,0 +1,47 @@
+SLICES.md
+  s_dd097a9edc21f0::t_2de0859295bec5 160,2001-2006
+  s_dd097a9edc21f0::t_f3a2769b8d5b57 2007
+Apps/Control/PoolMotion.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 167-171,200-202,205,264-298
+  s_dd097a9edc21f0::t_16a0ee4064d81b 299
+Apps/Control/WorkerCard.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 25-31
+Tests/SignalboxControlTests/PhysicalDeviceTests.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 858-947
+Apps/Control/StudioCard.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 598-604,761-764,787-790,803-805,819-820,826-827
+Apps/Control/FixturePresentation.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 215-217,262,420-421,457-463,471,593
+Apps/Control/PairingView.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 24-30
+Apps/Control/PhysicalDeviceRows.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 174-176,370-372,389-390,393-394,397
+Tests/SignalboxControlTests/MotionTests.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 468,672
+Tests/SignalboxControlTests/WorkerReadinessTests.swift
+  s_dd097a9edc21f0::t_2de0859295bec5 840-932
+DECISIONS.md
+  s_dd097a9edc21f0::t_2de0859295bec5 454-462
+LANES.md
+  s_dd097a9edc21f0::t_2de0859295bec5 63
+docs/NATIVE-FOUNDATION.md
+  s_dd097a9edc21f0::t_2de0859295bec5 1357-1371
+ROADMAP.md
+  s_dd097a9edc21f0::t_2de0859295bec5 37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d38f19784a59f421f391e8c3767765143a6108a2",
+  "prompts": {},
+  "sessions": {
+    "s_dd097a9edc21f0": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-62-symbols-move",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
