@@ -1,0 +1,19 @@
+Tests/ControlServiceTests/LinkCompositionTests.swift
+  s_e3b1c6bcb3f88b::t_1d2d57c1c22608 157-170,606-608,611-618
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "30224306a62f272620912a45f84840fece9e71ee",
+  "prompts": {},
+  "sessions": {
+    "s_e3b1c6bcb3f88b": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/h-01-keychain-tested",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
