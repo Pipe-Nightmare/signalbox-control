@@ -231,6 +231,11 @@ cancel or release on any lease: local admission stays the Studio's own, and the 
   (remote only, monotonic), admission (a read of the local or Worker lease, never an action), start (needs a granted place
   and, for remote, a complete transfer), renewal and cleanup. A stage never says more than Core's phase: `running` only after
   Core started the attempt. A remote attempt's transfer and admission wait hold no Studio simulator place.
+- A partition row says one of three things about the Studio's simulator place (`PartitionPanel.holdKey`): held
+  (`partition.holds`) while a granted Studio-run attempt is active; not known to be free (`partition.holdUnconfirmed`,
+  `PartitionRow.holdUnconfirmed`) once such an attempt has ended and its cleanup is unconfirmed, as the recovery account
+  calls the same claim unavailable (ISSUES.md B-02); otherwise none (`partition.noHold`). The panel's held count is
+  unchanged: it counts places known to be held.
 - A receipt is bound to its attempt (owner, manifest digest, candidate, plan, configuration, environment) and classified:
   `executed` (the only success marker), `failed`, `zeroTests`, `allSkipped`, `missing`, `unparseable`. Everything that is not
   a genuine failure or a clean execution is inconclusive to Core. A late result from a replaced generation is refused.

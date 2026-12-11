@@ -35,6 +35,11 @@ struct PartitionPanel: View {
         }
     }
     static func tint(_ stage: String) -> Color { role(stage).color }
+    /// What the row says of the Studio's simulator place: held, not known to be free after an ended attempt whose
+    /// cleanup is unconfirmed (B-02), or none.
+    static func holdKey(_ row: PartitionRow) -> String {
+        row.holdsStudioSimulator ? "partition.holds" : row.holdUnconfirmed ? "partition.holdUnconfirmed" : "partition.noHold"
+    }
     static func accessibilityText(_ row: PartitionRow, language: String = "en") -> String {
         let text = { PreviewStrings.text($0, language: language) }
         var parts = [row.partition, text("partition.stage." + row.stage)]
@@ -195,7 +200,7 @@ struct PartitionPanel: View {
                 }
             }
             if row.generation > 0 {
-                Text(text(row.holdsStudioSimulator ? "partition.holds" : "partition.noHold")).foregroundStyle(Palette.secondaryText.color)
+                Text(text(Self.holdKey(row))).foregroundStyle(Palette.secondaryText.color)
             }
             if let passed = row.passed, let failed = row.failed, let skipped = row.skipped {
                 Text(format("partition.counts", passed, failed, skipped))
