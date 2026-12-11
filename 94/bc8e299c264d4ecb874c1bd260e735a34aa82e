@@ -1,0 +1,54 @@
+Apps/Control/InspectorView.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 66
+  s_48016a5367ac25::t_8fdcb52dd6a8be 1-65,67-84
+Apps/Control/SlotTile.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 279-281,300-310,324-331
+Apps/Control/QueuesView.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 17-19
+ROADMAP.md
+  s_9f832652afa0e3::t_52f8b790aeda5a 38
+docs/NATIVE-FOUNDATION.md
+  s_9f832652afa0e3::t_52f8b790aeda5a 1257-1270
+LANES.md
+  s_9f832652afa0e3::t_52f8b790aeda5a 83
+SLICES.md
+  s_9f832652afa0e3::t_52f8b790aeda5a 164,2131-2134
+  s_9f832652afa0e3::t_9f734cdbf5296f 2135
+DECISIONS.md
+  s_9f832652afa0e3::t_52f8b790aeda5a 400-408
+Tests/SignalboxControlTests/QueueProjectionTests.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 1494-1495
+Apps/Control/SlotSelection.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 92,103-107
+  s_48016a5367ac25::t_d2eb5642e9e22b 83-84
+  s_48016a5367ac25::t_c0ce8178fa4447 1-82,85-91,93-102,108-109
+Tests/SignalboxControlTests/FixtureTests.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 636-637
+Tests/SignalboxControlTests/SelectionTests.swift
+  s_9f832652afa0e3::t_52f8b790aeda5a 66-67,86,90,97-99,120-121,130-136
+  s_48016a5367ac25::t_fa63418cb783da 1-65,68-85,87-89,91-96,100-119,122-129,137-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "94bc8e299c264d4ecb874c1bd260e735a34aa82e",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_9f832652afa0e3": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-66-slot-sidebar",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
