@@ -1,0 +1,27 @@
+LANES.md
+  s_e3b1c6bcb3f88b::t_d45a45ea1ae982 30
+Services/ControlService/LinkListener.swift
+  s_e3b1c6bcb3f88b::t_d45a45ea1ae982 177,184
+Services/ControlService/LinkIdentity.swift
+  s_e3b1c6bcb3f88b::t_d45a45ea1ae982 120-123,127-140,143,177,193
+docs/NATIVE-FOUNDATION.md
+  s_e3b1c6bcb3f88b::t_d45a45ea1ae982 356-360,413-414
+Tests/ControlServiceTests/LinkIdentityTests.swift
+  s_e3b1c6bcb3f88b::t_d45a45ea1ae982 110-149,151-197
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "59640f512105cb1a55a60ca662cd546a6af98abc",
+  "prompts": {},
+  "sessions": {
+    "s_e3b1c6bcb3f88b": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/h-01-keychain-tested",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
