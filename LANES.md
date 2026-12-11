@@ -60,7 +60,7 @@ hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38,
 | 4 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |
 | 5 | S-75 — A Lockkeeper runner's file replays as its merge queue | blocked | `lockkeeper S-12`, Lockkeeper's observation v2 schema and fixtures (cross-repo, private), not recorded as landed |
 | 6 | S-78 — Each runner shows the batch it is gating | waits | S-75 |
-| 7 | S-76 — The service reads each configured runner's file live | blocked | D-40 (decision); then S-75 |
+| 7 | S-76 — The service reads each configured runner's file live | blocked | S-75 (D-40 ruled 2026-12-11) |
 | 8 | S-79 — Waiting and held members stand apart | waits | S-78 |
 | 9 | S-80 — The last red names its failing tests | waits | S-78 |
 | 10 | S-81 — The prose lane says what it is doing | waits | S-78, S-79 |
@@ -359,7 +359,7 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-19 — Motion | S-29, S-30, S-55, S-56, S-57, S-58, S-59, S-60, S-61, S-62 | none | pending |
 | F-20 — Direct interaction | S-31, S-63, S-64, S-65, S-66, S-67, S-68, S-69, S-70, S-71 | none; S-67 waits on the holder working-directory handoff (D-11) | pending |
 | F-21 — Attention | S-73 | none | pending |
-| F-22 — Lockkeeper status as the only merge-queue source | S-75, S-76, S-77 | none; S-75 waits on `lockkeeper S-12`, S-76 on D-40 | pending |
+| F-22 — Lockkeeper status as the only merge-queue source | S-75, S-76, S-77 | none; S-75 waits on `lockkeeper S-12`; D-40 ruled | pending |
 | F-23 — Runners drawn as they run | S-78, S-79, S-80, S-81, S-82 | none | pending |
 
 Empty remaining construction means the plan covers the promise; it means no code or

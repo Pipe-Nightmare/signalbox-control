@@ -497,7 +497,19 @@ across the machines, not an item's path to master. S-46 and S-73, which mark and
 or `conflict`, stand: both are Lockkeeper states (its SPEC §6.2), and the list of attention words still changes only by
 a ruling.
 
-## D-40 · How does Control find each Lockkeeper runner's status file? — OPEN
+## D-40 · How does Control find each Lockkeeper runner's status file? — RESOLVED
+
+> **RESOLVED 2026-12-11 by Greg: the recommended option, a caller-owned file named by `--runner-config <absolute
+> file>`, listing each queue as `{key, home}`,** where `home` is the absolute directory holding
+> `queue-observation-v2.json`. Control opens exactly that file read-only, checks the publication's `source.key`, shows
+> `source.version` without pinning it, and lists only queues that have moved to Lockkeeper. One line is added on the
+> Studio as each queue moves.
+>
+> **What was rejected and why.** Naming each repository's root and having Control resolve the git common directory:
+> less to write, but it ties Control to a folder inside the common directory that Lockkeeper's spec has not fixed.
+> Discovery through a machine-wide list Lockkeeper keeps: nothing kept by hand, but it is Lockkeeper work on none of
+> its roadmap rows and relaxes Control's rule that it discovers no queue configuration.
+
 
 **What it blocks:** `S-76`, the live reading. `S-75` (the replay) and the runner view slices `S-78` to `S-82` do not
 wait on it, and neither does `S-77` beyond its dependency on `S-76`.
