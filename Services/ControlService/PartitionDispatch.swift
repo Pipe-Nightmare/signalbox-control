@@ -227,6 +227,9 @@ struct PartitionRow: Codable, Equatable, Identifiable {
     let transferSent: Int?
     let transferTotal: Int?
     let holdsStudioSimulator: Bool
+    /// True for a Studio-run attempt that was granted the Studio's place, has ended, and whose cleanup nobody has
+    /// confirmed (B-02): whether the place is free is not known, so the row claims neither a hold nor none.
+    var holdUnconfirmed = false
     let cleanup: String
     let passed: Int?
     let failed: Int?
@@ -614,6 +617,11 @@ final class PartitionDispatcher: @unchecked Sendable {
         guard entry.location == .local, let record = record(entry.assignment.identity), record.isActive else { return false }
         return entry.admission?.state == .admitted
     }
+    /// An ended Studio-run attempt that was granted the place and whose cleanup is not confirmed: not known to hold it,
+    /// and not known to have let it go. The recovery account calls the same claim unavailable.
+    private func holdUnconfirmed(_ entry: Entry, _ record: AttemptRecord) -> Bool {
+        entry.location == .local && !record.isActive && record.cleanup == .unconfirmed && entry.admission?.state == .admitted
+    }
     func content() -> PartitionContent {
         lock.lock(); defer { lock.unlock() }
         _ = step(.tick)
@@ -650,7 +658,7 @@ final class PartitionDispatcher: @unchecked Sendable {
             stage: stage(entry, record).rawValue, phase: record.phase.rawValue, admission: entry.admission?.state.rawValue,
             admissionOrder: entry.admission?.order, admissionPosition: entry.admission?.position,
             transferSent: entry.transferSent, transferTotal: entry.transferTotal,
-            holdsStudioSimulator: holdsStudioSimulator(entry), cleanup: record.cleanup.rawValue,
+            holdsStudioSimulator: holdsStudioSimulator(entry), holdUnconfirmed: holdUnconfirmed(entry, record), cleanup: record.cleanup.rawValue,
             passed: entry.outcome?.passed, failed: entry.outcome?.failed, skipped: entry.outcome?.skipped,
             evidence: entry.outcome.map {
                 .init(reference: $0.evidence.reference, manifestDigest: $0.evidence.manifestDigest, owner: $0.evidence.owner,

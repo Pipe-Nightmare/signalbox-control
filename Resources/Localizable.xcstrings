@@ -22326,6 +22326,40 @@
           }
         }
       }
+    },
+    "partition.holdUnconfirmed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "May still hold a Studio simulator place: cleanup not confirmed"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puede seguir ocupando un lugar de simulador del Studio: limpieza sin confirmar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belegt eventuell noch einen Studio-Simulatorplatz: Bereinigung nicht bestätigt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Occupe peut-être encore une place de simulateur du Studio : nettoyage non confirmé"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Studioのシミュレータ枠を使用中の可能性があります（クリーンアップ未確認）"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

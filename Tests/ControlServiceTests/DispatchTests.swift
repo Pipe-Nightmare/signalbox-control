@@ -241,6 +241,42 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         content = rig.dispatcher.content()
         #expect(row(content, "unit-residual")?.stage == "running" && content.studioSimulatorsHeld == 0)
     }
+    @Test func anEndedStudioAttemptWhoseCleanupIsUnconfirmedClaimsNeitherAHoldNorNone() throws {
+        // B-02: once a Studio-run attempt that was granted the place has ended, only its confirmed cleanup says the place is free.
+        let rig = try makeRig()
+        let local = try rig.assignLocal(), remote = try rig.assignRemote()
+        func shown(_ id: String) throws -> PartitionRow { try #require(row(rig.dispatcher.content(), id)) }
+        #expect(PartitionPanel.holdKey(try shown(F.servicesID)) == "partition.noHold")      // assigned, never granted
+        try rig.runLocal(local); try rig.runRemote(remote)
+        let running = try shown(F.servicesID)
+        #expect(running.holdsStudioSimulator && !running.holdUnconfirmed && PartitionPanel.holdKey(running) == "partition.holds")
+        // Both end; nobody has confirmed either cleanup.
+        _ = try rig.dispatcher.collect(F.receipt(local, rig.localPlan, owner: F.studioOwner)).get()
+        _ = try rig.dispatcher.collect(F.receipt(remote, rig.remotePlan, owner: F.workerOwner)).get()
+        let ended = try shown(F.servicesID)
+        #expect(!ended.holdsStudioSimulator && ended.holdUnconfirmed && ended.cleanup == "unconfirmed" && ended.stage == "executed")
+        #expect(PartitionPanel.holdKey(ended) == "partition.holdUnconfirmed")
+        // A Worker's attempt never held a Studio place, whatever its cleanup says.
+        let worker = try shown("unit-residual")
+        #expect(!worker.holdUnconfirmed && worker.cleanup == "unconfirmed" && PartitionPanel.holdKey(worker) == "partition.noHold")
+        // A report that cleanup is still not confirmed changes nothing; a confirmed one says the place is free.
+        try rig.event(.cleanup(confirmed: false), local)
+        #expect(PartitionPanel.holdKey(try shown(F.servicesID)) == "partition.holdUnconfirmed")
+        let unconfirmed = rig.dispatcher.content()
+        try rig.event(.cleanup(confirmed: true), local)
+        let confirmed = try shown(F.servicesID)
+        #expect(!confirmed.holdUnconfirmed && confirmed.cleanup == "confirmed" && PartitionPanel.holdKey(confirmed) == "partition.noHold")
+        // The export carries it and reads back; the card draws the third wording in every language, apart from the other two.
+        #expect(try JSONDecoder.pairing.decode(PartitionContent.self, from: unconfirmed.json()) == unconfirmed)
+        for language in ["en", "es", "de", "fr", "ja"] {
+            let words = ["partition.holds", "partition.noHold", "partition.holdUnconfirmed"].map { PreviewStrings.text($0, language: language) }
+            #expect(Set(words).count == 3 && !words[2].hasPrefix("partition."), Comment(rawValue: language))
+            #expect(language == "en" || words[2] != PreviewStrings.text("partition.holdUnconfirmed"), Comment(rawValue: language))
+            let drawn = try NativeCapture.png(CardContent.partition(unconfirmed), language: language)
+            let released = try NativeCapture.png(CardContent.partition(rig.dispatcher.content()), language: language)
+            #expect(drawn.count > 10_000 && drawn != released, Comment(rawValue: language))
+        }
+    }
     @Test func anAttemptNeverReadsAsRunningBeforeCoreStartedItAndStartNeedsTheAdmissionAndTheTransfer() throws {
         let rig = try makeRig()
         let local = try rig.assignLocal(), remote = try rig.assignRemote()
@@ -464,7 +500,7 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
     }
     @Test func everyStageAdmissionAndReasonLabelResolvesInFiveLocalesAndTheCardRendersInEach() throws {
         var keys = ["partition.title", "partition.overview", "partition.note", "partition.held", "partition.more", "partition.product",
-                    "partition.generation", "partition.earlier", "partition.transfer", "partition.queue", "partition.holds", "partition.noHold",
+                    "partition.generation", "partition.earlier", "partition.transfer", "partition.queue", "partition.holds", "partition.noHold", "partition.holdUnconfirmed",
                     "partition.counts", "partition.evidence", "partition.cleanup.confirmed", "partition.cleanup.unconfirmed",
                     "partition.location.local", "partition.location.remote", "partition.location.none", "Unit partitions",
                     "Partition fixture is not gate or landing evidence."]
