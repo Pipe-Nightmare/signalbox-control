@@ -1,0 +1,27 @@
+Apps/Control/FixturePresentation.swift
+  s_29f7a3aa56ae35::t_b7d2fd7c510e40 212-214,258,416-418,446-447,579,581
+Apps/Control/ControlApp.swift
+  s_29f7a3aa56ae35::t_b7d2fd7c510e40 312-313,324,337,364-367,386-390,409-420
+Apps/Control/WindowLayout.swift
+  s_29f7a3aa56ae35::t_b7d2fd7c510e40 1,89-90,191-340
+Resources/Localizable.xcstrings
+  s_29f7a3aa56ae35::t_b7d2fd7c510e40 22737-22804
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_29f7a3aa56ae35::t_b7d2fd7c510e40 100-130,716-835
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d564a0e0a664fa09d7984016a3a4c0d92afa5992",
+  "prompts": {},
+  "sessions": {
+    "s_29f7a3aa56ae35": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-69-compact-on-top",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
