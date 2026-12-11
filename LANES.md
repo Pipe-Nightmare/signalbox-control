@@ -7,8 +7,8 @@ Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. T
 when, Depends on or issue. The features F-01 to F-21 and their slices are mapped in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md); every acceptance is pending ([coverage](#complete-feature-coverage)).
 
-The readiness below was read from `origin/master` at `b23e2c9` (2026-12-10): 42 of the 74 slices have landed,
-32 are pending, and 14 issues are open. When an item lands, its worker removes it from its lane's queue here in
+The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
+20 are pending, and 14 issues are open. When an item lands, its worker removes it from its lane's queue here in
 the same commit, under the [tracking exception](#tracking-and-evidence-exception).
 
 ## Running the lanes
@@ -27,8 +27,8 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: S-65, B-08 (CONTROL-INTEGRATION); S-46 (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
-(CONTROL-COORDINATION); S-63, S-56, S-64, S-60 (CONTROL-PRESENTATION).
+Ready now: S-65, B-08, S-73 (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+(CONTROL-COORDINATION); S-56, S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
 
@@ -39,31 +39,30 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54.
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 1 | S-65 — The pools and the queue share one screen | ready | — |
-| 3 | B-08 — Two renders of one card are not always identical | ready | — |
-| 4 | S-73 — Debris and a branch that needs him each raise one notification | waits | S-46 (CONTROL-OBSERVATION) |
-| 5 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
-| 6 | S-71 — Command-1 to Command-3 reach the views | waits | S-66 (CONTROL-PRESENTATION); D-10 is ruled |
-| 7 | S-69 — A compact window stays above the others | waits | S-68 |
-| 8 | H-05 — The project names an accent colour the catalogue lacks | blocked | S-65, then Greg's look (decision) |
-| 9 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate and Greg's call (human-only); what it checks changes when S-65 lands |
-| 10 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (human-only, or a run that holds the gate) |
-| 11 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop (human-only), or S-18 |
-| 12 | B-09 — A capture is a fixed size | blocked | Greg's choice (decision) |
-| 13 | S-12 — A real unit gate uses one built product | blocked | the real two-host run (human-only): no MacBook Worker is paired, `verify-app.sh` has no candidate-receipt intake and no real run has occurred (its brief's status, 2026-12-09); landed claude-config pilot adapters (cross-repo). An exclusive host window |
-| 14 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed; B-11 fixed first. An exclusive host window |
+| 2 | B-08 — Two renders of one card are not always identical | ready | — |
+| 3 | S-73 — Debris and a branch that needs him each raise one notification | ready | — |
+| 4 | S-68 — The window resizes with its content | waits | S-66 (CONTROL-PRESENTATION) |
+| 5 | S-71 — Command-1 to Command-3 reach the views | waits | S-66 (CONTROL-PRESENTATION); D-10 is ruled |
+| 6 | S-69 — A compact window stays above the others | waits | S-68 |
+| 7 | H-05 — The project names an accent colour the catalogue lacks | blocked | S-65, then accent pick (decision) |
+| 8 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate; what it checks changes when S-65 lands |
+| 9 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (a run that holds the gate) |
+| 10 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop, or S-18 |
+| 11 | B-09 — A capture is a fixed size | blocked | Greg's choice (decision) |
+| 12 | S-12 — A real unit gate uses one built product | blocked | Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
+| 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed; B-11 fixed first. An exclusive host window |
 
 ### CONTROL-OBSERVATION
 
 Local observation and its decoders, the pools, queues, devices and job identity views until S-16, work labels,
-hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-45, S-47, S-48, S-51, S-53, S-55, S-74.
+hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38, S-43 to S-48, S-51, S-53, S-55, S-74.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 1 | S-46 — A branch that needs him no longer looks queued | ready | — |
-| 6 | S-72 — Slot names read as what they mean | waits | S-63 and S-66 (CONTROL-PRESENTATION) |
-| 7 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
-| 8 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
-| 9 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |
+| 1 | S-72 — Slot names read as what they mean | waits | S-66 (CONTROL-PRESENTATION) |
+| 2 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
+| 3 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
+| 4 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |
 
 ### CONTROL-COORDINATION
 
@@ -85,21 +84,19 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 Palette, tiles, type and surface, tracks, the history strip, the drawing of motion, pointer and keyboard
 interaction, the inspector, and from S-16 the transferred native views. Landed: S-26, S-27, S-30, S-32, S-35 to
-S-37, S-49, S-52, S-57, S-58, S-59.
+S-37, S-42, S-49, S-52, S-57, S-58, S-59, S-63.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 1 | S-63 — Resting on a tile shows its whole label | ready | — |
-| 2 | S-66 — Selecting a slot opens its job in a sidebar | waits | S-65 (CONTROL-INTEGRATION); take it as soon as S-65 lands |
-| 5 | S-42 — Standing disclaimers wait behind an info control | waits | S-46 (CONTROL-OBSERVATION) |
-| 6 | S-56 — An admitted ticket travels from the queue into its slot | ready | — |
-| 8 | S-64 — A tile's menu copies its holder's process ID | ready | — |
-| 9 | S-60 — Stale data loses its colour by degrees | ready | — |
-| 10 | S-70 — Arrow keys move the selection across slots | waits | S-66 |
-| 11 | S-61 — Views crossfade | waits | S-65 (CONTROL-INTEGRATION); D-10 is ruled |
-| 12 | S-67 — A tile's menu reveals its job's worktree | blocked | the claude-config holder working-directory contract (cross-repo, D-11, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed; then S-64 |
-| 13 | S-16 — One inspector follows queue to proof | blocked | S-14, and through it S-12's real run (human-only) |
-| 14 | S-17 — The native hierarchy earns a first look | blocked | S-16 |
+| 1 | S-66 — Selecting a slot opens its job in a sidebar | waits | S-65 (CONTROL-INTEGRATION); take it as soon as S-65 lands |
+| 2 | S-56 — An admitted ticket travels from the queue into its slot | ready | — |
+| 3 | S-64 — A tile's menu copies its holder's process ID | ready | — |
+| 4 | S-60 — Stale data loses its colour by degrees | ready | — |
+| 5 | S-70 — Arrow keys move the selection across slots | waits | S-66 |
+| 6 | S-61 — Views crossfade | waits | S-65 (CONTROL-INTEGRATION); D-10 is ruled |
+| 7 | S-67 — A tile's menu reveals its job's worktree | blocked | the claude-config holder working-directory contract (cross-repo, D-11, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed; then S-64 |
+| 8 | S-16 — One inspector follows queue to proof | blocked | S-14, and through it S-12's real run |
+| 9 | S-17 — The native hierarchy earns a first look | blocked | S-16 |
 
 ### Why the lanes are not split further
 
@@ -232,29 +229,20 @@ slice; they name no hub in common; and they are in different lanes. An existing 
 neither creates or changes, is not a shared file: S-28 and S-29 both read `pools-partial.json` and `pools-full.json`
 and passed. The ten pairs checked for earlier steps, S-24 with S-25 to S-52 with S-74, have all landed.
 
-Checked against the briefs and issue rows on `origin/master` at `b23e2c9`, these pairs of items that are ready now
+Checked against the briefs and issue rows on `origin/master` at `2d482dd`, these pairs of items that are ready now
 pass:
 
 | Pair | Lanes | Why they cannot collide |
 |---|---|---|
-| S-65 with S-63 | Integration, Presentation | The hubs, `QueuesView.swift` and `FixtureTests.swift`; `SlotTile.swift`, `ResourceRows.swift` and their tests. S-63 names no hub |
-| S-65 with S-57 | Integration, Presentation | As above; `SlotTile.swift` and `SlotTileTests.swift` alone |
-| S-54 with S-55 | Integration, Observation | The menu-bar meter, `ServiceConnection.swift` and four hubs; the report decoder, `QueuesView.swift`, `PoolMotion.swift` and `MotionTests.swift`. S-55 names no hub |
-| S-54 with S-57 | Integration, Presentation | As above; `SlotTile.swift` alone |
-| S-54 with S-60 | Integration, Presentation | As above; the tile and row files and `FreshnessTests.swift`. S-60 names no hub |
-| S-54 with S-63 | Integration, Presentation | As above; `SlotTile.swift` and `ResourceRows.swift` |
-| S-46 with S-57 | Observation, Presentation | `QueuesView.swift` and the catalog; `SlotTile.swift` alone |
-| S-46 with S-63 | Observation, Presentation | `QueuesView.swift` and the catalog; `SlotTile.swift` and `ResourceRows.swift` |
-| S-48 with S-57 | Observation, Presentation | `PhysicalDeviceRows.swift` and the catalog; `SlotTile.swift` alone |
-| S-48 with S-63 | Observation, Presentation | `PhysicalDeviceRows.swift` and the catalog; `SlotTile.swift` and `ResourceRows.swift` |
-| S-55 with S-57 | Observation, Presentation | Report decoding and the motion export; `SlotTile.swift` alone |
-| S-55 with S-63 | Observation, Presentation | As above; `SlotTile.swift` and `ResourceRows.swift` |
-| S-55 with S-64 | Observation, Presentation | As above; `SlotTile.swift` and the catalog |
-| S-52 with S-55 | Presentation, Observation | The strip, `ResourceRows.swift`, the model, `ServiceConnection.swift`, the catalog and the project file; the decoder, `QueuesView.swift` and `PoolMotion.swift` |
+| S-65 with S-56 | Integration, Presentation | The hubs, `QueuesView.swift` and `FixtureTests.swift`; `SlotTile.swift`, `ResourceRows.swift` and `SlotTileTests.swift`. S-56 names no hub |
+| S-73 with S-56 | Integration, Presentation | `AttentionNotices.swift`, `MenuBarMeter.swift` and the hubs; `SlotTile.swift`, `ResourceRows.swift` and `SlotTileTests.swift`. S-56 names no hub |
+| S-73 with S-60 | Integration, Presentation | As above; `SlotTile.swift`, `ResourceRows.swift`, `PhysicalDeviceRows.swift`, `QueuesView.swift` and `FreshnessTests.swift`. S-60 names no hub |
+| S-62 with S-56 | Coordination, Presentation | `PoolMotion.swift`, `PhysicalDeviceRows.swift`, `StudioCard.swift` and `WorkerCard.swift`; `SlotTile.swift`, `ResourceRows.swift` and `SlotTileTests.swift` |
+| S-62 with S-64 | Coordination, Presentation | As above; `SlotTile.swift`, the catalog and `SlotTileTests.swift`. S-62 names no catalog |
 
 Ready issues pair as follows. H-01 names only link files and no hub, and passes with every item outside
 CONTROL-COORDINATION. B-07 does the same except with B-08, since both name `LinkCompositionTests.swift`. B-08 pairs
-with H-01, B-02, S-46, S-47, S-48, S-52, S-55, S-57, S-63 and S-64. B-02 pairs with B-08, S-55, S-57, S-60 and S-63.
+with H-01, B-02, S-56 and S-64. B-02 pairs with B-08, S-56 and S-60.
 
 Once both items of a pair are ready, these also pass:
 
@@ -358,11 +346,11 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-10 — Reviewed native interface | S-17 | none | pending |
 | F-11 — Signed real-host rollout and local fallback | S-18 | none | pending |
 | F-12 — Utilisation as the picture | S-25, S-27, S-28, S-32, S-33, S-34, S-35 | none; S-34 waits on the simulator-gate waiters handoff (D-09) | pending |
-| F-13 — Utilisation history | S-51, S-52, S-53, S-74 | none | pending |
-| F-14 — Machines and devices as tracks | S-48, S-49, S-50 | none | pending |
-| F-15 — Menu-bar meter | S-54 | none | pending |
-| F-16 — Dark-first palette, type and appearance | S-24, S-26, S-36, S-37, S-38, S-39, S-40 | none | pending |
-| F-17 — Quiet chrome | S-41, S-42, S-43, S-44, S-45 | none | pending |
+| F-13 — Utilisation history | S-51, S-52, S-53, S-74 | none | accepted |
+| F-14 — Machines and devices as tracks | S-48, S-49, S-50 | none | accepted |
+| F-15 — Menu-bar meter | S-54 | none | accepted |
+| F-16 — Dark-first palette, type and appearance | S-24, S-26, S-36, S-37, S-38, S-39, S-40 | none | accepted |
+| F-17 — Quiet chrome | S-41, S-42, S-43, S-44, S-45 | none | accepted |
 | F-18 — Legible work | S-46, S-47, S-72 | none | pending |
 | F-19 — Motion | S-29, S-30, S-55, S-56, S-57, S-58, S-59, S-60, S-61, S-62 | none | pending |
 | F-20 — Direct interaction | S-31, S-63, S-64, S-65, S-66, S-67, S-68, S-69, S-70, S-71 | none; S-67 waits on the holder working-directory handoff (D-11) | pending |
