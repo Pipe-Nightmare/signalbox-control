@@ -1,0 +1,21 @@
+ROADMAP-LINKS.md
+  s_4f93223d0d56bf::t_aec95e33f713c4 19,30,49,61,72,82,92,102,112,122,132,148,240,259,278,288
+ROADMAP.md
+  s_4f93223d0d56bf::t_aec95e33f713c4 19-30,36-39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "878126228ecefb129a707d9717610b60d780360d",
+  "prompts": {},
+  "sessions": {
+    "s_4f93223d0d56bf": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "feature/s-70-arrow-keys",
+        "model": "claude-opus-4-7"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
