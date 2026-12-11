@@ -27,7 +27,7 @@ the same commit, under the [tracking exception](#tracking-and-evidence-exception
 
 ## Assignment and readiness
 
-Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-02, B-07, H-01, S-62
+Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); B-07, H-01, S-62
 (CONTROL-COORDINATION); S-64, S-60 (CONTROL-PRESENTATION).
 
 ### CONTROL-INTEGRATION
@@ -68,7 +68,6 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 1 | B-02 — An ended attempt with unconfirmed cleanup claims no hold | ready | — |
 | 2 | B-07 — Three Worker link tests can fail under load | ready | — |
 | 3 | H-01 — The real Keychain code is run by no test | ready | — |
 | 4 | S-62 — Status symbols move with the state they stand for | ready | — |
@@ -112,7 +111,6 @@ text and the condition that makes it runnable are there.
 | Issue | Lane | Files its fix changes | State and recorded blocker | Handoff |
 |---|---|---|---|---|
 | B-01 | CONTROL-COORDINATION | a restart-mid-gate test in `RecoveryTests.swift` or `GateEvidenceTests.swift`, and whatever dispatch or recovery file the ruling changes | blocked: "a ruling in signalbox-core" | signalbox-core rules on completeness across a controller epoch; the Control test lands with the change that follows |
-| B-02 | CONTROL-COORDINATION | `PartitionDispatch.swift`, `PartitionRows.swift`, `DispatchTests.swift`; the catalog (five languages) | ready | — |
 | B-04 | CONTROL-OBSERVATION | `JobIdentityTests.swift` | blocked: "the maintainer's private observation script" | needs claude-config's `verification-fleet.py`, present only on the maintainer's Mac |
 | B-05 | CONTROL-INTEGRATION | `scripts/run-link.sh` and the live link's launch options | blocked: "the macOS UI gate and a person's desktop" | — |
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
