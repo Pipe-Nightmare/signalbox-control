@@ -785,4 +785,154 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         renderer.scale = 1
         #expect(try NativeCapture.encode(renderer.nsImage).count > 10_000)
     }
+    // MARK: Views crossfade (S-61)
+    /// A reading of the full pools and the mixed merge queues, as the service gives them together.
+    private func viewsReading(_ pools: String = "pools-full.json") throws -> ConnectionState {
+        let report = try PoolReport.decode(try Data(contentsOf: fixture(pools)))
+        let owners = try QueueOwnerReport.decode(try Data(contentsOf: fixture("queues-mixed.json")))
+        let queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: owners, queueFailure: nil, queueAgeSeconds: nil)
+        return .connected(snapshot(ResourceRowsContent(report, failure: nil, ageSeconds: nil), queues: queues))
+    }
+    private static let compact = CaptureSize("760x900")!
+    /// The rows under the slim line, where the two views are drawn: the line itself names the destination throughout.
+    private static let belowHeader = Int(CardLayout.margin + CardHeader.Mark.side + SlimLine.spacing) + 4
+    /// The card drawn as far through a change of view as `progress`, or plainly with no change.
+    private func fadeFrame(_ read: ConnectionState, to destination: Destination, from: Destination? = nil, at progress: Double = 1,
+                           size: CaptureSize = compact) throws -> Data {
+        try NativeCapture.png(CardContent.service(read).showing(destination), appearance: .dark,
+                              point: MotionPoint(progress: progress, elapsed: 0), size: size, from: from)
+    }
+    /// Pixels under the slim line that one picture draws and another leaves as the bare surface, each with its colour.
+    private func unique(_ one: Capture, against other: Capture, surface: Palette.Value) throws -> [(x: Int, y: Int, colour: Palette.Value)] {
+        var found: [(x: Int, y: Int, colour: Palette.Value)] = []
+        for y in stride(from: Self.belowHeader, to: one.height, by: 2) {
+            for x in stride(from: 0, to: one.width, by: 2) {
+                let mine = try one.colour(x, y)
+                guard Capture.steps(mine, surface) > 80, Capture.steps(try other.colour(x, y), surface) <= 1 else { continue }
+                found.append((x, y, mine))
+            }
+        }
+        return found
+    }
+
+    @Test func halfwayThroughAChangeOfViewBothViewsShowAtPartStrength() throws {
+        let read = try viewsReading()
+        let surface = try #require(Palette.surface.value(in: .dark))
+        let pools = try Capture(try fadeFrame(read, to: .overview)), queues = try Capture(try fadeFrame(read, to: .queues))
+        let half = try fadeFrame(read, to: .queues, from: .overview, at: 0.5)
+        Attachment.record(Attachment(half, named: "s61-overview-to-queues-0.5-dark.png"))
+        let middle = try Capture(half)
+        // A pixel only the one screen draws, and one only the queues draw: each is in the middle frame, at about half strength.
+        for (name, view, other) in [("overview", pools, queues), ("queues", queues, pools)] {
+            let marks = try unique(view, against: other, surface: surface)
+            try #require(marks.count > 200, Comment(rawValue: "\(name): \(marks.count) pixels of its own"))
+            let partial = try marks.filter { mark in
+                let shown = try middle.colour(mark.x, mark.y)
+                let whole = Double(Capture.steps(mark.colour, surface)), now = Double(Capture.steps(shown, surface))
+                return now >= whole * 0.3 && now <= whole * 0.7
+            }
+            #expect(partial.count * 10 >= marks.count * 9, Comment(rawValue: "\(name): \(partial.count) of \(marks.count) at part strength"))
+        }
+    }
+
+    @Test func theEndOfAChangeOfViewIsTheDestinationsPlainCapture() throws {
+        let read = try viewsReading()
+        let plain = try fadeFrame(read, to: .queues)
+        #expect(try samePicture(fadeFrame(read, to: .queues, from: .overview, at: 1), plain))
+        // The start is the view it left, under the destination's slim line; every point between is neither.
+        let start = try Picture(fadeFrame(read, to: .queues, from: .overview, at: 0)), left = try Picture(fadeFrame(read, to: .overview))
+        let high = 900 - Self.belowHeader
+        #expect(try start.largestStep(from: (0, Self.belowHeader), to: left, from: (0, Self.belowHeader), wide: 760, high: high) <= 1)
+        let middle = try Picture(fadeFrame(read, to: .queues, from: .overview, at: 0.5))
+        #expect(try middle.largestStep(from: (0, 0), to: Picture(plain), from: (0, 0), wide: 760, high: 900) > 1)
+        // The inspector and back: each change ends on its destination's plain capture.
+        #expect(try samePicture(fadeFrame(read, to: .inspector, from: .overview, at: 1), fadeFrame(read, to: .inspector)))
+        #expect(try samePicture(fadeFrame(read, to: .overview, from: .inspector, at: 1), fadeFrame(read, to: .overview)))
+        // Named as the view already shown, nothing changes, so nothing fades.
+        #expect(try samePicture(fadeFrame(read, to: .queues, from: .queues, at: 0.5), plain))
+    }
+
+    @Test func aWideCardReplacesNothingSoNothingFades() throws {
+        let read = try viewsReading()
+        for progress in [0, 0.5] {
+            #expect(try samePicture(fadeFrame(read, to: .queues, from: .overview, at: progress, size: .standard),
+                                    fadeFrame(read, to: .queues, size: .standard)), Comment(rawValue: "\(progress)"))
+        }
+        let content = CardContent.service(read).showing(.queues)
+        let wide = ViewFade.layers(content, fade: ViewFade(from: .overview), progress: 0.5, layout: CardLayout(size: CaptureSize.standard.size))
+        #expect(wide == [ViewFade.Layer(content: content, opacity: 1)])
+    }
+
+    @Test func aReadingThatArrivesMidFadeIsDrawnByBothViews() throws {
+        let compact = CardLayout(size: Self.compact.size)
+        let before = CardContent.service(try viewsReading("pools-full.json")).showing(.queues)
+        let after = CardContent.service(try viewsReading("pools-partial.json")).showing(.queues)
+        try #require(before.resources != after.resources)
+        // Both layers come from the reading the card holds when it is drawn, never from one kept from before the change.
+        let layers = ViewFade.layers(after, fade: ViewFade(from: .overview), progress: 0.4, layout: compact)
+        #expect(layers.map(\.content) == [after.showing(.overview), after] && layers.map(\.opacity) == [0.6, 0.4])
+        #expect(layers.allSatisfy { $0.content.resources == after.resources && $0.content.queues == after.queues })
+        // Drawn mid-fade, the new reading is in the frame: it is not the frame of the reading before at the same point.
+        let old = try fadeFrame(try viewsReading("pools-full.json"), to: .queues, from: .overview, at: 0.5)
+        let new = try fadeFrame(try viewsReading("pools-partial.json"), to: .queues, from: .overview, at: 0.5)
+        #expect(try !samePicture(old, new))
+        // No change, or a change that is over, is the card alone.
+        #expect(ViewFade.layers(after, fade: nil, progress: 0.5, layout: compact) == [ViewFade.Layer(content: after, opacity: 1)])
+        #expect(ViewFade.layers(after, fade: ViewFade(from: .overview), progress: 1, layout: compact).count == 1)
+        // A window's fade carries its own progress; a capture's follows the motion's point.
+        #expect(ViewFade(from: .overview, progress: 0.25).progress == 0.25 && ViewFade(from: .overview).progress == nil)
+    }
+
+    @Test func theViewLeftIsNamedLikeADestinationAndAnyOtherWordIsAUsageError() throws {
+        let capture = ["--capture", "/tmp/s61.png"]
+        let parsed = try PreviewOptions.parse(replay + capture + ["--motion-from-view", "queues", "--capture-size", "760x900"])
+        #expect(parsed.motionFromView == .queues && parsed.destination == .overview)
+        for view in ["overview", "queues", "inspector"] {
+            #expect(try PreviewOptions.parse(replay + capture + ["--motion-from-view", view]).motionFromView?.rawValue == view)
+        }
+        #expect(try PreviewOptions.parse(replay + capture).motionFromView == nil)
+        for word in ["weather", "automatic", "Overview", ""] {
+            #expect(throws: PreviewError.invalidArguments, Comment(rawValue: word)) {
+                try PreviewOptions.parse(replay + capture + ["--motion-from-view", word])
+            }
+        }
+        // Like every motion option it needs a capture; and a change of view needs the view it went to.
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(replay + ["--motion-from-view", "queues"]) }
+        #expect(throws: PreviewError.invalidArguments) {
+            try PreviewOptions.parse(["--observe-snapshot", "/studio.json", "--pools-snapshot", "/pools.json", "--motion-from-view", "queues"] + capture)
+        }
+    }
+
+    @Test func theDemonstrationStripFadesThePoolsOutAsTheQueueFadesIn() throws {
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let read = try viewsReading()
+        let out = directory.appendingPathComponent("strip.png")
+        let options = ["--observe-snapshot", "/studio.json", "--pools-snapshot", "/pools.json", "--destination", "queues", "--appearance", "dark",
+                       "--capture-size", "760x900", "--motion-from-view", "overview", "--motion-strip", "5", "--capture", out.path]
+        try NativeCapture.write(PreviewOptions.parse(options), service: read)
+        let data = try Data(contentsOf: out)
+        Attachment.record(Attachment(data, named: "s61-strip-overview-to-queues-dark.png"))
+        let strip = try Picture(data)
+        let band = Int(MotionStripMetrics.labelHeight)
+        #expect(strip.wide == 5 * 760 && strip.high == 900 + band)
+        let plain = try Picture(fadeFrame(read, to: .queues)), left = try Picture(fadeFrame(read, to: .overview))
+        let high = 900 - Self.belowHeader
+        // The first frame is the one screen under the queues' slim line; the last is the queues' plain capture.
+        #expect(try strip.largestStep(from: (0, band + Self.belowHeader), to: left, from: (0, Self.belowHeader), wide: 760, high: high) <= 1)
+        #expect(try strip.largestStep(from: (4 * 760, band), to: plain, from: (0, 0), wide: 760, high: 900) <= 1)
+        // Every frame between is neither.
+        for frame in 1...3 {
+            #expect(try strip.largestStep(from: (frame * 760, band), to: plain, from: (0, 0), wide: 760, high: 900) > 1, Comment(rawValue: "\(frame)"))
+            #expect(try strip.largestStep(from: (frame * 760, band + Self.belowHeader), to: left, from: (0, Self.belowHeader), wide: 760, high: high) > 1,
+                    Comment(rawValue: "\(frame)"))
+        }
+    }
+
+    @Test func aChangeOfViewAddsNoString() {
+        for language in languages {
+            for name in ["crossfade", "fade", "motion.fromView", "destination.from", "view.change"] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: name, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + name))
+            }
+        }
+    }
 }
