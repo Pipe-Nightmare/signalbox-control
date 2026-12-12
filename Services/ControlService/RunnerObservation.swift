@@ -49,6 +49,11 @@ struct RunnerPublication: Decodable, Equatable {
         let gate: Gate?
     }
 
+    struct Held: Codable, Equatable {
+        let branch: String
+        let behind: String
+    }
+
     let schema: String
     let source: Source
     let authority: Authority
@@ -57,6 +62,8 @@ struct RunnerPublication: Decodable, Equatable {
     let membership: Membership
     let runner: Runner
     let batch: Batch?
+    let waiting: [String]?
+    let held: [Held]?
     let items: [Item]
 }
 

@@ -930,21 +930,113 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
     @Test func batchMembersKeepProducerOrderAndOnlyAppearOnce() throws {
         let data = try changed("lockkeeper/gating.json") { object in
             var batch = try #require(object["batch"] as? [String: Any])
-            batch["members"] = ["slice/fourth", "slice/first", "slice/third", "slice/fifth", "slice/first"]
+            batch["members"] = ["slice/fourth", "slice/first", "slice/absent", "slice/third", "slice/fifth", "slice/first"]
             batch["gate"] = NSNull()
             object["batch"] = batch
+            var items = try #require(object["items"] as? [[String: Any]])
+            for branch in ["slice/third", "slice/fourth", "slice/fifth"] {
+                var member = items[0]
+                member["branch"] = branch
+                items.append(member)
+            }
+            object["items"] = items
         }
         let reading = RunnerObservation.decode(data, fallbackOwner: "fixture")
         let shown = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [reading])
         let queue = try #require(shown.merge.first)
-        #expect(queue.batchItems.map(\.branch) == ["slice/fourth", "slice/first", "slice/third", "slice/fifth"])
-        #expect(queue.batchItems.map(\.state) == ["", "gating", "", ""])
-        #expect(queue.otherItems.map(\.branch) == ["slice/second"])
-        #expect(queue.renderedBatchCount == QueuesView.renderedItemLimit)
+        #expect(queue.rows.batch.map(\.item.branch) == ["slice/fourth", "slice/first", "slice/third", "slice/fifth"])
+        #expect(queue.rows.batch.map(\.item.state) == ["gating", "gating", "gating", "gating"])
+        #expect(queue.rows.held.map(\.item.branch) == ["slice/second"])
+        #expect(queue.renderedItemCount == QueuesView.renderedItemLimit + 1)
         #expect(QueuesView.itemLimits([queue]) == [4])
         #expect(queue.branchCount == 5)
         #expect(QueuesView.batchLine(queue) == "Batch batch-1 · full · 4 members · Gate not running")
         #expect(MergeQueueColumn.summary(queue).contains("full · Gate not running · 5 more branches below"))
+    }
+
+    @Test func runnerRowsFollowPublishedPrecedenceAndKeepExactWaitingPlaces() throws {
+        let data = try changed("lockkeeper/gating.json") { object in
+            var items = try #require(object["items"] as? [[String: Any]])
+            for branch in ["slice/third", "slice/fourth", "slice/other", "slice/non-member"] {
+                var item = items[0]
+                item["branch"] = branch
+                item["state"] = "queued"
+                item["position"] = 99
+                item["member"] = branch != "slice/non-member"
+                items.append(item)
+            }
+            object["items"] = items
+            object["waiting"] = ["slice/fourth", "slice/first", "slice/non-member", "slice/fourth", "slice/third"]
+            object["held"] = [
+                ["branch": "slice/third", "behind": "slice/first"],
+                ["branch": "slice/missing", "behind": "slice/first"],
+                ["branch": "slice/second", "behind": "topic/not-a-member"],
+                ["branch": "slice/second", "behind": "ignored"],
+            ]
+        }
+        let runner = RunnerObservation.decode(data, fallbackOwner: "fixture")
+        let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(content.merge.first)
+        let rows = queue.rows
+        #expect(rows.batch.map(\.item.branch) == ["slice/first"])
+        #expect(rows.waiting.map(\.item.branch) == ["slice/fourth", "slice/third"])
+        #expect(rows.held.map(\.item.branch) == ["slice/second"])
+        #expect(rows.other.map(\.item.branch) == ["slice/other"])
+        #expect(queue.branchCount == 5)
+        #expect(QueuesView.itemLimits([queue]) == [5])
+        #expect(rows.waiting.map { QueuesView.rowDetail($0, in: queue) } == ["place 1", "place 5"])
+        let held = try #require(rows.held.first)
+        #expect(QueuesView.rowDetail(held, in: queue) == "Held behind topic/not-a-member")
+        #expect(QueuesView.accessibilityText(held, in: queue).contains("Held behind topic/not-a-member"))
+        let waiting = try #require(rows.waiting.first)
+        #expect(QueuesView.accessibilityText(waiting, in: queue).contains("place 1"))
+        #expect((rows.batch + rows.other).allSatisfy { QueuesView.rowDetail($0, in: queue) == nil })
+        #expect(QueuesView.orderLine(queue) == nil)
+
+        let stale = try #require(content.mergeLastKnown(reason: "stale", ageSeconds: 1).merge.first)
+        #expect(stale.waiting == queue.waiting && stale.held == queue.held)
+        #expect(stale.lastKnown)
+    }
+
+    @Test func anEmptyWaitingListStillPublishesOrderAndOldExportsKeepTheirFallback() throws {
+        let data = try changed("lockkeeper/gating.json") { object in
+            var items = try #require(object["items"] as? [[String: Any]])
+            for index in items.indices { items[index]["position"] = NSNull() }
+            object["items"] = items
+        }
+        let runner = RunnerObservation.decode(data, fallbackOwner: "fixture")
+        let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(content.merge.first)
+        #expect(queue.waiting == [] && queue.rows.waiting.isEmpty)
+        #expect(QueuesView.orderLine(queue) == nil)
+        #expect(QueuesView.accessibilityText(queue).contains("order not published") == false)
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: content.json()) == content)
+
+        var object = try #require(JSONSerialization.jsonObject(with: content.json()) as? [String: Any])
+        var oldRows = try rows(object, "merge")
+        oldRows[0].removeValue(forKey: "waiting")
+        oldRows[0].removeValue(forKey: "held")
+        object["merge"] = oldRows
+        let old = try JSONDecoder().decode(QueuesContent.self, from: JSONSerialization.data(withJSONObject: object))
+        let oldQueue = try #require(old.merge.first)
+        #expect(oldQueue.waiting == nil && oldQueue.held == nil)
+        #expect(QueuesView.orderLine(oldQueue) == "order not published")
+    }
+
+    @Test func waitingAndHeldLabelsUseAllFiveLanguagesAndKeepBehindName() throws {
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/gating.json"))
+        let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(content.merge.first)
+        let held = try #require(queue.rows.held.first)
+        let waiting = QueuesContent.MergeRow(item: held.item, group: .waiting(2))
+        for language in languages {
+            for key in ["queues.waiting.title", "queues.held.title", "queues.held.behind"] {
+                #expect(PreviewStrings.text(key, language: language) != key)
+            }
+            let speech = QueuesView.accessibilityText(held, in: queue, language: language)
+            #expect(speech.contains("slice/first"))
+            #expect(QueuesView.rowDetail(waiting, in: queue, language: language) == ResourceText.count("queues.position", 2, language: language))
+        }
     }
 
     @Test func batchesRoundTripAndPreviousExportsWithoutBatchStillRead() throws {
@@ -1906,13 +1998,14 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss",
-                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.errors", "queues.lane.", "queues.lane.count",
+                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.errors", "queues.held.behind", "queues.held.title",
+                         "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
                          "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
                          "queues.runner.unknown", "queues.stale", "queues.stale.undated", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",
                          "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",
-                         "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown"],
+                         "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown", "queues.waiting.title"],
                 Comment(rawValue: "\(keys.sorted())"))
         #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "exclamationmark.circle", "questionmark.circle"])
         // No word is written as a literal the catalog would be asked for.

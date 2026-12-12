@@ -74,6 +74,26 @@ struct RunnerObservationTests {
         #expect(stagedBatch.gate == nil)
     }
 
+    @Test func readsWaitingAndHeldInPublicationOrder() throws {
+        let original = try #require(RunnerObservation.read(fixture("lockkeeper/gating.json")).publication)
+        #expect(original.waiting == [])
+        #expect(original.held == [.init(branch: "slice/second", behind: "slice/first")])
+
+        let data = try changedFixture { object in
+            object["waiting"] = ["slice/fourth", "slice/third"]
+            object["held"] = [
+                ["branch": "slice/second", "behind": "slice/first"],
+                ["branch": "slice/fifth", "behind": "slice/fourth"],
+            ]
+        }
+        let changed = try #require(RunnerObservation.decode(data, fallbackOwner: "fixture").publication)
+        #expect(changed.waiting == ["slice/fourth", "slice/third"])
+        #expect(changed.held == [
+            .init(branch: "slice/second", behind: "slice/first"),
+            .init(branch: "slice/fifth", behind: "slice/fourth"),
+        ])
+    }
+
     @Test func preservesUnfamiliarWordsAndExistingAttentionRules() throws {
         let data = try changedFixture { object in
             object["additional"] = ["new field": ["a", "b"]]
