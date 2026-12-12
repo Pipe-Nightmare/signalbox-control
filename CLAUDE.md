@@ -42,6 +42,18 @@ are separate pending acceptance. String catalogs include en/es/de/fr/ja and acce
 No cost report or whole-scene benchmark exists. No ordinary slice requires a timing; the
 separate rollout experiment is quiet `spike` work with occupancy beside every figure.
 
+
+## Tracker records
+
+Use the version directories in [SLICES.md](SLICES.md) and the record directories for
+[issues](docs/issues/), [decisions](docs/decisions/) and [lanes](docs/lanes/).
+In an implementation pull request, mark the slice landed or strike the issue ID in
+its record. Keep completed briefs and closed issue records in place. Read readiness from the item
+records and the existing dependency and concurrency rules. The lane snapshots record
+historical assignments. Edit lane ownership only when it changes. Run the canonical
+roadmap check and use `roadmap-links.rb --render` for current progress. Change the roadmap
+and its mappings when the plan, feature mapping or acceptance record changes.
+
 ## Landing
 
 Every change lands by pull request: `master` is protected, refuses direct and force pushes, and
@@ -54,6 +66,4 @@ the check passes. A change has landed when its pull request shows merged and its
 `origin/master`; a queued auto-merge is not landed. If CI fails, fix the branch and push again.
 Never bypass the protection, never force push, and never edit or merge in the primary checkout.
 Docs-only ranges need no local build; the CI check still runs.
-Reconcile roadmap, slices and feature mappings in the same pull request; publication alone
-completes no planned feature.
 An outside pull request lands the same way once the gate passes on its branch: merge that pull request through GitHub rather than pushing its commits.

@@ -9,6 +9,8 @@ roadmap:
 
 # Signalbox Control — Roadmap
 
+Progress below records the state at the tracker layout change. Run the canonical roadmap check with `--render` for current progress.
+
 [SPEC.md](SPEC.md) wins. The native fixture foundation is implemented; no complete feature,
 visual approval or real-host acceptance is complete. There is no committed delivery date.
 
