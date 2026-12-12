@@ -345,7 +345,9 @@ private let table = grid([
         try NativeCapture.write(PreviewOptions.parse(replay("pools-partial.json") + ["--capture", out.path, "--appearance", "dark", "--select", right]), service: state)
         let data = try Data(contentsOf: out)
         Attachment.record(Attachment(data, named: "s70-select-right-of-slot-2-dark.png"))
-        #expect(try samePicture(data, NativeCapture.png(card, appearance: .dark, selection: SlotSelection.select("numbered:slot-3", in: card.resources))))
+        // The sidebar narrows the pools, so their tiles take more lines, and a capture that names no size grows to fit them (B-09).
+        let selected = SlotSelection.select("numbered:slot-3", in: card.resources)
+        #expect(try samePicture(data, NativeCapture.png(card, appearance: .dark, size: NativeCapture.fitted(card, selection: selected), selection: selected)))
     }
 
     @Test func aGhostIsRingedWhenTheKeysRestOnItAndNoStringIsAdded() throws {

@@ -187,7 +187,8 @@ struct PreviewOptions: Equatable {
     /// `CaptureAppearance.unspecified`. It is a capture option only: it does not choose the window's appearance.
     var appearance = CaptureAppearance.unspecified
     /// `--capture-size <width>x<height>`: the size a `--capture` picture is drawn at, in points. Without it a capture
-    /// is `CaptureSize.standard`. It is a capture option only: it does not size the window.
+    /// is `CaptureSize.standard`, and an overview grows from it to fit its pools (`captureFits`, B-09). It is a capture
+    /// option only: it does not size the window.
     var captureSize = CaptureSize.standard
     /// `--motion-from <absolute pools report>`: the reading before the one this capture reads. The two are
     /// compared, and the places that filled and drained are given to the picture and to `motion-json`.
@@ -215,6 +216,10 @@ struct PreviewOptions: Equatable {
     /// `--devices-before <absolute devices report>`: the devices of the reading before, for `motion-json`'s `symbols` (S-62):
     /// a device not attached there and attached now fires its glyph's one-shot effect.
     var devicesBefore: URL? = nil
+    /// True when a capture names no `--capture-size` and no compact layout (B-09, D-45): the overview is then drawn at the
+    /// default width and at the default height or the card's own, whichever is taller, so its pools are drawn whole
+    /// (`NativeCapture.fitted`). A size that is named is drawn exactly. False unless `parse` finds no size named.
+    var captureFits = false
     /// The point a capture is drawn at: rest unless an option names another.
     var motionPoint: MotionPoint { MotionPoint(progress: motionAt ?? MotionPoint.rest.progress, elapsed: motionElapsed ?? MotionPoint.rest.elapsed) }
     static func parse(_ arguments: [String]) throws -> Self {
@@ -590,7 +595,8 @@ struct PreviewOptions: Equatable {
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? (captureLayout == .compact ? WindowLayout.meter : .standard),
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
-                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout, devicesBefore: devicesBefore)
+                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout, devicesBefore: devicesBefore,
+                    captureFits: capture != nil && captureSize == nil && captureLayout != .compact)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.
     func isolatedDefaults() -> UserDefaults {

@@ -15,6 +15,8 @@ struct StudioCard: View {
     /// The selected place and how its sidebar is closed (S-66).
     @Environment(\.slotSelection) private var selection
     @Environment(\.dismissSlotSelection) private var dismissSelection
+    /// True while `NativeCapture.fitted` measures the card's own height (B-09).
+    @Environment(\.captureFitting) private var fitting
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
@@ -52,8 +54,9 @@ struct StudioCard: View {
         .padding(CardLayout.margin)
         // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
         // fit a render runs off the bottom: the header and the title above it stay in the picture.
+        // A capture being fitted to its pools (B-09) asks for the card's own height instead.
         .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
-               minHeight: 0, idealHeight: CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
+               minHeight: 0, idealHeight: fitting ? nil : CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
         // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
         // named for is body text (S-36).
         .foregroundStyle(Palette.text.color)
@@ -97,7 +100,8 @@ struct StudioCard: View {
             ForEach(notes.footerLines, id: \.self) { key in
                 Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             }
-            Spacer()
+            // The space left. A card being fitted (B-09) has none: its height ends at its last line and its margin.
+            if !fitting { Spacer() }
     }
     /// The host card with one panel: beside it where the card is wide, and under it where it is compact.
     @ViewBuilder private func beside<Panel: View>(@ViewBuilder _ panel: () -> Panel) -> some View {
@@ -711,12 +715,37 @@ private extension CaptureAppearance {
                                 .environment(\.motionPoint, options.motionPoint).environment(\.poolChanges, changes)
                                 .environment(\.slotSelection, selection), appearance: options.appearance)
         }
+        // A capture that names no size grows to fit its pools (B-09); a strip's frames all take the height its point needs.
+        let size = options.captureFits ? fitted(content, point: options.motionPoint, changes: changes, from: options.motionFromView,
+                                                selection: selection) : options.captureSize
         guard let frames = options.motionStrip else {
-            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: options.captureSize,
+            return try png(content, appearance: options.appearance, point: options.motionPoint, changes: changes, size: size,
                            from: options.motionFromView, selection: selection)
         }
         return try strip(content, appearance: options.appearance, points: PoolMotion.points(to: options.motionPoint, frames: frames),
-                         changes: changes, size: options.captureSize, from: options.motionFromView, selection: selection)
+                         changes: changes, size: size, from: options.motionFromView, selection: selection)
+    }
+    /// The size a capture that names none is drawn at (B-09, D-45, D-46): the default width, and the default height or the
+    /// card's own height at that width, whichever is taller, up to the largest side a capture may have. Only the overview,
+    /// which draws the pools, grows; every other view is the default size. The card is measured laid out for the default
+    /// size, where every place of every pool is drawn, with each device branch at its smallest, and then drawn at the
+    /// height found, where the devices take what room the pools leave, as in any render.
+    static func fitted(_ content: CardContent, language: String = "en", point: MotionPoint = .rest, changes: PoolMotion.Changes = .none,
+                       from: Destination? = nil, selection: SlotSelection? = nil) -> CaptureSize {
+        let standard = CaptureSize.standard
+        guard content.destination == .overview, content.resources != nil else { return standard }
+        let measured = StudioCard(content: content, language: language, layout: CardLayout(size: standard.size))
+            .frame(width: standard.size.width)
+            .environment(\.captureFitting, true)
+            .environment(\.viewFade, from.map { ViewFade(from: $0) })
+            .environment(\.slotSelection, selection)
+            .environment(\.motionPoint, point)
+            .environment(\.poolChanges, changes)
+        let renderer = ImageRenderer(content: measured)
+        renderer.proposedSize = ProposedViewSize(width: standard.size.width, height: nil)
+        renderer.scale = 1
+        guard let height = renderer.cgImage.map({ CGFloat($0.height) }) else { return standard }
+        return CaptureSize(width: standard.width, height: min(CaptureSize.sides.upperBound, max(standard.height, Int(height.rounded(.up)))))
     }
     static func encode(_ image: NSImage?) throws -> Data {
         guard let image,
@@ -894,5 +923,14 @@ extension EnvironmentValues {
     var viewFade: ViewFade? {
         get { self[ViewFadeKey.self] }
         set { self[ViewFadeKey.self] = newValue }
+    }
+}
+private struct CaptureFittingKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True while a capture measures the card's own height to grow to it (B-09): the card then asks for no default height
+    /// and leaves no space after its last line. A window and a capture of a named size never set it.
+    var captureFitting: Bool {
+        get { self[CaptureFittingKey.self] }
+        set { self[CaptureFittingKey.self] = newValue }
     }
 }
