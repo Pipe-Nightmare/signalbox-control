@@ -545,6 +545,21 @@ Options:
 **Consequences.** A `motion-json` from a link source says nothing filled or drained and lists the antenna when it listens. `--devices-before` with anything but `motion-json` is a usage error. The glyph may sit a point or so differently on its line than the text glyph did.
 **Affected items.** `S-62`, `S-48` (the glyph), `S-29` (the export), `S-54` (no moving menu-bar icon).
 **Reconsider when** Greg looks at the motion, a device list reports a connection change of its own, or the export gains a reader that wants symbols apart from pools.
+## D-42 · H-05: does the app get an accent from the palette, or keep the system's blue? — Greg's decision
+> **Greg's decision, 2026-12-11, given in chat: option A, "add an AccentColor colour set that carries a palette value", in his words "A, you decide the colour."** Which palette value it carries was delegated to the agent; that pick is [D-43](#d-43--h-05-which-palette-role-is-the-apps-accent--unattended-agent-decision), an unattended agent decision, not his.
+>
+> **What was not chosen.** Removing `ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME` from the app target, which would also silence the warning but leave every selected control, focus ring and default button in the system's blue, in no palette role.
+**What it unblocks:** `H-05`, whose row recorded "Blocked by (2026-12-10, not resolved): S-65 and Greg's look". S-65 has landed and this is the look, so the row was runnable and is resolved by the change that records this.
+**Context.** Both configurations of the app target name `AccentColor` as the app's accent and the asset catalogue held no colour set by that name, so every build printed `warning: Accent color 'AccentColor' is not present in any asset catalogs` and the standard controls took the system's blue. [SPEC.md](SPEC.md#palette-type-and-appearance) says views use the palette's roles, never inline system colours.
+## D-43 · H-05: which palette role is the app's accent? — unattended agent decision
+> **Unattended agent decision, 2026-12-11, made while building `H-05` in an unattended run, under the choice of colour Greg delegated in [D-42](#d-42--h-05-does-the-app-get-an-accent-from-the-palette-or-keep-the-systems-blue--gregs-decision). It is not a ruling by Greg and records no approval or first look of his.**
+**Context.** The accent colours a selected segment, a focus ring and a default button, where AppKit writes white words on it. Every coloured role already stands for a state ([SPEC.md](SPEC.md#palette-type-and-appearance)): held, unconfirmed, waste, attention and stale. A colour set cannot name another, so the accent carries a copy of one role's two values.
+**Options.** (a) `held`, the brand's yellow: a selected control would read as a held place, and white words on it are 1.4 to 1 in dark. (b) `attention`, `waste`, `unconfirmed` or `stale`: each would say a state that is not there. (c) `text`, the brightest neutral, which D-32 rings a selected place in: in dark it is near-white and a default button's white words on it are 1.1 to 1. (d) `secondaryText`: white words on it are 2.6 to 1 in dark. (e) `freeOutline`, the edge of a free place: 3.8 to 1 off the surface in dark and 3.5 to 1 in light, with white words on it at 4.9 to 1 in dark and 3.8 to 1 in light.
+**Choice.** (e). `Resources/Assets.xcassets/AccentColor.colorset` carries `freeOutline`'s values exactly, `#6B727A` dark and `#7C838B` light, and `PaletteTests` holds it to that role in both appearances, to 3 to 1 against the surface, and to the built app naming it as its accent.
+**Reasons.** It is the only neutral role that stands 3 to 1 off the surface in both appearances, the least for a control's edge or a focus ring, and still carries a default button's white words in dark, the primary design. A grey accent says no state, as macOS's own graphite accent does.
+**Consequences.** The build no longer prints the accent warning. Selected controls, focus rings and default buttons are grey where they were blue. In light a default button's white words are 3.8 to 1 on it, under the 4.5 the palette holds words on the surface to. The selection ring (D-32) stays in the text role and is not the accent. No string, view or capture changed; a capture draws no system control.
+**Affected items.** `H-05`, `D-32` (its "reconsider when H-05 settles an accent colour"), `S-17` (the native review).
+**Reconsider when** Greg looks at a selected control or a default button, a light default button's words need 4.5 to 1, or the palette gains a role for chrome.
 ## D-44 · How is the pairing code made so that nobody between the two Macs can steer it? — RESOLVED
 > **RESOLVED 2026-12-11 by Greg, in chat, in his own words: "This isn't going to happen. I run this on my home network.
 > Approved. Just do whatever you recommend."** He approved the recommendation in this repository's B-11 row and in
@@ -562,3 +577,9 @@ refused as `link.malformed`, so no new catalogue entry is needed. `LinkCode.deri
 speaks the Worker's half the same way. `control` and `bulk` are unchanged. A refused pairing request now receives the
 commitment before it is closed, without this Mac's nonce, so it still shows no code.
 **Affected items.** B-11 here; `signalbox-worker` B-05.
+## D-45 · B-09: does a capture grow to fit its pools, or does the default size change? — Greg's decision
+> **Greg's decision, 2026-12-11, given in chat: option A, "a capture grows to fit its pools", in his words "A, I don't really care, you could be deciding this."** How a capture grows is left to the change that builds it, which records its own choices as an unattended agent decision.
+>
+> **What was not chosen.** Changing the default size, 1100×760, to a taller one: every capture would be taller, and a big enough Mac would still run off its bottom.
+**What it unblocks:** `B-09`, whose row recorded "Blocked by (2026-12-10, not resolved): Greg's choice". Its next action is now to make a capture grow to fit its pools and test a 13-slot report at the default.
+**Context.** A capture is a fixed size, and since S-27 the pools column grows with what it has to show, so a picture with more in it than the card has room for runs off the bottom of the card. The window is not affected: it scrolls.

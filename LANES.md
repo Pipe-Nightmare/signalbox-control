@@ -39,11 +39,10 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 7 | H-05 — The project names an accent colour the catalogue lacks | blocked | S-65, then accent pick (decision) |
 | 8 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate; what it checks changes when S-65 lands |
 | 9 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (a run that holds the gate) |
 | 10 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop, or S-18 |
-| 11 | B-09 — A capture is a fixed size | blocked | Greg's choice (decision) |
+| 11 | B-09 — A capture is a fixed size | ready | — (Greg chose, [D-45](DECISIONS.md)) |
 | 12 | S-12 — A real unit gate uses one built product | blocked | Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
 | 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed. An exclusive host window |
 | 14 | S-77 — The old queue report is no longer read | waits | S-76. Runs alone ([Lockkeeper stream](#lockkeeper-stream)) |
@@ -110,11 +109,10 @@ text and the condition that makes it runnable are there.
 | B-04 | CONTROL-OBSERVATION | `JobIdentityTests.swift` | blocked: "the maintainer's private observation script" | needs claude-config's `verification-fleet.py`, present only on the maintainer's Mac |
 | B-05 | CONTROL-INTEGRATION | `scripts/run-link.sh` and the live link's launch options | blocked: "the macOS UI gate and a person's desktop" | — |
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
-| B-09 | CONTROL-INTEGRATION | `FixturePresentation.swift`, `StudioCard.swift` (the capture's size) | blocked: "Greg's choice" | — |
+| B-09 | CONTROL-INTEGRATION | `FixturePresentation.swift`, `StudioCard.swift` (the capture's size), `WindowLayout.swift` (`CaptureSize`); the capture tests in `WindowLayoutTests.swift` and `FixtureTests.swift` | ready: Greg chose on 2026-12-11 ([D-45](DECISIONS.md)) | — |
 | B-10 | CONTROL-COORDINATION | `LinkSession.swift` (the silence rule), if the fix is the Studio's | blocked: "two real Macs" | the fix may land in signalbox-worker (`HeartbeatPublisher.swift`); no signalbox-worker row records it yet |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
-| H-05 | CONTROL-INTEGRATION | `SignalboxControl.xcodeproj/project.pbxproj` or `Resources/Assets.xcassets/` | blocked: "S-65 and Greg's look" | — |
 
 If H-01
 adds a new test file instead of extending the existing ones, it also names the project file and loses its pairs
@@ -259,6 +257,7 @@ Once both items of a pair are ready, these also pass:
 | S-70 | S-71, S-73 |
 | B-02 | S-56, S-61, S-68, S-70 |
 | B-08 | S-53, S-56, S-67, S-70, S-72 |
+| B-09 | B-11 (checked at `c9e5993`: B-11 names only link files and no hub, and neither depends on the other) |
 
 Every other combination fails the test: the two share a hub, a view or test file, depend on each other, or sit in
 the same lane. Most ready CONTROL-PRESENTATION slices share `SlotTile.swift` with each other, so they pair with an
