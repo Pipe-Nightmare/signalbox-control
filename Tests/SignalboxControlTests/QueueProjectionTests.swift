@@ -904,6 +904,77 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
 
     // MARK: Merge queues
 
+    @Test func lastRedShowsTheFailedBatchTestsAndRejectedBranchEvenWhenLastKnown() throws {
+        let reading = RunnerObservation.read(fixtureURL("lockkeeper/after-red.json"))
+        let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [reading])
+        let queue = try #require(content.merge.first)
+        let lines = try #require(QueuesView.lastRedLines(queue))
+        #expect(lines.heading == "Last failed batch batch-1 · 10 s ago")
+        #expect(Array(lines.testIDs) == ["Tests/first", "Tests/second"])
+        #expect(lines.more == nil && lines.rejection == "Rejected slice/first")
+        #expect(queue.items.isEmpty && QueuesView.attentionCount(queue) == nil)
+        #expect(QueuesView.accessibilityText(queue).contains(lines.spoken.joined(separator: ", ")))
+
+        let stale = try #require(content.mergeLastKnown(reason: "stale", ageSeconds: 31).merge.first)
+        #expect(QueuesView.staleMark(stale) != nil)
+        #expect(stale.lastRed == queue.lastRed && stale.lastRedAgeSeconds == 41)
+        #expect(QueuesView.lastRedLines(stale)?.heading == "Last failed batch batch-1 · 41 s ago")
+
+        let idle = RunnerObservation.read(fixtureURL("lockkeeper/idle.json"))
+        let idleContent = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [idle])
+        #expect(QueuesView.lastRedLines(try #require(idleContent.merge.first)) == nil)
+    }
+
+    @Test func lastRedRendersThreeVerbatimIDsAndExportsTheWholeList() throws {
+        let longID = "Tests/" + String(repeating: "LongTestId", count: 20)
+        let ids = ["Tests/first", longID, "Tests/third", "Tests/fourth", "Tests/fifth"]
+        let data = try changed("lockkeeper/after-red.json") { object in
+            var lastRed = try #require(object["last_red"] as? [String: Any])
+            lastRed["failing_tests"] = ids
+            lastRed["rejected"] = NSNull()
+            object["last_red"] = lastRed
+        }
+        let runner = RunnerObservation.decode(data, fallbackOwner: "fixture")
+        let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(content.merge.first)
+        let lines = try #require(QueuesView.lastRedLines(queue))
+        #expect(Array(lines.testIDs) == Array(ids.prefix(3)))
+        #expect(lines.more == "2 more" && lines.rejection == "No branch rejected")
+        let speech = QueuesView.accessibilityText(queue)
+        #expect(speech.contains(longID) && !speech.contains("Tests/fourth"))
+
+        let export = try content.json()
+        let decoded = try JSONDecoder().decode(QueuesContent.self, from: export)
+        #expect(decoded == content)
+        var object = try #require(JSONSerialization.jsonObject(with: export) as? [String: Any])
+        var merge = try rows(object, "merge")
+        let lastRed = try #require(merge[0].removeValue(forKey: "lastRed") as? [String: Any])
+        #expect(lastRed["failingTests"] as? [String] == ids)
+        #expect(Set(lastRed.keys) == ["at", "batch", "failingTests"])
+        merge[0].removeValue(forKey: "lastRedAgeSeconds")
+        object["merge"] = merge
+        let prior = try JSONDecoder().decode(QueuesContent.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(prior.merge.first?.lastRed == nil)
+    }
+
+    @Test func lastRedLabelsAndRemainderUseEachLanguage() throws {
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/after-red.json"))
+        let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(content.merge.first)
+        let expectedCounts = [("1 more", "2 more"), ("1 más", "2 más"), ("1 weiterer Test", "2 weitere Tests"),
+                              ("1 autre test", "2 autres tests"), ("ほか 1 件", "ほか 2 件")]
+        for (language, count) in zip(languages, expectedCounts) {
+            for key in ["queues.red.batch", "queues.red.age", "queues.red.rejected", "queues.red.noneRejected"] {
+                #expect(PreviewStrings.text(key, language: language) != key)
+            }
+            let lines = try #require(QueuesView.lastRedLines(queue, language: language))
+            #expect(lines.heading.contains("batch-1") && lines.rejection.contains("slice/first"))
+            #expect(Array(lines.testIDs) == ["Tests/first", "Tests/second"])
+            #expect(ResourceText.count("queues.more", 1, language: language) == count.0)
+            #expect(ResourceText.count("queues.more", 2, language: language) == count.1)
+        }
+    }
+
     @Test func batchElapsedUsesPublicationAgeOnlyWhileCurrent() throws {
         let file = fixtureURL("lockkeeper/gating.json")
         func reading(_ at: Double) -> QueuesContent {
@@ -1915,16 +1986,17 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss",
-                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.errors", "queues.held.behind", "queues.held.title",
+                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.branches.more", "queues.errors", "queues.held.behind", "queues.held.title",
                          "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
                          "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
+                         "queues.red.age", "queues.red.batch", "queues.red.noneRejected", "queues.red.rejected",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
                          "queues.runner.unknown", "queues.stale", "queues.stale.undated", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",
                          "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",
                          "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown", "queues.waiting.title"],
                 Comment(rawValue: "\(keys.sorted())"))
-        #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "exclamationmark.circle", "questionmark.circle"])
+        #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "exclamationmark.circle", "questionmark.circle", "xmark.circle"])
         // No word is written as a literal the catalog would be asked for.
         let literalWord = try Regex(#"(Text|Label)\(\s*""#)
         #expect(source.firstMatch(of: literalWord) == nil && "Text(\"Unknown\")".contains(literalWord))

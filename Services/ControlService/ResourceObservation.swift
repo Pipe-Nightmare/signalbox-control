@@ -163,7 +163,7 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
     private let clock: any PresentationClock
     private let monotonic: any MonotonicClock
     private var lastPools: (report: PoolReport, received: UInt64)?
-    private var lastRunners: [String: (publication: RunnerPublication, age: Int?, received: UInt64)] = [:]
+    private var lastRunners: [String: (reading: RunnerObservation, received: UInt64)] = [:]
 
     init(config: ResourceObservationConfig, pools: (any PresentationExecutor)?,
          runnerReplay: [RunnerObservation] = [], clock: any PresentationClock = SystemPresentationClock(),
@@ -190,15 +190,19 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
         let resources = ResourceRowsContent(lastPools?.report, failure: poolFailure, ageSeconds: poolAge)
         let readings = config.runners?.map { runner in
             let reading = RunnerObservation.read(runner, clock: clock)
-            if reading.reason == nil, let publication = reading.publication {
-                lastRunners[runner.key] = (publication, reading.ageSeconds, received)
+            if reading.reason == nil, reading.publication != nil {
+                lastRunners[runner.key] = (reading, received)
             } else if let last = lastRunners[runner.key] {
-                let keptAge = last.age.map { previous in
-                    let (sum, overflow) = previous.addingReportingOverflow(age(last.received))
-                    return overflow ? Int.max : sum
+                let elapsed = age(last.received)
+                func advanced(_ seconds: Int?) -> Int? {
+                    seconds.map { previous in
+                        let (sum, overflow) = previous.addingReportingOverflow(elapsed)
+                        return overflow ? Int.max : sum
+                    }
                 }
-                return RunnerObservation(owner: runner.key, publication: last.publication, reason: reading.reason,
-                                         ageSeconds: keptAge, readError: reading.readError)
+                return RunnerObservation(owner: runner.key, publication: last.reading.publication, reason: reading.reason,
+                                         ageSeconds: advanced(last.reading.ageSeconds), readError: reading.readError,
+                                         lastRedAgeSeconds: advanced(last.reading.lastRedAgeSeconds))
             }
             return reading
         } ?? runnerReplay
