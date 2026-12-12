@@ -177,11 +177,11 @@ struct Capture {
             #expect(Palette.value(named: "PaletteNoSuchRole", in: appearance) == nil)
             #expect(Palette.value(named: "", in: appearance) == nil)
         }
-        // The catalogue holds one colour set a role and no other, each with a default (light) and a dark value,
-        // and each role reads back the value written for the appearance it was asked in.
+        // The catalogue holds one colour set a role and, beside them, only the app's accent (H-05), each with a default
+        // (light) and a dark value, and each role reads back the value written for the appearance it was asked in.
         let catalogue = repository.appendingPathComponent("Resources/Assets.xcassets")
         let sets = try FileManager.default.contentsOfDirectory(atPath: catalogue.path).filter { $0.hasSuffix(".colorset") }
-        #expect(Set(sets) == Set(Palette.allCases.map { $0.assetName + ".colorset" }))
+        #expect(Set(sets) == Set(Palette.allCases.map { $0.assetName + ".colorset" } + ["AccentColor.colorset"]))
         func written(_ entry: [String: Any]) throws -> String {
             let colour = try #require(entry["color"] as? [String: Any])
             #expect(colour["color-space"] as? String == "srgb")
@@ -209,6 +209,26 @@ struct Capture {
         }
     }
 
+    @Test func theAppsAccentIsTheFreeOutlineRoleInBothAppearances() throws {
+        // H-05 (D-42, D-43): both configurations name `AccentColor` as the app's accent, so the catalogue holds a colour
+        // set by that name, and it carries the free-outline role's two values, so a selected control, a focus ring and a
+        // default button are drawn in the palette's neutral grey and in no state's colour.
+        let project = try String(contentsOf: repository.appendingPathComponent("SignalboxControl.xcodeproj/project.pbxproj"), encoding: .utf8)
+        #expect(project.components(separatedBy: "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;").count == 3)
+        let catalogue = repository.appendingPathComponent("Resources/Assets.xcassets")
+        let accent = try JSONSerialization.jsonObject(with: Data(contentsOf: catalogue.appendingPathComponent("AccentColor.colorset/Contents.json")))
+        let role = try JSONSerialization.jsonObject(with: Data(contentsOf: catalogue.appendingPathComponent(Palette.freeOutline.assetName + ".colorset/Contents.json")))
+        #expect((accent as? NSDictionary) == (role as? NSDictionary))
+        for appearance in CaptureAppearance.allCases {
+            let value = try #require(Palette.value(named: "AccentColor", in: appearance), Comment(rawValue: appearance.rawValue))
+            #expect(value == Palette.freeOutline.value(in: appearance), Comment(rawValue: appearance.rawValue))
+            // A ring or a selected segment in it stands off the surface by 3 to 1, the least for a control's edge.
+            let surface = try #require(Palette.surface.value(in: appearance))
+            #expect(value.contrast(with: surface) >= 3, Comment(rawValue: appearance.rawValue))
+        }
+        // The built app names it: the asset compiler writes the key only when the catalogue holds the colour set.
+        #expect(Bundle.main.object(forInfoDictionaryKey: "NSAccentColorName") as? String == "AccentColor")
+    }
     @Test func theMeasuresThePaletteIsHeldToAreTheStandardOnes() {
         let black = Palette.Value(red: 0, green: 0, blue: 0), white = Palette.Value(red: 1, green: 1, blue: 1)
         #expect(abs(black.contrast(with: white) - 21) < 0.001 && abs(white.contrast(with: black) - 21) < 0.001)
