@@ -27,9 +27,9 @@ under F-13 so the slot history survives a restart, making fifty-one interface sl
 Eight Lockkeeper slices, S-75 to S-82, were added on 2026-12-11. Lockkeeper is the one merge-queue runner every queue
 is moving to, and Greg ruled that day that Control reads only its status file, with no backwards compatibility
 ([D-38](DECISIONS.md)), and shows the runners while Croisquessein shows each item's journey ([D-39](DECISIONS.md)).
-They build F-22 and F-23 under v1.0.0, as the gap case above. S-75 waits on Lockkeeper's S-12 (its observation v2
-schema and fixtures, in a private repository, written `lockkeeper S-12`) and on nothing else, so it and then S-78 to
-S-82 can be taken as soon as that lands; S-76, the live reading, follows S-75 (D-40 ruled 2026-12-11). No earlier row is reworded.
+They build F-22 and F-23 under v1.0.0, as the gap case above. Lockkeeper S-12 has landed and its
+[schema and example fixtures](Tests/Fixtures/lockkeeper/SOURCE.md) are available here. S-75 is ready.
+S-76, the live reading, follows S-75 (D-40 ruled 2026-12-11).
 
 In these briefs **the overview replay** is
 `scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,
@@ -181,7 +181,7 @@ and acceptance still govern readiness. A free lane does not make its slices elig
 | ~~S-72~~ | ~~Slot names read as what they mean~~ | ~~A gate slot named after a runner's process number shows as "Gate · " and that runner's project, with the raw identifier in its hover text and export~~ | ~~S-47; S-63; S-66~~ | 2026-12-11 | CONTROL-OBSERVATION |
 | ~~S-73~~ | ~~Debris and a branch that needs him each raise one notification~~ | ~~The attention export lists exactly one notice for a slot whose holder is gone and one for a needs-intervention branch, and none on the next unchanged reading~~ | ~~S-29; S-40; S-46; S-54~~ | 2026-12-11 | CONTROL-INTEGRATION |
 | ~~S-74~~ | ~~The slot history survives a restart~~ | A history export taken after the service host restarts on the same history file still lists the intervals held before the restart, with the stopped span marked unknown | S-51 | 2026-12-09 | CONTROL-OBSERVATION |
-| S-75 | A Lockkeeper runner's file replays as its merge queue | The queues capture of a replay naming two Lockkeeper status files shows exactly those two runners, each with its runner state and its member branches in Lockkeeper's own state words | lockkeeper S-12 | | CONTROL-OBSERVATION |
+| S-75 | A Lockkeeper runner's file replays as its merge queue | The queues capture of a replay naming two Lockkeeper status files shows exactly those two runners, each with its runner state and its member branches in Lockkeeper's own state words | — | | CONTROL-OBSERVATION |
 | S-76 | The service reads each configured runner's file live | A live service whose runner configuration names two folders lists both runners as current, while a folder whose file is gone reads unknown, not published | S-75; D-40 | | CONTROL-OBSERVATION |
 | S-77 | The old queue report is no longer read | The launcher refuses `--queue-owners`, `--queues-snapshot` and `--queues-before` with exit 2, naming `--runner-config`, `--runner-snapshot` and `--runners-before` | S-76 | | CONTROL-INTEGRATION |
 | S-78 | Each runner shows the batch it is gating | The gating fixture's runner shows its batch id, tier and members with the gate's stage and elapsed time; the idle fixture's runner shows no batch | S-75 | | CONTROL-OBSERVATION |
@@ -2468,15 +2468,14 @@ unknown hour, then the resumed ones. Garble the file and rerun the second: an un
 **Owns** new `Services/ControlService/RunnerObservation.swift` (`RunnerPublication`, decoder, reader rules);
 `Apps/Control/QueuesView.swift` (a `QueuesContent` initializer from runner publications);
 `Services/ControlService/ResourceObservation.swift` (`ObserveOptions.resourceClient()`); new
-`Tests/SignalboxControlTests/RunnerObservationTests.swift`; new `Tests/Fixtures/lockkeeper/` (Lockkeeper's
-`schemas/fixtures/queue-observation-v2/valid/` copied unchanged, and a `SOURCE.md` naming its commit); by hub handoff
+`Tests/SignalboxControlTests/RunnerObservationTests.swift`, using the existing fixtures under
+`Tests/Fixtures/lockkeeper/`; by hub handoff
 `Apps/Control/FixturePresentation.swift` (`--runner-snapshot <abs file>`, repeatable) and the project file;
 `docs/NATIVE-FOUNDATION.md`.
 
-**Context** [Merge runners](SPEC.md#merge-runners), [D-38](DECISIONS.md). Lockkeeper is private
-(`~/Projects/Tools/lockkeeper`): read its SPEC §6.2 and §7 and its S-12 and S-13 briefs, copy only its fixtures
-(example names, its D-02), never its code; its landed schema wins over its S-12 brief. Decode `schema`, `source.key`
-and `version`, `authority.pid`, `observed_at`, `expires_at`, `membership`, `runner.state` and member `items[]`; ignore
+**Context** [Merge runners](SPEC.md#merge-runners), [D-38](DECISIONS.md), and the
+[Lockkeeper observation v2 schema and fixtures](Tests/Fixtures/lockkeeper/SOURCE.md). Decode `schema`,
+`source.key`, `source.version`, `authority.pid`, `observed_at`, `expires_at`, `membership`, `runner.state` and member `items[]`; ignore
 unknown keys. Map into today's `QueuesContent.MergeQueue` and `MergeItem`, so the column, S-46's attention words,
 S-73's notices and S-72's `runnerPID` keep working: owner is `source.key`, titled by `QueuesView.ownerName`. Reader
 rules, each an unknown queue with a word already in `QueuesContent.reasons`: another schema `unsupported_format`;
@@ -2494,7 +2493,8 @@ stay until S-77; `--runner-snapshot` beside either is exit 2, never a merge of t
 - two files with one `source.key`, a relative path, and `--runner-snapshot` beside `--queues-snapshot` exit 2.
 
 **Demonstrate** The overview replay with a `--runner-snapshot <abs>/Tests/Fixtures/lockkeeper/<file>` per fixture in
-place of `--queues-snapshot`, `--destination queues`: one runner per file, titled by its key, with its state and
+place of `--queues-snapshot`, `--destination queues`. Use a temporary copy with a distinct `source.key` for the
+second runner, since the upstream fixtures share a key. Expect one runner per file, titled by its key, with its state and
 branches; with `--capture-format inspector-json` the export lists exactly those merge queues.
 
 **Out of scope** Live reading (S-76). Coexisting with `--queues-snapshot` is scaffolding S-77 removes. Batch,
