@@ -1377,3 +1377,16 @@ Not done here: hand-drawn animation, a moving menu-bar icon. Movement on glass i
   since a colour set cannot name another; `PaletteTests` fails if the two part.
 - It is not a role: views never name it, and the catalogue holds one colour set a role and this one beside them.
 Not done here: Greg's look at a selected control or a default button.
+# A capture grows to fit its pools — B-09
+- A `--capture` that names no `--capture-size` and no compact layout has `PreviewOptions.captureFits` set. Its overview is
+  drawn 1100 wide and as tall as `NativeCapture.fitted` finds the card, or 760, whichever is taller, up to 8000
+  ([D-45](../DECISIONS.md), [D-46](../DECISIONS.md)).
+- `fitted` renders the card once at 1100 wide with no height asked of it. The `captureFitting` environment value takes
+  away the card's default height and the space after its last line, and draws each device branch at its smallest, so the
+  height found is the pools', the footer's and the margins'. Drawn at that height, the devices take what room is left.
+- A named size, the compact meter and every view but the overview are drawn at exactly the size they were. A motion strip's
+  frames all take the height found at its point. `NativeCapture.png` called with no size is still 1100×760, which the
+  layout tests rely on.
+- Tested by `WindowLayoutTests.aCaptureThatNamesNoSizeGrowsToFitAThirteenSlotReport`: `pools-full.json` with a build cap of
+  13 and the simulator gate following it, captured at the default, at `1100x760` and at `1100x2000`.
+Not done here: Greg's look at a grown capture.

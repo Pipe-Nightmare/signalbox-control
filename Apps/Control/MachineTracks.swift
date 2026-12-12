@@ -204,6 +204,8 @@ struct MachineTrackView: View {
     var waits: [QueuesContent.Wait]? = nil
     /// The heights a render tries for its device rows, most rows first (`CardLayout.deviceRooms`).
     var deviceRooms: [CGFloat] = []
+    /// True while a capture measures the height its pools need (B-09).
+    @Environment(\.captureFitting) private var fitting
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     /// The rail's thickness: thin, a line and not a fill.
     static let rail: CGFloat = 2
@@ -315,6 +317,10 @@ struct MachineTrackView: View {
     @ViewBuilder private func devices(_ devices: PhysicalDeviceContent) -> some View {
         if scrolling {
             PhysicalDeviceRows(content: devices, language: language, scrolling: true)
+        } else if fitting {
+            // A capture grows to fit its pools, not its devices (B-09, D-46): it is measured with the branch at its smallest,
+            // and drawn at that height the devices take what room the pools leave, as in any render.
+            count(devices)
         } else {
             ViewThatFits(in: .vertical) {
                 ForEach(deviceRooms, id: \.self) { room in
