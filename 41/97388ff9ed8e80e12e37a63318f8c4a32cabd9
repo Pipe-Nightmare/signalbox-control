@@ -1,0 +1,44 @@
+LANES.md
+  s_5cfc8855446e16::t_de5885b85d8507 11,48,119
+docs/NATIVE-FOUNDATION.md
+  s_5cfc8855446e16::t_de5885b85d8507 387-391
+DECISIONS.md
+  s_5cfc8855446e16::t_de5885b85d8507 548-564
+Services/ControlService/LinkListener.swift
+  s_48016a5367ac25::t_52614d1c1cca21 39,43,155,484-485,487-521
+  s_48016a5367ac25::t_e2011d8c83687e 537-539
+  s_48016a5367ac25::t_0748acebdccb40 482-483
+  s_48016a5367ac25::t_85cbf49043e3a5 36-38
+  s_48016a5367ac25::t_f069b22e0a80ab 40-42
+  s_48016a5367ac25::t_838d685d402288 152-154
+Services/ControlService/LinkReplay.swift
+  s_5cfc8855446e16::t_de5885b85d8507 8-9,62-63,65-69,71-76,78,86-109,156-236,282,317,325
+Tests/ControlServiceTests/LinkListenerTests.swift
+  s_5cfc8855446e16::t_de5885b85d8507 35-38,126-134,144,189-191,197-198,200-213,215-224,226,248-254,256-262,302-304,322-328,345-353,369,371,374,600-645,663-678
+docs/INTEGRATION.md
+  s_5cfc8855446e16::t_de5885b85d8507 117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4197388ff9ed8e80e12e37a63318f8c4a32cabd9",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_5cfc8855446e16": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-11-nonce-commitment",
+        "model": "claude"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
