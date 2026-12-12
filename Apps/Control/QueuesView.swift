@@ -158,11 +158,9 @@ struct QueuesContent: Codable, Equatable {
     /// is then how long ago that good read was.
     init(pools: PoolReport?, poolFailure: String?, poolAgeSeconds: Int?,
          queues: QueueOwnerReport?, queueFailure: String?, queueAgeSeconds: Int?) {
-        mergeState = queueFailure == nil ? "observed" : "unknown"
-        mergeReason = queueFailure
         let reported = Dictionary((queues?.queues ?? []).map { ($0.owner, $0) }, uniquingKeysWith: { first, _ in first })
         let extra = (queues?.queues ?? []).map(\.owner).filter { !Self.owners.contains($0) }
-        merge = (Self.owners + extra).map { owner in
+        let merge = (Self.owners + extra).map { owner in
             guard let row = reported[owner] else {
                 return MergeQueue(owner: owner, state: "unknown", reason: queueFailure ?? "notReported", runnerState: nil, lastKnown: false,
                                   ageSeconds: nil, membershipComplete: nil, memberCount: nil, items: [], ownerErrors: 0)
@@ -182,6 +180,30 @@ struct QueuesContent: Codable, Equatable {
                               items: items, ownerErrors: publication?.errors?.count ?? 0,
                               runnerPID: current ? row.current?.authority?.value?.pid : nil)
         }
+        self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: queueFailure)
+    }
+
+    init(pools: PoolReport?, poolFailure: String?, poolAgeSeconds: Int?, runners: [RunnerObservation]) {
+        let merge = runners.map { reading in
+            let current = reading.reason == nil
+            let publication = reading.publication
+            let items = (publication?.items ?? []).filter(\.member).map { item in
+                MergeItem(kind: QueueKind.merge.rawValue, branch: item.branch, submittedCommit: item.submittedCommit,
+                          state: item.state, detail: Self.firstLine(item.detail), position: item.position?.value.flatMap(Self.place))
+            }
+            return MergeQueue(owner: reading.owner, state: current ? "observed" : "unknown", reason: reading.reason,
+                              runnerState: publication?.runner.state, lastKnown: !current && publication != nil,
+                              ageSeconds: reading.ageSeconds, membershipComplete: publication?.membership.complete,
+                              memberCount: publication?.membership.refs.count, items: items, ownerErrors: 0,
+                              runnerPID: current ? publication?.authority.pid : nil)
+        }
+        self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: nil)
+    }
+
+    private init(pools: PoolReport?, poolFailure: String?, poolAgeSeconds: Int?, merge: [MergeQueue], mergeReason: String?) {
+        mergeState = mergeReason == nil ? "observed" : "unknown"
+        self.mergeReason = mergeReason
+        self.merge = merge
         resourceState = poolFailure == nil ? "observed" : "unknown"
         resourceReason = poolFailure
         resourceLastKnown = poolFailure != nil && pools != nil

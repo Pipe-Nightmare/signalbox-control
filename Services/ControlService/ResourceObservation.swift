@@ -210,6 +210,7 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
     private let config: ResourceObservationConfig
     private let pools: (any PresentationExecutor)?
     private let queues: (any PresentationExecutor)?
+    private let runnerReplay: [RunnerObservation]
     private let clock: any PresentationClock
     private let monotonic: any MonotonicClock
     private var lastPools: (report: PoolReport, received: UInt64)?
@@ -217,10 +218,12 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
 
     /// `pools` and `queues` each run one report; nil means that report is not observed at all. A
     /// queue executor with no descriptors to pass (`queueArguments` nil) must ignore its arguments,
-    /// which only an injected report file does.
+    /// which only an injected report file does. A runner replay supplies already-read queues instead.
     init(config: ResourceObservationConfig, pools: (any PresentationExecutor)?, queues: (any PresentationExecutor)?,
-         clock: any PresentationClock = SystemPresentationClock(), monotonic: any MonotonicClock = SystemMonotonicClock()) {
-        self.config = config; self.pools = pools; self.queues = queues; self.clock = clock; self.monotonic = monotonic
+         runnerReplay: [RunnerObservation] = [], clock: any PresentationClock = SystemPresentationClock(),
+         monotonic: any MonotonicClock = SystemMonotonicClock()) {
+        self.config = config; self.pools = pools; self.queues = queues; self.runnerReplay = runnerReplay
+        self.clock = clock; self.monotonic = monotonic
     }
 
     private enum Failure: Error { case unsupported }
@@ -237,6 +240,13 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
                 lastPools = (report, received)
             } catch Failure.unsupported { poolFailure = "schemaUnsupported" } catch { poolFailure = "adapterFailed" }
         } else { poolFailure = "notObserved" }
+        let poolAge = poolFailure == nil ? nil : lastPools.map { age($0.received) }
+        let resources = ResourceRowsContent(lastPools?.report, failure: poolFailure, ageSeconds: poolAge)
+        if !runnerReplay.isEmpty {
+            return ResourceReading(resources: resources,
+                                   queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure,
+                                                         poolAgeSeconds: poolAge, runners: runnerReplay))
+        }
         var queueFailure: String?
         if let queues {
             do {
@@ -245,10 +255,9 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
                 lastQueues = (report, received)
             } catch Failure.unsupported { queueFailure = "schemaUnsupported" } catch { queueFailure = "adapterFailed" }
         } else { queueFailure = QueuesContent.notConfigured }
-        let poolAge = poolFailure == nil ? nil : lastPools.map { age($0.received) }
         let queueAge = queueFailure == nil ? nil : lastQueues.map { age($0.received) }
         return ResourceReading(
-            resources: ResourceRowsContent(lastPools?.report, failure: poolFailure, ageSeconds: poolAge),
+            resources: resources,
             queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure, poolAgeSeconds: poolAge,
                                   queues: lastQueues?.report, queueFailure: queueFailure, queueAgeSeconds: queueAge))
     }
@@ -261,7 +270,7 @@ extension ObserveOptions {
     /// beside it and the adapter is never run.
     func resourceClient() -> ResourceObservationClient? {
         let replay = snapshot != nil
-        if replay && poolsSnapshot == nil && queuesSnapshot == nil { return nil }
+        if replay && poolsSnapshot == nil && queuesSnapshot == nil && runnerReplay.isEmpty { return nil }
         let script = adapter ?? ObservationConfig.defaultAdapter
         let pools: (any PresentationExecutor)? = poolsSnapshot.map { SnapshotFileExecutor(file: $0) }
             ?? (replay ? nil : ProcessExecutor(script: script))
@@ -269,6 +278,6 @@ extension ObserveOptions {
             ?? (replay || queueOwners == nil ? nil : ProcessExecutor(script: script))
         let config = ResourceObservationConfig(adapter: script, leaseRoot: leaseRoot, uiGateRoot: uiGateRoot, config: config,
                                                queueOwners: queueOwners, machine: machine, boot: boot)
-        return ResourceObservationClient(config: config, pools: pools, queues: queues)
+        return ResourceObservationClient(config: config, pools: pools, queues: queues, runnerReplay: runnerReplay)
     }
 }

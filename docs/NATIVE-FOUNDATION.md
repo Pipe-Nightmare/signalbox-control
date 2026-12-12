@@ -1396,3 +1396,19 @@ Not done here: Greg's look at a selected control or a default button.
 - Tested by `WindowLayoutTests.aCaptureThatNamesNoSizeGrowsToFitAThirteenSlotReport`: `pools-full.json` with a build cap of
   13 and the simulator gate following it, captured at the default, at `1100x760` and at `1100x2000`.
 Not done here: Greg's look at a grown capture.
+
+# A Lockkeeper runner's file replays as its merge queue — S-75
+
+A Studio replay accepts one `--runner-snapshot <absolute file>` per Lockkeeper runner alongside
+`--observe-snapshot` and an optional `--pools-snapshot`. Use `--destination queues` to render the
+queues, or add `--capture-format inspector-json` to export their view model. This replay uses the
+named runner keys in argument order and judges each publication at its own `observed_at`.
+The runner state, member branch states and positive positions come from the publication. Each
+unreadable publication contributes its own unknown row, using the supplied path when its key
+cannot be decoded. A publication at or beyond its expiry keeps its rows as last known and
+drops the runner PID used for matching gate holders.
+
+The Lockkeeper fixtures have the same source key. To capture two queues, copy one into scratch
+and give the copy a distinct key. A repeated key, relative path or either legacy queue flag
+(`--queues-snapshot` or `--queue-owners`) with a runner snapshot exits 2. The old queue inputs
+remain available on their own until S-77. Configured live reads are S-76.
