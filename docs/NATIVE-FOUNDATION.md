@@ -1530,3 +1530,18 @@ export and last-known snapshot retain the original lane and membership.
 Replay `Tests/Fixtures/lockkeeper/prose-landing.json` in the Queues destination.
 The derived fixture shows batch-1 gating while the prose lane lands
 `slice/notes`. The gating fixture shows the same batch with an idle prose lane.
+
+# A runner names the build slot its gate holds — S-82
+
+The overview joins a held build-lease place to a gating batch when the holder's
+`lockkeeper <key> <batch-id>` label exactly names one current runner and its
+current batch. Last-known reads, duplicate keys and a different batch give no
+label tie. The landing-gate tile uses the runner's display title when the label
+ties, then keeps the existing process-ID fallback. Numbered places keep their
+pool and ordinal.
+
+The batch line names its joined places and the queue inspector export lists
+their raw IDs in `heldPlaces`. The place's hover, sidebar and resource export
+also keep the raw ID. Replay `pools-lockkeeper.json` with
+`lockkeeper/gating.json` on the dark overview to see Build slots · 3 and
+Gate · example beside batch-1.

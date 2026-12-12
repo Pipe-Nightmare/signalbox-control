@@ -9,6 +9,7 @@ import Foundation
 //   the tools in `tools` (`verify-app.sh orchard-ios S-12`, `verify-app.sh lantern-mac (render)`,
 //   `verify-app.sh harbour-ios --ui`, `verify-app.sh orchard-ios --device bench-ipad`, `sim-gesture orchard`); a flag may
 //   carry one value word;
+// - `lockkeeper <project> <batch-id>`, the gate holding a build-lease place for a batch;
 // - `canary:<item>`, a canary run of one branch (`canary:slice/s07-tide-table`), which names no project.
 // Words are parted by exactly one space. A project is a repository's name: letters, digits, `.`, `_` and `-`, starting with
 // a letter or a digit. A work item is an ID such as `S-12` or `SL-012`, kept as written. The kind is the parenthesised
@@ -28,8 +29,10 @@ struct WorkLabel: Equatable {
     static let tools: Set<String> = ["verify-app.sh", "sim-gesture", "review-simulator"]
     /// A run of the canary, named by the branch it runs.
     static let canaryPrefix = "canary:"
+    private static let lockkeeper = "lockkeeper"
 
     var recognised: Bool { parts.first?.role != .whole }
+    var isLockkeeper: Bool { text(.tool) == Self.lockkeeper }
     var project: String? { text(.project) }
     var item: String? { text(.item) }
     /// The qualifier without its brackets, or the tool and its flags.
@@ -61,6 +64,13 @@ struct WorkLabel: Equatable {
             guard isBranch(item) else { return nil }
             return [Part(role: .tool, text: "canary"), Part(role: .separator, text: ":"), Part(role: .item, text: item)]
         }
+        if raw.hasPrefix(lockkeeper + " ") {
+            let words = raw.components(separatedBy: " ")
+            guard words.count == 3, isProject(words[1]), !words[2].isEmpty,
+                  !words.dropFirst().contains(where: { $0.contains(where: \.isWhitespace) }) else { return nil }
+            return separated([Part(role: .tool, text: lockkeeper), Part(role: .project, text: words[1]),
+                              Part(role: .item, text: words[2])])
+        }
         // A qualifier is the label's last words and may hold spaces of its own; it is taken off first.
         var head = raw, qualifier: String?
         if raw.hasSuffix(")"), let open = raw.lastIndex(of: "(") {
@@ -91,7 +101,11 @@ struct WorkLabel: Equatable {
         }
         if let qualifier { parts.append(Part(role: .qualifier, text: qualifier)) }
         // Exactly one space between words: an empty word is two spaces together, which no shape has.
-        return Array(parts.map { [$0] }.joined(separator: [Part(role: .separator, text: " ")]))
+        return separated(parts)
+    }
+
+    private static func separated(_ parts: [Part]) -> [Part] {
+        Array(parts.map { [$0] }.joined(separator: [Part(role: .separator, text: " ")]))
     }
 
     private static func matches(_ text: String, _ pattern: String) -> Bool {
@@ -107,7 +121,8 @@ struct WorkLabel: Equatable {
 // A place's name read as what it means (S-72). The gate pool's owner names a place `slot-gate-<runner pid>`: a process
 // number in a name. Its claim carries that runner (`Claim.runnerPID`), and each queue owner's report names the process ID of
 // the runner holding its lock, so where exactly one queue read now has that runner the place is that project's landing
-// gate: "Gate · LVLA", the project named as the queue column names it. With no such queue, more than one, or no queue
+// gate: "Gate · LVLA", the project named as the queue column names it. An exact Lockkeeper key and batch label
+// (S-82) takes precedence over the process number. With no such queue, more than one, or no queue
 // source read, the project parsed from the holder's label (S-47) stands in, and with none the pool's name and the raw id.
 // A numbered place `slot-<n>` reads as its pool's name and n, and an id of no known shape is itself. Nothing here names a
 // project the data does not tie to the place, and no project name is translated.
@@ -141,6 +156,20 @@ struct SlotName: Equatable {
         guard id.range(of: "^slot-[1-9][0-9]*$", options: .regularExpression) != nil else { return nil }
         return Int(id.dropFirst("slot-".count))
     }
+    static func gate(_ owner: String, language: String) -> String {
+        ResourceText.named("slots.gate", QueuesView.ownerName(owner), language: language)
+    }
+    static func numbered(_ ordinal: Int, poolID: String, language: String) -> String {
+        let format = PreviewStrings.text("slots.numbered", language: language)
+        return String(format: format, locale: Locale(identifier: language), ResourceText.pool(poolID, language: language), ordinal)
+    }
+    /// Both supported build-lease place types as they are named in a batch.
+    static func held(_ id: String, owner: String, language: String) -> String {
+        if isGate(id) { return gate(owner, language: language) }
+        if let ordinal = ordinal(id) { return numbered(ordinal, poolID: "numbered", language: language) }
+        return id
+    }
+
     init(_ id: String, in pool: ResourceRowsContent.Pool, language: String = "en") {
         raw = id
         let text = { PreviewStrings.text($0, language: language) }
@@ -149,15 +178,16 @@ struct SlotName: Equatable {
         if Self.isGate(id) {
             let claim = pool.claims.first { $0.id == id }
             let matched = claim?.runnerPID.flatMap { pid in pool.runners?.filter { $0.pid == pid } } ?? []
-            if matched.count == 1, let owner = matched.first?.owner {
-                readable = String(format: text("slots.gate"), locale: locale, QueuesView.ownerName(owner)); source = .queue
-            } else if let project = claim?.label.flatMap({ WorkLabel($0).project }) {
+            if let owner = pool.lockkeeperGateOwners?[id] ?? (matched.count == 1 ? matched.first?.owner : nil) {
+                readable = Self.gate(owner, language: language); source = .queue
+            } else if let label = claim?.label.map(WorkLabel.init), !label.isLockkeeper,
+                      let project = label.project {
                 readable = String(format: text("slots.gate"), locale: locale, project); source = .label
             } else {
                 readable = String(format: text("slots.pooled"), locale: locale, poolName, id); source = .pool
             }
         } else if pool.poolClass == "numbered", let ordinal = Self.ordinal(id) {
-            readable = String(format: text("slots.numbered"), locale: locale, poolName, ordinal); source = .numbered
+            readable = Self.numbered(ordinal, poolID: pool.id, language: language); source = .numbered
         } else {
             readable = id; source = .raw
         }

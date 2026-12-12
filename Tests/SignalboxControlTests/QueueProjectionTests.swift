@@ -987,6 +987,83 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(stale.lastKnown && QueuesView.proseLine(stale)?.text == "Prose lane: landing · slice/notes")
     }
 
+    @Test func theCurrentGatingBatchNamesBothBuildLeasePlacesAndExportsTheirIDs() throws {
+        let report = try pools("pools-lockkeeper.json")
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/gating.json"))
+        var card = CardContent.service(.connecting)
+        card.resources = content(report)
+        card.queues = queues(report, runner)
+        let shown = try #require(card.showing(.overview).queues)
+        let queue = try #require(shown.merge.first)
+        #expect(queue.heldPlaces == ["slot-3", "slot-gate-86593"])
+        let slots = "Slots: Build slots · 3, Gate · example"
+        #expect(QueuesView.batchLine(queue)?.hasSuffix(slots) == true)
+        #expect(QueuesView.accessibilityText(queue).contains(slots))
+        for language in languages {
+            let localized = PreviewStrings.bundle(language).localizedString(forKey: "queues.batch.slots", value: "MISSING", table: nil)
+            #expect(localized.contains("%@"), Comment(rawValue: language))
+            let line = try #require(QueuesView.batchLine(queue, language: language))
+            #expect(line.contains(SlotName.held("slot-3", owner: "example", language: language)))
+            #expect(line.contains(SlotName.held("slot-gate-86593", owner: "example", language: language)))
+        }
+        let export = try shown.json()
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: export) == shown)
+        let object = try #require(JSONSerialization.jsonObject(with: export) as? [String: Any])
+        #expect(try rows(object, "merge")[0]["heldPlaces"] as? [String] == ["slot-3", "slot-gate-86593"])
+    }
+
+    @Test func staleOrAmbiguousSourcesAndOtherBatchesNameNoPlaces() throws {
+        let report = try pools("pools-lockkeeper.json")
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/gating.json"))
+        let differentBatch = RunnerObservation.decode(try changed("lockkeeper/gating.json") {
+            var batch = try #require($0["batch"] as? [String: Any])
+            batch["id"] = "batch-2"
+            $0["batch"] = batch
+        }, fallbackOwner: "example")
+        let noGate = RunnerObservation.decode(try changed("lockkeeper/gating.json") {
+            var batch = try #require($0["batch"] as? [String: Any])
+            batch["gate"] = NSNull()
+            $0["batch"] = batch
+        }, fallbackOwner: "example")
+        let otherKey = RunnerObservation.decode(try changed("lockkeeper/gating.json") {
+            var source = try #require($0["source"] as? [String: Any])
+            source["key"] = "example-other"
+            $0["source"] = source
+        }, fallbackOwner: "example")
+        let pidFallback = RunnerObservation.decode(try changed("lockkeeper/gating.json") {
+            var batch = try #require($0["batch"] as? [String: Any])
+            batch["id"] = "batch-2"
+            $0["batch"] = batch
+            var authority = try #require($0["authority"] as? [String: Any])
+            authority["pid"] = 86593
+            $0["authority"] = authority
+        }, fallbackOwner: "example")
+        var card = CardContent.service(.connecting)
+        card.resources = content(report)
+        let stale = queues(report, runner).mergeLastKnown(reason: "stale", ageSeconds: 10)
+        let duplicate = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: [runner, differentBatch])
+        for projection in [queues(report, differentBatch), queues(report, otherKey), queues(report, noGate), stale, duplicate] {
+            card.queues = projection
+            let shown = card.showing(.overview)
+            #expect(shown.queues?.merge.allSatisfy { $0.heldPlaces == nil } == true)
+            let gate = try #require(shown.resources?.pools.first { $0.id == "gate" })
+            #expect(SlotName("slot-gate-86593", in: gate).source == .pool)
+        }
+        card.queues = queues(report, pidFallback)
+        let fallback = card.showing(.overview)
+        #expect(fallback.queues?.merge.first?.heldPlaces == nil)
+        let gate = try #require(fallback.resources?.pools.first { $0.id == "gate" })
+        #expect(SlotName("slot-gate-86593", in: gate).source == .queue)
+
+        card.queues = queues(report, runner)
+        var shown = card.showing(.overview)
+        shown.resources?.lastKnown = true
+        shown = shown.showing(.overview)
+        #expect(shown.queues?.merge.first?.heldPlaces == nil)
+        let staleGate = try #require(shown.resources?.pools.first { $0.id == "gate" })
+        #expect(staleGate.lockkeeperGateOwners == nil)
+    }
+
     @Test func lastRedShowsTheFailedBatchTestsAndRejectedBranchEvenWhenLastKnown() throws {
         let reading = RunnerObservation.read(fixtureURL("lockkeeper/after-red.json"))
         let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [reading])
@@ -2068,7 +2145,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
         #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss",
-                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.branches.more", "queues.errors", "queues.held.behind", "queues.held.title",
+                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.batch.slots", "queues.branches.more", "queues.errors", "queues.held.behind", "queues.held.title",
                          "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
                          "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.prose.state", "queues.published", "queues.reason.",

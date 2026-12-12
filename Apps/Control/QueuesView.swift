@@ -126,6 +126,8 @@ struct QueuesContent: Codable, Equatable {
         var lastRed: RunnerPublication.LastRed? = nil
         var lastRedAgeSeconds: Int? = nil
         var proseLane: RunnerPublication.ProseLane? = nil
+        /// Raw IDs of the build-lease places whose holder names this runner and batch (S-82).
+        var heldPlaces: [String]? = nil
 
         var visibleProseLane: RunnerPublication.ProseLane? {
             guard let proseLane, proseLane.state != "idle" else { return nil }
@@ -327,6 +329,10 @@ struct QueuesView: View {
         if let gate = batch.gate {
             parts.append(gate.stage)
             parts.append(ResourceText.running(gate.seconds(publicationAge: queue.lastKnown ? nil : queue.ageSeconds), language: language))
+            if let places = queue.heldPlaces, !places.isEmpty {
+                let names = places.map { SlotName.held($0, owner: queue.owner, language: language) }
+                parts.append(ResourceText.named("queues.batch.slots", names.joined(separator: ", "), language: language))
+            }
         } else {
             parts.append(PreviewStrings.text("queues.batch.notGating", language: language))
         }
@@ -623,7 +629,8 @@ struct MergeQueueRows: View {
                             Text(verbatim: QueuesView.status(queue, language: language)).typeStyle(.body)
                                 .foregroundStyle((queue.lastKnown ? Palette.secondaryText : QueuesView.statusRole(queue)).color).lineLimit(2)
                             if let line = QueuesView.batchLine(queue, language: language) {
-                                Text(verbatim: line).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                                Text(verbatim: line).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                                    .lineLimit(queue.heldPlaces == nil ? 1 : nil)
                             } else {
                                 membership(queue)
                             }
@@ -883,6 +890,44 @@ extension CardContent {
             }
             content.resources = resources
         }
+        content.joinLockkeeperPlaces()
         return content
+    }
+
+    private mutating func joinLockkeeperPlaces() {
+        // Recompute the join on every presentation, including when either source stops being current.
+        guard var queues else { return }
+        for index in queues.merge.indices {
+            queues.merge[index].heldPlaces = nil
+        }
+        defer { self.queues = queues }
+        guard var resources else { return }
+        for index in resources.pools.indices {
+            resources.pools[index].lockkeeperGateOwners = nil
+        }
+        defer { self.resources = resources }
+        guard queues.mergeState == "observed", resources.state == "observed", !resources.lastKnown else { return }
+        let runnersByKey = Dictionary(grouping: queues.merge.indices, by: { queues.merge[$0].owner })
+        for index in resources.pools.indices {
+            var pool = resources.pools[index]
+            guard pool.state == "available", pool.id == "gate" || pool.id == "numbered" else { continue }
+            for claim in pool.claims where claim.lease == "occupied" {
+                let isGate = pool.id == "gate" && SlotName.isGate(claim.id)
+                let isNumbered = pool.id == "numbered" && pool.poolClass == "numbered" && SlotName.ordinal(claim.id) != nil
+                guard isGate || isNumbered, let raw = claim.label else { continue }
+                let label = WorkLabel(raw)
+                guard label.isLockkeeper, let key = label.project,
+                      let matches = runnersByKey[key], matches.count == 1, let match = matches.first else { continue }
+                let runner = queues.merge[match]
+                guard runner.state == "observed", !runner.lastKnown, let batch = runner.batch,
+                      batch.gate != nil, let item = label.item, batch.id.utf8.elementsEqual(item.utf8) else { continue }
+                queues.merge[match].heldPlaces = (runner.heldPlaces ?? []) + [claim.id]
+                if isGate {
+                    if pool.lockkeeperGateOwners == nil { pool.lockkeeperGateOwners = [:] }
+                    pool.lockkeeperGateOwners?[claim.id] = runner.owner
+                }
+            }
+            resources.pools[index] = pool
+        }
     }
 }
