@@ -124,12 +124,31 @@ private func fingerprint(_ root: URL) throws -> [String] {
     }
     return records
 }
-private func startString(_ pid: Int32) throws -> String {
-    let process = Process(); let pipe = Pipe()
-    process.executableURL = URL(fileURLWithPath: "/bin/ps"); process.arguments = ["-p", String(pid), "-o", "lstart="]
-    process.environment = ["LC_ALL": "C"]; process.standardOutput = pipe
-    try process.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
-    return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+// Run the real adapter CLI in a child process, supplying only the process inventory that
+// its Studio collector normally gets from ps. All lease and registration reads stay real.
+private func studioAdapterLauncher(in root: URL) throws -> URL {
+    let launcher = root.appendingPathComponent("studio-adapter.py")
+    try write("""
+        import json
+        import runpy
+        import sys
+        from pathlib import Path
+
+        fixture = json.loads(Path(__file__).with_name("process-inventory.json").read_text())
+        adapter = Path(fixture["adapter"])
+        sys.path.insert(0, str(adapter.parent))
+        from verification_fleet import snapshot
+
+        def process_starts():
+            processes = fixture["processes"]
+            if processes is None:
+                return None, "fixture process inventory unavailable"
+            return {int(pid): start for pid, start in processes.items()}, None
+
+        snapshot.process_starts = process_starts
+        runpy.run_path(str(adapter), run_name="__main__")
+        """, to: launcher)
+    return launcher
 }
 private func temporaryRoot() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("control-identity-" + UUID().uuidString)
@@ -397,15 +416,19 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
     @Test func realAdapterJoinsOneRegisteredRunAndLeavesTheSourceUntouched() async throws {
         let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let lease = root.appendingPathComponent("lease")
-        let pid = ProcessInfo.processInfo.processIdentifier
-        let start = try startString(pid)
+        let pid = 4242, unlinkedPID = 4243
+        let start = "Mon Dec  7 09:00:00 2026", unlinkedStart = "Mon Dec  7 09:01:00 2026"
+        let launcher = try studioAdapterLauncher(in: root)
+        let inventory = root.appendingPathComponent("process-inventory.json")
+        func writeInventory(_ processes: [String: String]?) throws {
+            try write(try json(["adapter": ObservationConfig.defaultAdapter.path,
+                                "processes": orNull(processes)]), to: inventory)
+        }
+        try writeInventory([String(pid): start, String(unlinkedPID): unlinkedStart])
         try write("slots=3\n", to: root.appendingPathComponent("build-lease.conf"))
         try write("\(pid)\nS-03 verify\n\(start)\n", to: lease.appendingPathComponent("slot-1/owner"))
-        // Another live process that no registration names: an unlinked job, never a guess.
-        let sleeper = Process()
-        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep"); sleeper.arguments = ["120"]
-        try sleeper.run(); defer { sleeper.terminate() }
-        try write("\(sleeper.processIdentifier)\nlegacy gate\n\(try startString(sleeper.processIdentifier))\n",
+        // Another process in the inventory that no registration names is an unlinked job.
+        try write("\(unlinkedPID)\nlegacy gate\n\(unlinkedStart)\n",
                   to: lease.appendingPathComponent("slot-2/owner"))
         let logs = root.appendingPathComponent("verify-logs")
         let repo = root.appendingPathComponent("repo").path
@@ -426,7 +449,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                 "producer": ["api": "verify-app-registration-v1", "sha256": String(repeating: "2", count: 64)]]
             try write(try json(record), to: directory.appendingPathComponent("run-envelope.json"))
         }
-        try sidecar("run-21", owner: Int(pid), ownerStart: start, envelope: batch)
+        try sidecar("run-21", owner: pid, ownerStart: start, envelope: batch)
         // A second registration whose process is gone: listed as registered, never held.
         let other = envelope(run: run(22), repo: "alpha", commit: hash("b"), tree: hash("c"),
                              members: [member("alpha", items: [item("alpha", "slice", "S-03", title: "Three")])])
@@ -437,11 +460,12 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         }
         let descriptors = root.appendingPathComponent("descriptors.json")
         try write(try json([descriptor("run-21"), descriptor("run-22")]), to: descriptors)
-        var config = ObservationConfig(adapter: ObservationConfig.defaultAdapter,
+        var config = ObservationConfig(adapter: launcher,
                                        roots: ObservationRoots(leases: lease, queues: root), machine: hostA, boot: bootID)
         config.config = root.appendingPathComponent("build-lease.conf"); config.runMetadata = descriptors
         let before = try fingerprint(root)
-        let result = await ObservationClient(config: config, executor: ProcessExecutor(script: config.adapter), clock: Wall()).observe()
+        let executor = ProcessExecutor(script: config.adapter)
+        let result = await ObservationClient(config: config, executor: executor, clock: Wall()).observe()
         #expect(try fingerprint(root) == before)
         #expect(result.degraded == nil)
         #expect(result.identities.count == 3)
@@ -457,9 +481,22 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(StudioState(result).jobLabels.count == 2)
         // Without registered metadata the same lease records are all unlinked.
         config.runMetadata = nil
-        let bare = await ObservationClient(config: config, executor: ProcessExecutor(script: config.adapter), clock: Wall()).observe()
+        let bare = await ObservationClient(config: config, executor: executor, clock: Wall()).observe()
         #expect(bare.identities.map(\.isUnlinked) == [true, true])
         #expect(try fingerprint(root) == before)
+
+        // If the inventory is unavailable, registrations still exist but prove no slot is held.
+        config.runMetadata = descriptors
+        try writeInventory(nil)
+        let beforeUnavailableRead = try fingerprint(root)
+        let raw = try await executor.execute(config.arguments(now: Wall().now()))
+        let source = try AdapterObservation.decode(raw).processSource
+        #expect(source.status == "unavailable" && source.reason == "fixture process inventory unavailable")
+        let unavailable = await ObservationClient(config: config, executor: Script([.success(raw)]), clock: Wall()).observe()
+        #expect(unavailable.degraded == .sourceIncomplete("process table unavailable"))
+        #expect(unavailable.availableCapacity == nil)
+        #expect(unavailable.identities.count == 2 && unavailable.identities.allSatisfy { $0.heldSlots.isEmpty })
+        #expect(try fingerprint(root) == beforeUnavailableRead)
     }
     // MARK: Launcher, executor and export
     @Test func theRunMetadataFlagIsPermittedOnlyWithItsValueAndAbsolute() throws {
