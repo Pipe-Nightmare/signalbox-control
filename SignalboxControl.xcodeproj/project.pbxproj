@@ -795,7 +795,7 @@
 			repositoryURL = "https://github.com/Pipe-Nightmare/signalbox-core";
 			requirement = {
 				kind = revision;
-				revision = d56f1ca8e8930656581c3bac222c9e1b3608d4fd;
+				revision = 27c1028b3cd6d3ab8d797ab37ae802a4fcc5f731;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */

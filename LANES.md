@@ -8,7 +8,7 @@ when, Depends on or issue. The features F-01 to F-23 and their slices are mapped
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md); every acceptance is pending ([coverage](#complete-feature-coverage)).
 
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
-20 are pending, and 14 issues are open; B-11 has since closed (D-44). When an item lands, its worker removes it from its lane's queue here in
+20 are pending, and 14 issues are open; B-11 (D-44) and B-01 (D-47) have since closed. When an item lands, its worker removes it from its lane's queue here in
 the same commit, under the [tracking exception](#tracking-and-evidence-exception). S-75 to S-82 were added after that
 reading, on 2026-12-11; none is ready ([Lockkeeper stream](#lockkeeper-stream)).
 
@@ -73,7 +73,6 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50, S-62.
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
 | 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
-| 8 | B-01 — A restarted Control cannot finish a part-run gate | blocked | a ruling in signalbox-core (cross-repo) |
 | 9 | S-14 — Simulator UI waits behind the Worker gate | blocked | S-12's accepted real unit and full-gate evidence (human-only); claude-config UI adapter contract |
 
 ### CONTROL-PRESENTATION
@@ -105,7 +104,6 @@ text and the condition that makes it runnable are there.
 
 | Issue | Lane | Files its fix changes | State and recorded blocker | Handoff |
 |---|---|---|---|---|
-| B-01 | CONTROL-COORDINATION | a restart-mid-gate test in `RecoveryTests.swift` or `GateEvidenceTests.swift`, and whatever dispatch or recovery file the ruling changes | blocked: "a ruling in signalbox-core" | signalbox-core rules on completeness across a controller epoch; the Control test lands with the change that follows |
 | B-04 | CONTROL-OBSERVATION | `JobIdentityTests.swift` | blocked: "the maintainer's private observation script" | needs claude-config's `verification-fleet.py`, present only on the maintainer's Mac |
 | B-05 | CONTROL-INTEGRATION | `scripts/run-link.sh` and the live link's launch options | blocked: "the macOS UI gate and a person's desktop" | — |
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
@@ -308,8 +306,6 @@ These items wait on, or land with, work in another repository. Each is consisten
 - **S-18**: shares the real signed lifecycle with Worker S-13, after `signalbox-worker:S-11`.
 - **B-10**: the fix may be the Worker's (its service ignores the Studio's heartbeats) or the Studio's silence rule.
   The frame log on a real pair decides; a signalbox-worker item is filed if the fix is the Worker's.
-- **B-01**: signalbox-core rules whether completeness accepts kept results from an earlier epoch of the same
-  machine and run ID.
 - **B-04, B-06**: run only where claude-config's private `verification-fleet.py` is installed.
 - **S-75**: copies Lockkeeper's observation v2 fixtures once `lockkeeper S-12` has landed there (example names only,
   Lockkeeper D-02) and records the commit it copied; nothing here builds Lockkeeper. S-77 and S-81 check Control's own

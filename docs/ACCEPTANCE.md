@@ -24,7 +24,7 @@ record does not count for these.
 | Dependency | Identity |
 |---|---|
 | Control | The commit of this repository the run is made with; record it beside each item. |
-| Core contracts | `signalbox-core` `d56f1ca8e8930656581c3bac222c9e1b3608d4fd` (also the package revision in the project file) |
+| Core contracts | `signalbox-core` `27c1028b3cd6d3ab8d797ab37ae802a4fcc5f731` (also the package revision in the project file; moved from `d56f1ca` on 2026-12-12 for B-01, so that completeness accepts a result kept across a restart, Core D-05. No run had been recorded against the old revision.) |
 | Worker | `signalbox-worker` `735fe2c26477784a58a7a8b067d9aa635704fdee` (unit execution owner and receipts are source only) |
 | Shared verifier tooling | `claude-config` `5fd2ca133acfbc5854bb5f401dbd68424ea11bfd` |
 | Unit-execution front | `scripts/worker-unit-executor.py`, SHA-256 `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2`, contract `verifier-unit-executor-v1` |
