@@ -220,6 +220,46 @@ private func gateClaim(_ id: String, label: String?, runner: Int32?) -> Resource
             }
         }
     }
+    @Test func lockkeeperLabelsNameAnExactKeyAndBatch() {
+        let raw = "lockkeeper glass-darkly b-0042"
+        let label = WorkLabel(raw)
+        #expect(label.isLockkeeper && label.project == "glass-darkly" && label.item == "b-0042" && label.kind == "lockkeeper")
+        #expect(label.parts.map(\.text).joined() == raw)
+
+        for raw in ["lockkeeper glass-darkly b-0042 extra", "lockkeeper glass-darkly", "lockkeeper  glass-darkly b-0042",
+                    "lockkeeper glass-darkly b-0042 ", "lockkeeper glass-darkly b-0042\n",
+                    "lockkeeper .glass-darkly b-0042", "other glass-darkly b-0042"] {
+            let label = WorkLabel(raw)
+            #expect(!label.recognised && label.parts == [.init(role: .whole, text: raw)], Comment(rawValue: raw))
+        }
+        let verify = WorkLabel("verify-app.sh glass-darkly S-42 (lockkeeper)")
+        #expect(!verify.isLockkeeper && verify.item == "S-42" && verify.kind == "lockkeeper")
+    }
+
+    @Test func aLockkeeperLabelCanNameTheGateWithoutChangingTheNumberedPlace() throws {
+        let runnerData = try fixture("lockkeeper/gating.json")
+        // Use a known display title to distinguish the join from simply repeating a parsed project key.
+        let publication = try #require(String(data: runnerData, encoding: .utf8))
+            .replacingOccurrences(of: "\"example\"", with: "\"lvla\"")
+        let runner = RunnerObservation.decode(Data(publication.utf8), fallbackOwner: "lvla")
+        let poolData = try #require(String(data: fixture("pools-lockkeeper.json"), encoding: .utf8))
+            .replacingOccurrences(of: "lockkeeper example batch-1", with: "lockkeeper lvla batch-1")
+        let report = try PoolReport.decode(Data(poolData.utf8))
+        var card = CardContent.service(.connecting)
+        card.resources = ResourceRowsContent(report, failure: nil, ageSeconds: nil)
+        card.queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
+        let projected = try #require(card.showing(.overview).resources)
+        let gate = try gate(projected)
+        let numbered = try #require(projected.pools.first { $0.id == "numbered" })
+        #expect(gate.runners?.contains { $0.pid == 86593 } == false)
+        let gateTile = try #require(SlotTile.contents(gate).first { $0.id == "slot-gate-86593" })
+        #expect(gateTile.title == "Gate · LVLA")
+        let help = SlotTile.help(.init(id: "slot-gate-86593", state: .held), in: gate)
+        #expect(help.contains("Gate · LVLA") && help.contains("slot-gate-86593"))
+        #expect(SlotName("slot-3", in: numbered).readable == "Build slots · 3")
+        #expect(SlotName("slot-3", in: numbered).source == .numbered)
+    }
+
     // MARK: Slot names (S-72)
     @Test func aGatePlaceWhoseRunnerMatchesOneQueueReadsGateAndThatProject() throws {
         let read = try queues(["lvla": 86593, "moon-cola": 4104, "exodrive": 86593])

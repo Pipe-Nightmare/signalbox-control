@@ -121,6 +121,8 @@ struct ResourceRowsContent: Codable, Equatable {
         /// queues where a card shows both (`CardContent.showing`); nil where no queue source was read now or none was joined.
         /// It is the card's queues seen from here, not part of the pool: it is never compared, sent or exported.
         @NotCompared var runners: [SlotName.Runner]? = nil
+        /// Landing-gate place IDs tied to current Lockkeeper runners by their key and batch labels (S-82).
+        @NotCompared var lockkeeperGateOwners: [String: String]? = nil
         private enum CodingKeys: String, CodingKey {
             case id, poolClass, claimKind, owner, state, capacity, capacityOrigin, held, unknown, free, claims, slots, members, waitsRecorded, waiting
         }
