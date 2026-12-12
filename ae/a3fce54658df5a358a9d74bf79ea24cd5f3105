@@ -1,0 +1,29 @@
+docs/NATIVE-FOUNDATION.md
+  s_5cfc8855446e16::t_64d424a8e8168b 1377-1384
+LANES.md
+  s_5cfc8855446e16::t_64d424a8e8168b 45,112,260
+DECISIONS.md
+  s_5cfc8855446e16::t_64d424a8e8168b 548-562,580-585
+ISSUES.md
+  s_5cfc8855446e16::t_64d424a8e8168b 18
+Resources/Assets.xcassets/AccentColor.colorset/Contents.json
+  s_5cfc8855446e16::t_64d424a8e8168b 1-38
+Tests/SignalboxControlTests/PaletteTests.swift
+  s_5cfc8855446e16::t_64d424a8e8168b 180-181,184,212-231
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aea3fce54658df5a358a9d74bf79ea24cd5f3105",
+  "prompts": {},
+  "sessions": {
+    "s_5cfc8855446e16": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-11-nonce-commitment",
+        "model": "claude"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
