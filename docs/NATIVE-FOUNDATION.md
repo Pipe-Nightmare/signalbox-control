@@ -1369,3 +1369,11 @@ Not done here: a second window, the menu-bar meter (S-54). Floating above other 
   are drawn as images in the title style, since a symbol inside a text takes no effect ([D-41](../DECISIONS.md)).
 - No string is added: the state word beside each symbol already says listening, linked or attached.
 Not done here: hand-drawn animation, a moving menu-bar icon. Movement on glass is Greg's look.
+# The app's accent is a palette value — H-05
+- Both configurations name `AccentColor` as the app's accent, and `Resources/Assets.xcassets/AccentColor.colorset` now
+  holds it, so the build no longer warns that the catalogue lacks it ([D-42](../DECISIONS.md)).
+- It carries `freeOutline`'s two values, `#6B727A` dark and `#7C838B` light, so a selected control, a focus ring and a
+  default button are a neutral grey, not the system's blue and no state's colour ([D-43](../DECISIONS.md)). It is a copy,
+  since a colour set cannot name another; `PaletteTests` fails if the two part.
+- It is not a role: views never name it, and the catalogue holds one colour set a role and this one beside them.
+Not done here: Greg's look at a selected control or a default button.

@@ -39,7 +39,6 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 7 | H-05 — The project names an accent colour the catalogue lacks | blocked | S-65, then accent pick (decision) |
 | 8 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate; what it checks changes when S-65 lands |
 | 9 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (a run that holds the gate) |
 | 10 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop, or S-18 |
@@ -116,7 +115,6 @@ text and the condition that makes it runnable are there.
 | B-11 | CONTROL-COORDINATION | `LinkListener.swift`, `LinkReplay.swift`, `LinkListenerTests.swift` | blocked: "the new exchange is a change to the endpoint contract, which `signalbox-worker` `docs/INSTALLATION.md` owns" | Control's half of `signalbox-worker` B-05; both land together, before Control S-18 and Worker S-13 |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
-| H-05 | CONTROL-INTEGRATION | `SignalboxControl.xcodeproj/project.pbxproj` or `Resources/Assets.xcassets/` | blocked: "S-65 and Greg's look" | — |
 
 H-01 and B-11 both change `LinkListener.swift`; they are in the same lane and so run one after the other. If H-01
 adds a new test file instead of extending the existing ones, it also names the project file and loses its pairs
