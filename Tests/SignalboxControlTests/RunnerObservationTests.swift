@@ -31,6 +31,26 @@ private func queues(_ reading: RunnerObservation) -> [QueuesContent.MergeQueue] 
 
 @Suite("Lockkeeper runner observation")
 struct RunnerObservationTests {
+    @Test func readsLastRedAndMeasuresItsAgeAgainstTheWallClock() throws {
+        let file = fixture("lockkeeper/after-red.json")
+        let replay = RunnerObservation.read(file)
+        let red = try #require(replay.publication?.lastRed)
+        #expect(red == .init(batch: "batch-1", at: 1090, failingTests: ["Tests/first", "Tests/second"], rejected: "slice/first"))
+        #expect(replay.lastRedAgeSeconds == 10)
+        let live = RunnerObservation.read(file, clock: RunnerClock(seconds: 1130.75))
+        #expect(live.lastRedAgeSeconds == 40)
+        let expired = RunnerObservation.read(file, clock: RunnerClock(seconds: 1220))
+        #expect(expired.reason == "expired" && expired.lastRedAgeSeconds == 130)
+        let idle = try #require(RunnerObservation.read(fixture("lockkeeper/idle.json")).publication)
+        #expect(idle.lastRed == nil)
+
+        let omitted = try changedFixture("after-red") { $0.removeValue(forKey: "last_red") }
+        let old = try #require(RunnerObservation.decode(omitted, fallbackOwner: "fixture").publication)
+        #expect(old.lastRed == nil)
+        #expect(red.age(at: 1080) == 0)
+        #expect(red.age(at: Double(Int.max) * 2) == Int.max)
+    }
+
     @Test(arguments: ["idle", "gating", "after-red"])
     func copiedFixturesKeepRunnerFactsAndOnlyMemberRows(_ fixtureName: String) throws {
         let reading = RunnerObservation.read(fixture("lockkeeper/\(fixtureName).json"))
@@ -322,7 +342,7 @@ struct RunnerObservationTests {
         for home in homes { try manager.createDirectory(at: home, withIntermediateDirectories: false) }
         let files = homes.map { $0.appendingPathComponent(RunnerObservation.fileName) }
         try manager.copyItem(at: fixture("lockkeeper/gating.json"), to: files[0])
-        try changedFixture("idle") { object in
+        try changedFixture("after-red") { object in
             object["source"] = ["key": "second", "version": "9.8.7"]
             object["observed_at"] = 1101
             object["expires_at"] = 1221
@@ -341,6 +361,7 @@ struct RunnerObservationTests {
         #expect(current.queues.merge.map(\.runnerVersion) == ["0.1.0", "9.8.7"])
         #expect(current.queues.merge.map(\.ageSeconds) == [5, 4])
         #expect(current.queues.merge.first?.batch?.id == "batch-1")
+        #expect(current.queues.merge.last?.lastRedAgeSeconds == 15)
         for _ in 1..<10 { #expect(await client.observe() == current) }
         #expect(try observationFingerprint(root) == before)
 
@@ -358,6 +379,11 @@ struct RunnerObservationTests {
         #expect(!never.lastKnown && never.items.isEmpty && never.reason == "publication_missing")
         try manager.copyItem(at: fixture("lockkeeper/gating.json"), to: files[0])
         #expect(await client.observe() == current)
+
+        try manager.removeItem(at: files[1])
+        let afterRed = try #require(await client.observe().queues.merge.last)
+        #expect(afterRed.lastKnown && afterRed.lastRedAgeSeconds == 15)
+        #expect(afterRed.lastRed == current.queues.merge.last?.lastRed)
     }
 
     private func makeScratch() throws -> URL {

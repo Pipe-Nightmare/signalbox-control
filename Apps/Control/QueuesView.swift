@@ -123,6 +123,8 @@ struct QueuesContent: Codable, Equatable {
 
         var waiting: [String]? = nil
         var held: [RunnerPublication.Held]? = nil
+        var lastRed: RunnerPublication.LastRed? = nil
+        var lastRedAgeSeconds: Int? = nil
 
         var rows: (batch: [MergeRow], waiting: [MergeRow], held: [MergeRow], other: [MergeRow]) {
             var remaining = Dictionary(items.map { ($0.branch, $0) }, uniquingKeysWith: { first, _ in first })
@@ -215,7 +217,8 @@ struct QueuesContent: Codable, Equatable {
                               memberCount: publication?.membership.refs.count, items: items, ownerErrors: 0,
                               runnerPID: current ? publication?.authority.pid : nil, batch: publication?.batch,
                               runnerVersion: publication?.source.version, readError: reading.readError,
-                              waiting: publication?.waiting, held: publication?.held)
+                              waiting: publication?.waiting, held: publication?.held, lastRed: publication?.lastRed,
+                              lastRedAgeSeconds: reading.lastRedAgeSeconds)
         }
         self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: nil)
     }
@@ -316,6 +319,30 @@ struct QueuesView: View {
         }
         return parts.joined(separator: " · ")
     }
+
+    struct LastRedLines {
+        let heading: String
+        let testIDs: ArraySlice<String>
+        let more: String?
+        let rejection: String
+
+        var spoken: [String] { [heading] + testIDs + [more, rejection].compactMap { $0 } }
+    }
+
+    static func lastRedLines(_ queue: QueuesContent.MergeQueue, language: String = "en") -> LastRedLines? {
+        guard let red = queue.lastRed else { return nil }
+        let batch = ResourceText.named("queues.red.batch", red.batch, language: language)
+        let age = queue.lastRedAgeSeconds.map {
+            ResourceText.named("queues.red.age", ResourceText.age($0, language: language), language: language)
+        }
+        let shown = red.failingTests.prefix(3)
+        let rest = red.failingTests.count - shown.count
+        let more = rest > 0 ? ResourceText.count("queues.more", rest, language: language) : nil
+        let rejection = red.rejected.map { ResourceText.named("queues.red.rejected", $0, language: language) }
+            ?? PreviewStrings.text("queues.red.noneRejected", language: language)
+        return LastRedLines(heading: [batch, age].compactMap { $0 }.joined(separator: " · "), testIDs: shown,
+                            more: more, rejection: rejection)
+    }
     /// The one stale mark a queue showing its last word carries on its header (S-45): its symbol, the word and the age.
     /// None while the queue is current, and none on a queue with no last word, which reads unknown instead.
     static func staleMark(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
@@ -394,6 +421,7 @@ struct QueuesView: View {
         ([ownerName(queue.owner)] + [staleMark(queue, language: language), attentionCount(queue, language: language)].compactMap { $0 }
             + [status(queue, language: language)]
             + [batchLine(queue, language: language), orderLine(queue, language: language)].compactMap { $0 }
+            + (lastRedLines(queue, language: language)?.spoken ?? [])
             + [membership(queue, language: language)]).joined(separator: ", ")
     }
     /// A branch's row as it is spoken: only what is its own, never the queue-wide sentence its header says.
@@ -578,6 +606,9 @@ struct MergeQueueRows: View {
                             } else {
                                 membership(queue)
                             }
+                            if let red = QueuesView.lastRedLines(queue, language: language) {
+                                lastRed(red)
+                            }
                         }
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(QueuesView.accessibilityText(queue, language: language))
@@ -600,6 +631,22 @@ struct MergeQueueRows: View {
             Text(verbatim: order).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
         }
         Text(verbatim: QueuesView.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+    }
+
+    private func lastRed(_ lines: QueuesView.LastRedLines) -> some View {
+        VStack(alignment: .leading, spacing: QueuesView.spacing) {
+            Label(lines.heading, systemImage: "xmark.circle").typeStyle(.body).lineLimit(1)
+            ForEach(lines.testIDs.indices, id: \.self) { index in
+                let id = lines.testIDs[index]
+                Text(verbatim: id).typeStyle(.identifier).lineLimit(1).truncationMode(.tail)
+                    .help(Text(verbatim: id))
+            }
+            if let more = lines.more {
+                Text(verbatim: more).typeStyle(.body)
+            }
+            Text(verbatim: lines.rejection).typeStyle(.body).lineLimit(1)
+        }
+        .foregroundStyle(Palette.secondaryText.color)
     }
 
     private func branchRows(_ rows: [QueuesContent.MergeRow], in queue: QueuesContent.MergeQueue,
@@ -686,7 +733,7 @@ struct MergeQueueColumn: View {
     static let titleKey = "queues.merge.title"
     static let symbol = "arrow.triangle.merge"
     /// The line under a queue that a render lists only part of.
-    static let moreKey = "queues.more"
+    static let moreKey = "queues.branches.more"
     static func more(_ count: Int, language: String = "en") -> String { ResourceText.count(moreKey, count, language: language) }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     /// The branch limits a render tries, most first: the queues region's own (`QueuesView.itemLimits`), then one branch

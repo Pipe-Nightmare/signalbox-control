@@ -54,6 +54,17 @@ struct RunnerPublication: Decodable, Equatable {
         let behind: String
     }
 
+    struct LastRed: Codable, Equatable {
+        let batch: String
+        let at: Double
+        let failingTests: [String]
+        let rejected: String?
+
+        func age(at now: Double) -> Int {
+            Int(exactly: max(0, now - at).rounded(.down)) ?? Int.max
+        }
+    }
+
     let schema: String
     let source: Source
     let authority: Authority
@@ -64,6 +75,7 @@ struct RunnerPublication: Decodable, Equatable {
     let batch: Batch?
     let waiting: [String]?
     let held: [Held]?
+    let lastRed: LastRed?
     let items: [Item]
 }
 
@@ -95,6 +107,7 @@ struct RunnerObservation: Equatable {
     let reason: String?
     let ageSeconds: Int?
     var readError: String? = nil
+    var lastRedAgeSeconds: Int? = nil
 
     private struct Header: Decodable {
         struct Source: Decodable, Equatable { let key: String }
@@ -193,6 +206,7 @@ struct RunnerObservation: Equatable {
         }
         let reason = now >= publication.expiresAt ? "expired" : nil
         let ageSeconds = Int(exactly: (now - publication.observedAt).rounded(.down))
-        return Self(owner: owner, publication: publication, reason: reason, ageSeconds: ageSeconds)
+        return Self(owner: owner, publication: publication, reason: reason, ageSeconds: ageSeconds,
+                    lastRedAgeSeconds: publication.lastRed?.age(at: now))
     }
 }

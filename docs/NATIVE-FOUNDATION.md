@@ -1498,3 +1498,19 @@ For live reads use `--runner-config <absolute file>`. For replays use one
 A missing, unreadable or duplicate previous publication fails the capture.
 The launcher rejects each replaced queue-owner option with exit 2 and names its replacement.
 Older freshness journals retain their projected merge queue and item fields.
+
+# The last red names its failing tests — S-80
+
+The runner's last failed batch appears beneath its current batch line, when a
+current batch is present. The queue shows the failed batch ID, its age, the first
+three failing test IDs in publication order and the rejected branch. Longer IDs
+truncate on screen and show their full text on hover. A count covers further IDs.
+If Lockkeeper named no rejected branch, the queue says so. The rejected branch
+uses the secondary text role and adds no attention mark.
+
+Live reads measure the age against the wall clock. Replays use the publication's
+observation time. Last-known queues retain the failure and advance its age as the
+reading ages. The inspector JSON includes the timestamp and every full test ID.
+
+Replay `Tests/Fixtures/lockkeeper/after-red.json` in the Queues destination to see
+batch-1 at 10 seconds, `Tests/first`, `Tests/second` and the rejected `slice/first`.
