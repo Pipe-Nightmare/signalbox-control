@@ -170,8 +170,8 @@ private let repository = URL(fileURLWithPath: #filePath).deletingLastPathCompone
 /// The overview replay's arguments with the inspector in front, as the slice's demonstration passes them.
 private func inspectorReplay() -> [String] {
     let fixture = { repository.appendingPathComponent("Tests/Fixtures/" + $0).path }
-    return ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture("pools-full.json"), "--queues-snapshot",
-            fixture("queues-mixed.json"), "--devices-snapshot", fixture("devices-mixed.json"), "--destination", "inspector"]
+    return ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture("pools-full.json"), "--runner-snapshot",
+            fixture("lockkeeper/mixed.json"), "--devices-snapshot", fixture("devices-mixed.json"), "--destination", "inspector"]
 }
 /// One inspector row of a provenance, with every field the view can draw.
 private func row(_ provenance: String, _ index: Int) -> JobInspectorContent.Row {

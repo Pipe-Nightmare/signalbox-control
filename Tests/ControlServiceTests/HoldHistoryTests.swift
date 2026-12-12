@@ -452,7 +452,7 @@ private func exportPlace(_ ordinal: Int, _ spans: [(String, Double, Double)], po
         let config = ResourceObservationConfig(adapter: adapter, leaseRoot: lease, uiGateRoot: gate, config: root.appendingPathComponent("build-lease.conf"),
                                                machine: UUID(uuidString: "11111111-2222-3333-4444-555555555555"),
                                                boot: UUID(uuidString: "99999999-2222-3333-4444-555555555555"))
-        let reader = ResourceObservationClient(config: config, pools: ProcessExecutor(script: adapter), queues: nil)
+        let reader = ResourceObservationClient(config: config, pools: ProcessExecutor(script: adapter))
         let turn = Turnstile()
         let host = ControlServiceHost(observer: IdleStudio(), pause: { await turn.wait() }, resources: reader)
         let before = try fingerprint(root)

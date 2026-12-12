@@ -589,12 +589,12 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         #expect(!ProcessExecutor.permits(base + ["--include-devices", "1"], script: adapter))
         #expect(!ProcessExecutor.permits(probe, script: URL(fileURLWithPath: "/other.py")))
         // The registry list belongs to the device report alone.
-        for mode in ["studio", "pools", "queues"] {
+        for mode in ["studio", "pools"] {
             #expect(ProcessExecutor.permits(["-B", adapter.path, "--mode", mode, "--now", "5.000"], script: adapter))
             #expect(!ProcessExecutor.permits(["-B", adapter.path, "--mode", mode, "--device-probe"], script: adapter), Comment(rawValue: mode))
             #expect(!ProcessExecutor.permits(["-B", adapter.path, "--mode", mode, "--device-root", "/d"], script: adapter), Comment(rawValue: mode))
         }
-        for mode in ["worker", "device-status", "device-acquire", "device-release", "prune"] {
+        for mode in ["queues", "worker", "device-status", "device-acquire", "device-release", "prune"] {
             #expect(!ProcessExecutor.permits(["-B", adapter.path, "--mode", mode], script: adapter), Comment(rawValue: mode))
         }
     }
@@ -1040,7 +1040,7 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         let before = directory.appendingPathComponent("devices-before.json"), out = directory.appendingPathComponent("motion.json")
         try firstDevice("missing").write(to: before)
         let replay = ["--observe-snapshot", fixtureURL("studio-full.json").path, "--pools-snapshot", fixtureURL("pools-partial.json").path,
-                      "--queues-snapshot", fixtureURL("queues-mixed.json").path, "--devices-snapshot", fixtureURL("devices-mixed.json").path,
+                      "--runner-snapshot", fixtureURL("lockkeeper/mixed.json").path, "--devices-snapshot", fixtureURL("devices-mixed.json").path,
                       "--destination", "overview"]
         let options = try PreviewOptions.parse(replay + ["--capture", out.path, "--capture-format", "motion-json",
                                                          "--motion-from", fixtureURL("pools-partial.json").path, "--devices-before", before.path])

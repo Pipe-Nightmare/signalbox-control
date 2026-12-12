@@ -207,12 +207,11 @@ struct ProcessExecutor: PresentationExecutor {
     var timeout: TimeInterval = 15
     var outputLimit = 4 * 1024 * 1024
     private static let python = URL(fileURLWithPath: "/usr/bin/python3")
-    /// The four read-only reports this client may ask for, each with its own flags and no others.
+    /// The three read-only reports this client may ask for, each with its own flags and no others.
     /// The mode is named once, first: a later flag can never change which report runs.
     private static let flags: [String: Set<String>] = [
         "studio": ["--now", "--lease-root", "--config", "--queues", "--machine-id", "--boot-id", "--run-metadata"],
         "pools": ["--now", "--lease-root", "--ui-gate-root", "--config", "--machine-id", "--boot-id"],
-        "queues": ["--now", "--queue-owners", "--queue-history", "--queue-items", "--machine-id", "--boot-id"],
         "devices": ["--now", "--device-root", "--config", "--device-inventory", "--machine-id", "--boot-id"],
     ]
     /// Flags that take no value. `--device-probe` lists this Mac's own device registry and sends

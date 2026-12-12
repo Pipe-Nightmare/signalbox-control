@@ -203,7 +203,7 @@ struct RunnerObservationTests {
         #expect(!reading.queues.waits.isEmpty)
     }
 
-    @Test func replayRejectsDuplicateKeysRelativePathsAndLegacyQueueSources() {
+    @Test func replayRejectsDuplicateKeysAndRelativePaths() {
         let runner = ["--runner-snapshot", fixture("lockkeeper/gating.json").path]
         #expect(throws: PreviewError.invalidArguments) {
             try PreviewOptions.parse(runner + ["--runner-snapshot", fixture("lockkeeper/idle.json").path])
@@ -211,9 +211,18 @@ struct RunnerObservationTests {
         #expect(throws: PreviewError.invalidArguments) {
             try PreviewOptions.parse(["--runner-snapshot", "relative/gating.json"])
         }
-        for flag in ["--queues-snapshot", "--queue-owners"] {
-            #expect(throws: PreviewError.invalidArguments) {
-                try PreviewOptions.parse([flag, "/legacy.json"] + runner)
+
+    }
+
+    @Test(arguments: [
+        ("--queue-owners", "--runner-config"),
+        ("--queues-snapshot", "--runner-snapshot"),
+        ("--queues-before", "--runners-before"),
+    ])
+    func aRetiredQueueFlagNamesItsReplacement(_ old: String, _ replacement: String) {
+        for arguments in [[old], [old, "/legacy.json"]] {
+            #expect(throws: PreviewError.retiredOption(usage: "Use \(replacement) <absolute file> in place of \(old).")) {
+                try PreviewOptions.parse(arguments)
             }
         }
     }
@@ -231,12 +240,11 @@ struct RunnerObservationTests {
         let reading = await isolated.observe?.resourceClient()?.observe()
         #expect(reading?.queues.merge.isEmpty == true)
         #expect(reading?.queues.mergeState == "observed")
-        for flag in ["--queue-owners", "--queues-snapshot", "--runner-snapshot", "--observe-snapshot", "--runner-config"] {
+        for flag in ["--runner-snapshot", "--observe-snapshot", "--runner-config"] {
             #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(args + [flag, file.path]) }
         }
         #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--runner-config", "runners.json"]) }
         #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--runner-config", file.path + "-missing"]) }
-        #expect(try PreviewOptions.parse(["--queue-owners", file.path]).observe?.queueOwners == file)
     }
 
     @Test(arguments: [
@@ -324,7 +332,7 @@ struct RunnerObservationTests {
         try JSONSerialization.data(withJSONObject: entries).write(to: configFile)
         let options = try PreviewOptions.parse(["--observe", "live", "--runner-config", configFile.path])
         let config = ResourceObservationConfig(adapter: root.appendingPathComponent("unused"), runners: options.observe?.runners)
-        let client = ResourceObservationClient(config: config, pools: nil, queues: nil, clock: RunnerClock(seconds: 1105),
+        let client = ResourceObservationClient(config: config, pools: nil, clock: RunnerClock(seconds: 1105),
                                                monotonic: RunnerMonotonic())
         let before = try observationFingerprint(root)
         let current = await client.observe()
@@ -345,7 +353,7 @@ struct RunnerObservationTests {
         #expect(known.batch == current.queues.merge.first?.batch && known.runnerPID == nil)
         #expect(known.ageSeconds == 5)
         #expect(QueuesView.status(known).contains("0.1.0"))
-        let freshClient = ResourceObservationClient(config: config, pools: nil, queues: nil, clock: RunnerClock(seconds: 1105))
+        let freshClient = ResourceObservationClient(config: config, pools: nil, clock: RunnerClock(seconds: 1105))
         let never = try #require(await freshClient.observe().queues.merge.first)
         #expect(!never.lastKnown && never.items.isEmpty && never.reason == "publication_missing")
         try manager.copyItem(at: fixture("lockkeeper/gating.json"), to: files[0])

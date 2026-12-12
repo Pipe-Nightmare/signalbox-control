@@ -125,6 +125,7 @@ struct StudioCard: View {
     /// taking its width from them, and over the tiles where it is compact. With no selection it takes no width at all.
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
         let sidebar = selection?.sidebar(resources: resources, inspector: content.inspector, language: language)
+        let queues = content.queues.flatMap { $0.merge.isEmpty ? nil : $0 }
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 overview
@@ -136,7 +137,7 @@ struct StudioCard: View {
                             .background(Palette.surface.color)
                     }
                 }
-                if let queues = content.queues {
+                if let queues {
                     Hairline()
                     // The pools take the room first; the queues list what is left and say how many are below.
                     MergeQueueColumn(content: queues, language: language, scrolling: scrolling,
@@ -147,14 +148,14 @@ struct StudioCard: View {
             HStack(alignment: .top, spacing: CardLayout.gap) {
                 VStack(alignment: .leading, spacing: 12) {
                     overview
-                    if let queues = content.queues {
+                    if let queues {
                         Hairline()
                         // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
                         MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
                             .focusRegion(.queue)
                     }
                 }
-                .frame(width: layout.hostColumn, height: content.queues == nil ? nil : hostColumnHeight, alignment: .top)
+                .frame(width: layout.hostColumn, height: queues == nil ? nil : hostColumnHeight, alignment: .top)
                 // Command-1 focuses the pools and Command-3 the sidebar (S-71).
                 tracks.slotKeys(headline: resources.headlinePool?.id).focusRegion(.pools)
                 if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
@@ -168,7 +169,7 @@ struct StudioCard: View {
     /// wide, the queues under the pools where it is compact. Nil where the card draws no merge queues.
     enum Arrangement: Equatable { case sideBySide, stacked }
     static func arrangement(_ content: CardContent, layout: CardLayout) -> Arrangement? {
-        guard content.destination == .overview, content.resources != nil, content.queues != nil else { return nil }
+        guard content.destination == .overview, content.resources != nil, content.queues?.merge.isEmpty == false else { return nil }
         return layout.sizeClass == .compact ? .stacked : .sideBySide
     }
     /// Every machine's track, the Studio's first. A render gives a track's devices what height the blocks leave: as many
@@ -793,7 +794,7 @@ private extension CaptureAppearance {
             data = try MenuBarMeter.capture(MenuBarMeter.segments(content.resources))
         } else if options.captureFormat == .attentionJSON {
             // The notices this reading raises against the reading before, if one is named, and what is true now (S-73).
-            data = try AttentionNotices.export(from: try AttentionNotices.before(pools: options.motionFrom, queues: options.queuesBefore),
+            data = try AttentionNotices.export(from: try AttentionNotices.before(pools: options.motionFrom, runners: options.runnersBefore),
                                                to: AttentionNotices.reading(content)).json()
         } else if options.captureFormat == .motionJSON {
             // With the symbols that move in this reading, against the devices of the one before if they are named (S-62).

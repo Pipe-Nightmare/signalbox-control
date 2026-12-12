@@ -33,16 +33,15 @@ They build F-22 and F-23 under v1.0.0, as the gap case above. Lockkeeper S-12 ha
 [schema and example fixtures](Tests/Fixtures/lockkeeper/SOURCE.md) are available here. S-75 is ready.
 S-76, the live reading, follows S-75 (D-40 ruled 2026-12-11).
 
-In these briefs **the overview replay** is
-`scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,
+**The overview replay** is
+`scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --runner-snapshot <abs>/Tests/Fixtures/lockkeeper/mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,
 headless, with the pools fixture the brief names (`pools-full.json` when it names none) and any option it adds.
 `--built` as the first argument reuses a build that verification already made. **Dark** adds `--appearance dark`
 (S-24). **The overview export** is the same command with `--capture-format inspector-json`, which writes the pools
 content as JSON. A **plain capture** names no motion option.
 
-From S-77 on, the overview replay names `--runner-snapshot <abs>/Tests/Fixtures/lockkeeper/mixed.json` in place of
-`--queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json`, which S-77 removes; a brief written before S-77 that names
-`queues-mixed.json` means `mixed.json` once S-77 has landed.
+For historical briefs before S-77, use `--runner-snapshot <abs>/Tests/Fixtures/lockkeeper/mixed.json`
+where the brief names the old queue fixture.
 
 ---
 

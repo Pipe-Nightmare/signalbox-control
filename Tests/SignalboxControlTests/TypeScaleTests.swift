@@ -17,7 +17,7 @@ private let converted = ["ResourceRows.swift", "SlotTile.swift", "PhysicalDevice
 @MainActor private func partialOverview() throws -> CardContent {
     let report = try PoolReport.decode(try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/pools-partial.json")))
     let pools = ResourceRowsContent(report, failure: nil, ageSeconds: nil)
-    let queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil)
+    let queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: [])
     return CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
                                                           resources: ResourceReading(resources: pools, queues: queues)))).showing(.overview)
 }

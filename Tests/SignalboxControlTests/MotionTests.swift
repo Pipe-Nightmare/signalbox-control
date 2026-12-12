@@ -69,7 +69,7 @@ private func edited(_ name: String, holder: (inout [String: Any]) -> Void = { _ 
 private func reading(_ object: [String: Any]) throws -> ResourceReading {
     let report = try PoolReport.decode(try JSONSerialization.data(withJSONObject: object))
     return ResourceReading(resources: ResourceRowsContent(report, failure: nil, ageSeconds: nil),
-                           queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
+                           queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []))
 }
 private func reading(_ name: String) throws -> ResourceReading { try reading(try report(name)) }
 /// The ticket the admitted fixture admits: the first that waits for a numbered slot in `pools-partial.json`.
@@ -798,8 +798,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
     /// A reading of the full pools and the mixed merge queues, as the service gives them together.
     private func viewsReading(_ pools: String = "pools-full.json") throws -> ConnectionState {
         let report = try PoolReport.decode(try Data(contentsOf: fixture(pools)))
-        let owners = try QueueOwnerReport.decode(try Data(contentsOf: fixture("queues-mixed.json")))
-        let queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: owners, queueFailure: nil, queueAgeSeconds: nil)
+        let runner = RunnerObservation.read(fixture("lockkeeper/mixed.json"))
+        let queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: [runner])
         return .connected(snapshot(ResourceRowsContent(report, failure: nil, ageSeconds: nil), queues: queues))
     }
     private static let compact = CaptureSize("760x900")!

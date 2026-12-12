@@ -14,7 +14,7 @@ private let repository = URL(fileURLWithPath: #filePath).deletingLastPathCompone
 private let languages = ["en", "es", "de", "fr", "ja"]
 private func fixture(_ name: String) -> URL { repository.appendingPathComponent("Tests/Fixtures/" + name) }
 private func poolReport(_ name: String) throws -> PoolReport { try PoolReport.decode(try Data(contentsOf: fixture(name))) }
-private func queueReport() throws -> QueueOwnerReport { try QueueOwnerReport.decode(try Data(contentsOf: fixture("queues-mixed.json"))) }
+private func runner() -> RunnerObservation { RunnerObservation.read(fixture("lockkeeper/mixed.json")) }
 private func claim(_ id: String, liveness: String?, pid: Int32? = 4242) -> Claim {
     Claim(id: id, lease: liveness == "live" ? "occupied" : "unknown", label: "job " + id, liveness: liveness, ageSeconds: 60,
           workload: nil, reason: nil, exclusive: false, processID: pid, runnerPID: nil)
@@ -31,7 +31,7 @@ private func pools(_ claims: [Claim], state: String = "available", lastKnown: Bo
 }
 /// The merge queues with one owner's branches in these states, every other owner as the report has it.
 private func queues(_ branches: [(String, String)], owner: String = "lvla", lastKnown: Bool = false) throws -> QueuesContent {
-    var content = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, queues: try queueReport(), queueFailure: nil, queueAgeSeconds: nil)
+    var content = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [runner()])
     let index = try #require(content.merge.firstIndex { $0.owner == owner })
     let row = content.merge[index]
     content.merge[index] = QueuesContent.MergeQueue(
@@ -123,9 +123,9 @@ private func defaults() -> UserDefaults {
         let states = QueuesContent.attentionStates.sorted() + ["failed", "blocked", "stopped", "unknown", "needs-review"]
         let items = AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(nil, try queues(states.map { ("b/" + $0, $0) }))))
         #expect(Set(items.compactMap(\.state)) == QueuesContent.attentionStates)
-        // The fixture's one branch that needs Greg.
-        let mixed = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, queues: try queueReport(), queueFailure: nil, queueAgeSeconds: nil)
-        #expect(AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(nil, mixed))).map(\.branch) == ["slice/s38-quay-lights"])
+        // The fixture’s two branches that needs Greg.
+        let mixed = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [runner()])
+        #expect(AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(nil, mixed))).map(\.branch) == ["slice/s38-quay-lights", "codex/s12-popcorn-pan"])
     }
     // MARK: Kept and stale
     @Test func lastKnownAndStaleSourcesRaiseNothingAndForgetNothing() throws {
@@ -134,7 +134,7 @@ private func defaults() -> UserDefaults {
         // A kept pools read, a queue row showing its last word and a report kept after a failed read say nothing.
         #expect(AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(pools([claim("slot-1", liveness: "absent")], lastKnown: true)))).isEmpty)
         #expect(AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(nil, try queues([("slice/a", "needs-intervention")], lastKnown: true)))).isEmpty)
-        let keptQueues = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, queues: try queueReport(), queueFailure: "expired", queueAgeSeconds: 600)
+        let keptQueues = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [runner()]).mergeLastKnown(reason: "expired", ageSeconds: 600)
         #expect(AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(nil, keptQueues))).isEmpty)
         // A pool its owner could not read says nothing either.
         #expect(AttentionNotices.diff(from: nil, to: AttentionNotices.reading(card(pools([claim("slot-1", liveness: "absent")], state: "unknown")))).isEmpty)
@@ -280,7 +280,7 @@ private func defaults() -> UserDefaults {
         let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
         let read = ConnectionState.connected(snapshot(ResourceRowsContent(try poolReport("pools-full.json"), failure: nil, ageSeconds: nil),
                                                       QueuesContent(pools: try poolReport("pools-full.json"), poolFailure: nil, poolAgeSeconds: nil,
-                                                                    queues: try queueReport(), queueFailure: nil, queueAgeSeconds: nil)))
+                                                                    runners: [runner()])))
         // The reading before: the ghost's place not yet gone, and the branch still queued.
         var pools = try #require(JSONSerialization.jsonObject(with: try Data(contentsOf: fixture("pools-full.json"))) as? [String: Any])
         var poolRows = try #require(pools["pools"] as? [[String: Any]])
@@ -291,23 +291,26 @@ private func defaults() -> UserDefaults {
         holder["liveness"] = "live"; slots[ghost]["holder"] = holder; poolRows[gate]["slots"] = slots; pools["pools"] = poolRows
         let poolsBefore = directory.appendingPathComponent("pools-before.json")
         try JSONSerialization.data(withJSONObject: pools).write(to: poolsBefore)
-        let queuesBefore = directory.appendingPathComponent("queues-before.json")
-        try String(decoding: try Data(contentsOf: fixture("queues-mixed.json")), as: UTF8.self)
-            .replacingOccurrences(of: "\"needs-intervention\"", with: "\"queued\"").write(to: queuesBefore, atomically: true, encoding: .utf8)
+        let runnersBefore = directory.appendingPathComponent("runner-before.json")
+        try String(decoding: try Data(contentsOf: fixture("lockkeeper/mixed.json")), as: UTF8.self)
+            .replacingOccurrences(of: "\"needs-intervention\"", with: "\"queued\"").write(to: runnersBefore, atomically: true, encoding: .utf8)
         let replay = ["--observe-snapshot", "/studio.json", "--pools-snapshot", "/pools.json", "--destination", "overview", "--capture-format", "attention-json"]
         func export(_ arguments: [String]) throws -> AttentionNotices.Export {
             let out = directory.appendingPathComponent(UUID().uuidString + ".json")
             try NativeCapture.write(try PreviewOptions.parse(replay + ["--capture", out.path] + arguments), service: read)
             return try JSONDecoder().decode(AttentionNotices.Export.self, from: try Data(contentsOf: out))
         }
-        let changed = try export(["--motion-from", poolsBefore.path, "--queues-before", queuesBefore.path])
+        let changed = try export(["--motion-from", poolsBefore.path, "--runners-before", runnersBefore.path])
         #expect(changed.notices.count == 2 && changed.notices.allSatisfy { $0.items.count == 1 && $0.actions == [.open] })
         #expect(changed.notices.map(\.title) == ["A holder’s process is gone", "A branch needs action"])
-        #expect(changed.standing.count == 2)
-        let identical = try export(["--motion-from", fixture("pools-full.json").path, "--queues-before", fixture("queues-mixed.json").path])
-        #expect(identical.notices.isEmpty && identical.standing.count == 2)
+        #expect(changed.standing.count == 3)
+        let changedRunner = try export(["--runners-before", runnersBefore.path, "--runners-before", fixture("lockkeeper/idle.json").path])
+        #expect(changedRunner.notices.flatMap(\.items) == ["debris:ui-gate-ios:ios-6:999999", "branch:lvla:slice/s38-quay-lights:needs-intervention"])
+        #expect(throws: PreviewError.self) { try export(["--runners-before", runnersBefore.path, "--runners-before", runnersBefore.path]) }
+        let identical = try export(["--motion-from", fixture("pools-full.json").path, "--runners-before", fixture("lockkeeper/mixed.json").path])
+        #expect(identical.notices.isEmpty && identical.standing.count == 3)
         // With no reading before, as at launch, everything true is said once.
-        #expect(try export([]).notices.count == 2)
+        #expect(try export([]).notices.count == 3)
         // The same export twice is the same bytes.
         let a = directory.appendingPathComponent("a.json"), b = directory.appendingPathComponent("b.json")
         for out in [a, b] { try NativeCapture.write(try PreviewOptions.parse(replay + ["--capture", out.path, "--motion-from", poolsBefore.path]), service: read) }
@@ -316,16 +319,16 @@ private func defaults() -> UserDefaults {
         let garbage = directory.appendingPathComponent("garbage.json"); try Data("{}".utf8).write(to: garbage)
         let refused = directory.appendingPathComponent("refused.json")
         #expect(throws: PreviewError.self) {
-            try NativeCapture.write(try PreviewOptions.parse(replay + ["--capture", refused.path, "--queues-before", garbage.path]), service: read)
+            try NativeCapture.write(try PreviewOptions.parse(replay + ["--capture", refused.path, "--runners-before", garbage.path]), service: read)
         }
         #expect(!FileManager.default.fileExists(atPath: refused.path))
     }
-    @Test func theQueuesBeforeOptionIsOnlyForTheAttentionExport() throws {
+    @Test func theRunnersBeforeOptionIsRepeatableAndOnlyForTheAttentionExport() throws {
         let base = ["--observe-snapshot", "/studio.json", "--pools-snapshot", "/pools.json", "--capture", "/tmp/out.json"]
-        let parsed = try PreviewOptions.parse(base + ["--capture-format", "attention-json", "--queues-before", "/queues.json"])
-        #expect(parsed.captureFormat == .attentionJSON && parsed.queuesBefore?.path == "/queues.json")
-        #expect(throws: PreviewError.self) { try PreviewOptions.parse(base + ["--queues-before", "/queues.json"]) }
-        #expect(throws: PreviewError.self) { try PreviewOptions.parse(base + ["--capture-format", "attention-json", "--queues-before", "queues.json"]) }
+        let parsed = try PreviewOptions.parse(base + ["--capture-format", "attention-json", "--runners-before", "/queues.json", "--runners-before", "/second.json"])
+        #expect(parsed.captureFormat == .attentionJSON && parsed.runnersBefore.map(\.path) == ["/queues.json", "/second.json"])
+        #expect(throws: PreviewError.self) { try PreviewOptions.parse(base + ["--runners-before", "/queues.json"]) }
+        #expect(throws: PreviewError.self) { try PreviewOptions.parse(base + ["--capture-format", "attention-json", "--runners-before", "queues.json"]) }
         // The export needs a capture and a source that reads pools or queues.
         #expect(throws: PreviewError.self) { try PreviewOptions.parse(["--capture-format", "attention-json", "--capture", "/tmp/out.json"]) }
         #expect(throws: PreviewError.self) { try PreviewOptions.parse(["--observe-snapshot", "/studio.json", "--capture-format", "attention-json"]) }

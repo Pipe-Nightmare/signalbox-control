@@ -1,8 +1,8 @@
 import Foundation
 import SignalboxCore
 
-// Read-only observation of this Mac's configured pools and merge queues. The pools and legacy
-// queues use claude-config's pure reports. Lockkeeper runners are read directly from their fixed
+// Read-only observation of this Mac's configured pools and merge queues. The pools use
+// claude-config's pure report. Lockkeeper runners are read directly from their fixed
 // observation file. The reads neither take locks nor start runners or contact remotes.
 //
 // Facts the owners do not record, such as why a build ticket still waits and a merge item's place
@@ -116,66 +116,6 @@ struct PoolReport: Decodable, Equatable {
     var isSupported: Bool { schemaVersion == 1 && kind == Self.kind && api == Self.api }
 }
 
-// MARK: - Queue-owner report (decoded subset; unknown keys are ignored)
-
-/// The length of a JSON list whose elements this client never shows (an owner's error texts).
-struct ListCount: Decodable, Equatable {
-    let count: Int
-    init(from decoder: Decoder) throws {
-        var list = try decoder.unkeyedContainer()
-        var seen = 0
-        while !list.isAtEnd { _ = try list.decode(Ignored.self); seen += 1 }
-        count = seen
-    }
-    private struct Ignored: Decodable { init(from decoder: Decoder) throws {} }
-}
-
-struct QueueOwnerReport: Decodable, Equatable {
-    static let kind = "queue_owner_observation"
-    static let api = "queue-owner-snapshot-v1"
-    struct Runner: Decodable, Equatable { let state: String? }
-    struct Membership: Decodable, Equatable { let complete: Bool?; let refs: [String: String]? }
-    struct Item: Decodable, Equatable {
-        let branch: String
-        let submittedCommit: String?
-        let member: Bool?
-        /// The owner's own word. It is never translated, mapped or dropped.
-        let state: String?
-        let detail: String?
-        /// Null from every owner today; only a number is ever a position.
-        let position: Lenient<Int>?
-    }
-    /// Who holds the queue's runner lock (S-72): only its process ID is read. A report without it, or with one that is
-    /// not an object holding a number, reads as before.
-    struct Authority: Decodable, Equatable { let pid: Int32? }
-    struct Publication: Decodable, Equatable {
-        let ageSeconds: Double?
-        let runner: Runner?
-        let authority: Lenient<Authority>?
-        let membership: Membership?
-        let items: [Item]?
-        let errors: ListCount?
-    }
-    struct Queue: Decodable, Equatable {
-        let owner: String
-        let state: String
-        let reason: String?
-        let current: Publication?
-        let lastKnown: Publication?
-    }
-    let schemaVersion: Int
-    let kind: String
-    let api: String
-    let queues: [Queue]
-
-    static func decode(_ data: Data) throws -> Self {
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(Self.self, from: data)
-    }
-    var isSupported: Bool { schemaVersion == 1 && kind == Self.kind && api == Self.api }
-}
-
 // MARK: - Configuration and command vectors
 
 struct ResourceObservationConfig: Equatable {
@@ -184,9 +124,6 @@ struct ResourceObservationConfig: Equatable {
     var leaseRoot: URL? = nil
     var uiGateRoot: URL? = nil
     var config: URL? = nil
-    /// The caller's queue-owner descriptors: trusted local configuration that names real paths and
-    /// remotes, so it is never bundled, defaulted or discovered. Nil leaves every queue unknown.
-    var queueOwners: URL? = nil
     var runners: [RunnerConfiguration]? = nil
     var machine: UUID? = nil
     var boot: UUID? = nil
@@ -205,13 +142,6 @@ struct ResourceObservationConfig: Equatable {
         if let config { args += ["--config", config.path] }
         return args + identity()
     }
-    /// The fixed, read-only argument vector of the queue report, or nil when no descriptors were
-    /// given. It asks for members only and no history: the whole output was over a megabyte.
-    func queueArguments(now: Date) -> [String]? {
-        guard let queueOwners else { return nil }
-        return ["-B", adapter.path, "--mode", "queues", "--now", String(format: "%.3f", now.timeIntervalSince1970),
-                "--queue-owners", queueOwners.path, "--queue-history", "0", "--queue-items", "members"] + identity()
-    }
 }
 
 /// One reading of both reports, as the window and the XPC snapshot carry it.
@@ -229,21 +159,16 @@ protocol ResourceObserving: Sendable { func observe() async -> ResourceReading }
 final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
     private let config: ResourceObservationConfig
     private let pools: (any PresentationExecutor)?
-    private let queues: (any PresentationExecutor)?
     private let runnerReplay: [RunnerObservation]
     private let clock: any PresentationClock
     private let monotonic: any MonotonicClock
     private var lastPools: (report: PoolReport, received: UInt64)?
-    private var lastQueues: (report: QueueOwnerReport, received: UInt64)?
     private var lastRunners: [String: (publication: RunnerPublication, age: Int?, received: UInt64)] = [:]
 
-    /// `pools` and `queues` each run one report; nil means that report is not observed at all. A
-    /// queue executor with no descriptors to pass (`queueArguments` nil) must ignore its arguments,
-    /// which only an injected report file does. A runner replay supplies already-read queues instead.
-    init(config: ResourceObservationConfig, pools: (any PresentationExecutor)?, queues: (any PresentationExecutor)?,
+    init(config: ResourceObservationConfig, pools: (any PresentationExecutor)?,
          runnerReplay: [RunnerObservation] = [], clock: any PresentationClock = SystemPresentationClock(),
          monotonic: any MonotonicClock = SystemMonotonicClock()) {
-        self.config = config; self.pools = pools; self.queues = queues; self.runnerReplay = runnerReplay
+        self.config = config; self.pools = pools; self.runnerReplay = runnerReplay
         self.clock = clock; self.monotonic = monotonic
     }
 
@@ -263,43 +188,23 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
         } else { poolFailure = "notObserved" }
         let poolAge = poolFailure == nil ? nil : lastPools.map { age($0.received) }
         let resources = ResourceRowsContent(lastPools?.report, failure: poolFailure, ageSeconds: poolAge)
-        if let configuredRunners = config.runners {
-            let readings = configuredRunners.map { runner in
-                let reading = RunnerObservation.read(runner, clock: clock)
-                if reading.reason == nil, let publication = reading.publication {
-                    lastRunners[runner.key] = (publication, reading.ageSeconds, received)
-                } else if let last = lastRunners[runner.key] {
-                    let keptAge = last.age.map { previous in
-                        let (sum, overflow) = previous.addingReportingOverflow(age(last.received))
-                        return overflow ? Int.max : sum
-                    }
-                    return RunnerObservation(owner: runner.key, publication: last.publication, reason: reading.reason,
-                                             ageSeconds: keptAge, readError: reading.readError)
+        let readings = config.runners?.map { runner in
+            let reading = RunnerObservation.read(runner, clock: clock)
+            if reading.reason == nil, let publication = reading.publication {
+                lastRunners[runner.key] = (publication, reading.ageSeconds, received)
+            } else if let last = lastRunners[runner.key] {
+                let keptAge = last.age.map { previous in
+                    let (sum, overflow) = previous.addingReportingOverflow(age(last.received))
+                    return overflow ? Int.max : sum
                 }
-                return reading
+                return RunnerObservation(owner: runner.key, publication: last.publication, reason: reading.reason,
+                                         ageSeconds: keptAge, readError: reading.readError)
             }
-            return ResourceReading(resources: resources,
-                                   queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure,
-                                                         poolAgeSeconds: poolAge, runners: readings))
-        }
-        if !runnerReplay.isEmpty {
-            return ResourceReading(resources: resources,
-                                   queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure,
-                                                         poolAgeSeconds: poolAge, runners: runnerReplay))
-        }
-        var queueFailure: String?
-        if let queues {
-            do {
-                let report = try QueueOwnerReport.decode(try await queues.execute(config.queueArguments(now: clock.now()) ?? []))
-                guard report.isSupported else { throw Failure.unsupported }
-                lastQueues = (report, received)
-            } catch Failure.unsupported { queueFailure = "schemaUnsupported" } catch { queueFailure = "adapterFailed" }
-        } else { queueFailure = QueuesContent.notConfigured }
-        let queueAge = queueFailure == nil ? nil : lastQueues.map { age($0.received) }
-        return ResourceReading(
-            resources: resources,
-            queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure, poolAgeSeconds: poolAge,
-                                  queues: lastQueues?.report, queueFailure: queueFailure, queueAgeSeconds: queueAge))
+            return reading
+        } ?? runnerReplay
+        return ResourceReading(resources: resources,
+                               queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure,
+                                                     poolAgeSeconds: poolAge, runners: readings))
     }
 }
 
@@ -310,14 +215,12 @@ extension ObserveOptions {
     /// beside it and the adapter is never run.
     func resourceClient() -> ResourceObservationClient? {
         let replay = snapshot != nil
-        if replay && poolsSnapshot == nil && queuesSnapshot == nil && runnerReplay.isEmpty { return nil }
+        if replay && poolsSnapshot == nil && runnerReplay.isEmpty { return nil }
         let script = adapter ?? ObservationConfig.defaultAdapter
         let pools: (any PresentationExecutor)? = poolsSnapshot.map { SnapshotFileExecutor(file: $0) }
             ?? (replay ? nil : ProcessExecutor(script: script))
-        let queues: (any PresentationExecutor)? = queuesSnapshot.map { SnapshotFileExecutor(file: $0) }
-            ?? (replay || queueOwners == nil ? nil : ProcessExecutor(script: script))
         let config = ResourceObservationConfig(adapter: script, leaseRoot: leaseRoot, uiGateRoot: uiGateRoot, config: config,
-                                               queueOwners: queueOwners, runners: runners, machine: machine, boot: boot)
-        return ResourceObservationClient(config: config, pools: pools, queues: queues, runnerReplay: runnerReplay)
+                                               runners: runners, machine: machine, boot: boot)
+        return ResourceObservationClient(config: config, pools: pools, runnerReplay: runnerReplay)
     }
 }

@@ -12,7 +12,7 @@ private let languages = ["en", "es", "de", "fr", "ja"]
 private func fixture(_ name: String) -> String { repository.appendingPathComponent("Tests/Fixtures/" + name).path }
 /// The overview replay, less its capture, with these pools in front.
 private func replay(_ pools: String = "pools-full.json") -> [String] {
-    ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture(pools), "--queues-snapshot", fixture("queues-mixed.json"),
+    ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture(pools), "--runner-snapshot", fixture("lockkeeper/mixed.json"),
      "--devices-snapshot", fixture("devices-mixed.json"), "--destination", "overview"]
 }
 /// What the launcher reads for that replay, through the isolated service it builds.
