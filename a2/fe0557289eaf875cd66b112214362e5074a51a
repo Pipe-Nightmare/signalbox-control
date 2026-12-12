@@ -1,0 +1,35 @@
+DECISIONS.md
+  s_48016a5367ac25::t_09fda139b6196e 548-562
+Tests/SignalboxControlTests/PaletteTests.swift
+  s_48016a5367ac25::t_c5e2ab5a1af5a2 184
+  s_48016a5367ac25::t_cc8b176859c03d 180-181
+  s_48016a5367ac25::t_2d26b3a97a7947 212-231
+docs/NATIVE-FOUNDATION.md
+  s_48016a5367ac25::t_16c767044e3008 1372-1379
+Resources/Assets.xcassets/AccentColor.colorset/Contents.json
+  s_6610b5e3edb9e6::t_1b9e4f761518c4 1-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a2fe0557289eaf875cd66b112214362e5074a51a",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_6610b5e3edb9e6": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/h-05-accent-colour",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
