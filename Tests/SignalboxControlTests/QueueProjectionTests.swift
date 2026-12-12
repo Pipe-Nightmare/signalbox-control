@@ -980,7 +980,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let added = try height(batch, drawn: expanded) - height(plain, drawn: expanded)
         #expect(abs(added - lineHeight - QueuesView.spacing) <= 1)
         #expect(try height(batch, drawn: .folded([0])) == height(plain, drawn: .folded([0])))
-        #expect(MergeQueueColumn.summary(queue).contains("runner: running · published 0 s ago · full · run"))
+        #expect(MergeQueueColumn.summary(queue).contains("runner: running · 0.1.0 · published 0 s ago · full · run"))
     }
 
     @Test func batchLabelsHaveFiveTranslationsAndKeepTierAndStageVerbatim() throws {

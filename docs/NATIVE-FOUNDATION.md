@@ -1413,6 +1413,31 @@ and give the copy a distinct key. A repeated key, relative path or either legacy
 (`--queues-snapshot` or `--queue-owners`) with a runner snapshot exits 2. The old queue inputs
 remain available on their own until S-77. Configured live reads are S-76.
 
+# The service reads each configured runner's file live — S-76
+
+Pass `--runner-config <absolute file>` with `--observe live` to name the Lockkeeper runners
+for the isolated service. The caller owns the file. It contains a JSON list such as
+`[{"key":"example","home":"/absolute/folder"}]`. Each key is unique. An empty list supplies
+zero runners. Control supplies no default and discovers no folders. The flag is exclusive
+with the legacy queue-owner and queue snapshot flags and with runner or Studio replay.
+
+On each queues cycle the service opens only `queue-observation-v2.json` through each
+configured directory, without following a symlink at either name. It reads at most 1 MiB
+plus one byte and accepts only a regular file. The publication must name the configured
+key and be current by its own timestamps. Its runner version is shown as published.
+A missing file reads `publication_missing`. A refused read shows `publication_unreadable`
+with the error name. Each row carries its own result. If a runner stops publishing, its
+last good data stays visible as last known, with an age. The age of the complete queues
+read is measured independently on the monotonic clock.
+
+To reproduce the fixture capture, copy two runner publications into scratch homes, set
+their source keys to the configured keys, and move their publication timestamps to now.
+Run `scripts/run-control.sh --observe live --runner-config <abs> --destination queues
+--capture <abs> --capture-format inspector-json`. Remove one scratch publication and repeat
+to see its unknown row and the other runner still current. The installed service's access
+is a separate check. Use the real git common folders when setting up the Studio, because a
+LaunchAgent can receive `EPERM` under `~/BuildDrive`. Greg's first look is separate.
+
 # Each runner shows the batch it is gating — S-78
 
 A runner with a batch shows its ID, tier, member count and gate stage on the line

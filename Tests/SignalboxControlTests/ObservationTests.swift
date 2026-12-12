@@ -68,7 +68,7 @@ private func client(_ executor: ScriptedExecutor, clock: TickingClock = TickingC
 
 // MARK: - Real-source helpers
 
-private func fingerprint(_ root: URL) throws -> [String] {
+func observationFingerprint(_ root: URL) throws -> [String] {
     var records: [String] = []
     let manager = FileManager.default
     var paths = [root.path]
@@ -311,9 +311,9 @@ private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
         // slot-2 names a process that cannot exist; slot-3 is absent (idle after a successful listing).
         try write("999999\nghost\nMon Dec  7 09:00:00 2026\n", to: lease.appendingPathComponent("slot-2/owner"))
         try FileManager.default.createDirectory(at: lease.appendingPathComponent("q"), withIntermediateDirectories: true)
-        let before = try fingerprint(root)
+        let before = try observationFingerprint(root)
         let populated = await realClient(root: root).observe()
-        #expect(try fingerprint(root) == before)
+        #expect(try observationFingerprint(root) == before)
         // The stale owner keeps the whole read partial: unknown, never idle, never free capacity.
         let state = StudioState(populated)
         #expect(state.status == .unknown)
@@ -322,15 +322,15 @@ private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
 
         try FileManager.default.removeItem(at: lease.appendingPathComponent("slot-2"))
         let healed = await realClient(root: root).observe()
-        #expect(try fingerprint(root).count == before.count - 2)
+        #expect(try observationFingerprint(root).count == before.count - 2)
         #expect(StudioState(healed).status == .testing)
         #expect(StudioState(healed).jobLabels == ["S-02 live label"])
         #expect(StudioState(healed).availableCapacity == 2)
 
         try FileManager.default.removeItem(at: lease.appendingPathComponent("slot-1"))
-        let afterEmpty = try fingerprint(root)
+        let afterEmpty = try observationFingerprint(root)
         let idle = await realClient(root: root).observe()
-        #expect(try fingerprint(root) == afterEmpty)
+        #expect(try observationFingerprint(root) == afterEmpty)
         #expect(StudioState(idle).status == .idle)
         #expect(StudioState(idle).availableCapacity == 3)
 
@@ -355,9 +355,9 @@ private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
         try write("[{\"name\":\"lvla-events\",\"repo\":\"\(worktree.path)\",\"source\":\"lvla-queue/events.jsonl\"}]", to: descriptors)
         try write("slots=1\n", to: root.appendingPathComponent("build-lease.conf"))
         try FileManager.default.createDirectory(at: root.appendingPathComponent("lease"), withIntermediateDirectories: true)
-        let before = try fingerprint(root)
+        let before = try observationFingerprint(root)
         let result = await realClient(root: root, queues: descriptors).observe()
-        #expect(try fingerprint(root) == before)
+        #expect(try observationFingerprint(root) == before)
         #expect(result.queues == [QueueObservation(name: "lvla-events", sourceStatus: "available", eventCount: 1)])
         // Event history is not current queue state: the row is still the lease source's claim only.
         #expect(StudioState(result).status == .idle)

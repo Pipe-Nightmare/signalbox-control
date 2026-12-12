@@ -60,13 +60,34 @@ struct RunnerPublication: Decodable, Equatable {
     let items: [Item]
 }
 
+struct RunnerConfiguration: Equatable {
+    let key: String
+    let home: URL
+
+    static func load(_ file: URL) throws -> [Self] {
+        guard let entries = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: String]] else {
+            throw PreviewError.invalidArguments
+        }
+        var keys = Set<String>()
+        return try entries.map { entry in
+            guard entry.count == 2, let key = entry["key"], !key.isEmpty, keys.insert(key).inserted,
+                  let home = entry["home"], home.hasPrefix("/"), !home.utf8.contains(0) else {
+                throw PreviewError.invalidArguments
+            }
+            return Self(key: key, home: URL(fileURLWithPath: home, isDirectory: true))
+        }
+    }
+}
+
 struct RunnerObservation: Equatable {
     static let maxBytes = 1_048_576
+    static let fileName = "queue-observation-v2.json"
 
     let owner: String
     let publication: RunnerPublication?
     let reason: String?
     let ageSeconds: Int?
+    var readError: String? = nil
 
     private struct Header: Decodable {
         struct Source: Decodable, Equatable { let key: String }
@@ -94,7 +115,51 @@ struct RunnerObservation: Equatable {
         return decode(data, fallbackOwner: file.path, clock: clock)
     }
 
-    static func decode(_ data: Data, fallbackOwner: String, clock: (any PresentationClock)? = nil) -> Self {
+    /// A live observation opens only the fixed publication under the configured directory.
+    static func read(_ runner: RunnerConfiguration, clock: any PresentationClock) -> Self {
+        let directory = open(runner.home.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard directory >= 0 else { return failed(runner.key, errno) }
+        defer { _ = close(directory) }
+        let descriptor = openat(directory, fileName, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return failed(runner.key, errno) }
+        let input = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        defer { try? input.close() }
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return failed(runner.key, errno) }
+        guard info.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG) else { return failed(runner.key, EFTYPE) }
+        guard info.st_size <= maxBytes else { return failed(runner.key, EFBIG) }
+        do {
+            var data = Data()
+            while data.count <= maxBytes, let chunk = try input.read(upToCount: maxBytes + 1 - data.count), !chunk.isEmpty {
+                data.append(chunk)
+            }
+            guard data.count <= maxBytes else { return failed(runner.key, EFBIG) }
+            return decode(data, fallbackOwner: runner.key, configuredKey: runner.key, clock: clock)
+        } catch {
+            let failure = error as NSError
+            let systemError = failure.domain == NSPOSIXErrorDomain ? failure : failure.userInfo[NSUnderlyingErrorKey] as? NSError
+            let code = systemError.flatMap { $0.domain == NSPOSIXErrorDomain ? Int32(exactly: $0.code) : nil }
+            return failed(runner.key, code ?? EIO)
+        }
+    }
+
+    private static func failed(_ owner: String, _ code: Int32) -> Self {
+        if code == ENOENT { return Self(owner: owner, publication: nil, reason: "publication_missing", ageSeconds: nil) }
+        let name = switch code {
+        case EACCES: "EACCES"
+        case EFBIG: "EFBIG"
+        case EFTYPE: "EFTYPE"
+        case EIO: "EIO"
+        case ELOOP: "ELOOP"
+        case ENOTDIR: "ENOTDIR"
+        case EPERM: "EPERM"
+        default: "errno \(code)"
+        }
+        return Self(owner: owner, publication: nil, reason: "publication_unreadable", ageSeconds: nil, readError: name)
+    }
+
+    static func decode(_ data: Data, fallbackOwner: String, configuredKey: String? = nil,
+                       clock: (any PresentationClock)? = nil) -> Self {
         guard data.count <= Self.maxBytes else {
             return Self(owner: fallbackOwner, publication: nil, reason: "publication_unreadable", ageSeconds: nil)
         }
@@ -104,9 +169,12 @@ struct RunnerObservation: Equatable {
             return Self(owner: fallbackOwner, publication: nil, reason: "malformed", ageSeconds: nil)
         }
         let sourceKey = header.source?.value?.key
-        let owner = sourceKey.flatMap { $0.isEmpty ? nil : $0 } ?? fallbackOwner
+        let owner = configuredKey ?? sourceKey.flatMap { $0.isEmpty ? nil : $0 } ?? fallbackOwner
         guard header.schema == RunnerPublication.schemaID else {
             return Self(owner: owner, publication: nil, reason: "unsupported_format", ageSeconds: nil)
+        }
+        if let configuredKey, let sourceKey, sourceKey != configuredKey {
+            return Self(owner: owner, publication: nil, reason: "identity_mismatch", ageSeconds: nil)
         }
         guard let publication = try? decoder.decode(RunnerPublication.self, from: data),
               !publication.source.key.isEmpty else {

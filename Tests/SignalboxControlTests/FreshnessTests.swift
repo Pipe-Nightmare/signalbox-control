@@ -407,6 +407,60 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(QueuesContent.reasons.isSuperset(of: ["stale", "unavailable", "clockBeforeReceipt"]))
     }
 
+    @Test func aFailedWholeRunnerReadKeepsEveryRunnerAtTheMonotonicAge() async throws {
+        let f = try await Fixtures.load()
+        let root = try scratch()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let manager = FileManager.default
+        let runners = try ["example", "second"].map { key in
+            let home = root.appendingPathComponent(key, isDirectory: true)
+            try manager.createDirectory(at: home, withIntermediateDirectories: false)
+            var json = try #require(JSONSerialization.jsonObject(with: fixture("lockkeeper/gating.json")) as? [String: Any])
+            json["source"] = ["key": key, "version": "9.0"]
+            json["observed_at"] = 1_799_999_996
+            json["expires_at"] = 1_800_000_120
+            try JSONSerialization.data(withJSONObject: json).write(to: home.appendingPathComponent(RunnerObservation.fileName))
+            return RunnerConfiguration(key: key, home: home)
+        }
+        let clock = StepClock()
+        let config = ResourceObservationConfig(adapter: root.appendingPathComponent("unused"), runners: runners)
+        let client = ResourceObservationClient(config: config, pools: nil, queues: nil, clock: FixedWall(), monotonic: clock)
+        var ledger = SourceLedger(generation: life)
+        var snapshot = whole(f)
+        let first = await client.observe()
+        ledger.record(read: SourceEvent.resources, studio: snapshot.studio, resources: first, devices: nil,
+                      receivedAt: clock.nowNanoseconds())
+        #expect(ledger.ages(now: t0).first { $0.source == SourceAge.queues }
+                == age(SourceAge.queues, SourceAge.current, nil, 0))
+        #expect(first.queues.merge.map(\.ageSeconds) == [4, 4])
+        #expect(first.queues.merge.allSatisfy { $0.state == "observed" && $0.batch != nil })
+
+        // A per-runner missing publication does not fail the entire cycle.
+        clock.advance(seconds: 7)
+        try manager.removeItem(at: runners[0].home.appendingPathComponent(RunnerObservation.fileName))
+        let partial = await client.observe()
+        ledger.record(read: SourceEvent.resources, studio: snapshot.studio, resources: partial, devices: nil,
+                      receivedAt: clock.nowNanoseconds())
+        #expect(ledger.ages(now: t0 + 7 * second).first { $0.source == SourceAge.queues }
+                == age(SourceAge.queues, SourceAge.current, nil, 0, sequence: 2))
+        #expect(partial.queues.merge[0].lastKnown && partial.queues.merge[0].ageSeconds == 11)
+        #expect(partial.queues.merge[1].state == "observed")
+
+        // A whole failed read keeps the last completed cycle and dates it from the source ledger.
+        clock.advance(seconds: 5)
+        ledger.record(SourceAge.queues, failure: "adapterFailed", receivedAt: clock.nowNanoseconds())
+        clock.advance(seconds: 30)
+        snapshot.resources = partial
+        snapshot.freshness = ledger.ages(now: clock.nowNanoseconds())
+        #expect(snapshot.freshness?.first { $0.source == SourceAge.queues }
+                == age(SourceAge.queues, SourceAge.stale, "adapterFailed", 35, sequence: 2))
+        let shown = try #require(snapshot.presented.resources?.queues)
+        #expect(shown.mergeState == "unknown" && shown.mergeReason == "stale")
+        #expect(shown.merge.map(\.ageSeconds) == [46, 39])
+        #expect(shown.merge.map(\.batch) == first.queues.merge.map(\.batch))
+        #expect(shown.merge.allSatisfy { $0.lastKnown && $0.state == "unknown" && $0.runnerPID == nil && $0.runnerVersion == "9.0" })
+    }
+
     // MARK: Reconciliation
 
     @Test func lostAndOutOfOrderEventsForceAWholeSnapshotAndNeverRewindASource() async throws {

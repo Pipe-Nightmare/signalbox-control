@@ -291,10 +291,14 @@ extension QueuesContent {
         var kept = self
         kept.mergeState = "unknown"; kept.mergeReason = why
         kept.merge = merge.map { queue in
-            MergeQueue(owner: queue.owner, state: "unknown", reason: why, runnerState: queue.runnerState,
-                       lastKnown: queue.state == "observed" || queue.lastKnown, ageSeconds: queue.ageSeconds.map { $0 + (age ?? 0) },
+            let publicationAge = queue.ageSeconds.map { previous in
+                let (sum, overflow) = previous.addingReportingOverflow(age ?? 0)
+                return overflow ? Int.max : sum
+            }
+            return MergeQueue(owner: queue.owner, state: "unknown", reason: why, runnerState: queue.runnerState,
+                       lastKnown: queue.state == "observed" || queue.lastKnown, ageSeconds: publicationAge,
                        membershipComplete: queue.membershipComplete, memberCount: queue.memberCount, items: queue.items,
-                       ownerErrors: queue.ownerErrors, batch: queue.batch)
+                       ownerErrors: queue.ownerErrors, batch: queue.batch, runnerVersion: queue.runnerVersion)
         }
         return kept
     }
