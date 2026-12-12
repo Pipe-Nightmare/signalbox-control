@@ -125,11 +125,24 @@ struct QueuesContent: Codable, Equatable {
         var held: [RunnerPublication.Held]? = nil
         var lastRed: RunnerPublication.LastRed? = nil
         var lastRedAgeSeconds: Int? = nil
+        var proseLane: RunnerPublication.ProseLane? = nil
+
+        var visibleProseLane: RunnerPublication.ProseLane? {
+            guard let proseLane, proseLane.state != "idle" else { return nil }
+            if let branch = proseLane.branch, batch?.members.contains(branch) == true,
+               items.contains(where: { $0.branch == branch }) {
+                return .init(state: proseLane.state, branch: nil)
+            }
+            return proseLane
+        }
 
         var rows: (batch: [MergeRow], waiting: [MergeRow], held: [MergeRow], other: [MergeRow]) {
             var remaining = Dictionary(items.map { ($0.branch, $0) }, uniquingKeysWith: { first, _ in first })
             let batchRows = (batch?.members ?? []).compactMap { branch in
                 remaining.removeValue(forKey: branch).map { MergeRow(item: $0, group: .batch) }
+            }
+            if let branch = visibleProseLane?.branch {
+                remaining.removeValue(forKey: branch)
             }
             // The place comes from the published index, even if an earlier entry is skipped.
             let waitingRows = (waiting ?? []).enumerated().compactMap { index, branch in
@@ -218,7 +231,7 @@ struct QueuesContent: Codable, Equatable {
                               runnerPID: current ? publication?.authority.pid : nil, batch: publication?.batch,
                               runnerVersion: publication?.source.version, readError: reading.readError,
                               waiting: publication?.waiting, held: publication?.held, lastRed: publication?.lastRed,
-                              lastRedAgeSeconds: reading.lastRedAgeSeconds)
+                              lastRedAgeSeconds: reading.lastRedAgeSeconds, proseLane: publication?.proseLane)
         }
         self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: nil)
     }
@@ -416,11 +429,19 @@ struct QueuesView: View {
         wait.reason.map { ResourceText.named("queues.wait.reason", $0, language: language) }
             ?? PreviewStrings.text("queues.wait.reason.unrecorded", language: language)
     }
+    static func proseLine(_ queue: QueuesContent.MergeQueue, language: String = "en") -> (text: String, role: Palette)? {
+        guard let lane = queue.visibleProseLane else { return nil }
+        let state = ResourceText.named("queues.prose.state", lane.state, language: language)
+        let parts = [state, lane.branch].compactMap { $0 }
+        return (parts.joined(separator: " · "), .secondaryText)
+    }
+
     /// A queue's header as it is spoken: the queue-wide facts, each once.
     static func accessibilityText(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String {
         ([ownerName(queue.owner)] + [staleMark(queue, language: language), attentionCount(queue, language: language)].compactMap { $0 }
             + [status(queue, language: language)]
-            + [batchLine(queue, language: language), orderLine(queue, language: language)].compactMap { $0 }
+            + [batchLine(queue, language: language), proseLine(queue, language: language)?.text,
+               orderLine(queue, language: language)].compactMap { $0 }
             + (lastRedLines(queue, language: language)?.spoken ?? [])
             + [membership(queue, language: language)]).joined(separator: ", ")
     }
@@ -606,6 +627,9 @@ struct MergeQueueRows: View {
                             } else {
                                 membership(queue)
                             }
+                            if let prose = QueuesView.proseLine(queue, language: language) {
+                                Text(verbatim: prose.text).typeStyle(.body).foregroundStyle(prose.role.color).lineLimit(1)
+                            }
                             if let red = QueuesView.lastRedLines(queue, language: language) {
                                 lastRed(red)
                             }
@@ -761,10 +785,16 @@ struct MergeQueueColumn: View {
             parts += [QueuesView.status(queue, language: language), batch.tier,
                       batch.gate?.stage ?? PreviewStrings.text("queues.batch.notGating", language: language)]
         }
-        if queue.branchCount > 0 {
-            parts.append(more(queue.branchCount, language: language))
-        } else if queue.batch == nil {
+        let rows = queue.rows
+        let branchesBelow = rows.batch.count + rows.waiting.count + rows.held.count + rows.other.count
+        if queue.batch == nil && branchesBelow == 0 {
             parts.append(QueuesView.status(queue, language: language))
+        }
+        if let prose = QueuesView.proseLine(queue, language: language) {
+            parts.append(prose.text)
+        }
+        if branchesBelow > 0 {
+            parts.append(more(branchesBelow, language: language))
         }
         return parts.joined(separator: " · ")
     }
