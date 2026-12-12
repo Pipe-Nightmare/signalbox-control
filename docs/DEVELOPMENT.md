@@ -32,6 +32,24 @@ the Studio window, persistent per-user service, pairing and partition coordinati
 `claude-config` retains lease, queue observation and authoritative verifier integration.
 There is no App Store, Firebase, IAP, marketing or release enrollment.
 
+## GitHub CI
+
+The required `test` check runs on pull requests. Documentation-only changes use a Linux
+check, while code and test fixtures use the full gate. Merging to `master` no longer starts
+another run.
+
+If two pull requests touch the same code or behaviour and one lands before the other has
+tested against it, update the second pull request from `master` and wait for its new
+`test` result before merging it. If both have already landed, run the full gate on their
+combined tree. From this repository, run:
+
+```sh
+gh workflow run ci.yml --ref master
+```
+
+Open the dispatched CI run in Actions and check that its commit contains both changes
+and that `test on demand` passes.
+
 ## Repository hosting
 
 GitHub under [Pipe Nightmare](https://github.com/Pipe-Nightmare) is the authoritative
