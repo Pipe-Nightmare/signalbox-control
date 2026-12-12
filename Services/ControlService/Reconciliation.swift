@@ -258,6 +258,7 @@ extension ResourceRowsContent {
         kept.lastKnown = state == "observed" || lastKnown
         kept.state = "unknown"; kept.reason = reason ?? why
         kept.ageSeconds = kept.lastKnown ? age : nil
+        kept.simulatorWait = nil
         kept.pools = pools.map { pool in
             Pool(id: pool.id, poolClass: pool.poolClass, claimKind: pool.claimKind, owner: pool.owner, state: "unknown", capacity: pool.capacity,
                  capacityOrigin: pool.capacityOrigin, held: pool.held, unknown: pool.unknown, free: nil, claims: pool.claims,

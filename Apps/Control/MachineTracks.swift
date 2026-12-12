@@ -202,6 +202,7 @@ struct MachineTrackView: View {
     var scrolling = false
     /// The tickets waiting for these pools, from the same read (S-32).
     var waits: [QueuesContent.Wait]? = nil
+    var simulatorWaitCount: Int? = nil
     /// The heights a render tries for its device rows, most rows first (`CardLayout.deviceRooms`).
     var deviceRooms: [CGFloat] = []
     /// True while a capture measures the height its pools need (B-09).
@@ -316,7 +317,7 @@ struct MachineTrackView: View {
     }
     @ViewBuilder private func devices(_ devices: PhysicalDeviceContent) -> some View {
         if scrolling {
-            PhysicalDeviceRows(content: devices, language: language, scrolling: true)
+            PhysicalDeviceRows(content: devices, language: language, simulatorWaitCount: simulatorWaitCount, scrolling: true)
         } else if fitting {
             // A capture grows to fit its pools, not its devices (B-09, D-46): it is measured with the branch at its smallest,
             // and drawn at that height the devices take what room the pools leave, as in any render.
@@ -324,7 +325,7 @@ struct MachineTrackView: View {
         } else {
             ViewThatFits(in: .vertical) {
                 ForEach(deviceRooms, id: \.self) { room in
-                    PhysicalDeviceRows(content: devices, language: language, renderHeight: room)
+                    PhysicalDeviceRows(content: devices, language: language, simulatorWaitCount: simulatorWaitCount, renderHeight: room)
                 }
                 count(devices)
             }

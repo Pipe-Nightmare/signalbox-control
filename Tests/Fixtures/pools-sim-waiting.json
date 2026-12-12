@@ -1,0 +1,471 @@
+{
+  "api": "configured-pool-snapshot-v1",
+  "authority": {
+    "admission": false,
+    "capacity_change": false,
+    "prediction": false,
+    "scheduler": false
+  },
+  "capabilities": {
+    "admission": false,
+    "arena_locks": false,
+    "configured_pools": true,
+    "exact_batch_correlation": false,
+    "pool_holders": true,
+    "ready": false,
+    "resource_waits": true,
+    "ui_gate_waiters": true,
+    "wait_blockers": false,
+    "wait_positions": true
+  },
+  "configuration": {
+    "covered_elsewhere": {
+      "physical_device": "physical_device_observation (--mode devices)",
+      "simulator_slots": "worker_resource_observation (--mode worker)"
+    },
+    "declared": [
+      "physical_device",
+      "simulator_slots",
+      "slots"
+    ],
+    "overrides": [
+      "UI_TEST_GATE_IOS_SLOTS"
+    ],
+    "processor_count": 8,
+    "source": {
+      "modified_at": 1797100233.0428448,
+      "path": "/fixture/build-lease.conf",
+      "reason": null,
+      "sha256": "efd0454a3ed6842e58d16565e9a2f221311da711d22c4cb40e6cd0bd1f9c8d48",
+      "status": "available"
+    },
+    "values": {
+      "gate_slots": null,
+      "ios_ui_slots": null,
+      "slots": 4
+    }
+  },
+  "kind": "pool_observation",
+  "machine": {
+    "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+    "identity_provenance": "supplied",
+    "installation_id": "5a1d0c0e-0000-4000-8000-000000000005"
+  },
+  "observed_at": 1796762861.0,
+  "pools": [
+    {
+      "capacity": {
+        "key": "slots",
+        "origin": "configuration",
+        "reason": null,
+        "value": 4,
+        "variable": null
+      },
+      "class": "numbered",
+      "free": 3,
+      "held": 1,
+      "id": "numbered",
+      "note": "the machine-wide cap on concurrent builds; every other pool is outside it",
+      "owner": "build-lease.sh",
+      "slots": [
+        {
+          "holder": {
+            "age_seconds": 62951.0,
+            "claimed_at": 1796699910,
+            "correlation": "unknown",
+            "exclusive": false,
+            "identity": {
+              "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+              "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+              "pid": 22,
+              "process_start": "Sun Dec  6 00:00:01 2026",
+              "provenance": "supplied"
+            },
+            "label": "fixture build",
+            "liveness": "live",
+            "reason": "verify",
+            "source": {
+              "modified_at": 1797100233.0430036,
+              "path": "/fixture/lease/slot-1/owner",
+              "reason": null,
+              "sha256": "fb03b3f154270f5fa0288028279662a80d1b2557a3f92f54d0fd668ada175d82",
+              "status": "available"
+            },
+            "state": "held",
+            "work_items": null,
+            "workload": "build"
+          },
+          "id": "slot-1",
+          "state": "held"
+        },
+        {
+          "holder": null,
+          "id": "slot-2",
+          "state": "idle"
+        },
+        {
+          "holder": null,
+          "id": "slot-3",
+          "state": "idle"
+        },
+        {
+          "holder": null,
+          "id": "slot-4",
+          "state": "idle"
+        }
+      ],
+      "state": "available",
+      "unknown": 0,
+      "waits": {
+        "recorded": true,
+        "tickets": []
+      }
+    },
+    {
+      "capacity": {
+        "key": "gate_slots",
+        "origin": "owner_default",
+        "reason": null,
+        "value": 2,
+        "variable": null
+      },
+      "class": "reserved",
+      "free": 2,
+      "held": 0,
+      "id": "gate",
+      "note": "one slot per merge-queue runner landing gate, keyed by the runner pid; nothing else can enter",
+      "owner": "build-lease.sh",
+      "slots": [],
+      "state": "available",
+      "unknown": 0,
+      "waits": {
+        "recorded": true,
+        "tickets": []
+      }
+    },
+    {
+      "capacity": {
+        "key": null,
+        "origin": "owner_fixed",
+        "reason": "one caller can hold the UI gate",
+        "value": 1,
+        "variable": null
+      },
+      "class": "reserved",
+      "free": 1,
+      "held": 0,
+      "id": "ui",
+      "note": "the build slot of a run that already holds the macOS UI gate",
+      "owner": "build-lease.sh",
+      "slots": [
+        {
+          "holder": null,
+          "id": "slot-ui",
+          "state": "idle"
+        }
+      ],
+      "state": "available",
+      "unknown": 0,
+      "waits": {
+        "reason": "the owner records no waiters for this pool",
+        "recorded": false
+      }
+    },
+    {
+      "capacity": {
+        "key": null,
+        "origin": "owner_fixed",
+        "reason": "one windowed build",
+        "value": 1,
+        "variable": null
+      },
+      "class": "reserved",
+      "free": 1,
+      "held": 0,
+      "id": "interactive",
+      "note": "reserved for a build that ends in a watched window; unattended work never enters",
+      "owner": "build-lease.sh",
+      "slots": [
+        {
+          "holder": null,
+          "id": "slot-interactive",
+          "state": "idle"
+        }
+      ],
+      "state": "available",
+      "unknown": 0,
+      "waits": {
+        "reason": "the owner records no waiters for this pool",
+        "recorded": false
+      }
+    },
+    {
+      "capacity": {
+        "key": null,
+        "origin": "owner_default",
+        "reason": null,
+        "value": 1,
+        "variable": null
+      },
+      "class": "allowance",
+      "free": 1,
+      "held": 0,
+      "id": "render",
+      "members": [],
+      "note": "GPU-heavy runs admitted at once among the non-gate slots; an allowance over them, not more slots",
+      "owner": "build-lease.sh",
+      "slots": [],
+      "state": "available",
+      "unknown": null,
+      "waits": {
+        "recorded": true,
+        "tickets": []
+      }
+    },
+    {
+      "capacity": {
+        "key": null,
+        "origin": "owner_default",
+        "reason": null,
+        "value": 1,
+        "variable": null
+      },
+      "class": "allowance",
+      "free": 1,
+      "held": 0,
+      "id": "gate-render",
+      "members": [],
+      "note": "GPU-heavy landing gates admitted at once; an allowance over the gate slots, not more slots",
+      "owner": "build-lease.sh",
+      "slots": [],
+      "state": "available",
+      "unknown": null,
+      "waits": {
+        "reason": "the owner records no waiters for this pool",
+        "recorded": false
+      }
+    },
+    {
+      "capacity": {
+        "key": null,
+        "origin": "owner_fixed",
+        "reason": "one pointer and one keyboard",
+        "value": 1,
+        "variable": null
+      },
+      "class": "reserved",
+      "free": 1,
+      "held": 0,
+      "id": "ui-gate-macos",
+      "note": "the one macOS UI run; exclusive against every simulator UI slot",
+      "owner": "ui-test-gate.sh",
+      "slots": [
+        {
+          "holder": null,
+          "id": "excl",
+          "state": "idle"
+        }
+      ],
+      "state": "available",
+      "unknown": 0,
+      "waits": {
+        "reason": "the owner records no waiters for this pool",
+        "recorded": false
+      }
+    },
+    {
+      "capacity": {
+        "key": "ios_ui_slots",
+        "origin": "environment",
+        "reason": null,
+        "value": 1,
+        "variable": "UI_TEST_GATE_IOS_SLOTS"
+      },
+      "class": "shared",
+      "free": 0,
+      "held": 1,
+      "id": "ui-gate-ios",
+      "note": "simulator UI runs that share the gate; none starts while the macOS slot exists",
+      "owner": "ui-test-gate.sh",
+      "slots": [
+        {
+          "holder": {
+            "age_seconds": 62891.0,
+            "claimed_at": 1796699970,
+            "correlation": "unknown",
+            "identity": {
+              "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+              "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+              "pid": 22,
+              "process_start": null,
+              "provenance": "pid_only"
+            },
+            "label": "fixture simulator holding slot",
+            "liveness": "pid_present",
+            "source": {
+              "modified_at": 1797100233.0433867,
+              "path": "/fixture/ui-gate/ios-1/owner",
+              "reason": null,
+              "sha256": "8b359b7f24f82e9fe710a337890d4d47c749c72a69279f8bf6183bea9bced368",
+              "status": "available"
+            },
+            "state": "held",
+            "work_items": null
+          },
+          "id": "ios-1",
+          "state": "held"
+        }
+      ],
+      "state": "available",
+      "unknown": 0,
+      "waits": {
+        "recorded": true,
+        "tickets": [
+          "1796762800-31"
+        ]
+      }
+    }
+  ],
+  "process_source": {
+    "reason": null,
+    "status": "available"
+  },
+  "producer": {
+    "api": "configured-pool-snapshot-v1",
+    "owners": {
+      "build-lease.sh": "339360a6056b7b67bbd8a502997571e4560fd530fb4bc97913ee2a68e29a832a",
+      "ui-test-gate.sh": "89df26f02d751a5c453e4f476dc729e209d0ea24ca425dfa9cca867eb9fdcb8a"
+    },
+    "sha256": "4dcda0bdcd7ed976faeb5509a7147628f0fc07cde3082ba988f061bf85880c4b"
+  },
+  "resource_waits": {
+    "lanes": [
+      {
+        "count": 0,
+        "id": "q-short",
+        "source": {
+          "entries": [],
+          "modified_at": 1797100233.0425909,
+          "path": "/fixture/lease/q-short",
+          "reason": null,
+          "status": "available"
+        },
+        "state": "idle",
+        "truncated": false
+      },
+      {
+        "count": 0,
+        "id": "q-front",
+        "source": {
+          "entries": [],
+          "modified_at": 1797100233.0426347,
+          "path": "/fixture/lease/q-front",
+          "reason": null,
+          "status": "available"
+        },
+        "state": "idle",
+        "truncated": false
+      },
+      {
+        "count": 0,
+        "id": "q",
+        "source": {
+          "entries": [],
+          "modified_at": 1797100233.0426779,
+          "path": "/fixture/lease/q",
+          "reason": null,
+          "status": "available"
+        },
+        "state": "idle",
+        "truncated": false
+      },
+      {
+        "count": 0,
+        "id": "q-gate",
+        "source": {
+          "entries": [],
+          "modified_at": 1797100233.042721,
+          "path": "/fixture/lease/q-gate",
+          "reason": null,
+          "status": "available"
+        },
+        "state": "idle",
+        "truncated": false
+      }
+    ],
+    "position_rule": "build_lease_ticket_position",
+    "short_max_jump_seconds": 600,
+    "tickets": [
+      {
+        "admission": "slot",
+        "age_seconds": 61.0,
+        "ahead": null,
+        "also_needs": null,
+        "blocker": null,
+        "blocker_source": "not_recorded",
+        "correlation": "unknown",
+        "identity": {
+          "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b5",
+          "machine_id": "5a1d0c0e-0000-4000-8000-000000000005",
+          "pid": 31,
+          "process_start": "Sun Dec  6 00:00:01 2026",
+          "provenance": "supplied"
+        },
+        "label": "fixture simulator waiting",
+        "lane": "ui-gate-ios",
+        "lane_position": null,
+        "liveness": "live",
+        "queued_at": 1796762800,
+        "source": {
+          "modified_at": 1797100233.0435884,
+          "path": "/fixture/ui-gate/waiters-ios/1796762800-31",
+          "reason": null,
+          "sha256": "7e923aa030dc8e2e38dcb7c119ab0399dc2181fd9516a84023a6c1e4a3258822",
+          "status": "available"
+        },
+        "state": "waiting",
+        "ticket": "1796762800-31",
+        "waits_for": "ui-gate-ios",
+        "work_items": null,
+        "workload": null
+      }
+    ]
+  },
+  "schema_version": 1,
+  "sequence": "pools-sim-waiting",
+  "sources": {
+    "build_lease": {
+      "entries": [
+        "q",
+        "q-front",
+        "q-gate",
+        "q-short",
+        "slot-1"
+      ],
+      "modified_at": 1797100233.0429156,
+      "path": "/fixture/lease",
+      "reason": null,
+      "status": "available"
+    },
+    "ui_gate": {
+      "entries": [
+        "ios-1",
+        "waiters-ios"
+      ],
+      "modified_at": 1797100233.0435078,
+      "path": "/fixture/ui-gate",
+      "reason": null,
+      "status": "available"
+    },
+    "ui_gate_waiters": {
+      "entries": [
+        "1796762800-31"
+      ],
+      "modified_at": 1797100233.043554,
+      "path": "/fixture/ui-gate/waiters-ios",
+      "reason": null,
+      "status": "available"
+    }
+  },
+  "unrecognised_slots": []
+}
