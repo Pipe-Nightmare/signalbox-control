@@ -5,7 +5,8 @@ import SignalboxCore
 
 // A stand-in Worker and the replay built on it (S-20). The stand-in speaks the Worker's half of one
 // introduction over real mutual TLS, to this Mac's loopback address and nowhere else, and checks the
-// reply the way the Worker does. `--link-replay loopback` starts the real listener with this Mac's
+// reply the way the Worker does; since B-11 a pairing request is the four-message exchange in
+// `LinkListener.swift`, commitments first. `--link-replay loopback` starts the real listener with this Mac's
 // own S-19 identity, dials it as the stand-in with that same identity, and shows the pending row
 // beside the code the stand-in worked out for itself. It contacts no other Mac and approves nothing:
 // it proves the two halves agree, not that any Worker is paired. Its rows live in memory unless a
@@ -58,19 +59,53 @@ enum LinkStandIn {
         let controller: PublicKeyFingerprint
     }
 
-    /// The introduction as a Worker sends it: sorted keys, framed.
-    static func introduction(lane: String, nonce: Data, worker: WorkerIntroduction.Worker) throws -> Data {
+    /// A message as a Worker sends it: sorted keys, framed.
+    static func framed<Message: Encodable>(_ message: Message) throws -> Data {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        return LinkWire.framed(try encoder.encode(WorkerIntroduction(version: 1, lane: lane, nonce: nonce, worker: worker)))
+        return LinkWire.framed(try encoder.encode(message))
     }
+    /// The introduction on a working lane.
+    static func introduction(lane: String, nonce: Data, worker: WorkerIntroduction.Worker) throws -> Data {
+        try framed(WorkerIntroduction(lane: lane, nonce: nonce, worker: worker))
+    }
+    /// A pairing request: a commitment to the nonce in place of the nonce.
+    static func introduction(commitment: Data, worker: WorkerIntroduction.Worker) throws -> Data {
+        try framed(WorkerIntroduction(enrollment: commitment, worker: worker))
+    }
+    /// A pairing request's third message: the nonce committed to.
+    static func reveal(_ nonce: Data) throws -> Data { try framed(WorkerReveal(workerNonce: nonce)) }
 
-    /// The Worker's own check of a reply: exactly the four keys, version 1, its nonce echoed, 32 fresh bytes.
+    /// The Worker's own check of a working lane's reply: exactly the four keys, version 1, its nonce echoed, 32 fresh bytes.
     static func accept(_ reply: Data, nonce: Data) throws -> ControllerHello {
         guard let hello = try? JSONDecoder().decode(ControllerHello.self, from: reply), LinkWire.matches(reply, hello),
               hello.version == 1, hello.workerNonce == nonce, hello.controllerNonce.count == LinkWire.nonceBytes else {
             throw Failure.invalidReply
         }
         return hello
+    }
+    /// The Worker's check of a pairing request's second message: exactly the four keys, version 1, its
+    /// commitment echoed and a 32-byte commitment from the controller.
+    static func accept(commitment reply: Data, workerCommitment: Data) throws -> ControllerCommitment {
+        guard let value = try? JSONDecoder().decode(ControllerCommitment.self, from: reply), LinkWire.matches(reply, value),
+              value.version == 1, value.workerCommitment == workerCommitment, value.controllerCommitment.count == LinkWire.commitmentBytes else {
+            throw Failure.invalidReply
+        }
+        return value
+    }
+    /// The Worker's check of the fourth: exactly one 32-byte nonce whose SHA-256 is the commitment it
+    /// was sent. A controller that picked another nonce after seeing the Worker's is refused here.
+    static func accept(reveal reply: Data, committed: Data) throws -> Data {
+        guard let value = try? JSONDecoder().decode(ControllerReveal.self, from: reply), LinkWire.matches(reply, value),
+              value.controllerNonce.count == LinkWire.nonceBytes, LinkCode.commitment(value.controllerNonce) == committed else {
+            throw Failure.invalidReply
+        }
+        return value.controllerNonce
+    }
+    /// The fingerprint of the key `credential` signs with, by S-19's rule.
+    static func fingerprint(of credential: SecIdentity) -> PublicKeyFingerprint? {
+        var certificate: SecCertificate?
+        guard SecIdentityCopyCertificate(credential, &certificate) == errSecSuccess, let certificate else { return nil }
+        return LinkCertificate.publicKey(of: SecCertificateCopyData(certificate) as Data).flatMap(LinkCertificate.fingerprint(publicKey:))
     }
 
     /// Dials this Mac's loopback address with TLS 1.3 and `credential`, sends `bytes` as they are and
@@ -118,16 +153,87 @@ enum LinkStandIn {
         }
     }
 
-    /// One whole introduction on `lane`, and the code this side derives from what it sent, what it
-    /// read and the key it saw: never from anything the listener says the code is.
-    static func request(lane: String = LinkWire.enrollment, worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity,
-                        pin: PublicKeyFingerprint? = nil, clock: any PresentationClock) async throws -> Proposal {
-        let nonce = LinkWire.nonce()
-        let answer = try await send(introduction(lane: lane, nonce: nonce, worker: worker), port: port, credential: credential, pin: pin, clock: clock)
-        guard let reply = answer.reply else { throw Failure.unanswered }
-        let hello = try accept(reply, nonce: nonce)
-        return Proposal(controller: hello.controller, fingerprint: answer.controller,
-                        code: LinkCode.derive(workerNonce: nonce, controllerNonce: hello.controllerNonce, controller: answer.controller))
+    /// One whole pairing request, and the code this side derives from the two nonces, its own key and
+    /// the key it saw: never from anything the listener says the code is. `unanswered` is a listener
+    /// that closed instead of answering one of the two steps.
+    static func request(worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint? = nil,
+                        clock: any PresentationClock, timeout: TimeInterval = 10) async throws -> Proposal {
+        guard let own = fingerprint(of: credential) else { throw Failure.notConnected }
+        return try await redialing {
+            try await requestOnce(worker: worker, own: own, port: port, credential: credential, pin: pin, clock: clock, timeout: timeout)
+        }
+    }
+    private static func requestOnce(worker: WorkerIntroduction.Worker, own: PublicKeyFingerprint, port: UInt16, credential: SecIdentity,
+                                    pin: PublicKeyFingerprint?, clock: any PresentationClock, timeout: TimeInterval) async throws -> Proposal {
+        let conversation = try await Conversation.open(port: port, credential: credential, pin: pin, clock: clock, timeout: timeout)
+        defer { conversation.close() }
+        let nonce = LinkWire.nonce(), commitment = LinkCode.commitment(nonce)
+        guard let first = await conversation.say(try introduction(commitment: commitment, worker: worker)) else { throw Failure.unanswered }
+        let committed = try accept(commitment: first, workerCommitment: commitment)
+        // Only now, with the controller bound to its nonce, is this side's revealed.
+        guard let second = await conversation.say(try reveal(nonce)) else { throw Failure.unanswered }
+        let controllerNonce = try accept(reveal: second, committed: committed.controllerCommitment)
+        return Proposal(controller: committed.controller, fingerprint: conversation.controller,
+                        code: LinkCode.derive(workerNonce: nonce, controllerNonce: controllerNonce, worker: own, controller: conversation.controller))
+    }
+
+    /// One connection on which one message at a time is sent and each reply read: the stand-in's
+    /// pairing request, or a test saying what a Worker never would at any step.
+    final class Conversation: @unchecked Sendable {
+        /// The listener's key, seen in this connection's handshake.
+        let controller: PublicKeyFingerprint
+        private let connection: NWConnection
+        private let queue: DispatchQueue
+        private let timeout: TimeInterval
+        private init(connection: NWConnection, queue: DispatchQueue, controller: PublicKeyFingerprint, timeout: TimeInterval) {
+            self.connection = connection; self.queue = queue; self.controller = controller; self.timeout = timeout
+        }
+        deinit { connection.cancel() }
+
+        /// Dials and finishes the handshake; nothing is sent yet.
+        static func open(port: UInt16, credential: SecIdentity, pin: PublicKeyFingerprint? = nil, clock: any PresentationClock,
+                         timeout: TimeInterval = 10) async throws -> Conversation {
+            let queue = DispatchQueue(label: "com.signalbox.control.link.standin", qos: .userInitiated)
+            let seen = Seen()
+            guard let connection = dial(port: port, credential: credential, pin: pin, clock: clock, queue: queue, seen: seen) else { throw Failure.notConnected }
+            do {
+                try await ready(connection, queue: queue, seen: seen, timeout: timeout)
+                guard let controller = seen.get() else { throw Failure.notConnected }
+                return Conversation(connection: connection, queue: queue, controller: controller, timeout: timeout)
+            } catch {
+                connection.cancel()
+                throw error
+            }
+        }
+        /// Sends `bytes` as they are and returns the framed reply's JSON, or nil when the listener closed instead.
+        func say(_ bytes: Data) async -> Data? {
+            do {
+                try await Lane.write(bytes, to: connection)
+                let count = LinkWire.count(header: try await Lane.read(4, from: connection, on: queue, within: timeout))
+                guard count > 0, count <= LinkWire.helloLimit else { return nil }
+                return try await Lane.read(count, from: connection, on: queue, within: timeout)
+            } catch { return nil }
+        }
+        func close() { connection.cancel() }
+    }
+    /// Starts `connection` and waits for its handshake. A dial the system turned down before any
+    /// listener's certificate was seen says why, so it can be dialled again.
+    private static func ready(_ connection: NWConnection, queue: DispatchQueue, seen: Seen, timeout: TimeInterval) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let once = LinkOnce(continuation)
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready: once.finish(.success(()))
+                case .failed(let error), .waiting(let error):
+                    let refused = seen.get() == nil && refusedBeforeLeaving(error)
+                    once.finish(.failure(refused ? Failure.refused(String(describing: error)) : Failure.notConnected))
+                case .cancelled: once.finish(.failure(Failure.notConnected))
+                default: break
+                }
+            }
+            queue.asyncAfter(deadline: .now() + timeout) { once.finish(.failure(Failure.notConnected)) }
+            connection.start(queue: queue)
+        }
     }
 
     /// A TLS 1.3 connection to this Mac's loopback address, not yet started. `seen` holds the
@@ -173,21 +279,7 @@ enum LinkStandIn {
             let seen = Seen()
             guard let connection = LinkStandIn.dial(port: port, credential: credential, pin: pin, clock: clock, queue: queue, seen: seen) else { throw Failure.notConnected }
             do {
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    let once = LinkOnce(continuation)
-                    connection.stateUpdateHandler = { state in
-                        switch state {
-                        case .ready: once.finish(.success(()))
-                        case .failed(let error), .waiting(let error):
-                            let refused = seen.get() == nil && LinkStandIn.refusedBeforeLeaving(error)
-                            once.finish(.failure(refused ? Failure.refused(String(describing: error)) : Failure.notConnected))
-                        case .cancelled: once.finish(.failure(Failure.notConnected))
-                        default: break
-                        }
-                    }
-                    queue.asyncAfter(deadline: .now() + timeout) { once.finish(.failure(Failure.notConnected)) }
-                    connection.start(queue: queue)
-                }
+                try await LinkStandIn.ready(connection, queue: queue, seen: seen, timeout: timeout)
                 guard let fingerprint = seen.get() else { throw Failure.notConnected }
                 let nonce = LinkWire.nonce()
                 try await write(LinkStandIn.introduction(lane: lane, nonce: nonce, worker: worker), to: connection)
@@ -222,7 +314,7 @@ enum LinkStandIn {
         }
         func close() { connection.cancel() }
 
-        private static func write(_ bytes: Data, to connection: NWConnection) async throws {
+        fileprivate static func write(_ bytes: Data, to connection: NWConnection) async throws {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 let once = LinkOnce(continuation)
                 connection.send(content: bytes, completion: .contentProcessed { error in
@@ -230,7 +322,7 @@ enum LinkStandIn {
                 })
             }
         }
-        private static func read(_ count: Int, from connection: NWConnection, on queue: DispatchQueue, within timeout: TimeInterval) async throws -> Data {
+        fileprivate static func read(_ count: Int, from connection: NWConnection, on queue: DispatchQueue, within timeout: TimeInterval) async throws -> Data {
             try await withCheckedThrowingContinuation { continuation in
                 let once = LinkOnce(continuation)
                 connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
