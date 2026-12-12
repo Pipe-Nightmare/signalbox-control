@@ -1,0 +1,42 @@
+docs/ACCEPTANCE.md
+  s_4c389306873939::t_52a494d6fcf399 27
+DECISIONS.md
+  s_4c389306873939::t_52a494d6fcf399 586-608
+SignalboxControl.xcodeproj/project.pbxproj
+  s_4c389306873939::t_52a494d6fcf399 798
+LANES.md
+  s_4c389306873939::t_52a494d6fcf399 11
+Services/ControlService/RemoteOptInPolicy.swift
+  s_4c389306873939::t_52a494d6fcf399 36-37
+Tests/ControlServiceTests/RecoveryTests.swift
+  s_48016a5367ac25::t_7f8b32bf777322 539-555,565-578,580,582-598
+  s_4c389306873939::t_52a494d6fcf399 556-564,579,581
+SignalboxControl.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+  s_4c389306873939::t_52a494d6fcf399 9
+docs/INTEGRATION.md
+  s_4c389306873939::t_52a494d6fcf399 117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "27d5b7b883b704f6b2f0f7f29a051e25489b7fef",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_4c389306873939": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-01-kept-results-across-restart",
+        "model": "claude"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
