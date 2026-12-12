@@ -1,10 +1,16 @@
+import Darwin
 import Foundation
+import SignalboxCore
 import Testing
 @testable import SignalboxControl
 
 private struct RunnerClock: PresentationClock {
     let seconds: Double
     func now() -> Date { Date(timeIntervalSince1970: seconds) }
+}
+
+private struct RunnerMonotonic: MonotonicClock {
+    func nowNanoseconds() -> UInt64 { 0 }
 }
 
 private func fixture(_ name: String) -> URL {
@@ -190,6 +196,140 @@ struct RunnerObservationTests {
                 try PreviewOptions.parse([flag, "/legacy.json"] + runner)
             }
         }
+    }
+
+    @Test func liveConfigurationAcceptsAnEmptyListAndRejectsOtherQueueInputs() async throws {
+        let directory = try makeScratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("runners.json")
+        try Data("[]".utf8).write(to: file)
+        let args = ["--observe", "live", "--runner-config", file.path]
+        let options = try PreviewOptions.parse(args)
+        #expect(options.observe?.runners == [])
+        // The pool snapshot avoids running the real adapter in this test.
+        let isolated = try PreviewOptions.parse(args + ["--pools-snapshot", fixture("pools-full.json").path])
+        let reading = await isolated.observe?.resourceClient()?.observe()
+        #expect(reading?.queues.merge.isEmpty == true)
+        #expect(reading?.queues.mergeState == "observed")
+        for flag in ["--queue-owners", "--queues-snapshot", "--runner-snapshot", "--observe-snapshot", "--runner-config"] {
+            #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(args + [flag, file.path]) }
+        }
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--runner-config", "runners.json"]) }
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--runner-config", file.path + "-missing"]) }
+        #expect(try PreviewOptions.parse(["--queue-owners", file.path]).observe?.queueOwners == file)
+    }
+
+    @Test(arguments: [
+        #"{"key":"first","home":"/tmp/one"}"#,
+        #"[{"key":"first","home":"relative"}]"#,
+        #"[{"key":"first","home":"/tmp/one"},{"key":"first","home":"/tmp/two"}]"#,
+        #"[{"key":"first","home":"/tmp/one","unrecognized":"field"}]"#,
+        #"[{"key":"first","home":"/tmp/one\u0000other"}]"#,
+        #"[{"key":"first"}]"#,
+        #"[{"key":"","home":"/tmp/one"}]"#,
+        #"[{"key":1,"home":"/tmp/one"}]"#
+    ])
+    func liveConfigurationRefusesInvalidEntries(_ contents: String) throws {
+        let directory = try makeScratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("runners.json")
+        try Data(contents.utf8).write(to: file)
+        #expect(throws: PreviewError.invalidArguments) { try PreviewOptions.parse(["--runner-config", file.path]) }
+    }
+
+    @Test @MainActor func liveRunnerRefusesUnsafePublicationsAndKeepsTheConfiguredKey() throws {
+        let directory = try makeScratch()
+        let manager = FileManager.default
+        defer { try? manager.removeItem(at: directory) }
+        let home = directory.appendingPathComponent("runner", isDirectory: true)
+        try manager.createDirectory(at: home, withIntermediateDirectories: false)
+        let clock = RunnerClock(seconds: 1105)
+        let runner = RunnerConfiguration(key: "expected", home: home)
+        let file = home.appendingPathComponent(RunnerObservation.fileName)
+        try manager.copyItem(at: fixture("lockkeeper/gating.json"), to: home.appendingPathComponent("another.json"))
+        func read() -> RunnerObservation { RunnerObservation.read(runner, clock: clock) }
+        #expect(read() == RunnerObservation(owner: "expected", publication: nil, reason: "publication_missing", ageSeconds: nil))
+
+        try manager.createSymbolicLink(at: file, withDestinationURL: fixture("lockkeeper/gating.json"))
+        #expect(read().reason == "publication_unreadable")
+        #expect(read().readError == "ELOOP")
+        try manager.removeItem(at: file)
+
+        try manager.createDirectory(at: file, withIntermediateDirectories: false)
+        #expect(read().readError == "EFTYPE")
+        try manager.removeItem(at: file)
+
+        #expect(mkfifo(file.path, 0o600) == 0)
+        #expect(read().readError == "EFTYPE")
+        try manager.removeItem(at: file)
+
+        try Data(repeating: 32, count: RunnerObservation.maxBytes + 1).write(to: file)
+        let oversized = try #require(queues(read()).first)
+        #expect(oversized.reason == "publication_unreadable" && oversized.readError == "EFBIG")
+        #expect(QueuesView.status(oversized).contains("EFBIG"))
+
+        let original = try Data(contentsOf: fixture("lockkeeper/gating.json"))
+        try original.write(to: file)
+        #expect(read() == RunnerObservation(owner: "expected", publication: nil, reason: "identity_mismatch", ageSeconds: nil))
+        let alias = directory.appendingPathComponent("alias", isDirectory: true)
+        try manager.createSymbolicLink(at: alias, withDestinationURL: home)
+        let refused = RunnerObservation.read(RunnerConfiguration(key: "example", home: alias), clock: clock)
+        #expect(refused.reason == "publication_unreadable")
+        #expect(refused.readError == "ELOOP" || refused.readError == "ENOTDIR")
+
+        var limit = original
+        limit.append(Data(repeating: 32, count: RunnerObservation.maxBytes - limit.count))
+        try limit.write(to: file)
+        let configured = RunnerConfiguration(key: "example", home: home)
+        #expect(RunnerObservation.read(configured, clock: clock).reason == nil)
+        #expect(RunnerObservation.read(configured, clock: RunnerClock(seconds: 1099)).reason == "from_future")
+        #expect(RunnerObservation.read(configured, clock: RunnerClock(seconds: 1220)).reason == "expired")
+    }
+
+    @Test @MainActor func liveCyclesKeepIndependentRowsAndLeaveTheSourceUntouched() async throws {
+        let root = try makeScratch()
+        let manager = FileManager.default
+        defer { try? manager.removeItem(at: root) }
+        let homes = ["example", "second"].map { root.appendingPathComponent($0, isDirectory: true) }
+        for home in homes { try manager.createDirectory(at: home, withIntermediateDirectories: false) }
+        let files = homes.map { $0.appendingPathComponent(RunnerObservation.fileName) }
+        try manager.copyItem(at: fixture("lockkeeper/gating.json"), to: files[0])
+        try changedFixture("idle") { object in
+            object["source"] = ["key": "second", "version": "9.8.7"]
+            object["observed_at"] = 1101
+            object["expires_at"] = 1221
+        }.write(to: files[1])
+        let configFile = root.appendingPathComponent("runners.json")
+        let entries = zip(["example", "second"], homes).map { key, home in ["key": key, "home": home.path] }
+        try JSONSerialization.data(withJSONObject: entries).write(to: configFile)
+        let options = try PreviewOptions.parse(["--observe", "live", "--runner-config", configFile.path])
+        let config = ResourceObservationConfig(adapter: root.appendingPathComponent("unused"), runners: options.observe?.runners)
+        let client = ResourceObservationClient(config: config, pools: nil, queues: nil, clock: RunnerClock(seconds: 1105),
+                                               monotonic: RunnerMonotonic())
+        let before = try observationFingerprint(root)
+        let current = await client.observe()
+        #expect(current.queues.merge.map(\.owner) == ["example", "second"])
+        #expect(current.queues.merge.map(\.state) == ["observed", "observed"])
+        #expect(current.queues.merge.map(\.runnerVersion) == ["0.1.0", "9.8.7"])
+        #expect(current.queues.merge.map(\.ageSeconds) == [5, 4])
+        #expect(current.queues.merge.first?.batch?.id == "batch-1")
+        for _ in 1..<10 { #expect(await client.observe() == current) }
+        #expect(try observationFingerprint(root) == before)
+
+        try manager.removeItem(at: files[0])
+        let next = await client.observe()
+        let known = try #require(next.queues.merge.first)
+        #expect(next.queues.mergeState == "observed" && next.queues.mergeReason == nil)
+        #expect(next.queues.merge.last == current.queues.merge.last)
+        #expect(known.state == "unknown" && known.reason == "publication_missing" && known.lastKnown)
+        #expect(known.batch == current.queues.merge.first?.batch && known.runnerPID == nil)
+        #expect(known.ageSeconds == 5)
+        #expect(QueuesView.status(known).contains("0.1.0"))
+        let freshClient = ResourceObservationClient(config: config, pools: nil, queues: nil, clock: RunnerClock(seconds: 1105))
+        let never = try #require(await freshClient.observe().queues.merge.first)
+        #expect(!never.lastKnown && never.items.isEmpty && never.reason == "publication_missing")
+        try manager.copyItem(at: fixture("lockkeeper/gating.json"), to: files[0])
+        #expect(await client.observe() == current)
     }
 
     private func makeScratch() throws -> URL {

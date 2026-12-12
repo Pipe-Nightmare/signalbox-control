@@ -1,12 +1,9 @@
 import Foundation
 import SignalboxCore
 
-// Read-only observation of this Mac's configured pools and of the five merge queues (S-04), through
-// claude-config's two pure reports: `verification-fleet.py --mode pools` (schema 1, kind
-// `pool_observation`, api `configured-pool-snapshot-v1`) and `--mode queues --queue-owners <file>`
-// (schema 1, kind `queue_owner_observation`, api `queue-owner-snapshot-v1`). Neither report takes a
-// lock, reaps a claim, runs a runner or contacts a remote, and this file runs nothing else: no
-// lease status, prune, acquire or release, no build, test, fetch or cleanup.
+// Read-only observation of this Mac's configured pools and merge queues. The pools and legacy
+// queues use claude-config's pure reports. Lockkeeper runners are read directly from their fixed
+// observation file. The reads neither take locks nor start runners or contact remotes.
 //
 // Facts the owners do not record, such as why a build ticket still waits and a merge item's place
 // in its queue, are carried as not recorded.
@@ -190,6 +187,7 @@ struct ResourceObservationConfig: Equatable {
     /// The caller's queue-owner descriptors: trusted local configuration that names real paths and
     /// remotes, so it is never bundled, defaulted or discovered. Nil leaves every queue unknown.
     var queueOwners: URL? = nil
+    var runners: [RunnerConfiguration]? = nil
     var machine: UUID? = nil
     var boot: UUID? = nil
 
@@ -237,6 +235,7 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
     private let monotonic: any MonotonicClock
     private var lastPools: (report: PoolReport, received: UInt64)?
     private var lastQueues: (report: QueueOwnerReport, received: UInt64)?
+    private var lastRunners: [String: (publication: RunnerPublication, age: Int?, received: UInt64)] = [:]
 
     /// `pools` and `queues` each run one report; nil means that report is not observed at all. A
     /// queue executor with no descriptors to pass (`queueArguments` nil) must ignore its arguments,
@@ -264,6 +263,25 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
         } else { poolFailure = "notObserved" }
         let poolAge = poolFailure == nil ? nil : lastPools.map { age($0.received) }
         let resources = ResourceRowsContent(lastPools?.report, failure: poolFailure, ageSeconds: poolAge)
+        if let configuredRunners = config.runners {
+            let readings = configuredRunners.map { runner in
+                let reading = RunnerObservation.read(runner, clock: clock)
+                if reading.reason == nil, let publication = reading.publication {
+                    lastRunners[runner.key] = (publication, reading.ageSeconds, received)
+                } else if let last = lastRunners[runner.key] {
+                    let keptAge = last.age.map { previous in
+                        let (sum, overflow) = previous.addingReportingOverflow(age(last.received))
+                        return overflow ? Int.max : sum
+                    }
+                    return RunnerObservation(owner: runner.key, publication: last.publication, reason: reading.reason,
+                                             ageSeconds: keptAge, readError: reading.readError)
+                }
+                return reading
+            }
+            return ResourceReading(resources: resources,
+                                   queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure,
+                                                         poolAgeSeconds: poolAge, runners: readings))
+        }
         if !runnerReplay.isEmpty {
             return ResourceReading(resources: resources,
                                    queues: QueuesContent(pools: lastPools?.report, poolFailure: poolFailure,
@@ -287,7 +305,7 @@ final class ResourceObservationClient: ResourceObserving, @unchecked Sendable {
 
 extension ObserveOptions {
     /// What reads the pools and the queues for these options, or nil when nothing does. A live
-    /// observation reads both reports from the adapter (the queues only with descriptors). An
+    /// observation reads the pool report and any explicitly configured queue source. An
     /// injected Studio snapshot is a replay, so each report then comes only from a file named
     /// beside it and the adapter is never run.
     func resourceClient() -> ResourceObservationClient? {
@@ -299,7 +317,7 @@ extension ObserveOptions {
         let queues: (any PresentationExecutor)? = queuesSnapshot.map { SnapshotFileExecutor(file: $0) }
             ?? (replay || queueOwners == nil ? nil : ProcessExecutor(script: script))
         let config = ResourceObservationConfig(adapter: script, leaseRoot: leaseRoot, uiGateRoot: uiGateRoot, config: config,
-                                               queueOwners: queueOwners, machine: machine, boot: boot)
+                                               queueOwners: queueOwners, runners: runners, machine: machine, boot: boot)
         return ResourceObservationClient(config: config, pools: pools, queues: queues, runnerReplay: runnerReplay)
     }
 }

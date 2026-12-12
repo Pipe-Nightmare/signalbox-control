@@ -102,6 +102,8 @@ struct QueuesContent: Codable, Equatable {
         /// from its last word or not read: an old runner's number names nobody now.
         var runnerPID: Int32? = nil
         var batch: RunnerPublication.Batch? = nil
+        var runnerVersion: String? = nil
+        var readError: String? = nil
 
         var batchItems: [MergeItem] {
             guard let batch else { return [] }
@@ -216,7 +218,8 @@ struct QueuesContent: Codable, Equatable {
                               runnerState: publication?.runner.state, lastKnown: !current && publication != nil,
                               ageSeconds: reading.ageSeconds, membershipComplete: publication?.membership.complete,
                               memberCount: publication?.membership.refs.count, items: items, ownerErrors: 0,
-                              runnerPID: current ? publication?.authority.pid : nil, batch: publication?.batch)
+                              runnerPID: current ? publication?.authority.pid : nil, batch: publication?.batch,
+                              runnerVersion: publication?.source.version, readError: reading.readError)
         }
         self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: nil)
     }
@@ -297,7 +300,9 @@ struct QueuesView: View {
         var parts = queue.lastKnown ? [] : [text("queues.state." + (queue.state == "observed" ? "observed" : "unknown"))]
         // "Stale" is the mark's own word; any other reason is why the queue's last word is all there is.
         if let word = queue.reason, !(queue.lastKnown && word == "stale") { parts.append(Self.reason(word, language: language)) }
+        if let readError = queue.readError { parts.append(readError) }
         parts.append(queue.runnerState.map { ResourceText.named("queues.runner", $0, language: language) } ?? text("queues.runner.unknown"))
+        if let version = queue.runnerVersion { parts.append(version) }
         if let age = queue.ageSeconds, !queue.lastKnown {
             parts.append(ResourceText.named("queues.published", ResourceText.age(age, language: language), language: language))
         }
