@@ -560,3 +560,9 @@ Options:
 **Consequences.** The build no longer prints the accent warning. Selected controls, focus rings and default buttons are grey where they were blue. In light a default button's white words are 3.8 to 1 on it, under the 4.5 the palette holds words on the surface to. The selection ring (D-32) stays in the text role and is not the accent. No string, view or capture changed; a capture draws no system control.
 **Affected items.** `H-05`, `D-32` (its "reconsider when H-05 settles an accent colour"), `S-17` (the native review).
 **Reconsider when** Greg looks at a selected control or a default button, a light default button's words need 4.5 to 1, or the palette gains a role for chrome.
+## D-45 · B-09: does a capture grow to fit its pools, or does the default size change? — Greg's decision
+> **Greg's decision, 2026-12-11, given in chat: option A, "a capture grows to fit its pools", in his words "A, I don't really care, you could be deciding this."** How a capture grows is left to the change that builds it, which records its own choices as an unattended agent decision.
+>
+> **What was not chosen.** Changing the default size, 1100×760, to a taller one: every capture would be taller, and a big enough Mac would still run off its bottom.
+**What it unblocks:** `B-09`, whose row recorded "Blocked by (2026-12-10, not resolved): Greg's choice". Its next action is now to make a capture grow to fit its pools and test a 13-slot report at the default.
+**Context.** A capture is a fixed size, and since S-27 the pools column grows with what it has to show, so a picture with more in it than the card has room for runs off the bottom of the card. The window is not affected: it scrolls.
