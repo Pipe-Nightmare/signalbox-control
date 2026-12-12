@@ -560,6 +560,23 @@ Options:
 **Consequences.** The build no longer prints the accent warning. Selected controls, focus rings and default buttons are grey where they were blue. In light a default button's white words are 3.8 to 1 on it, under the 4.5 the palette holds words on the surface to. The selection ring (D-32) stays in the text role and is not the accent. No string, view or capture changed; a capture draws no system control.
 **Affected items.** `H-05`, `D-32` (its "reconsider when H-05 settles an accent colour"), `S-17` (the native review).
 **Reconsider when** Greg looks at a selected control or a default button, a light default button's words need 4.5 to 1, or the palette gains a role for chrome.
+## D-44 · How is the pairing code made so that nobody between the two Macs can steer it? — RESOLVED
+> **RESOLVED 2026-12-11 by Greg, in chat, in his own words: "This isn't going to happen. I run this on my home network.
+> Approved. Just do whatever you recommend."** He approved the recommendation in this repository's B-11 row and in
+> `signalbox-worker` B-05: in one change across both repositories, each side commits to its nonce before either is
+> revealed and both public keys go into the code, with the endpoint contract in `signalbox-worker` `docs/INSTALLATION.md`
+> and this repository's listener, reply and stand-in changed together, and a test that a controller choosing its nonce
+> second cannot steer the code.
+**Record.** The full entry, with what was rejected, is `signalbox-worker` DECISIONS.md D-10, because that repository owns
+the endpoint contract. The details it left open (SHA-256 commitments of the 32 nonce bytes, four messages with the Worker
+first, the same eight-character code over both nonces and both keys, version 1) are `signalbox-worker` D-11, an
+unattended agent decision and not Greg's ruling.
+**Here.** `LinkListener` answers a pairing request with `ControllerCommitment`, reads the Worker's reveal, records the
+request only when that reveal matches the Worker's commitment, then reveals its own nonce; a reveal that does not match is
+refused as `link.malformed`, so no new catalogue entry is needed. `LinkCode.derive` covers both keys, and `LinkStandIn`
+speaks the Worker's half the same way. `control` and `bulk` are unchanged. A refused pairing request now receives the
+commitment before it is closed, without this Mac's nonce, so it still shows no code.
+**Affected items.** B-11 here; `signalbox-worker` B-05.
 ## D-45 · B-09: does a capture grow to fit its pools, or does the default size change? — Greg's decision
 > **Greg's decision, 2026-12-11, given in chat: option A, "a capture grows to fit its pools", in his words "A, I don't really care, you could be deciding this."** How a capture grows is left to the change that builds it, which records its own choices as an unattended agent decision.
 >

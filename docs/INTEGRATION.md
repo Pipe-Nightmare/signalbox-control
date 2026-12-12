@@ -114,9 +114,7 @@ mapped with no unsliced construction; S-01 supplies the native foundation; later
   Coordinate host captures with Worker W3; fixture review does not create execution proof
   or Greg approval. CONTROL-INTEGRATION S-18 and Worker W0 S-13 share final signed lifecycle
   observations without cyclic acceptance dependencies or duplicate pilot jobs.
-- Open issues with a half elsewhere: B-11 is Control's half of `signalbox-worker` B-05, one endpoint-contract
-  change in `signalbox-worker` `docs/INSTALLATION.md` landing in both repositories together before S-18 and Worker
-  S-13; B-10's fix may land in signalbox-worker; B-01 waits on a signalbox-core ruling. Their lanes and blockers
+- Open issues with a half elsewhere: B-10's fix may land in signalbox-worker; B-01 waits on a signalbox-core ruling. Their lanes and blockers
   are in [LANES.md](../LANES.md#cross-repository-handoffs).
 
 One integration owner at a time may change shared `claude-config` observer/verifier/lease

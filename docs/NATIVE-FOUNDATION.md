@@ -384,6 +384,11 @@ Control pairing endpoint", at `e6d0da1`. A message is a 4-byte big-endian byte c
   peer, paired or not (S-22 serves them). The connection closes after the reply.
 - The code is the first four bytes of SHA-256 over the Worker's nonce, the controller's nonce, then the controller's lowercase hex
   public-key fingerprint as UTF-8, as eight uppercase hex characters (`LinkCode`). The Worker derives the same from its own side.
+- Since B-11 (2026-12-11, D-44) a pairing request no longer goes as the three bullets above say. It is four messages:
+  the Worker's introduction carries `commitment` (SHA-256 of its nonce) in place of `nonce`, this Mac replies
+  `{version: 1, controller, workerCommitment, controllerCommitment}`, the Worker reveals `{workerNonce}`, and this Mac, once the
+  endpoint has recorded the request, reveals `{controllerNonce}`. The code covers both nonces and both keys, the Worker's first.
+  `signalbox-worker` `docs/INSTALLATION.md` holds the contract, and both repositories pin one test vector (`3313A4FE`).
 - `PairingEndpoint.enroll` records the request: a pending record holding a `PairingRequest` with the code and a lapse
   time 120 seconds on, the Worker's own window (kept in the store with the record since S-21). It approves nothing. A repeat request replaces an unapproved record. An approved
   Worker asking again with its pinned key and instance gets a new code and its record is not touched; a changed key, a changed
