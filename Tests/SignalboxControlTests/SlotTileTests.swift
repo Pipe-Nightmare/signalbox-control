@@ -61,6 +61,49 @@ private final class RecordingPasteboard: TilePasteboard {
     private(set) var written: [String] = []
     func write(_ text: String) { written.append(text) }
 }
+private final class RecordingRevealer: WorktreeRevealer {
+    private(set) var folders: [URL] = []
+    func reveal(_ folder: URL) { folders.append(folder) }
+}
+
+private func worktreeReport(path: Any?, capability: Any? = true, holderState: String = "held") throws -> PoolReport {
+    let fixture = repository.appendingPathComponent("Tests/Fixtures/pools-full.json")
+    var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
+    var pools = try #require(object["pools"] as? [[String: Any]])
+    var slots = try #require(pools[0]["slots"] as? [[String: Any]])
+    var holder = try #require(slots[0]["holder"] as? [String: Any])
+    holder["working_directory"] = path
+    holder["state"] = holderState
+    slots[0]["holder"] = holder
+    pools[0]["slots"] = slots
+    object["pools"] = pools
+    var capabilities = try #require(object["capabilities"] as? [String: Any])
+    capabilities["holder_working_directory"] = capability
+    object["capabilities"] = capabilities
+    return try PoolReport.decode(JSONSerialization.data(withJSONObject: object))
+}
+
+private func withWorktreeRoots(_ exercise: (URL, URL, WorktreeLocations) throws -> Void) throws {
+    let files = FileManager.default
+    let scratch = files.temporaryDirectory.appendingPathComponent("control-reveal-" + UUID().uuidString, isDirectory: true)
+    let approved = scratch.appendingPathComponent("work", isDirectory: true)
+    let outside = scratch.appendingPathComponent("work-other", isDirectory: true)
+    try files.createDirectory(at: approved, withIntermediateDirectories: true)
+    defer { try? files.removeItem(at: scratch) }
+    try files.createDirectory(at: outside, withIntermediateDirectories: false)
+    let alias = scratch.appendingPathComponent("approved-alias", isDirectory: true)
+    try files.createSymbolicLink(at: alias, withDestinationURL: approved)
+    try exercise(approved, outside, WorktreeLocations(roots: [alias]))
+}
+
+private func firstWorktreeTile(_ reading: ResourceRowsContent, worktrees: WorktreeLocations) throws -> SlotTile.Content {
+    let pool = try #require(reading.pools.first)
+    return try #require(SlotTile.contents(pool, worktrees: worktrees).first)
+}
+
+private func firstWorktreeTile(_ report: PoolReport, worktrees: WorktreeLocations) throws -> SlotTile.Content {
+    try firstWorktreeTile(ResourceRowsContent(report, failure: nil, ageSeconds: nil), worktrees: worktrees)
+}
 private func shown(_ pools: [Pool]) -> ResourceRowsContent {
     ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: pools)
 }
@@ -1968,7 +2011,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let held = SlotTile.contents(try pools("pools-full.json").pools[0])[0]
         #expect(held.state == .held && held.menu.map(\.action) == [.copyProcessID] && held.menu.allSatisfy(\.enabled))
         #expect(held.menu[0].title == "Copy Process ID")
-        #expect(TileMenu.choose(held.menu[0], on: pasteboard) && pasteboard.written == ["86587"])
+        #expect(TileMenu.choose(held.menu[0], on: pasteboard, revealer: RecordingRevealer()) == .completed && pasteboard.written == ["86587"])
         #expect(pasteboard.written.allSatisfy { $0.allSatisfy { $0.isASCII && $0.isNumber } })
         // A holder nothing confirms still has a process on record: the same entry.
         let unconfirmed = SlotTile.contents(try pools("pools-full.json").pools[7])[5]
@@ -1980,7 +2023,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(tile.id == "slot-gate-86593" && tile.menu.map(\.action) == [.copyProcessID, .copyRunnerProcessID])
         #expect(tile.menu.map(\.title) == ["Copy Process ID", "Copy Runner Process ID"])
         let pasteboard = RecordingPasteboard()
-        for entry in tile.menu { TileMenu.choose(entry, on: pasteboard) }
+        let revealer = RecordingRevealer()
+        for entry in tile.menu { TileMenu.choose(entry, on: pasteboard, revealer: revealer) }
         #expect(pasteboard.written == ["86595", "86593"])
     }
     @Test func freeUnreadAndGhostTilesHaveNoMenuAndAMissingProcessIDIsDisabled() throws {
@@ -1995,7 +2039,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let bare = SlotTile.contents(row)[0]
         let pasteboard = RecordingPasteboard()
         #expect(bare.menu.map(\.action) == [.copyProcessID] && !bare.menu[0].enabled && bare.menu[0].value == nil)
-        #expect(!TileMenu.choose(bare.menu[0], on: pasteboard) && pasteboard.written.isEmpty)
+        #expect(TileMenu.choose(bare.menu[0], on: pasteboard, revealer: RecordingRevealer()) == .disabled && pasteboard.written.isEmpty)
     }
     @Test func everyEntryIsACopyOrARevealAndTheRealPasteboardIsUntouched() throws {
         let before = NSPasteboard.general.changeCount
@@ -2007,17 +2051,107 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         }
         // Every tile of every fixture, its menu chosen in full, on the recording pasteboard only.
         let pasteboard = RecordingPasteboard()
+        let revealer = RecordingRevealer()
         for name in ["pools-full.json", "pools-partial.json", "pools-admitted.json"] {
-            for pool in try pools(name).pools { for tile in SlotTile.contents(pool) { for entry in tile.menu { TileMenu.choose(entry, on: pasteboard) } } }
+            for pool in try pools(name).pools { for tile in SlotTile.contents(pool) { for entry in tile.menu { TileMenu.choose(entry, on: pasteboard, revealer: revealer) } } }
         }
-        #expect(!pasteboard.written.isEmpty)
+        #expect(!pasteboard.written.isEmpty && revealer.folders.isEmpty)
         #expect(NSPasteboard.general.changeCount == before)
     }
-    @Test func bothEntriesExistInEveryLanguage() {
+    @Test func menuEntriesAndUnavailableMessageExistInEveryLanguage() {
         for language in languages {
-            let titles = TileMenu.Action.allCases.map { PreviewStrings.bundle(language).localizedString(forKey: $0.titleKey, value: "MISSING", table: nil) }
-            #expect(!titles.contains("MISSING") && Set(titles).count == 2, Comment(rawValue: language))
-            #expect(language == "en" || titles[0] != PreviewStrings.text(TileMenu.Action.copyProcessID.titleKey), Comment(rawValue: language))
+            let keys = TileMenu.Action.allCases.map(\.titleKey) + [TileMenu.worktreeUnavailableKey]
+            let texts = keys.map { PreviewStrings.bundle(language).localizedString(forKey: $0, value: "MISSING", table: nil) }
+            #expect(!texts.contains("MISSING") && Set(texts).count == keys.count, Comment(rawValue: language))
+            if language != "en" {
+                #expect(zip(keys, texts).allSatisfy { PreviewStrings.text($0) != $1 }, Comment(rawValue: language))
+            }
+        }
+    }
+
+    @Test func aRecordedWorktreeReachesTheHeldTileAndOnlyTheInjectedRevealer() throws {
+        try withWorktreeRoots { approved, _, worktrees in
+            let folder = approved.appendingPathComponent("job #1", isDirectory: true)
+            let link = approved.appendingPathComponent("job alias", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+            let reported = worktrees.roots[0].appendingPathComponent("job alias", isDirectory: true)
+            let report = try worktreeReport(path: reported.path)
+            let fresh = ResourceRowsContent(report, failure: nil, ageSeconds: nil)
+            let sent = try JSONDecoder().decode(ResourceRowsContent.self, from: JSONEncoder().encode(fresh))
+            #expect(sent.pools.first?.claims.first?.workingDirectory == reported.path)
+            let tile = try firstWorktreeTile(sent, worktrees: worktrees)
+            #expect(tile.menu.map(\.action) == [.copyProcessID, .revealWorktree])
+            let entry = try #require(tile.menu.last)
+            #expect(entry.title == "Reveal Worktree in Finder" && entry.enabled && entry.action.kind == .reveal)
+            let revealer = RecordingRevealer()
+            let pasteboard = RecordingPasteboard()
+            #expect(TileMenu.choose(entry, on: pasteboard, revealer: revealer, worktrees: worktrees) == .completed)
+            let selected = try #require(revealer.folders.first)
+            // Foundation may fold /private/var to /var when comparing the same temporary directory.
+            #expect(selected.resolvingSymlinksInPath().path == folder.resolvingSymlinksInPath().path)
+            #expect(revealer.folders.count == 1 && selected.lastPathComponent == folder.lastPathComponent && pasteboard.written.isEmpty)
+
+            let kept = try firstWorktreeTile(fresh.lastKnown(reason: "stale", ageSeconds: 70), worktrees: worktrees)
+            #expect(kept.menu.map(\.action) == [.copyProcessID])
+            let unconfirmed = try firstWorktreeTile(worktreeReport(path: reported.path, holderState: "unknown"), worktrees: worktrees)
+            #expect(unconfirmed.state == .unconfirmed && unconfirmed.menu.map(\.action) == [.copyProcessID])
+        }
+    }
+
+    @Test func missingOrMalformedWorkingDirectoryMetadataLeavesTheCopyMenuIntact() throws {
+        let worktrees = WorktreeLocations(roots: [])
+        let legacy = try firstWorktreeTile(pools("pools-full.json"), worktrees: worktrees)
+        #expect(legacy.menu.map(\.action) == [.copyProcessID])
+        for path: Any? in [nil, NSNull(), 17, ["unexpected": true]] {
+            let report = try worktreeReport(path: path)
+            #expect(report.pools.first?.slots?.first?.holder?.workingDirectory?.value == nil)
+            #expect(try firstWorktreeTile(report, worktrees: worktrees).menu == legacy.menu)
+        }
+        try withWorktreeRoots { approved, _, worktrees in
+            let folder = approved.appendingPathComponent("job", isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+            for capability: Any? in [nil, false, "true"] {
+                let report = try worktreeReport(path: folder.path, capability: capability)
+                #expect(try firstWorktreeTile(report, worktrees: worktrees).menu == legacy.menu)
+            }
+        }
+    }
+
+    @Test func unapprovedPathsOfferNoReveal() throws {
+        try withWorktreeRoots { approved, outside, worktrees in
+            let across = approved.appendingPathComponent("external-link", isDirectory: true)
+            let dangling = approved.appendingPathComponent("dangling-link", isDirectory: true)
+            try FileManager.default.createSymbolicLink(at: across, withDestinationURL: outside)
+            try FileManager.default.createSymbolicLink(at: dangling, withDestinationURL: outside.appendingPathComponent("missing"))
+            let refused = ["job", approved.path + "/../work/job", outside.path, across.path,
+                           across.path + "/missing", dangling.path, dangling.path + "/missing",
+                           approved.path + "/job\0ignored", approved.path + "/" + String(repeating: "x", count: 1024)]
+            for path in refused {
+                let tile = try firstWorktreeTile(worktreeReport(path: path), worktrees: worktrees)
+                #expect(tile.menu.map(\.action) == [.copyProcessID], Comment(rawValue: path))
+            }
+        }
+    }
+
+    @Test func choosingRevealAfterRemovalOrReplacementReportsUnavailableWithoutOpeningAnything() throws {
+        try withWorktreeRoots { approved, outside, worktrees in
+            let files = FileManager.default
+            let folder = approved.appendingPathComponent("job", isDirectory: true)
+            try files.createDirectory(at: folder, withIntermediateDirectories: false)
+            let report = try worktreeReport(path: folder.path)
+            let entry = try #require(firstWorktreeTile(report, worktrees: worktrees).menu.first { $0.action == .revealWorktree })
+            let revealer = RecordingRevealer()
+            let pasteboard = RecordingPasteboard()
+            try files.removeItem(at: folder)
+            #expect(try firstWorktreeTile(report, worktrees: worktrees).menu.contains(entry))
+            #expect(TileMenu.choose(entry, on: pasteboard, revealer: revealer, worktrees: worktrees) == .worktreeUnavailable)
+            try Data().write(to: URL(fileURLWithPath: folder.path))
+            #expect(TileMenu.choose(entry, on: pasteboard, revealer: revealer, worktrees: worktrees) == .worktreeUnavailable)
+            try files.removeItem(at: folder)
+            try files.createSymbolicLink(at: folder, withDestinationURL: outside)
+            #expect(TileMenu.choose(entry, on: pasteboard, revealer: revealer, worktrees: worktrees) == .worktreeUnavailable)
+            #expect(revealer.folders.isEmpty && pasteboard.written.isEmpty)
         }
     }
 }

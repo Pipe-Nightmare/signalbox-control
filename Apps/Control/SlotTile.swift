@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SignalboxCore
 import SwiftUI
 
@@ -105,8 +106,7 @@ struct SlotTile: View {
         var running: Running? = nil
         /// The running time shown is not current (S-57): it has stopped, and carries the last-known mark.
         var stale = false
-        /// The tile's menu (S-64): copying its holder's process ID, and a gate's runner's. Empty for a place no process
-        /// holds, which then has no menu at all.
+        /// The tile's menu copies process IDs and can reveal a recorded worktree (S-64, S-67).
         var menu: [TileMenu.Entry] = []
     }
 
@@ -167,7 +167,8 @@ struct SlotTile: View {
     /// What the tile for one place says. The place's claim, where it has one, is the pool's claim of the same id.
     /// `waits` are the tickets of the same read, where the rows were handed them: a wasted place shows the reasons
     /// their owner records for not admitting them.
-    static func content(_ place: Place, in pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]? = nil, language: String = "en") -> Content {
+    static func content(_ place: Place, in pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]? = nil, language: String = "en",
+                        worktrees: WorktreeLocations = .local) -> Content {
         let text = { PreviewStrings.text($0, language: language) }
         let claim = pool.claims.first { $0.id == place.id }
         // Labels are display data from the source, shown verbatim and never executed.
@@ -175,8 +176,8 @@ struct SlotTile: View {
         let time = claim?.ageSeconds.map { ResourceText.running($0, language: language) }
         let exclusive = claim?.exclusive == true ? text("pools.claim.exclusive") : nil
         let word = wordKey(place.state).map(text)
-        // Copy only (S-64): the holder's process ID, and a gate's runner's.
-        let menu = TileMenu.entries(claim, language: language)
+        let menu = TileMenu.entries(claim, language: language, worktrees: worktrees,
+                                    canReveal: place.state == .held && pool.state == "available")
         // A gate tied to its work is headed by that, before the label (S-72).
         let slot = SlotName(place.id, in: pool, language: language)
         let named = slot.namesItsWork ? slot.readable : nil
@@ -224,8 +225,9 @@ struct SlotTile: View {
         }
     }
     /// One tile per place of the pool, in the owner's slot order. Every place is drawn: no count caps them.
-    static func contents(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]? = nil, language: String = "en") -> [Content] {
-        ResourceRowsContent.places(pool).map { content($0, in: pool, waits: waits, language: language) }
+    static func contents(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]? = nil, language: String = "en",
+                         worktrees: WorktreeLocations = .local) -> [Content] {
+        ResourceRowsContent.places(pool).map { content($0, in: pool, waits: waits, language: language, worktrees: worktrees) }
     }
     /// The tiles as the lines they are drawn in, a fixed number to a line and the rest on the last.
     static func lines<Tile>(_ tiles: [Tile], perLine: Int) -> [[Tile]] {
@@ -296,6 +298,7 @@ struct SlotTile: View {
     let content: Content
     /// What resting the pointer on the tile shows, and its accessibility hint (S-63). Nil gives neither.
     var help: String? = nil
+    var language = "en"
     /// The row's breath: what its one repeating animation moves from 0 to 1 over a period (S-59). At rest it is 0.
     var breath: Double = 0
     @Environment(\.motionPoint) private var point
@@ -321,8 +324,7 @@ struct SlotTile: View {
                      given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath)
         }
         .modifier(RestingText(text: help))
-        // Copy only (S-64): a place a process holds offers its number, and a gate its runner's too.
-        .modifier(TileMenuModifier(entries: content.menu))
+        .modifier(TileMenuModifier(entries: content.menu, language: language))
         // A selected place is ringed, outside its own shape, so its fill, words and outline are as they were (S-66).
         .overlay {
             if Self.selected(content, selection) {
@@ -1072,7 +1074,7 @@ struct SlotTileRows: View {
                         case .place(let content):
                             // Behind a place, the joint to the next one: drawn under both, it is covered by the tiles but for the gap.
                             VStack(spacing: HistoryStrip.gap) {
-                                SlotTile(content: content, help: helps[content.id], breath: breath)
+                                SlotTile(content: content, help: helps[content.id], language: language, breath: breath)
                                     .anchorPreference(key: RowCells.self, value: .bounds) { [cell: $0] }
                                     // Where the place stands, for the arrow keys (S-70).
                                     .anchorPreference(key: SlotCells.self, value: .bounds) {
@@ -1120,35 +1122,98 @@ enum TileMenu {
     /// What an entry does. Only these two kinds exist.
     enum Kind: String, CaseIterable { case copy, reveal }
     enum Action: String, CaseIterable {
-        case copyProcessID, copyRunnerProcessID
-        var kind: Kind { .copy }
+        case copyProcessID, copyRunnerProcessID, revealWorktree
+        var kind: Kind {
+            switch self {
+            case .copyProcessID, .copyRunnerProcessID: .copy
+            case .revealWorktree: .reveal
+            }
+        }
         var titleKey: String { "tile.menu." + rawValue }
     }
     struct Entry: Equatable, Identifiable {
         let action: Action
         /// The entry's words, in the tile's language.
         let title: String
-        /// What choosing it copies; nil where the place records no such number, and the entry is then shown disabled.
+        /// The number to copy or the owner's path to reveal. A copy without a number is disabled.
         let value: String?
         var id: String { action.rawValue }
         var enabled: Bool { value != nil }
     }
     /// The entries for a place's claim. A gate place's claim also names its runner, which gets a second entry.
-    static func entries(_ claim: ResourceRowsContent.Claim?, language: String = "en") -> [Entry] {
+    static func entries(_ claim: ResourceRowsContent.Claim?, language: String, worktrees: WorktreeLocations, canReveal: Bool) -> [Entry] {
         guard let claim else { return [] }
         let text = { PreviewStrings.text($0, language: language) }
         var entries = [Entry(action: .copyProcessID, title: text(Action.copyProcessID.titleKey), value: claim.processID.map { String($0) })]
         if let runner = claim.runnerPID {
             entries.append(Entry(action: .copyRunnerProcessID, title: text(Action.copyRunnerProcessID.titleKey), value: String(runner)))
         }
+        if canReveal, let path = claim.workingDirectory, worktrees.approvedURL(for: path) != nil {
+            entries.append(Entry(action: .revealWorktree, title: text(Action.revealWorktree.titleKey), value: path))
+        }
         return entries
     }
-    /// Choosing an entry: its digits on the pasteboard, or nothing where it is disabled.
-    @discardableResult static func choose(_ entry: Entry, on pasteboard: any TilePasteboard) -> Bool {
-        guard let value = entry.value else { return false }
-        pasteboard.write(value)
-        return true
+    enum Choice: Equatable { case disabled, completed, worktreeUnavailable }
+    static let worktreeUnavailableKey = "tile.menu.worktreeUnavailable"
+
+    @discardableResult static func choose(_ entry: Entry, on pasteboard: any TilePasteboard,
+                                          revealer: any WorktreeRevealer, worktrees: WorktreeLocations = .local) -> Choice {
+        guard let value = entry.value else { return .disabled }
+        switch entry.action.kind {
+        case .copy:
+            pasteboard.write(value)
+        case .reveal:
+            // Recheck the original path when chosen: a directory or symbolic link can change while the menu is open.
+            guard let folder = worktrees.approvedURL(for: value),
+                  (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { return .worktreeUnavailable }
+            revealer.reveal(folder)
+        }
+        return .completed
     }
+}
+
+/// Only the Studio's project and worktree collections. The report supplies candidates, never roots.
+struct WorktreeLocations {
+    let roots: [URL]
+    static let local = WorktreeLocations(roots: [
+        "Projects", "Documents/ChatGPT", "BuildDrive/codex-worktrees", "BuildDrive/claude-worktrees"
+    ].map { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent($0, isDirectory: true) })
+
+    func approvedURL(for path: String) -> URL? {
+        let parts = path.split(separator: "/")
+        guard path.hasPrefix("/"), !parts.contains(".."), !path.utf8.contains(0), path.utf8.count < Int(PATH_MAX),
+              let resolved = Self.resolve("/" + parts.filter { $0 != "." }.joined(separator: "/"), allowMissing: true),
+              roots.contains(where: { root in
+                  guard let approved = Self.resolve(root.path, allowMissing: false) else { return false }
+                  return resolved.utf8.starts(with: (approved + "/").utf8)
+              }) else { return nil }
+        return URL(fileURLWithPath: resolved, isDirectory: true)
+    }
+
+    private static func resolve(_ path: String, allowMissing: Bool) -> String? {
+        var candidate = path
+        var suffix: [String] = []
+        while true {
+            if let canonical = realpath(candidate, nil) {
+                defer { free(canonical) }
+                guard let prefix = String(validatingCString: canonical) else { return nil }
+                return suffix.isEmpty ? prefix : ([prefix == "/" ? "" : prefix] + suffix.reversed()).joined(separator: "/")
+            }
+            // A missing leaf can be shown so a click can explain its absence. An unresolved link, even a dangling one,
+            // has its own filesystem entry and must fail here instead of falling back to its parent.
+            guard allowMissing, errno == ENOENT, candidate != "/" else { return nil }
+            var info = stat()
+            guard lstat(candidate, &info) == -1, errno == ENOENT,
+                  let separator = candidate.lastIndex(of: "/") else { return nil }
+            suffix.append(String(candidate[candidate.index(after: separator)...]))
+            candidate = separator == candidate.startIndex ? "/" : String(candidate[..<separator])
+        }
+    }
+}
+
+protocol WorktreeRevealer { func reveal(_ folder: URL) }
+struct FinderWorktreeRevealer: WorktreeRevealer {
+    func reveal(_ folder: URL) { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
 }
 
 /// Where a copy goes. The app's is the general pasteboard; a test injects its own, since other sessions share this Mac's.
@@ -1163,7 +1228,11 @@ struct GeneralTilePasteboard: TilePasteboard {
 /// The menu and the same entries as accessibility actions, so the keyboard reaches them. No entries, no menu.
 struct TileMenuModifier: ViewModifier {
     let entries: [TileMenu.Entry]
+    let language: String
     var pasteboard: any TilePasteboard = GeneralTilePasteboard()
+    var revealer: any WorktreeRevealer = FinderWorktreeRevealer()
+    @State private var worktreeUnavailable = false
+
     func body(content: Content) -> some View {
         if entries.isEmpty {
             content
@@ -1171,14 +1240,23 @@ struct TileMenuModifier: ViewModifier {
             content
                 .contextMenu {
                     ForEach(entries) { entry in
-                        Button(entry.title) { TileMenu.choose(entry, on: pasteboard) }.disabled(!entry.enabled)
+                        Button(entry.title) { choose(entry) }.disabled(!entry.enabled)
                     }
                 }
                 .accessibilityActions {
                     ForEach(entries.filter(\.enabled)) { entry in
-                        Button(entry.title) { TileMenu.choose(entry, on: pasteboard) }
+                        Button(entry.title) { choose(entry) }
                     }
                 }
+                .alert(PreviewStrings.text(TileMenu.worktreeUnavailableKey, language: language), isPresented: $worktreeUnavailable) {
+                    Button("OK", role: .cancel) {}
+                }
+        }
+    }
+
+    private func choose(_ entry: TileMenu.Entry) {
+        if TileMenu.choose(entry, on: pasteboard, revealer: revealer) == .worktreeUnavailable {
+            worktreeUnavailable = true
         }
     }
 }

@@ -75,6 +75,8 @@ struct ResourceRowsContent: Codable, Equatable {
         let runnerPID: Int32?
         /// When the holder's process started, in the owner's own text, where its record says (S-55).
         var processStart: String? = nil
+        /// The directory the slot's authority recorded when granting this claim (S-67).
+        var workingDirectory: String? = nil
     }
     /// One place in a pool's row. A tile is drawn per place, in this order, and `id` is its identity.
     struct Place: Codable, Equatable, Identifiable {
@@ -173,6 +175,7 @@ struct ResourceRowsContent: Codable, Equatable {
         lastKnown = kept && report != nil
         self.ageSeconds = lastKnown ? ageSeconds : nil
         simulatorWait = kept ? nil : report?.simulatorWait
+        let recordsWorkingDirectories = report?.capabilities?.holderWorkingDirectory?.value == true
         pools = (report?.pools ?? []).map { pool in
             let listed = pool.slots ?? []
             let claims = listed.compactMap { slot -> Claim? in
@@ -183,7 +186,8 @@ struct ResourceRowsContent: Codable, Equatable {
                 return Claim(id: slot.id, lease: (live ? LeasePresentation.occupied : .unknown).rawValue, label: holder?.label,
                              liveness: holder?.liveness, ageSeconds: holder?.ageSeconds.map { Int($0) }, workload: holder?.workload,
                              reason: holder?.reason, exclusive: holder?.exclusive ?? false, processID: holder?.identity?.pid,
-                             runnerPID: slot.runnerPid, processStart: holder?.identity?.processStart?.value)
+                             runnerPID: slot.runnerPid, processStart: holder?.identity?.processStart?.value,
+                             workingDirectory: live && recordsWorkingDirectories ? holder?.workingDirectory?.value : nil)
             }
             // A listed idle slot keeps its position only while the owner's own count has room for it: a pool
             // holding more than its capacity lists idle slots it does not count free. With no count, all stay.

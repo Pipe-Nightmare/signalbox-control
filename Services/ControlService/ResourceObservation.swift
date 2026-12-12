@@ -33,6 +33,8 @@ struct PoolReport: Decodable, Equatable {
         let workload: String?
         let exclusive: Bool?
         let identity: HolderIdentity?
+        /// Claim-time metadata from the authority that granted this slot (D-11).
+        let workingDirectory: Lenient<String>?
     }
     struct Slot: Decodable, Equatable {
         let id: String
@@ -87,7 +89,10 @@ struct PoolReport: Decodable, Equatable {
     let kind: String
     let api: String
     struct Machine: Decodable, Equatable { let installationId: String? }
-    struct Capabilities: Decodable, Equatable { let uiGateWaiters: Bool? }
+    struct Capabilities: Decodable, Equatable {
+        let uiGateWaiters: Bool?
+        let holderWorkingDirectory: Lenient<Bool>?
+    }
     let machine: Machine?
     let capabilities: Capabilities?
     let pools: [Pool]
