@@ -91,6 +91,7 @@ struct ObserveOptions: Equatable {
     /// Injects one pool report file, or one queue report file, in place of running that report.
     var poolsSnapshot: URL?
     var queuesSnapshot: URL?
+    var runnerReplay: [RunnerObservation] = []
     /// Where the device lease's record is, when not its owner's default.
     var deviceRoot: URL?
     /// Injects one device report file in place of running that report.
@@ -266,6 +267,7 @@ struct PreviewOptions: Equatable {
         var captureLayout: CaptureLayout?
         var devicesBefore: URL?
         var fixtureGiven = false
+        var runnerSnapshots: [URL] = []
         func absolute(_ value: String) throws -> URL {
             guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
             return URL(fileURLWithPath: value)
@@ -398,6 +400,9 @@ struct PreviewOptions: Equatable {
                 observe = observe ?? ObserveOptions(); observe?.poolsSnapshot = try absolute(value)
             case "--queues-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.queuesSnapshot = try absolute(value)
+            case "--runner-snapshot":
+                observe = observe ?? ObserveOptions()
+                runnerSnapshots.append(try absolute(value))
             case "--device-root":
                 observe = observe ?? ObserveOptions(); observe?.deviceRoot = try absolute(value)
             case "--devices-snapshot":
@@ -502,6 +507,9 @@ struct PreviewOptions: Equatable {
         if historyFile != nil && historyReplay == nil && observe == nil && !linkLive { throw PreviewError.invalidArguments }
         // An injected queue report stands in for the queue report: descriptors beside it would never be read.
         if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
+        if !runnerSnapshots.isEmpty && (observe?.queuesSnapshot != nil || observe?.queueOwners != nil) {
+            throw PreviewError.invalidArguments
+        }
         // An injected device report stands in for the device report: a lease root beside it would never be read.
         if observe?.devicesSnapshot != nil && observe?.deviceRoot != nil { throw PreviewError.invalidArguments }
         // The device export is the live window's device rows: it needs an observed source or the service, and no link state file.
@@ -585,6 +593,11 @@ struct PreviewOptions: Equatable {
             && partitionFixture == nil && gateFixture == nil && recoveryFixture == nil && linkIdentity == nil && !linkReplay && pairing == nil
             && linkState == nil && freshnessReplay == nil {
             throw PreviewError.invalidArguments
+        }
+        if !runnerSnapshots.isEmpty {
+            let runners = runnerSnapshots.map { RunnerObservation.read($0) }
+            guard Set(runners.map(\.owner)).count == runners.count else { throw PreviewError.invalidArguments }
+            observe?.runnerReplay = runners
         }
         return Self(fixture: fixture, capture: capture, defaultsSuite: suite, defaultsSuiteExplicit: suiteExplicit, observe: observe, service: service,
                     pairingReplay: pairingReplay, readinessReplay: readinessReplay, transferFixture: transferFixture,

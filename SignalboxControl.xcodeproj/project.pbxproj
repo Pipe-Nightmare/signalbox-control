@@ -62,6 +62,7 @@
 		5A1D0C0E1B2C3D4E5F610124 /* LinkSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610123 /* LinkSessionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610126 /* LinkCompositionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610125 /* LinkCompositionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610128 /* ResourceObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */; };
+		5A1D0C0E1B2C3D4E5F61018C /* RunnerObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61018B /* RunnerObservation.swift */; };
 		5A1D0C0E1B2C3D4E5F61012A /* ResourceRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */; };
 		5A1D0C0E1B2C3D4E5F610130 /* DeviceInventory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012F /* DeviceInventory.swift */; };
 		5A1D0C0E1B2C3D4E5F610132 /* PhysicalDeviceRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */; };
@@ -98,6 +99,7 @@
 		5A1D0C0E1B2C3D4E5F610186 /* SelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610185 /* SelectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610156 /* TypeScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
+		5A1D0C0E1B2C3D4E5F61018E /* RunnerObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61018D /* RunnerObservationTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610136 /* EventJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */; };
 		5A1D0C0E1B2C3D4E5F610138 /* Reconciliation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */; };
@@ -172,11 +174,13 @@
 		5A1D0C0E1B2C3D4E5F610123 /* LinkSessionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkSessionTests.swift; path = Tests/ControlServiceTests/LinkSessionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610125 /* LinkCompositionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = LinkCompositionTests.swift; path = Tests/ControlServiceTests/LinkCompositionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ResourceObservation.swift; path = Services/ControlService/ResourceObservation.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61018B /* RunnerObservation.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RunnerObservation.swift; path = Services/ControlService/RunnerObservation.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ResourceRows.swift; path = Apps/Control/ResourceRows.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012F /* DeviceInventory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DeviceInventory.swift; path = Services/ControlService/DeviceInventory.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PhysicalDeviceRows.swift; path = Apps/Control/PhysicalDeviceRows.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueuesView.swift; path = Apps/Control/QueuesView.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueueProjectionTests.swift; path = Tests/SignalboxControlTests/QueueProjectionTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61018D /* RunnerObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RunnerObservationTests.swift; path = Tests/SignalboxControlTests/RunnerObservationTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = Apps/Control/Palette.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PaletteTests.swift; path = Tests/SignalboxControlTests/PaletteTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SlotTile.swift; path = Apps/Control/SlotTile.swift; sourceTree = "<group>"; };
@@ -298,11 +302,13 @@
 				5A1D0C0E1B2C3D4E5F610123 /* LinkSessionTests.swift */,
 				5A1D0C0E1B2C3D4E5F610125 /* LinkCompositionTests.swift */,
 				5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */,
+				5A1D0C0E1B2C3D4E5F61018B /* RunnerObservation.swift */,
 				5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */,
 				5A1D0C0E1B2C3D4E5F61012F /* DeviceInventory.swift */,
 				5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */,
 				5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */,
 				5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */,
+				5A1D0C0E1B2C3D4E5F61018D /* RunnerObservationTests.swift */,
 				5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */,
 				5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */,
 				5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */,
@@ -501,6 +507,7 @@
 				5A1D0C0E1B2C3D4E5F610122 /* LinkSession.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610106 /* GateDetail.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610128 /* ResourceObservation.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61018C /* RunnerObservation.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012A /* ResourceRows.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610130 /* DeviceInventory.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610132 /* PhysicalDeviceRows.swift in Sources */,
@@ -555,6 +562,7 @@
 				5A1D0C0E1B2C3D4E5F610124 /* LinkSessionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610126 /* LinkCompositionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61018E /* RunnerObservationTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61013A /* FreshnessTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61013E /* PilotPolicyTests.swift in Sources */,
