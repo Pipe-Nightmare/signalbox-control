@@ -1,6 +1,6 @@
 # Signalbox Control — Issues
 
-[Open issue records](docs/issues/). File or close issues in this directory.
+[Open issue records](docs/issues/). Strike the ID in its record when closing an issue.
 
 Open defects (`B-NN`) and housekeeping (`H-NN`) only. IDs are local, permanent and never
 reused. Planned work lives in ROADMAP.md; standards violations in FIX-BACKLOG.md;
