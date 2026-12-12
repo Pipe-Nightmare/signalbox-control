@@ -32,28 +32,48 @@ private func reordered(_ name: String, _ order: ([Any]) -> [Any]) throws -> Data
 }
 /// A picture read from its own bytes.
 private struct Picture {
-    let bitmap: NSBitmapImageRep
-    init(_ png: Data) throws { bitmap = try #require(NSBitmapImageRep(data: png)) }
-    private func sample(_ x: Int, _ y: Int) -> [Int] {
-        let data = bitmap.bitmapData!, offset = y * bitmap.bytesPerRow + x * bitmap.samplesPerPixel
-        return (0..<3).map { Int(data[offset + $0]) }
+    private let bitmap: NSBitmapImageRep
+    private let data: UnsafeMutablePointer<UInt8>
+    private let width: Int, height: Int, stride: Int, samples: Int
+
+    init(_ png: Data) throws {
+        bitmap = try #require(NSBitmapImageRep(data: png))
+        try #require(bitmap.bitsPerSample == 8 && bitmap.samplesPerPixel >= 3 && !bitmap.isPlanar)
+        data = try #require(bitmap.bitmapData)
+        width = bitmap.pixelsWide
+        height = bitmap.pixelsHigh
+        stride = bitmap.bytesPerRow
+        samples = bitmap.samplesPerPixel
     }
     /// The first and last column and row at which two pictures of one size differ.
-    func difference(from other: Picture) -> (left: Int, top: Int, right: Int, bottom: Int)? {
-        var box: (left: Int, top: Int, right: Int, bottom: Int)?
-        for y in 0..<bitmap.pixelsHigh {
-            for x in 0..<bitmap.pixelsWide where zip(sample(x, y), other.sample(x, y)).contains(where: { abs($0 - $1) > 6 }) {
-                box = (min(box?.left ?? x, x), min(box?.top ?? y, y), max(box?.right ?? x, x), max(box?.bottom ?? y, y))
+    func difference(from other: Picture) throws -> (left: Int, top: Int, right: Int, bottom: Int)? {
+        try #require(width == other.width && height == other.height)
+        defer { withExtendedLifetime((bitmap, other.bitmap)) {} }
+        var left = width, top = height, right = -1, bottom = -1
+        for y in 0..<height {
+            let firstRow = data + y * stride, secondRow = other.data + y * other.stride
+            if samples == other.samples, memcmp(firstRow, secondRow, width * samples) == 0 { continue }
+            for x in 0..<width {
+                let first = firstRow + x * samples, second = secondRow + x * other.samples
+                if abs(Int(first[0]) - Int(second[0])) > 6 || abs(Int(first[1]) - Int(second[1])) > 6 || abs(Int(first[2]) - Int(second[2])) > 6 {
+                    left = min(left, x); top = min(top, y); right = max(right, x); bottom = max(bottom, y)
+                }
             }
         }
-        return box
+        return right < 0 ? nil : (left, top, right, bottom)
     }
     /// The lowest row with a pixel of this colour, within one step.
     func lowest(_ colour: Palette.Value) -> Int? {
-        let target = [colour.red, colour.green, colour.blue].map { Int(($0 * 255).rounded()) }
-        return (0..<bitmap.pixelsHigh).last { y in
-            (0..<bitmap.pixelsWide).contains { x in zip(sample(x, y), target).allSatisfy { abs($0 - $1) <= 1 } }
+        defer { withExtendedLifetime(bitmap) {} }
+        let red = Int((colour.red * 255).rounded()), green = Int((colour.green * 255).rounded()), blue = Int((colour.blue * 255).rounded())
+        for y in (0..<height).reversed() {
+            let row = data + y * stride
+            for x in 0..<width {
+                let pixel = row + x * samples
+                if abs(Int(pixel[0]) - red) <= 1 && abs(Int(pixel[1]) - green) <= 1 && abs(Int(pixel[2]) - blue) <= 1 { return y }
+            }
         }
+        return nil
     }
 }
 
@@ -146,8 +166,9 @@ private struct Picture {
         for size in [CaptureSize(width: 1100, height: 1400), CaptureSize(width: 760, height: 1400)] {
             let with = try NativeCapture.png(content, appearance: .dark, size: size), without = try NativeCapture.png(bare, appearance: .dark, size: size)
             Attachment.record(Attachment(with, named: "track-\(size.width)x\(size.height)-dark.png"))
-            let drawn = try Picture(with), shown = try #require(drawn.difference(from: try Picture(without)))
-            let lowestTile = try #require(try Picture(without).lowest(held))
+            let drawn = try Picture(with), empty = try Picture(without)
+            let shown = try #require(try drawn.difference(from: empty))
+            let lowestTile = try #require(empty.lowest(held))
             #expect(shown.top > lowestTile, Comment(rawValue: "\(size.width): devices from \(shown.top), tiles to \(lowestTile)"))
             if CardLayout.sizeClass(width: size.size.width) == .wide {
                 let trackColumn = Int(CardLayout.margin + CardLayout(size: size.size).hostColumn + CardLayout.gap)

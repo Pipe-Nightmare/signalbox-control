@@ -865,9 +865,10 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let selection = SlotSelection.select("numbered:slot-2", in: content.resources)
         let selected = try Capture(drawn(CompactMeter(content: content).environment(\.slotSelection, selection), size: size).png)
         let hairline = try #require(Palette.hairline.value(in: .dark))
+        let pixel = try selected.sRGBReader()
         for x in 0..<size.width {
             var run = 0, longest = 0
-            for y in 0..<size.height { run = Capture.steps(try selected.colour(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
+            for y in 0..<size.height { run = Capture.steps(try pixel(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
             #expect(longest < 40, Comment(rawValue: "a rule at \(x)"))
         }
         // It is the Studio's track without its devices, whatever devices the card read.

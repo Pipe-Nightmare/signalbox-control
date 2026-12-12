@@ -49,7 +49,8 @@ private struct Ink {
     init(_ capture: Capture, _ colour: Palette.Value, near: Int = 48) throws {
         width = capture.width; height = capture.height
         var on = [Bool](repeating: false, count: width * height)
-        for y in 0..<height { for x in 0..<width { on[y * width + x] = Capture.steps(try capture.colour(x, y), colour) <= near } }
+        let pixel = try capture.sRGBReader()
+        for y in 0..<height { for x in 0..<width { on[y * width + x] = Capture.steps(try pixel(x, y), colour) <= near } }
         self.on = on
     }
     subscript(x: Int, y: Int) -> Bool { on[y * width + x] }
@@ -166,15 +167,14 @@ private struct Ink {
         // In a frame tall enough for all of it, every tile of the default capture is drawn whole at that size too: what does not
         // fit the default capture runs off its bottom (B-09), and nothing is dropped. The two pictures are the measure of how
         // much taller the card is at the largest size and at the largest size that is not an accessibility size.
+        let standard = try Capture(try overviewCapture(.large)).tiles(held)
         for (size, name) in [(largest, "ax5"), (DynamicTypeSize.xxxLarge, "xxxl")] {
             let tallFrame = CGSize(width: CaptureSize.standard.size.width, height: 4000)
             let tallPNG = try picture(StudioCard(content: try partialOverview(), layout: CardLayout(size: tallFrame)).frame(width: tallFrame.width, height: tallFrame.height), size: size)
             Attachment.record(Attachment(tallPNG, named: "type-overview-partial-\(name)-tall-dark.png"))
-            let standardCount = try Capture(try overviewCapture(.large)).tiles(held).count
-            #expect(try Capture(tallPNG).tiles(held).count == standardCount, Comment(rawValue: name))
+            #expect(try Capture(tallPNG).tiles(held).count == standard.count, Comment(rawValue: name))
         }
         // The default size keeps the tiles as they were: the slice changes their words, not their room.
-        let standard = try Capture(try overviewCapture(.large)).tiles(held)
         #expect(!standard.isEmpty && standard.allSatisfy { abs($0.high - Int(SlotTile.height)) <= 1 }, Comment(rawValue: "\(standard.map(\.high))"))
     }
 

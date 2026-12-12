@@ -1604,8 +1604,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let again = try Capture(second), once = try Capture(first)
         #expect(once.width == again.width && once.height == again.height)
         var largest = 0
+        let firstPixel = try once.sRGBReader(), secondPixel = try again.sRGBReader()
         for y in stride(from: 0, to: once.height, by: 2) { for x in stride(from: 0, to: once.width, by: 2) {
-            largest = max(largest, Capture.steps(try once.colour(x, y), try again.colour(x, y)))
+            largest = max(largest, Capture.steps(try firstPixel(x, y), try secondPixel(x, y)))
         } }
         #expect(largest <= 1, Comment(rawValue: "\(largest)"))
         // A whole period later the tile is where it started; half a period in, the held colour is the band's foot.

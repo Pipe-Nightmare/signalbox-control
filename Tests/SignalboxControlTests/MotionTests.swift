@@ -814,10 +814,11 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
     /// Pixels under the slim line that one picture draws and another leaves as the bare surface, each with its colour.
     private func unique(_ one: Capture, against other: Capture, surface: Palette.Value) throws -> [(x: Int, y: Int, colour: Palette.Value)] {
         var found: [(x: Int, y: Int, colour: Palette.Value)] = []
+        let firstPixel = try one.sRGBReader(), secondPixel = try other.sRGBReader()
         for y in stride(from: Self.belowHeader, to: one.height, by: 2) {
             for x in stride(from: 0, to: one.width, by: 2) {
-                let mine = try one.colour(x, y)
-                guard Capture.steps(mine, surface) > 80, Capture.steps(try other.colour(x, y), surface) <= 1 else { continue }
+                let mine = try firstPixel(x, y)
+                guard Capture.steps(mine, surface) > 80, Capture.steps(try secondPixel(x, y), surface) <= 1 else { continue }
                 found.append((x, y, mine))
             }
         }
@@ -831,12 +832,13 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let half = try fadeFrame(read, to: .queues, from: .overview, at: 0.5)
         Attachment.record(Attachment(half, named: "s61-overview-to-queues-0.5-dark.png"))
         let middle = try Capture(half)
+        let middlePixel = try middle.sRGBReader()
         // A pixel only the one screen draws, and one only the queues draw: each is in the middle frame, at about half strength.
         for (name, view, other) in [("overview", pools, queues), ("queues", queues, pools)] {
             let marks = try unique(view, against: other, surface: surface)
             try #require(marks.count > 200, Comment(rawValue: "\(name): \(marks.count) pixels of its own"))
             let partial = try marks.filter { mark in
-                let shown = try middle.colour(mark.x, mark.y)
+                let shown = try middlePixel(mark.x, mark.y)
                 let whole = Double(Capture.steps(mark.colour, surface)), now = Double(Capture.steps(shown, surface))
                 return now >= whole * 0.3 && now <= whole * 0.7
             }

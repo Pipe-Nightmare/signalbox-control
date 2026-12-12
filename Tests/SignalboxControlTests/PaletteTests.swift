@@ -98,12 +98,41 @@ struct Capture {
     func colour(_ x: Int, _ y: Int) throws -> Palette.Value {
         let data = try #require(bitmap.bitmapData)
         let offset = y * bitmap.bytesPerRow + x * bitmap.samplesPerPixel
-        var parts = [CGFloat(data[offset]) / 255, CGFloat(data[offset + 1]) / 255, CGFloat(data[offset + 2]) / 255, 1]
-        let colour = try #require(NSColor(colorSpace: bitmap.colorSpace, components: &parts, count: 4).usingColorSpace(.sRGB))
+        return try Self.sRGB(data + offset, from: bitmap.colorSpace)
+    }
+    private static func sRGB(_ pixel: UnsafePointer<UInt8>, from space: NSColorSpace) throws -> Palette.Value {
+        var parts = [CGFloat(pixel[0]) / 255, CGFloat(pixel[1]) / 255, CGFloat(pixel[2]) / 255, 1]
+        let colour = try #require(NSColor(colorSpace: space, components: &parts, count: 4).usingColorSpace(.sRGB))
         return Palette.Value(red: Double(colour.redComponent), green: Double(colour.greenComponent), blue: Double(colour.blueComponent))
     }
+    /// Read a region using the same conversion as `colour`, which compares the three stored channels at alpha 1.
+    /// A flat area contains many equal pixels. Convert each byte triple once per reader in this bitmap's colour space.
+    func sRGBReader() throws -> (Int, Int) throws -> Palette.Value {
+        let owner = bitmap
+        let data = try #require(owner.bitmapData)
+        let samples = owner.samplesPerPixel, rowBytes = owner.bytesPerRow, space = owner.colorSpace
+        var converted: [UInt32: Palette.Value] = [:]
+        var previousKey = UInt32.max
+        var previous = Palette.Value(red: 0, green: 0, blue: 0)
+        return { x, y in
+            defer { withExtendedLifetime(owner) {} }
+            let pixel = data + y * rowBytes + x * samples
+            let key = UInt32(pixel[0]) << 16 | UInt32(pixel[1]) << 8 | UInt32(pixel[2])
+            if key != previousKey {
+                if let colour = converted[key] {
+                    previous = colour
+                } else {
+                    previous = try Self.sRGB(pixel, from: space)
+                    converted[key] = previous
+                }
+                previousKey = key
+            }
+            return previous
+        }
+    }
     static func steps(_ one: Palette.Value, _ other: Palette.Value) -> Int {
-        [abs(one.red - other.red), abs(one.green - other.green), abs(one.blue - other.blue)].map { Int(($0 * 255).rounded()) }.max() ?? 0
+        let red = abs(one.red - other.red), green = abs(one.green - other.green), blue = abs(one.blue - other.blue)
+        return Int((max(red, max(green, blue)) * 255).rounded())
     }
     /// Whether a pixel is one colour, within one step, read from the bitmap's own bytes: for reading many pixels at once.
     func matcher(_ colour: Palette.Value) throws -> (Int, Int) -> Bool {
