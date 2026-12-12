@@ -302,7 +302,7 @@ extension QueuesContent {
                        membershipComplete: queue.membershipComplete, memberCount: queue.memberCount, items: queue.items,
                        ownerErrors: queue.ownerErrors, batch: queue.batch, runnerVersion: queue.runnerVersion,
                        waiting: queue.waiting, held: queue.held, lastRed: queue.lastRed,
-                       lastRedAgeSeconds: advanced(queue.lastRedAgeSeconds))
+                       lastRedAgeSeconds: advanced(queue.lastRedAgeSeconds), proseLane: queue.proseLane)
         }
         return kept
     }

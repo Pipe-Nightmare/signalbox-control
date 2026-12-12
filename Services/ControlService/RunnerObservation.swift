@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// The fields Control reads from a Lockkeeper observation v2. Additional fields and unfamiliar
-/// runner or member state words are left to the producer.
+/// runner, member or prose lane state words are left to the producer.
 struct RunnerPublication: Decodable, Equatable {
     static let schemaID = "lockkeeper-observation/v2"
 
@@ -65,6 +65,11 @@ struct RunnerPublication: Decodable, Equatable {
         }
     }
 
+    struct ProseLane: Codable, Equatable {
+        let state: String
+        let branch: String?
+    }
+
     let schema: String
     let source: Source
     let authority: Authority
@@ -76,6 +81,7 @@ struct RunnerPublication: Decodable, Equatable {
     let waiting: [String]?
     let held: [Held]?
     let lastRed: LastRed?
+    let proseLane: ProseLane?
     let items: [Item]
 }
 

@@ -31,6 +31,22 @@ private func queues(_ reading: RunnerObservation) -> [QueuesContent.MergeQueue] 
 
 @Suite("Lockkeeper runner observation")
 struct RunnerObservationTests {
+    @Test func readsTheProseLaneWhileItsBatchGates() throws {
+        let replay = RunnerObservation.read(fixture("lockkeeper/prose-landing.json"))
+        let publication = try #require(replay.publication)
+        #expect(publication.proseLane == .init(state: "landing", branch: "slice/notes"))
+        #expect(publication.batch?.gate?.stage == "run")
+        #expect(publication.waiting == ["slice/notes"])
+        #expect(publication.items.contains { $0.branch == "slice/notes" && $0.member })
+
+        let idle = try #require(RunnerObservation.read(fixture("lockkeeper/idle.json")).publication)
+        #expect(idle.proseLane == .init(state: "idle", branch: nil))
+
+        let omitted = try changedFixture { $0.removeValue(forKey: "prose_lane") }
+        let older = try #require(RunnerObservation.decode(omitted, fallbackOwner: "fixture").publication)
+        #expect(older.proseLane == nil)
+    }
+
     @Test func readsLastRedAndMeasuresItsAgeAgainstTheWallClock() throws {
         let file = fixture("lockkeeper/after-red.json")
         let replay = RunnerObservation.read(file)

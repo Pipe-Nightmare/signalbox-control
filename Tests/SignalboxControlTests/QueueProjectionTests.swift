@@ -904,6 +904,89 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
 
     // MARK: Merge queues
 
+    @Test func proseLaneShowsItsExactStateAndOptionalBranch() throws {
+        let reading = RunnerObservation.read(fixtureURL("lockkeeper/prose-landing.json"))
+        var queue = try #require(queues(nil, reading).merge.first)
+        #expect(QueuesView.proseLine(queue)?.text == "Prose lane: landing · slice/notes")
+        #expect(MergeQueueColumn.summary(queue).contains("run · Prose lane: landing · slice/notes"))
+        #expect(occurrences("slice/notes", in: QueuesView.accessibilityText(queue)) == 1)
+        #expect(QueuesView.accessibilityText(queue).contains("run · 10 s, Prose lane: landing"))
+
+        queue.proseLane = .init(state: "checking", branch: "slice/notes")
+        #expect(QueuesView.proseLine(queue)?.text == "Prose lane: checking · slice/notes")
+        queue.proseLane = .init(state: "resting", branch: nil)
+        #expect(QueuesView.proseLine(queue)?.text == "Prose lane: resting")
+        #expect(QueuesView.proseLine(queue)?.role == .secondaryText)
+
+        queue.proseLane = .init(state: "idle", branch: "slice/notes")
+        #expect(QueuesView.proseLine(queue) == nil)
+        #expect(queue.rows.waiting.map(\.item.branch) == ["slice/notes"])
+        queue.proseLane = nil
+        #expect(QueuesView.proseLine(queue) == nil)
+    }
+
+    @Test func proseLaneTakesItsBranchAfterTheBatchAndBeforeOtherRows() throws {
+        let reading = RunnerObservation.read(fixtureURL("lockkeeper/prose-landing.json"))
+        var queue = try #require(queues(nil, reading).merge.first)
+        #expect(queue.rows.batch.map(\.item.branch) == ["slice/first"])
+        #expect(queue.rows.waiting.isEmpty)
+        #expect(queue.rows.held.map(\.item.branch) == ["slice/second"])
+        #expect(queue.rows.other.isEmpty)
+        #expect(queue.items.map(\.branch) == ["slice/first", "slice/second", "slice/notes"])
+        #expect(queue.branchCount == 3 && queue.renderedItemCount == 2)
+
+        queue.waiting = ["slice/notes", "slice/second"]
+        let next = try #require(queue.rows.waiting.first)
+        #expect(next.item.branch == "slice/second")
+        #expect(QueuesView.rowDetail(next, in: queue) == "place 2")
+
+        queue.proseLane = .init(state: "landing", branch: "slice/first")
+        #expect(queue.rows.batch.map(\.item.branch) == ["slice/first"])
+        #expect(QueuesView.proseLine(queue)?.text == "Prose lane: landing")
+    }
+
+    @Test func proseLaneLabelUsesFiveLanguagesAndAddsOneNativeLine() throws {
+        let reading = RunnerObservation.read(fixtureURL("lockkeeper/prose-landing.json"))
+        let content = queues(nil, reading)
+        let queue = try #require(content.merge.first)
+        let expected = ["Prose lane: landing", "Carril de documentación: landing", "Textspur: landing",
+                        "Voie documentaire : landing", "文書レーン：landing"]
+        for (language, label) in zip(languages, expected) {
+            #expect(QueuesView.proseLine(queue, language: language)?.text == label + " · slice/notes")
+        }
+
+        var branchless = content
+        branchless.merge[0].proseLane = .init(state: "checking", branch: nil)
+        var idle = branchless
+        idle.merge[0].proseLane = .init(state: "idle", branch: nil)
+        func height(_ shown: QueuesContent) throws -> CGFloat {
+            let renderer = ImageRenderer(content: MergeQueueRows(queues: shown.merge, limits: [0]).frame(width: 650))
+            return try #require(renderer.nsImage).size.height
+        }
+        let line = ImageRenderer(content: Text(verbatim: "Prose lane: checking").typeStyle(.body))
+        let lineHeight = try #require(line.nsImage).size.height
+        let added = try height(branchless) - height(idle)
+        #expect(abs(added - lineHeight - QueuesView.spacing) <= 1)
+    }
+
+    @Test func proseLaneSurvivesExportsAndLastKnownReconciliation() throws {
+        let reading = RunnerObservation.read(fixtureURL("lockkeeper/prose-landing.json"))
+        let content = queues(nil, reading)
+        let export = try content.json()
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: export) == content)
+
+        var object = try #require(JSONSerialization.jsonObject(with: export) as? [String: Any])
+        var merge = try rows(object, "merge")
+        let lane = try #require(merge[0].removeValue(forKey: "proseLane") as? [String: String])
+        #expect(lane == ["state": "landing", "branch": "slice/notes"])
+        object["merge"] = merge
+        let older = try JSONDecoder().decode(QueuesContent.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(older.merge.first?.proseLane == nil)
+
+        let stale = try #require(content.mergeLastKnown(reason: "stale", ageSeconds: 10).merge.first)
+        #expect(stale.lastKnown && QueuesView.proseLine(stale)?.text == "Prose lane: landing · slice/notes")
+    }
+
     @Test func lastRedShowsTheFailedBatchTestsAndRejectedBranchEvenWhenLastKnown() throws {
         let reading = RunnerObservation.read(fixtureURL("lockkeeper/after-red.json"))
         let content = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [reading])
@@ -1290,14 +1373,13 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                 }
             }
         }
-        // The export is the content, which this slice does not change: the same keys (S-46 adds `needsAttention`, S-72 a current
-        // runner's `runnerPID`), and it reads back as itself.
+        // Spoken text stays out of the export. The stored runner and item facts read back as themselves.
         let data = try shown.json()
         #expect(try JSONDecoder().decode(QueuesContent.self, from: data) == shown)
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let merge = try rows(object, "merge")
         let queueKeys: Set<String> = ["owner", "state", "reason", "runnerState", "lastKnown", "ageSeconds", "membershipComplete", "memberCount", "items", "ownerErrors",
-                                     "runnerPID", "runnerVersion", "waiting", "held"]
+                                     "runnerPID", "runnerVersion", "waiting", "held", "proseLane"]
         #expect(merge.allSatisfy { Set($0.keys).isSubset(of: queueKeys) })
         let itemKeys: Set<String> = ["kind", "branch", "submittedCommit", "state", "detail", "position", "needsAttention"]
         #expect(try merge.flatMap { try rows($0, "items") }.allSatisfy { Set($0.keys).isSubset(of: itemKeys) })
@@ -1989,7 +2071,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                          "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.branches.more", "queues.errors", "queues.held.behind", "queues.held.title",
                          "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
-                         "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
+                         "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.prose.state", "queues.published", "queues.reason.",
                          "queues.red.age", "queues.red.batch", "queues.red.noneRejected", "queues.red.rejected",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",
                          "queues.runner.unknown", "queues.stale", "queues.stale.undated", "queues.state.", "queues.state.unknown", "queues.title", "queues.wait.ahead",

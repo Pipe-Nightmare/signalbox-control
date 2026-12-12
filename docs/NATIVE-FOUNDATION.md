@@ -1514,3 +1514,19 @@ reading ages. The inspector JSON includes the timestamp and every full test ID.
 
 Replay `Tests/Fixtures/lockkeeper/after-red.json` in the Queues destination to see
 batch-1 at 10 seconds, `Tests/first`, `Tests/second` and the rejected `slice/first`.
+
+# The prose lane says what it is doing — S-81
+
+The Queues destination shows a non-idle prose lane next to the current batch.
+The label is localized and the state and branch use Lockkeeper's exact words.
+An unfamiliar state is neutral. If the publication supplies no branch, the line
+shows only the state. An idle or absent lane adds no line.
+
+The batch has first claim on its branches. The prose lane then claims its branch,
+leaving the waiting, held and remaining rows to show each other branch once.
+Waiting positions still use the indexes Lockkeeper published. The inspector
+export and last-known snapshot retain the original lane and membership.
+
+Replay `Tests/Fixtures/lockkeeper/prose-landing.json` in the Queues destination.
+The derived fixture shows batch-1 gating while the prose lane lands
+`slice/notes`. The gating fixture shows the same batch with an idle prose lane.
