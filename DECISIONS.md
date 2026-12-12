@@ -545,3 +545,20 @@ Options:
 **Consequences.** A `motion-json` from a link source says nothing filled or drained and lists the antenna when it listens. `--devices-before` with anything but `motion-json` is a usage error. The glyph may sit a point or so differently on its line than the text glyph did.
 **Affected items.** `S-62`, `S-48` (the glyph), `S-29` (the export), `S-54` (no moving menu-bar icon).
 **Reconsider when** Greg looks at the motion, a device list reports a connection change of its own, or the export gains a reader that wants symbols apart from pools.
+## D-44 · How is the pairing code made so that nobody between the two Macs can steer it? — RESOLVED
+> **RESOLVED 2026-12-11 by Greg, in chat, in his own words: "This isn't going to happen. I run this on my home network.
+> Approved. Just do whatever you recommend."** He approved the recommendation in this repository's B-11 row and in
+> `signalbox-worker` B-05: in one change across both repositories, each side commits to its nonce before either is
+> revealed and both public keys go into the code, with the endpoint contract in `signalbox-worker` `docs/INSTALLATION.md`
+> and this repository's listener, reply and stand-in changed together, and a test that a controller choosing its nonce
+> second cannot steer the code.
+**Record.** The full entry, with what was rejected, is `signalbox-worker` DECISIONS.md D-10, because that repository owns
+the endpoint contract. The details it left open (SHA-256 commitments of the 32 nonce bytes, four messages with the Worker
+first, the same eight-character code over both nonces and both keys, version 1) are `signalbox-worker` D-11, an
+unattended agent decision and not Greg's ruling.
+**Here.** `LinkListener` answers a pairing request with `ControllerCommitment`, reads the Worker's reveal, records the
+request only when that reveal matches the Worker's commitment, then reveals its own nonce; a reveal that does not match is
+refused as `link.malformed`, so no new catalogue entry is needed. `LinkCode.derive` covers both keys, and `LinkStandIn`
+speaks the Worker's half the same way. `control` and `bulk` are unchanged. A refused pairing request now receives the
+commitment before it is closed, without this Mac's nonce, so it still shows no code.
+**Affected items.** B-11 here; `signalbox-worker` B-05.

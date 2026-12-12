@@ -6,9 +6,12 @@ import SignalboxCore
 
 // The Studio's listener for Worker links (S-20). Mutual TLS 1.3 only: a caller with no certificate,
 // an unusable one or an older TLS never gets as far as an introduction, and there is no plain
-// listener. The Worker speaks first; only its pairing request (`enrollment`) is answered, with this
-// Mac's S-19 identity and a fresh nonce. The request becomes a pending row carrying the code the
-// Worker shows for the same exchange. It approves nothing. No message here can run a command.
+// listener. The Worker speaks first; only its pairing request (`enrollment`) is answered. Since B-11
+// that request is four messages: the Worker commits to a nonce, this Mac names itself with its S-19
+// identity and commits to its own, the Worker reveals, then this Mac reveals. Neither side sees the
+// other's nonce before it is bound to its own, and the code covers both public keys. The request
+// becomes a pending row carrying the code the Worker shows for the same exchange. It approves
+// nothing. No message here can run a command.
 // A listener given `LinkSessions` (S-22) also answers `control` and `bulk`, for an approved Worker
 // only, with the same identity on both, and hands the open lanes to it. Without one it answers
 // pairing requests and nothing else.
@@ -25,16 +28,45 @@ struct WorkerIntroduction: Codable, Equatable, Sendable {
     }
     let version: Int
     let lane: String
-    let nonce: Data
+    /// A working lane's fresh nonce. Absent from a pairing request.
+    let nonce: Data?
+    /// A pairing request's commitment: SHA-256 of the nonce the Worker reveals third. Absent elsewhere.
+    let commitment: Data?
     let worker: Worker
+    /// An introduction on a working lane.
+    init(version: Int = 1, lane: String, nonce: Data, worker: Worker) {
+        self.version = version; self.lane = lane; self.nonce = nonce; commitment = nil; self.worker = worker
+    }
+    /// A pairing request.
+    init(version: Int = 1, enrollment commitment: Data, worker: Worker) {
+        self.version = version; lane = LinkWire.enrollment; nonce = nil; self.commitment = commitment; self.worker = worker
+    }
 }
 
-/// The reply: exactly these four keys in Foundation's default JSON coding. The Worker re-encodes what
-/// it reads and refuses any difference, so nothing may be added, renamed or reformatted here.
+/// The reply on a working lane: exactly these four keys in Foundation's default JSON coding. The
+/// Worker re-encodes what it reads and refuses any difference, so nothing may be added, renamed or
+/// reformatted here. The same holds for the three enrollment messages below.
 struct ControllerHello: Codable, Equatable, Sendable {
     let version: Int
     let controller: ControllerIdentity
     let workerNonce: Data
+    let controllerNonce: Data
+}
+
+/// A pairing request's second message: this Mac's identity, the Worker's commitment echoed and this
+/// Mac's own commitment, sent before it has seen the Worker's nonce.
+struct ControllerCommitment: Codable, Equatable, Sendable {
+    let version: Int
+    let controller: ControllerIdentity
+    let workerCommitment: Data
+    let controllerCommitment: Data
+}
+/// The third: the Worker's nonce, which must hash to the commitment it introduced itself with.
+struct WorkerReveal: Codable, Equatable, Sendable {
+    let workerNonce: Data
+}
+/// The fourth: this Mac's nonce, which the Worker checks against the commitment it was sent.
+struct ControllerReveal: Codable, Equatable, Sendable {
     let controllerNonce: Data
 }
 
@@ -77,6 +109,7 @@ enum LinkWire {
     /// An introduction, and its reply, are at most this many bytes of JSON.
     static let helloLimit = 4096
     static let nonceBytes = 32
+    static let commitmentBytes = 32
     static let enrollment = "enrollment"
     static let control = "control"
     static let bulk = "bulk"
@@ -105,9 +138,20 @@ enum LinkWire {
         guard let lane = try? decoder.decode(Lane.self, from: payload) else { return .failure(.malformed) }
         guard lanes.contains(lane.lane) else { return .failure(.unknownLane) }
         guard (try? decoder.decode(Named.self, from: payload)) != nil else { return .failure(.unnamedWorker) }
-        guard let hello = try? decoder.decode(WorkerIntroduction.self, from: payload), hello.nonce.count == nonceBytes,
-              matches(payload, hello) else { return .failure(.malformed) }
+        guard let hello = try? decoder.decode(WorkerIntroduction.self, from: payload), matches(payload, hello) else { return .failure(.malformed) }
+        // A pairing request carries a commitment and no nonce; a working lane a nonce and no commitment.
+        if hello.lane == enrollment {
+            guard hello.nonce == nil, hello.commitment?.count == commitmentBytes else { return .failure(.malformed) }
+        } else {
+            guard hello.commitment == nil, hello.nonce?.count == nonceBytes else { return .failure(.malformed) }
+        }
         return .success(hello)
+    }
+    /// The Worker's reveal, when it is exactly one 32-byte nonce whose SHA-256 is `commitment`.
+    static func reveal(_ payload: Data, committed commitment: Data) -> Data? {
+        guard let reveal = try? JSONDecoder().decode(WorkerReveal.self, from: payload), matches(payload, reveal),
+              reveal.workerNonce.count == nonceBytes, LinkCode.commitment(reveal.workerNonce) == commitment else { return nil }
+        return reveal.workerNonce
     }
     /// True when `payload` holds exactly what `value` encodes to: no other key, type or spelling.
     static func matches<Value: Encodable>(_ payload: Data, _ value: Value) -> Bool {
@@ -118,12 +162,16 @@ enum LinkWire {
 }
 
 enum LinkCode {
+    /// What each side sends before its nonce (B-11): SHA-256 of the 32 nonce bytes.
+    static func commitment(_ nonce: Data) -> Data { Data(SHA256.hash(data: nonce)) }
     /// The eight characters both Macs show for one exchange: the first four bytes of SHA-256 over the
-    /// Worker's nonce, the controller's nonce, then the controller's lower-case hexadecimal public-key
-    /// fingerprint as UTF-8, in upper-case hexadecimal. A comparison aid, never a credential.
-    static func derive(workerNonce: Data, controllerNonce: Data, controller: PublicKeyFingerprint) -> String {
+    /// Worker's nonce, the controller's nonce, the Worker's lower-case hexadecimal public-key
+    /// fingerprint as UTF-8, then the controller's, in upper-case hexadecimal. Both nonces were
+    /// committed before either was revealed. A comparison aid, never a credential.
+    static func derive(workerNonce: Data, controllerNonce: Data, worker: PublicKeyFingerprint, controller: PublicKeyFingerprint) -> String {
         var hash = SHA256()
-        hash.update(data: workerNonce); hash.update(data: controllerNonce); hash.update(data: Data(controller.sha256.utf8))
+        hash.update(data: workerNonce); hash.update(data: controllerNonce)
+        hash.update(data: Data(worker.sha256.utf8)); hash.update(data: Data(controller.sha256.utf8))
         return hash.finalize().prefix(4).map { String(format: "%02X", $0) }.joined()
     }
 }
@@ -431,15 +479,47 @@ final class LinkListener: @unchecked Sendable {
         }
         let worker = PresentedWorker(machine: hello.worker.machine, instanceID: hello.worker.instanceID, fingerprint: peer)
         guard hello.lane == LinkWire.enrollment else { serve(connection, session, worker: worker, hello: hello); return }
+        // `LinkWire.introduction` admits a pairing request only with its commitment.
+        guard let workerCommitment = hello.commitment else { end(connection, .malformed); return }
+        // This Mac commits to its nonce before it has seen the Worker's, and reveals it only after the
+        // Worker has revealed one that matches its own commitment, so neither side can steer the code.
         let nonce = LinkWire.nonce()
-        let code = LinkCode.derive(workerNonce: hello.nonce, controllerNonce: nonce, controller: session.fingerprint)
-        let reply = ControllerHello(version: 1, controller: session.controller, workerNonce: hello.nonce, controllerNonce: nonce)
-        // The endpoint decides, and logs its own refusals; a refused caller is closed without a reply.
-        guard case .success = endpoint.enroll(worker, code: code), let bytes = try? JSONEncoder().encode(reply) else {
-            end(connection, nil)
-            return
+        let commitment = ControllerCommitment(version: 1, controller: session.controller, workerCommitment: workerCommitment,
+                                              controllerCommitment: LinkCode.commitment(nonce))
+        guard let committed = try? JSONEncoder().encode(commitment) else { end(connection, nil); return }
+        connection.send(content: LinkWire.framed(committed), completion: .contentProcessed { [weak self] error in
+            guard let self else { return }
+            if error != nil { self.end(connection, .malformed); return }
+            self.message(connection) { [weak self] payload in
+                guard let self else { return }
+                // A reveal that is damaged, or is not the nonce the Worker committed to, earns nothing.
+                guard let workerNonce = LinkWire.reveal(payload, committed: workerCommitment) else { self.end(connection, .malformed); return }
+                let code = LinkCode.derive(workerNonce: workerNonce, controllerNonce: nonce, worker: peer, controller: session.fingerprint)
+                // The endpoint decides, and logs its own refusals; a refused caller is closed without this Mac's nonce.
+                guard case .success = self.endpoint.enroll(worker, code: code),
+                      let revealed = try? JSONEncoder().encode(ControllerReveal(controllerNonce: nonce)) else {
+                    self.end(connection, nil)
+                    return
+                }
+                connection.send(content: LinkWire.framed(revealed), completion: .contentProcessed { [weak self] _ in self?.end(connection, nil) })
+            }
+        })
+    }
+
+    /// Reads one more framed message of at most `helloLimit` bytes from a caller still being heard.
+    private func message(_ connection: NWConnection, then body: @escaping (Data) -> Void) {
+        connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [weak self] header, _, _, _ in
+            guard let self else { return }
+            guard let header, header.count == 4 else { self.end(connection, .malformed); return }
+            let count = LinkWire.count(header: header)
+            guard count <= LinkWire.helloLimit else { self.end(connection, .oversized); return }
+            guard count > 0 else { self.end(connection, .malformed); return }
+            connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] payload, _, _, _ in
+                guard let self else { return }
+                guard let payload, payload.count == count else { self.end(connection, .malformed); return }
+                body(payload)
+            }
         }
-        connection.send(content: LinkWire.framed(bytes), completion: .contentProcessed { [weak self] _ in self?.end(connection, nil) })
     }
 
     /// A working lane. A refused caller is closed without a reply, so none of its frames is ever read.
@@ -454,7 +534,9 @@ final class LinkListener: @unchecked Sendable {
         case .unapproved: end(connection, nil); return
         case .refused(let refusal): end(connection, refusal, host: worker.host); return
         }
-        let reply = ControllerHello(version: 1, controller: session.controller, workerNonce: hello.nonce, controllerNonce: LinkWire.nonce())
+        // `LinkWire.introduction` admits a working lane only with its nonce.
+        guard let workerNonce = hello.nonce else { end(connection, .malformed, host: worker.host); return }
+        let reply = ControllerHello(version: 1, controller: session.controller, workerNonce: workerNonce, controllerNonce: LinkWire.nonce())
         guard let bytes = try? JSONEncoder().encode(reply) else { end(connection, nil); return }
         connection.send(content: LinkWire.framed(bytes), completion: .contentProcessed { [weak self] error in
             guard let self else { return }

@@ -32,9 +32,10 @@ private func der(_ identity: SecIdentity) throws -> Data {
     #expect(SecIdentityCopyCertificate(identity, &certificate) == errSecSuccess)
     return SecCertificateCopyData(try #require(certificate)) as Data
 }
-/// The code, worked out here from the bytes on the wire.
-private func expectedCode(_ workerNonce: Data, _ controllerNonce: Data, _ controllerFingerprint: String) -> String {
-    SHA256.hash(data: workerNonce + controllerNonce + Data(controllerFingerprint.utf8)).prefix(4).map { String(format: "%02X", $0) }.joined()
+/// The code, worked out here from the bytes on the wire and the two keys seen.
+private func expectedCode(_ workerNonce: Data, _ controllerNonce: Data, _ workerFingerprint: String, _ controllerFingerprint: String) -> String {
+    SHA256.hash(data: workerNonce + controllerNonce + Data(workerFingerprint.utf8) + Data(controllerFingerprint.utf8))
+        .prefix(4).map { String(format: "%02X", $0) }.joined()
 }
 private func caller(_ n: Int = 1, instance: Int = 1) -> WorkerIntroduction.Worker {
     WorkerIntroduction.Worker(machine: MachineIdentity(installationID: UUID(uuidString: String(format: "A0000%03d-0000-4000-8000-000000000001", n))!),
@@ -122,10 +123,15 @@ private func bundled(_ name: String) throws -> SecIdentity {
         LinkListener(manager: manager, credentials: credentials ?? Credentials(identity: controller), endpoint: endpoint ?? self.endpoint,
                      clock: clock ?? self.clock, port: port, limits: limits)
     }
-    /// One introduction from `worker` with `credential`; nil when the listener closed without a reply.
-    func ask(_ port: UInt16, _ worker: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil,
-             lane: String = LinkWire.enrollment) async -> LinkStandIn.Proposal? {
-        try? await LinkStandIn.request(lane: lane, worker: worker, port: port, credential: credential ?? self.worker, clock: clock)
+    /// One pairing request from `worker` with `credential`; nil when the listener closed instead of answering.
+    func ask(_ port: UInt16, _ worker: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async -> LinkStandIn.Proposal? {
+        try? await LinkStandIn.request(worker: worker, port: port, credential: credential ?? self.worker, clock: clock)
+    }
+    /// True when a working lane was answered for `worker`.
+    func opens(_ port: UInt16, lane: String, _ worker: WorkerIntroduction.Worker = caller()) async -> Bool {
+        guard let opened = try? await LinkStandIn.Lane.open(lane, worker: worker, port: port, credential: self.worker, clock: clock) else { return false }
+        opened.close()
+        return true
     }
     /// Sends raw bytes as a caller with a good certificate; true when the listener closed without a reply.
     func unanswered(_ port: UInt16, _ bytes: Data) async -> Bool {
@@ -135,7 +141,7 @@ private func bundled(_ name: String) throws -> SecIdentity {
 }
 
 private func introduction(_ edit: (inout [String: Any]) -> Void) throws -> Data {
-    var object: [String: Any] = ["version": 1, "lane": "enrollment", "nonce": Data(repeating: 5, count: 32).base64EncodedString(),
+    var object: [String: Any] = ["version": 1, "lane": "enrollment", "commitment": Data(repeating: 5, count: 32).base64EncodedString(),
                                  "worker": ["instanceID": caller().instanceID.uuidString, "machine": ["installationID": caller().machine.installationID.uuidString]]]
     edit(&object)
     return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
@@ -180,32 +186,44 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
 
     @Test func aPairingRequestIsAnsweredAndShownWithTheCodeTheWorkerDerives() async throws {
         guard let rig = try Rig.make() else { return }
-        let listener = rig.listener()
+        // This test speaks each message from the main actor, which other suites' rendering can hold for seconds
+        // on a loaded Mac, so the caller gets a minute; no deadline is under test here.
+        let listener = rig.listener(limits: .init(introductionSeconds: 60, connections: 16))
         let started = try await listener.start()
         defer { listener.stop() }
         let controllerKey = try fingerprint(rig.controller), workerKey = try fingerprint(rig.worker)
         #expect(started.port != 0 && started.fingerprint.sha256 == controllerKey)
 
-        // A nonce whose base64 is all slashes: the Worker's encoder escapes each one, and a reader must not mind.
+        // The four messages by hand, as a Worker sends them. A nonce whose base64 is all slashes: the
+        // Worker's encoder escapes each one, and a reader must not mind.
         let nonce = Data(repeating: 0xFF, count: 32)
-        let sent = try LinkStandIn.introduction(lane: "enrollment", nonce: nonce, worker: caller())
-        #expect(String(decoding: sent, as: UTF8.self).contains("\\/"))
-        let answer = try await LinkStandIn.send(sent, port: started.port, credential: rig.worker, clock: rig.clock)
-        let reply = try #require(answer.reply)
-        // The key seen in the handshake is the controller's, and the reply is exactly the four agreed keys.
-        #expect(answer.controller.sha256 == controllerKey)
-        let keys = try #require(JSONSerialization.jsonObject(with: reply) as? [String: Any]).keys
-        #expect(Set(keys) == ["version", "controller", "workerNonce", "controllerNonce"])
-        let hello = try JSONDecoder().decode(ControllerHello.self, from: reply)
-        // The Worker holds the reply to what it would re-encode to, as values: key order is not agreed.
-        let received = try #require(JSONSerialization.jsonObject(with: reply) as? NSDictionary)
-        let reencoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(hello)) as? NSDictionary)
+        let commitment = Data(SHA256.hash(data: nonce))
+        let conversation = try await LinkStandIn.Conversation.open(port: started.port, credential: rig.worker, clock: rig.clock, timeout: 60)
+        defer { conversation.close() }
+        #expect(conversation.controller.sha256 == controllerKey)
+        let reveal = try LinkStandIn.reveal(nonce)
+        #expect(String(decoding: reveal, as: UTF8.self).contains("\\/"))
+        let first = try #require(await conversation.say(try LinkStandIn.introduction(commitment: commitment, worker: caller())))
+        // Second: exactly the four agreed keys, the Worker's commitment echoed, and no nonce of either side yet.
+        let keys = try #require(JSONSerialization.jsonObject(with: first) as? [String: Any]).keys
+        #expect(Set(keys) == ["version", "controller", "workerCommitment", "controllerCommitment"])
+        let committed = try JSONDecoder().decode(ControllerCommitment.self, from: first)
+        // The Worker holds each reply to what it would re-encode to, as values: key order is not agreed.
+        let received = try #require(JSONSerialization.jsonObject(with: first) as? NSDictionary)
+        let reencoded = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(committed)) as? NSDictionary)
         #expect(received == reencoded)
-        #expect(hello.version == 1 && hello.workerNonce == nonce && hello.controllerNonce.count == 32)
-        #expect(hello.controller == ControllerIdentity(machine: MachineIdentity(installationID: Rig.installation), instanceID: Rig.instance, epoch: 5))
-        #expect(hello.controller == started.controller)
+        #expect(committed.version == 1 && committed.workerCommitment == commitment && committed.controllerCommitment.count == 32)
+        #expect(committed.controller == ControllerIdentity(machine: MachineIdentity(installationID: Rig.installation), instanceID: Rig.instance, epoch: 5))
+        #expect(committed.controller == started.controller)
+        // Nothing is recorded until the Worker has revealed the nonce it committed to.
+        #expect(rig.endpoint.content().workers.isEmpty)
+        let second = try #require(await conversation.say(reveal))
+        #expect(Set(try #require(JSONSerialization.jsonObject(with: second) as? [String: Any]).keys) == ["controllerNonce"])
+        let controllerNonce = try JSONDecoder().decode(ControllerReveal.self, from: second).controllerNonce
+        // Fourth: the controller's nonce is the one it committed to before it saw the Worker's.
+        #expect(controllerNonce.count == 32 && Data(SHA256.hash(data: controllerNonce)) == committed.controllerCommitment)
 
-        let code = expectedCode(nonce, hello.controllerNonce, controllerKey)
+        let code = expectedCode(nonce, controllerNonce, workerKey, controllerKey)
         let content = rig.endpoint.content()
         let row = try #require(content.workers.first)
         #expect(content.workers.count == 1 && content.events.isEmpty)
@@ -227,15 +245,21 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
 
     @Test func theCodeIsEightUpperCaseHexCharactersOfTheAgreedDigest() throws {
         let worker = Data(repeating: 1, count: 32), controller = Data(repeating: 2, count: 32)
-        let key = try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32))
-        let code = LinkCode.derive(workerNonce: worker, controllerNonce: controller, controller: key)
-        #expect(code == expectedCode(worker, controller, key.sha256))
+        let workerKey = try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32))
+        let key = try PublicKeyFingerprint(sha256: String(repeating: "cd", count: 32))
+        let code = LinkCode.derive(workerNonce: worker, controllerNonce: controller, worker: workerKey, controller: key)
+        #expect(code == expectedCode(worker, controller, workerKey.sha256, key.sha256))
+        // The same vector is pinned in signalbox-worker's PairingTests: both Macs must show these eight characters.
+        #expect(code == "3313A4FE")
+        #expect(LinkCode.commitment(worker).base64EncodedString() == "cs1uhCLEB/ttCYaQ8RMLfe1+wvf14dML2dUh8BU2N5M=")
         #expect(code.count == 8 && code.allSatisfy { "0123456789ABCDEF".contains($0) })
-        // Each of the three inputs is in the digest, in that order.
-        let other = try PublicKeyFingerprint(sha256: String(repeating: "cd", count: 32))
-        #expect(Set([code, LinkCode.derive(workerNonce: controller, controllerNonce: worker, controller: key),
-                     LinkCode.derive(workerNonce: worker, controllerNonce: Data(repeating: 3, count: 32), controller: key),
-                     LinkCode.derive(workerNonce: worker, controllerNonce: controller, controller: other)]).count == 4)
+        // Each of the four inputs is in the digest, in that order: both nonces and both keys.
+        let other = try PublicKeyFingerprint(sha256: String(repeating: "ef", count: 32))
+        #expect(Set([code, LinkCode.derive(workerNonce: controller, controllerNonce: worker, worker: workerKey, controller: key),
+                     LinkCode.derive(workerNonce: worker, controllerNonce: Data(repeating: 3, count: 32), worker: workerKey, controller: key),
+                     LinkCode.derive(workerNonce: worker, controllerNonce: controller, worker: other, controller: key),
+                     LinkCode.derive(workerNonce: worker, controllerNonce: controller, worker: workerKey, controller: other),
+                     LinkCode.derive(workerNonce: worker, controllerNonce: controller, worker: key, controller: workerKey)]).count == 6)
         #expect(LinkWire.nonce().count == 32 && LinkWire.nonce() != LinkWire.nonce())
         #expect(LinkWire.framed(Data([7, 8])) == Data([0, 0, 0, 2, 7, 8]) && LinkWire.count(header: Data([0, 0, 0x10, 0x01])) == 4097)
     }
@@ -275,7 +299,9 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
             // A header alone is enough to refuse: nothing it announces is read.
             ("link.oversized", Data([0, 0, 0x10, 0x01])),
             ("link.malformed", LinkWire.framed(try introduction { $0["command"] = "rm -rf /" })),
-            ("link.malformed", LinkWire.framed(try introduction { $0["nonce"] = Data(repeating: 5, count: 31).base64EncodedString() })),
+            ("link.malformed", LinkWire.framed(try introduction { $0["commitment"] = Data(repeating: 5, count: 31).base64EncodedString() })),
+            // A Worker from before B-11 sends its nonce on a pairing request: refused, so no mismatched code is ever shown.
+            ("link.malformed", LinkWire.framed(try introduction { $0["commitment"] = nil; $0["nonce"] = Data(repeating: 5, count: 32).base64EncodedString() })),
             ("link.malformed", LinkWire.framed(Data("not json".utf8))),
             ("link.malformed", Data([0, 0, 0, 0])),
         ]
@@ -293,8 +319,13 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
     @Test func anIntroductionIsReadStrictlyAndItsVersionIsJudgedFirst() throws {
         func read(_ edit: (inout [String: Any]) -> Void) throws -> Result<WorkerIntroduction, LinkRefusal> { LinkWire.introduction(try introduction(edit)) }
         let good = try read { _ in }.get()
-        #expect(good == WorkerIntroduction(version: 1, lane: "enrollment", nonce: Data(repeating: 5, count: 32), worker: caller()))
-        for lane in ["control", "bulk"] { #expect(try read { $0["lane"] = lane }.get().lane == lane) }
+        #expect(good == WorkerIntroduction(enrollment: Data(repeating: 5, count: 32), worker: caller()))
+        func working(_ lane: String) -> (inout [String: Any]) -> Void {
+            { $0["lane"] = lane; $0["commitment"] = nil; $0["nonce"] = Data(repeating: 6, count: 32).base64EncodedString() }
+        }
+        for lane in ["control", "bulk"] {
+            #expect(try read(working(lane)).get() == WorkerIntroduction(lane: lane, nonce: Data(repeating: 6, count: 32), worker: caller()))
+        }
         func refusal(_ edit: (inout [String: Any]) -> Void) throws -> LinkRefusal? {
             if case .failure(let reason) = try read(edit) { return reason }
             return nil
@@ -311,9 +342,15 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(try refusal { $0["worker"] = "a0000001" } == .unnamedWorker)
         #expect(try refusal { $0["worker"] = ["instanceID": "not-a-uuid", "machine": ["installationID": caller().machine.installationID.uuidString]] } == .unnamedWorker)
         #expect(try refusal { $0["worker"] = ["instanceID": caller().instanceID.uuidString] } == .unnamedWorker)
-        #expect(try refusal { $0["nonce"] = nil } == .malformed)
-        #expect(try refusal { $0["nonce"] = "not base64!" } == .malformed)
-        #expect(try refusal { $0["nonce"] = Data(repeating: 5, count: 33).base64EncodedString() } == .malformed)
+        // A pairing request carries a 32-byte commitment and no nonce; a working lane the reverse.
+        #expect(try refusal { $0["commitment"] = nil } == .malformed)
+        #expect(try refusal { $0["commitment"] = "not base64!" } == .malformed)
+        #expect(try refusal { $0["commitment"] = Data(repeating: 5, count: 33).base64EncodedString() } == .malformed)
+        #expect(try refusal { $0["nonce"] = Data(repeating: 6, count: 32).base64EncodedString() } == .malformed)
+        #expect(try refusal { $0["commitment"] = NSNull() } == .malformed)
+        #expect(try refusal { working("control")(&$0); $0["nonce"] = nil } == .malformed)
+        #expect(try refusal { working("control")(&$0); $0["nonce"] = Data(repeating: 6, count: 31).base64EncodedString() } == .malformed)
+        #expect(try refusal { working("bulk")(&$0); $0["commitment"] = Data(repeating: 5, count: 32).base64EncodedString() } == .malformed)
         // An extra key anywhere, or an identifier not in the agreed spelling, is damage and not a variant.
         #expect(try refusal { $0["worker"] = ["instanceID": caller().instanceID.uuidString, "name": "studio",
                                               "machine": ["installationID": caller().machine.installationID.uuidString]] } == .malformed)
@@ -329,12 +366,12 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         let started = try await first.start()
         #expect(started.controller.epoch == 5 && rig.records.record?.startCounter == 5)
         // Unknown, then waiting, then approved: no state earns an answer on a working lane.
-        #expect(await rig.ask(started.port, lane: "control") == nil && rig.endpoint.content().workers.isEmpty)
+        #expect(await !rig.opens(started.port, lane: "control") && rig.endpoint.content().workers.isEmpty)
         let waiting = try #require(await rig.ask(started.port))
-        for lane in ["control", "bulk"] { #expect(await rig.ask(started.port, lane: lane) == nil) }
+        for lane in ["control", "bulk"] { #expect(await !rig.opens(started.port, lane: lane)) }
         _ = try rig.endpoint.approve(caller().machine, code: waiting.code).get()
         let approved = try rig.store.load()
-        for lane in ["control", "bulk"] { #expect(await rig.ask(started.port, lane: lane) == nil) }
+        for lane in ["control", "bulk"] { #expect(await !rig.opens(started.port, lane: lane)) }
         #expect(rig.outcomes() == Array(repeating: "link.laneNotServed", count: 5))
         #expect(rig.endpoint.events.allSatisfy { $0.host == "a0000001" && $0.messageKey == "link.refused.laneNotServed" })
         // Refusing a lane changes nothing: the record is as it was, and the code that approved it is used up.
@@ -560,6 +597,52 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         #expect(rig.endpoint.content().workers.isEmpty)
     }
 
+    @Test func aControllerThatChoosesItsNonceSecondCannotSteerTheCode() async throws {
+        // B-11: before the fix this listener picked its nonce after reading the Worker's, so a controller
+        // could search for one that made the code it wanted. Now each side commits first, and a reveal
+        // that is not the committed nonce is refused, on either side.
+        let committed = Data(repeating: 4, count: 32), workerNonce = Data(repeating: 7, count: 32)
+        let workerKey = try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32))
+        let controllerKey = try PublicKeyFingerprint(sha256: String(repeating: "cd", count: 32))
+        // What an impostor answering second would do with the Worker's nonce in hand: find a nonce whose code starts "00".
+        var steered = Data()
+        for counter in UInt32.min ... UInt32.max {
+            let candidate = Data(SHA256.hash(data: withUnsafeBytes(of: counter.bigEndian) { Data($0) }))
+            if LinkCode.derive(workerNonce: workerNonce, controllerNonce: candidate, worker: workerKey, controller: controllerKey).hasPrefix("00") {
+                steered = candidate; break
+            }
+        }
+        #expect(steered.count == 32 && steered != committed)
+        let reveal = { (nonce: Data) in try JSONEncoder().encode(ControllerReveal(controllerNonce: nonce)) }
+        // The Worker's side refuses it: the steered nonce is not the one the controller committed to.
+        #expect(throws: LinkStandIn.Failure.invalidReply) { try LinkStandIn.accept(reveal: try reveal(steered), committed: LinkCode.commitment(committed)) }
+        #expect(try LinkStandIn.accept(reveal: try reveal(committed), committed: LinkCode.commitment(committed)) == committed)
+        for bad in [Data(repeating: 4, count: 31), Data()] {
+            #expect(throws: LinkStandIn.Failure.invalidReply) { try LinkStandIn.accept(reveal: try reveal(bad), committed: LinkCode.commitment(bad)) }
+        }
+        #expect(throws: LinkStandIn.Failure.invalidReply) {
+            try LinkStandIn.accept(reveal: Data(#"{"controllerNonce":"\#(committed.base64EncodedString())","code":"00000000"}"#.utf8), committed: LinkCode.commitment(committed))
+        }
+
+        // The listener's side, over the wire: a Worker that reveals anything but its committed nonce gets no
+        // nonce back and leaves no row, so it can neither steer the code nor learn the controller's nonce.
+        guard let rig = try Rig.make() else { return }
+        // Each message is spoken from the main actor, as above, so each caller gets a minute.
+        let listener = rig.listener(limits: .init(introductionSeconds: 60, connections: 16))
+        let started = try await listener.start()
+        defer { listener.stop() }
+        for wrong in [try LinkStandIn.reveal(steered), try LinkStandIn.reveal(Data(repeating: 7, count: 31)),
+                      LinkWire.framed(Data(#"{"workerNonce":"\#(workerNonce.base64EncodedString())","extra":1}"#.utf8)), LinkWire.framed(Data("[]".utf8))] {
+            let conversation = try await LinkStandIn.Conversation.open(port: started.port, credential: rig.worker, clock: rig.clock, timeout: 60)
+            defer { conversation.close() }
+            let first = try #require(await conversation.say(try LinkStandIn.introduction(commitment: LinkCode.commitment(workerNonce), worker: caller())))
+            #expect(try LinkStandIn.accept(commitment: first, workerCommitment: LinkCode.commitment(workerNonce)).controller == started.controller)
+            #expect(await conversation.say(wrong) == nil)
+        }
+        await eventually("four refusals") { rig.outcomes() == Array(repeating: "link.malformed", count: 4) }
+        #expect(try rig.endpoint.content().workers.isEmpty && rig.store.load().isEmpty)
+    }
+
     @Test func theStandInChecksAReplyTheWayAWorkerDoes() throws {
         let nonce = Data(repeating: 9, count: 32)
         let controller = ControllerIdentity(machine: MachineIdentity(installationID: Rig.installation), instanceID: Rig.instance, epoch: 3)
@@ -577,6 +660,22 @@ private func dial(_ port: UInt16, identity: SecIdentity?, onlyTLS12: Bool) async
         ]
         for edit in bad { #expect(throws: LinkStandIn.Failure.invalidReply) { try LinkStandIn.accept(try reply(edit), nonce: nonce) } }
         #expect(throws: LinkStandIn.Failure.invalidReply) { try LinkStandIn.accept(Data("{}".utf8), nonce: nonce) }
+        // A pairing request's second message is held the same way, against the Worker's own commitment.
+        let commitment = LinkCode.commitment(nonce)
+        func committed(_ edit: (inout [String: Any]) -> Void = { _ in }) throws -> Data {
+            let value = ControllerCommitment(version: 1, controller: controller, workerCommitment: commitment, controllerCommitment: Data(repeating: 4, count: 32))
+            var object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: Any])
+            edit(&object)
+            return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        }
+        #expect(try LinkStandIn.accept(commitment: try committed(), workerCommitment: commitment).controller == controller)
+        let damaged: [(inout [String: Any]) -> Void] = [
+            { $0["extra"] = 1 }, { $0["version"] = 2 }, { $0["workerCommitment"] = Data(repeating: 8, count: 32).base64EncodedString() },
+            { $0["controllerCommitment"] = Data(repeating: 4, count: 31).base64EncodedString() }, { $0["controller"] = nil },
+            // A controller that sends its nonce at this step, as before B-11, is refused.
+            { $0["controllerNonce"] = Data(repeating: 4, count: 32).base64EncodedString(); $0["controllerCommitment"] = nil },
+        ]
+        for edit in damaged { #expect(throws: LinkStandIn.Failure.invalidReply) { try LinkStandIn.accept(commitment: try committed(edit), workerCommitment: commitment) } }
     }
 
     // MARK: Replay, launcher, rendering, catalog

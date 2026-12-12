@@ -8,7 +8,7 @@ when, Depends on or issue. The features F-01 to F-23 and their slices are mapped
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md); every acceptance is pending ([coverage](#complete-feature-coverage)).
 
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
-20 are pending, and 14 issues are open. When an item lands, its worker removes it from its lane's queue here in
+20 are pending, and 14 issues are open; B-11 has since closed (D-44). When an item lands, its worker removes it from its lane's queue here in
 the same commit, under the [tracking exception](#tracking-and-evidence-exception). S-75 to S-82 were added after that
 reading, on 2026-12-11; none is ready ([Lockkeeper stream](#lockkeeper-stream)).
 
@@ -45,7 +45,7 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 | 10 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop, or S-18 |
 | 11 | B-09 — A capture is a fixed size | blocked | Greg's choice (decision) |
 | 12 | S-12 — A real unit gate uses one built product | blocked | Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
-| 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed; B-11 fixed first. An exclusive host window |
+| 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed. An exclusive host window |
 | 14 | S-77 — The old queue report is no longer read | waits | S-76. Runs alone ([Lockkeeper stream](#lockkeeper-stream)) |
 
 ### CONTROL-OBSERVATION
@@ -73,7 +73,6 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50, S-62.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 6 | B-11 — The pairing code can be steered by an impostor | blocked | the endpoint contract change in `signalbox-worker` `docs/INSTALLATION.md` (decision, cross-repo); lands with `signalbox-worker` B-05, before S-18 |
 | 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
 | 8 | B-01 — A restarted Control cannot finish a part-run gate | blocked | a ruling in signalbox-core (cross-repo) |
 | 9 | S-14 — Simulator UI waits behind the Worker gate | blocked | S-12's accepted real unit and full-gate evidence (human-only); claude-config UI adapter contract |
@@ -113,12 +112,11 @@ text and the condition that makes it runnable are there.
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
 | B-09 | CONTROL-INTEGRATION | `FixturePresentation.swift`, `StudioCard.swift` (the capture's size) | blocked: "Greg's choice" | — |
 | B-10 | CONTROL-COORDINATION | `LinkSession.swift` (the silence rule), if the fix is the Studio's | blocked: "two real Macs" | the fix may land in signalbox-worker (`HeartbeatPublisher.swift`); no signalbox-worker row records it yet |
-| B-11 | CONTROL-COORDINATION | `LinkListener.swift`, `LinkReplay.swift`, `LinkListenerTests.swift` | blocked: "the new exchange is a change to the endpoint contract, which `signalbox-worker` `docs/INSTALLATION.md` owns" | Control's half of `signalbox-worker` B-05; both land together, before Control S-18 and Worker S-13 |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
 | H-05 | CONTROL-INTEGRATION | `SignalboxControl.xcodeproj/project.pbxproj` or `Resources/Assets.xcassets/` | blocked: "S-65 and Greg's look" | — |
 
-H-01 and B-11 both change `LinkListener.swift`; they are in the same lane and so run one after the other. If H-01
+If H-01
 adds a new test file instead of extending the existing ones, it also names the project file and loses its pairs
 with every slice that names the project file.
 
@@ -309,9 +307,6 @@ These items wait on, or land with, work in another repository. Each is consisten
 - **S-12**: shares one real unit/full-gate pilot with Worker S-07/S-08, and needs the landed claude-config pilot
   adapters. Its accepted evidence gates Control S-14 and Worker S-11.
 - **S-18**: shares the real signed lifecycle with Worker S-13, after `signalbox-worker:S-11`.
-- **B-11 and `signalbox-worker` B-05**: one change to the endpoint contract in `signalbox-worker`
-  `docs/INSTALLATION.md`, then Control's listener, reply and stand-in and the Worker's half land together, before
-  Control S-18 and Worker S-13. The Worker's row records that it waits on this Control half.
 - **B-10**: the fix may be the Worker's (its service ignores the Studio's heartbeats) or the Studio's silence rule.
   The frame log on a real pair decides; a signalbox-worker item is filed if the fix is the Worker's.
 - **B-01**: signalbox-core rules whether completeness accepts kept results from an earlier epoch of the same
