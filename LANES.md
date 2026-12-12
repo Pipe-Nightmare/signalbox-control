@@ -1,5 +1,7 @@
 # Signalbox Control — Construction lanes
 
+[Lane records](docs/lanes/) define ownership alongside the shared rules below. Readiness lists here record the state at the layout change. For current work, read the live slice and issue records.
+
 Lanes assign ownership, not new scope or permission to skip a dependency. Every pending slice in
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
@@ -8,8 +10,7 @@ when, Depends on or issue. The features F-01 to F-27 and their slices are mapped
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md) ([coverage](#complete-feature-coverage)).
 
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
-20 are pending, and 14 issues are open; B-11 (D-44) and B-01 (D-47) have since closed. When an item lands, its worker removes it from its lane's queue here in
-the same commit, under the [tracking exception](#tracking-and-evidence-exception). S-75 to S-82 were added after that
+20 are pending, and 14 issues are open; B-11 (D-44) and B-01 (D-47) have since closed. S-75 to S-82 were added after that
 reading, on 2026-12-11; none is ready ([Lockkeeper stream](#lockkeeper-stream)).
 
 ## Running the lanes
@@ -303,10 +304,10 @@ dispatch and record path transfers under the existing [hub rule](#hub-files).
 
 | Lane | Queue in order | Initial readiness |
 |---|---|---|
-| CONTROL-INTEGRATION | S-83, S-85, S-86, S-91 | S-83 ready; S-85 waits on S-84; S-86 waits on S-85; S-91 waits on S-86/S-90 and needs the authorized signed three-device setup |
-| CONTROL-COORDINATION | S-84 | Waits on S-83 |
-| CONTROL-OBSERVATION | S-87, S-88 | Both wait on S-83; S-88 also waits on the landed Control runner projections listed in its row |
-| CONTROL-PRESENTATION | S-89, S-90 | S-89 waits on S-85; S-90 waits on S-87/S-88/S-89 |
+| [CONTROL-INTEGRATION](docs/lanes/CONTROL-INTEGRATION.md) | — | — |
+| [CONTROL-COORDINATION](docs/lanes/CONTROL-COORDINATION.md) | — | — |
+| [CONTROL-OBSERVATION](docs/lanes/CONTROL-OBSERVATION.md) | — | — |
+| [CONTROL-PRESENTATION](docs/lanes/CONTROL-PRESENTATION.md) | — | — |
 
 | Owner | Paths for this stream |
 |---|---|
@@ -348,13 +349,8 @@ These items wait on, or land with, work in another repository. Each is consisten
 
 ## Tracking and evidence exception
 
-A slice worker must update its own completion row/archive and reconcile its affected
-ROADMAP.md/ROADMAP-LINKS.md records in the same item commit, and remove the item from its lane's
-queue in this file. An issue worker removes its row from ISSUES.md and from this file the same
-way. This narrow bookkeeping exception overrides default tracker ownership only for that item and
-its existing feature mappings. Serialize landing/reconciliation with CONTROL-INTEGRATION, preserve
-other rows on rebase and rerun the canonical checker. It gives no source or acceptance-file
-ownership. Keep concurrent slice evidence in separate BuildDrive evidence folders; the integration
+Update the item record when it lands. Read live lane membership from the item records.
+Keep concurrent slice evidence in separate BuildDrive evidence folders; the integration
 owner merges shared acceptance/review documents from exact observations. Fixture captures,
 source completion, gate proof, verified remote landing and Greg's approval remain distinct.
 
