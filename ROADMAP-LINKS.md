@@ -1,6 +1,6 @@
 # Signalbox Control — Roadmap links
 
-Stable feature IDs map complete planned construction; all acceptance remains pending.
+Stable feature IDs map complete planned construction and record acceptance state.
 
 ```json
 {
@@ -312,6 +312,59 @@ Stable feature IDs map complete planned construction; all acceptance remains pen
       ],
       "remaining": [],
       "acceptance": {"state": "not-required"}
+    },
+    {
+      "id": "F-24",
+      "milestone": "v1.1.0 \u2014 Native Studio monitoring",
+      "title": "Authenticated Studio connection",
+      "slices": [
+        "S-83",
+        "S-84",
+        "S-85"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "not-required"
+      }
+    },
+    {
+      "id": "F-25",
+      "milestone": "v1.1.0 \u2014 Native Studio monitoring",
+      "title": "MacBook dashboard and menu-bar meter",
+      "slices": [
+        "S-86",
+        "S-87",
+        "S-88"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "not-required"
+      }
+    },
+    {
+      "id": "F-26",
+      "milestone": "v1.1.0 \u2014 Native Studio monitoring",
+      "title": "Native iPad dashboard and inspection",
+      "slices": [
+        "S-89",
+        "S-90"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "not-required"
+      }
+    },
+    {
+      "id": "F-27",
+      "milestone": "v1.1.0 \u2014 Native Studio monitoring",
+      "title": "Live Studio monitoring from both devices",
+      "slices": [
+        "S-91"
+      ],
+      "remaining": [],
+      "acceptance": {
+        "state": "not-required"
+      }
     }
   ],
   "slice_only": {}
