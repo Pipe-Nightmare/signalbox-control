@@ -1,0 +1,45 @@
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_48016a5367ac25::t_73b8451e790a63 191-201,204-225,229,232,234,236-241
+  s_db2b23054774ba::t_9e140628224112 35-65,226-228,230-231,233,235
+  s_48016a5367ac25::t_585623e8174698 202-203
+Apps/Control/MachineTracks.swift
+  s_db2b23054774ba::t_9e140628224112 207-208,320-323
+Apps/Control/StudioCard.swift
+  s_48016a5367ac25::t_db372c71a1571e 718-720,722,726-730,733-748
+  s_48016a5367ac25::t_3869d0baf96d85 57,59
+  s_48016a5367ac25::t_80e421fb5e4082 928-936
+  s_48016a5367ac25::t_113961c32f31d4 731-732
+Apps/Control/FixturePresentation.swift
+  s_48016a5367ac25::t_72253aad76f74d 190-191
+  s_48016a5367ac25::t_a6e1ef1198f044 219-222
+DECISIONS.md
+  s_48016a5367ac25::t_e4f2f298716003 569-577
+docs/NATIVE-FOUNDATION.md
+  s_48016a5367ac25::t_65d76f57bf8d69 1380-1392
+Tests/SignalboxControlTests/SelectionTests.swift
+  s_48016a5367ac25::t_5b33d19080a309 348-350
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "981cc8e2b66c2c13ab5e2087be90bad29e3bc21e",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_db2b23054774ba": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-09-capture-fits-pools",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
