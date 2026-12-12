@@ -1,0 +1,31 @@
+DECISIONS.md
+  s_48016a5367ac25::t_577ccacf7fae3b 563-568
+LANES.md
+  s_e8ad4c6ffd7199::t_015da78756bf13 45,113,262
+ISSUES.md
+  s_e8ad4c6ffd7199::t_015da78756bf13 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c74e29752eed3606f01b543407a8edbdd9dc744",
+  "prompts": {},
+  "sessions": {
+    "s_48016a5367ac25": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "sess_7e17cdbd-3366-4c00-b581-9e721ec3251d",
+        "model": "auto"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    },
+    "s_e8ad4c6ffd7199": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "docs/b-09-pairs-with-b-11",
+        "model": "claude-opus-4-5"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
