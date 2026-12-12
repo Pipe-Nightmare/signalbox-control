@@ -58,13 +58,19 @@ private struct Pixels {
         let a = try Pixels(one).bitmap, b = try Pixels(other).bitmap
         try #require(a.pixelsWide == b.pixelsWide && a.pixelsHigh == b.pixelsHigh && a.samplesPerPixel == b.samplesPerPixel)
         let first = try #require(a.bitmapData), second = try #require(b.bitmapData)
+        defer { withExtendedLifetime((a, b)) {} }
+        let width = a.pixelsWide, samples = a.samplesPerPixel
+        let firstStride = a.bytesPerRow, secondStride = b.bytesPerRow
         var pixels = 0, largest = 0
         for y in 0..<a.pixelsHigh {
-            for x in 0..<a.pixelsWide {
+            let firstRow = first + y * firstStride, secondRow = second + y * secondStride
+            // Ignore row padding. A byte-for-byte match contributes zero to both results.
+            guard memcmp(firstRow, secondRow, width * samples) != 0 else { continue }
+            for x in 0..<width {
                 var step = 0
-                for sample in 0..<a.samplesPerPixel {
-                    let offset = x * a.samplesPerPixel + sample
-                    step = max(step, abs(Int(first[y * a.bytesPerRow + offset]) - Int(second[y * b.bytesPerRow + offset])))
+                for sample in 0..<samples {
+                    let offset = x * samples + sample
+                    step = max(step, abs(Int(firstRow[offset]) - Int(secondRow[offset])))
                 }
                 if step > 0 { pixels += 1; largest = max(largest, step) }
             }

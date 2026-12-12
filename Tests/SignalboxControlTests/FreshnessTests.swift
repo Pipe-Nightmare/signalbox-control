@@ -1476,8 +1476,9 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
     /// How many pixels of a picture are coloured.
     private func coloured(_ png: Data) throws -> Int {
         let capture = try Capture(png)
+        let pixel = try capture.sRGBReader()
         var count = 0
-        for y in 0..<capture.height { for x in 0..<capture.width where saturation(try capture.colour(x, y)) > 0.3 { count += 1 } }
+        for y in 0..<capture.height { for x in 0..<capture.width where saturation(try pixel(x, y)) > 0.3 { count += 1 } }
         return count
     }
 

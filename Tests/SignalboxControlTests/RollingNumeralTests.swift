@@ -23,8 +23,9 @@ private typealias Segment = RollingNumeral.Segment
 }
 /// How many pixels of these columns and rows differ between two pictures by more than one step.
 private func differing(_ one: Capture, _ other: Capture, columns: Range<Int>, rows: Range<Int>) throws -> Int {
+    let firstPixel = try one.sRGBReader(), secondPixel = try other.sRGBReader()
     var count = 0
-    for y in rows { for x in columns where Capture.steps(try one.colour(x, y), try other.colour(x, y)) > 1 { count += 1 } }
+    for y in rows { for x in columns where Capture.steps(try firstPixel(x, y), try secondPixel(x, y)) > 1 { count += 1 } }
     return count
 }
 /// The count as the headline draws it: the numeral style, on one line.

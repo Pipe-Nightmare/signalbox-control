@@ -76,17 +76,34 @@ private struct Drawn {
     struct Box: Equatable { let left: Int, top: Int, right: Int, bottom: Int }
     let bitmap: NSBitmapImageRep
     let data: UnsafeMutablePointer<UInt8>
-    var wide: Int { bitmap.pixelsWide }
-    var high: Int { bitmap.pixelsHigh }
+    let wide: Int
+    let high: Int
+    private let stride: Int
+    private let samples: Int
+    private let surface: (red: Int, green: Int, blue: Int)
     init(_ png: Data) throws {
         bitmap = try #require(NSBitmapImageRep(data: png))
         try #require(bitmap.bitsPerSample == 8 && bitmap.samplesPerPixel >= 3 && !bitmap.isPlanar)
         data = try #require(bitmap.bitmapData)
+        wide = bitmap.pixelsWide
+        high = bitmap.pixelsHigh
+        stride = bitmap.bytesPerRow
+        samples = bitmap.samplesPerPixel
+        let corner = data + 2 * stride + 2 * samples
+        surface = (Int(corner[0]), Int(corner[1]), Int(corner[2]))
     }
-    private func sample(_ x: Int, _ y: Int, _ part: Int) -> Int { Int(data[y * bitmap.bytesPerRow + x * bitmap.samplesPerPixel + part]) }
+    private func pixel(_ x: Int, _ y: Int) -> UnsafeMutablePointer<UInt8> { data + y * stride + x * samples }
     /// 0 is black and 1 is white.
-    func brightness(_ x: Int, _ y: Int) -> Double { Double(sample(x, y, 0) + sample(x, y, 1) + sample(x, y, 2)) / 765 }
-    func ink(_ x: Int, _ y: Int) -> Bool { (0..<3).contains { abs(sample(x, y, $0) - sample(2, 2, $0)) > 6 } }
+    func brightness(_ x: Int, _ y: Int) -> Double {
+        defer { withExtendedLifetime(bitmap) {} }
+        let value = pixel(x, y)
+        return Double(Int(value[0]) + Int(value[1]) + Int(value[2])) / 765
+    }
+    func ink(_ x: Int, _ y: Int) -> Bool {
+        defer { withExtendedLifetime(bitmap) {} }
+        let value = pixel(x, y)
+        return abs(Int(value[0]) - surface.red) > 6 || abs(Int(value[1]) - surface.green) > 6 || abs(Int(value[2]) - surface.blue) > 6
+    }
     func drawn(column x: Int, rows: Range<Int>) -> Bool { rows.contains { ink(x, $0) } }
     func drawn(row y: Int, columns: Range<Int>) -> Bool { columns.contains { ink($0, y) } }
     /// The first and last drawn column and row of the whole picture.
@@ -112,17 +129,31 @@ private struct Drawn {
     /// The largest step in any channel between this picture and another of the same size, in 255ths.
     func largestStep(to other: Drawn) throws -> Int {
         try #require(wide == other.wide && high == other.high)
+        defer { withExtendedLifetime((bitmap, other.bitmap)) {} }
         var largest = 0
-        for y in 0..<high { for x in 0..<wide { for part in 0..<3 { largest = max(largest, abs(sample(x, y, part) - other.sample(x, y, part))) } } }
+        for y in 0..<high {
+            let firstRow = pixel(0, y), secondRow = other.pixel(0, y)
+            if samples == other.samples, memcmp(firstRow, secondRow, wide * samples) == 0 { continue }
+            for x in 0..<wide {
+                let first = firstRow + x * samples, second = secondRow + x * other.samples
+                for part in 0..<3 { largest = max(largest, abs(Int(first[part]) - Int(second[part]))) }
+            }
+        }
         return largest
     }
     /// The box around every pixel that differs from another picture's by more than one step, or nil when none does.
     func difference(from other: Drawn) throws -> Box? {
         try #require(wide == other.wide && high == other.high)
+        defer { withExtendedLifetime((bitmap, other.bitmap)) {} }
         var left = wide, top = high, right = -1, bottom = -1
         for y in 0..<high {
-            for x in 0..<wide where (0..<3).contains(where: { abs(sample(x, y, $0) - other.sample(x, y, $0)) > 1 }) {
-                left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+            let firstRow = pixel(0, y), secondRow = other.pixel(0, y)
+            if samples == other.samples, memcmp(firstRow, secondRow, wide * samples) == 0 { continue }
+            for x in 0..<wide {
+                let first = firstRow + x * samples, second = secondRow + x * other.samples
+                if abs(Int(first[0]) - Int(second[0])) > 1 || abs(Int(first[1]) - Int(second[1])) > 1 || abs(Int(first[2]) - Int(second[2])) > 1 {
+                    left = min(left, x); right = max(right, x); top = min(top, y); bottom = max(bottom, y)
+                }
             }
         }
         return right < 0 ? nil : Box(left: left, top: top, right: right, bottom: bottom)
@@ -834,9 +865,10 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let selection = SlotSelection.select("numbered:slot-2", in: content.resources)
         let selected = try Capture(drawn(CompactMeter(content: content).environment(\.slotSelection, selection), size: size).png)
         let hairline = try #require(Palette.hairline.value(in: .dark))
+        let pixel = try selected.sRGBReader()
         for x in 0..<size.width {
             var run = 0, longest = 0
-            for y in 0..<size.height { run = Capture.steps(try selected.colour(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
+            for y in 0..<size.height { run = Capture.steps(try pixel(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
             #expect(longest < 40, Comment(rawValue: "a rule at \(x)"))
         }
         // It is the Studio's track without its devices, whatever devices the card read.
