@@ -298,7 +298,8 @@ extension QueuesContent {
             return MergeQueue(owner: queue.owner, state: "unknown", reason: why, runnerState: queue.runnerState,
                        lastKnown: queue.state == "observed" || queue.lastKnown, ageSeconds: publicationAge,
                        membershipComplete: queue.membershipComplete, memberCount: queue.memberCount, items: queue.items,
-                       ownerErrors: queue.ownerErrors, batch: queue.batch, runnerVersion: queue.runnerVersion)
+                       ownerErrors: queue.ownerErrors, batch: queue.batch, runnerVersion: queue.runnerVersion,
+                       waiting: queue.waiting, held: queue.held)
         }
         return kept
     }

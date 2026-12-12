@@ -1455,3 +1455,23 @@ Older exports without a batch still read.
 
 Compare the dark queues captures of `lockkeeper/gating.json` and
 `lockkeeper/idle.json` through the S-75 replay route. Greg's first look is pending.
+
+# Waiting and held members stand apart — S-79
+
+The Lockkeeper queue draws batch members first, followed by waiting branches in
+published order, held branches, and the remaining members. A waiting place is its
+one-based index in the publication. Earlier groups take precedence and references
+without member rows are skipped without renumbering. A held row names the branch
+it is held behind, including when that branch is outside this queue. VoiceOver
+reads the group headings and row details.
+
+An empty published waiting list still supplies the runner's order. Earlier
+snapshots that omit it keep the existing order line and row behavior. The native
+queue layout measures only the groups and rows it draws when fitting the column.
+The JSON export carries the optional waiting and held lists, including for
+last-known queues.
+
+Replay the copied `lockkeeper/gating.json` in the Queues destination to see the
+held row. Its waiting list is empty. A derived scratch replay adds two waiting
+members to show their order alongside the original batch and hold. Greg's first
+look is pending.

@@ -83,6 +83,25 @@ struct QueuesContent: Codable, Equatable {
                       position: try values.decodeIfPresent(Int.self, forKey: .position))
         }
     }
+    struct MergeRow {
+        enum Group {
+            case batch
+            case waiting(Int)
+            case held(String)
+            case other
+
+            var heading: String? {
+                switch self {
+                case .waiting: "queues.waiting.title"
+                case .held: "queues.held.title"
+                case .batch, .other: nil
+                }
+            }
+        }
+
+        let item: MergeItem
+        let group: Group
+    }
     struct MergeQueue: Codable, Equatable, Identifiable {
         var id: String { owner }
         let owner: String
@@ -105,25 +124,33 @@ struct QueuesContent: Codable, Equatable {
         var runnerVersion: String? = nil
         var readError: String? = nil
 
-        var batchItems: [MergeItem] {
-            guard let batch else { return [] }
-            let byBranch = Dictionary(items.map { ($0.branch, $0) }, uniquingKeysWith: { first, _ in first })
-            var shown = Set<String>()
-            return batch.members.filter { shown.insert($0).inserted }.map { branch in
-                byBranch[branch] ?? MergeItem(kind: QueueKind.merge.rawValue, branch: branch, submittedCommit: nil,
-                                             state: "", detail: nil, position: nil)
+        var waiting: [String]? = nil
+        var held: [RunnerPublication.Held]? = nil
+
+        var rows: (batch: [MergeRow], waiting: [MergeRow], held: [MergeRow], other: [MergeRow]) {
+            var remaining = Dictionary(items.map { ($0.branch, $0) }, uniquingKeysWith: { first, _ in first })
+            let batchRows = (batch?.members ?? []).compactMap { branch in
+                remaining.removeValue(forKey: branch).map { MergeRow(item: $0, group: .batch) }
             }
+            // The place comes from the published index, even if an earlier entry is skipped.
+            let waitingRows = (waiting ?? []).enumerated().compactMap { index, branch in
+                remaining.removeValue(forKey: branch).map { MergeRow(item: $0, group: .waiting(index + 1)) }
+            }
+            let heldRows = (held ?? []).compactMap { entry in
+                remaining.removeValue(forKey: entry.branch).map { MergeRow(item: $0, group: .held(entry.behind)) }
+            }
+            let otherRows = items.compactMap { item in
+                remaining.removeValue(forKey: item.branch).map { MergeRow(item: $0, group: .other) }
+            }
+            return (batchRows, waitingRows, heldRows, otherRows)
         }
 
-        var otherItems: [MergeItem] {
-            guard let batch else { return items }
-            let branches = Set(batch.members)
-            return items.filter { !branches.contains($0.branch) }
+        var renderedItemCount: Int {
+            let rows = rows
+            return min(rows.batch.count, QueuesView.renderedItemLimit) + rows.waiting.count + rows.held.count + rows.other.count
         }
 
-        var renderedBatchCount: Int { min(batchItems.count, QueuesView.renderedItemLimit) }
-        var renderedItemCount: Int { renderedBatchCount + otherItems.count }
-        var branchCount: Int { batchItems.count + otherItems.count }
+        var branchCount: Int { Set(items.map(\.branch)).count }
     }
     struct Wait: Codable, Equatable, Identifiable {
         /// The owner's ticket name.
@@ -219,7 +246,8 @@ struct QueuesContent: Codable, Equatable {
                               ageSeconds: reading.ageSeconds, membershipComplete: publication?.membership.complete,
                               memberCount: publication?.membership.refs.count, items: items, ownerErrors: 0,
                               runnerPID: current ? publication?.authority.pid : nil, batch: publication?.batch,
-                              runnerVersion: publication?.source.version, readError: reading.readError)
+                              runnerVersion: publication?.source.version, readError: reading.readError,
+                              waiting: publication?.waiting, held: publication?.held)
         }
         self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: nil)
     }
@@ -311,7 +339,7 @@ struct QueuesView: View {
     static func batchLine(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
         guard let batch = queue.batch else { return nil }
         var parts = [ResourceText.named("queues.batch.id", batch.id, language: language), batch.tier,
-                     ResourceText.count("queues.batch.members", queue.batchItems.count, language: language)]
+                     ResourceText.count("queues.batch.members", queue.rows.batch.count, language: language)]
         if let gate = batch.gate {
             parts.append(gate.stage)
             parts.append(ResourceText.running(gate.seconds(publicationAge: queue.lastKnown ? nil : queue.ageSeconds), language: language))
@@ -331,7 +359,7 @@ struct QueuesView: View {
     /// The line under a queue's name when its owner publishes no order for any branch it lists (S-45). A queue with no
     /// branches, or one that could not be read, has none: there it would claim what is not known.
     static func orderLine(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
-        guard !queue.items.isEmpty, queue.items.allSatisfy({ $0.position == nil }) else { return nil }
+        guard queue.waiting == nil, !queue.items.isEmpty, queue.items.allSatisfy({ $0.position == nil }) else { return nil }
         return PreviewStrings.text("queues.position.unpublished", language: language)
     }
     /// The symbol an item that needs him carries beside its owner's word, and its queue's count beside its name (S-46).
@@ -362,7 +390,18 @@ struct QueuesView: View {
     /// What a branch's row says of its place in `queue`: its place, or that it has none where others do. Where no branch
     /// has one, the queue's header says so once and the row says nothing (S-45).
     static func position(_ item: QueuesContent.MergeItem, in queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
-        orderLine(queue) == nil ? position(item, language: language) : nil
+        guard queue.waiting == nil, orderLine(queue) == nil else { return nil }
+        return position(item, language: language)
+    }
+    static func rowDetail(_ row: QueuesContent.MergeRow, in queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
+        switch row.group {
+        case .waiting(let place):
+            ResourceText.count("queues.position", place, language: language)
+        case .held(let behind):
+            ResourceText.named("queues.held.behind", behind, language: language)
+        case .batch, .other:
+            position(row.item, in: queue, language: language)
+        }
     }
     /// A ticket's place: its place in its lane and how many the owner serves first, where recorded.
     static func place(_ wait: QueuesContent.Wait, language: String = "en") -> String {
@@ -391,7 +430,11 @@ struct QueuesView: View {
     }
     /// A branch's row as it is spoken: only what is its own, never the queue-wide sentence its header says.
     static func accessibilityText(_ item: QueuesContent.MergeItem, in queue: QueuesContent.MergeQueue, language: String = "en") -> String {
-        ([item.branch, stateWord(item)] + [attentionMark(item, language: language)?.text, position(item, in: queue, language: language)].compactMap { $0 })
+        accessibilityText(.init(item: item, group: .other), in: queue, language: language)
+    }
+    static func accessibilityText(_ row: QueuesContent.MergeRow, in queue: QueuesContent.MergeQueue, language: String = "en") -> String {
+        let item = row.item
+        return ([item.branch, stateWord(item)] + [attentionMark(item, language: language)?.text, rowDetail(row, in: queue, language: language)].compactMap { $0 })
             .joined(separator: ", ")
     }
     static func accessibilityText(_ wait: QueuesContent.Wait, language: String = "en") -> String {
@@ -540,9 +583,10 @@ struct MergeQueueRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: QueuesView.queueGap) {
             ForEach(Array(queues.enumerated()), id: \.element.id) { index, queue in
-                let batch = queue.batchItems
-                let other = queue.otherItems
-                let shownBatch = scrolling ? batch.count : min(queue.renderedBatchCount, limits[index])
+                let rows = queue.rows
+                let batch = rows.batch
+                let other = rows.waiting + rows.held + rows.other
+                let shownBatch = scrolling ? batch.count : min(batch.count, QueuesView.renderedItemLimit, limits[index])
                 let shownOther = scrolling ? other.count : min(other.count, limits[index] - shownBatch)
                 if folded && !scrolling && shownBatch + shownOther == 0 {
                     MergeQueueLine(queue: queue, language: language)
@@ -590,12 +634,18 @@ struct MergeQueueRows: View {
         Text(verbatim: QueuesView.membership(queue, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
     }
 
-    private func branchRows(_ items: [QueuesContent.MergeItem], in queue: QueuesContent.MergeQueue,
+    private func branchRows(_ rows: [QueuesContent.MergeRow], in queue: QueuesContent.MergeQueue,
                             shownBatch: Int, hiddenBatch: Int) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.offset) { offset, item in
+            ForEach(Array(rows.enumerated()), id: \.offset) { offset, row in
+                let item = row.item
                 if offset == shownBatch && hiddenBatch > 0 { moreBatch(hiddenBatch) }
                 if offset > 0 { Hairline().padding(.vertical, QueuesView.gap) }
+                if let heading = row.group.heading, offset == 0 || rows[offset - 1].group.heading != heading {
+                    Text(verbatim: PreviewStrings.text(heading, language: language)).typeStyle(.title)
+                        .foregroundStyle(Palette.secondaryText.color)
+                        .accessibilityAddTraits(.isHeader)
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: item.branch).typeStyle(.identifier).lineLimit(1)
                     if !item.state.isEmpty {
@@ -605,14 +655,14 @@ struct MergeQueueRows: View {
                         Label(mark.text, systemImage: mark.symbol).typeStyle(.body).foregroundStyle(Palette.attention.color).lineLimit(1)
                     }
                     Spacer()
-                    if let place = QueuesView.position(item, in: queue, language: language) {
+                    if let place = QueuesView.rowDetail(row, in: queue, language: language) {
                         Text(verbatim: place).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(QueuesView.accessibilityText(item, in: queue, language: language))
+                .accessibilityLabel(QueuesView.accessibilityText(row, in: queue, language: language))
             }
-            if shownBatch == items.count && hiddenBatch > 0 { moreBatch(hiddenBatch) }
+            if shownBatch == rows.count && hiddenBatch > 0 { moreBatch(hiddenBatch) }
         }
     }
 
