@@ -1,0 +1,450 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "source",
+    "authority",
+    "generation",
+    "observed_at",
+    "expires_at",
+    "membership",
+    "runner",
+    "items",
+    "history",
+    "errors",
+    "batch",
+    "waiting",
+    "held",
+    "last_red",
+    "prose_lane"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "lockkeeper-observation/v2"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "key",
+        "repo",
+        "remote",
+        "remote_url",
+        "target",
+        "machine",
+        "version",
+        "config_sha256"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1
+        },
+        "repo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remote": {
+          "type": "string",
+          "minLength": 1
+        },
+        "remote_url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "machine": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config_sha256": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "authority": {
+      "type": "object",
+      "required": [
+        "session",
+        "pid",
+        "started_at"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "started_at": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "generation": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observed_at": {
+      "type": "number",
+      "minimum": 0
+    },
+    "expires_at": {
+      "type": "number",
+      "minimum": 0
+    },
+    "membership": {
+      "type": "object",
+      "required": [
+        "complete",
+        "observed_at",
+        "refs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "observed_at": {
+          "type": "number",
+          "minimum": 0
+        },
+        "refs": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "runner": {
+      "type": "object",
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "running",
+            "stopped",
+            "shadow"
+          ]
+        }
+      }
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "branch",
+          "submitted_commit",
+          "member",
+          "state",
+          "status_code",
+          "detail",
+          "position"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "submitted_commit": {
+            "type": "string",
+            "minLength": 1
+          },
+          "member": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "submitted",
+              "queued",
+              "held",
+              "batched",
+              "gating",
+              "landing",
+              "landed",
+              "rejected",
+              "conflict",
+              "needs-intervention",
+              "withdrawn",
+              "unknown"
+            ]
+          },
+          "status_code": {
+            "enum": [
+              0,
+              1,
+              2,
+              3,
+              4
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "branch",
+          "sha",
+          "state",
+          "time",
+          "detail"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha": {
+            "type": "string",
+            "minLength": 1
+          },
+          "state": {
+            "enum": [
+              "submitted",
+              "queued",
+              "held",
+              "batched",
+              "gating",
+              "landing",
+              "landed",
+              "rejected",
+              "conflict",
+              "needs-intervention",
+              "withdrawn",
+              "unknown"
+            ]
+          },
+          "time": {
+            "type": "number",
+            "minimum": 0
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "batch": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "id",
+            "tier",
+            "members",
+            "base",
+            "tip",
+            "gate"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tier": {
+              "enum": [
+                "full",
+                "smoke",
+                "prose"
+              ]
+            },
+            "members": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tip": {
+              "type": "string",
+              "minLength": 1
+            },
+            "gate": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "stage",
+                    "started_at",
+                    "elapsed_seconds"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "stage": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "started_at": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "elapsed_seconds": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "waiting": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "held": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "branch",
+          "behind"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "branch": {
+            "type": "string",
+            "minLength": 1
+          },
+          "behind": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "last_red": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "batch",
+            "at",
+            "failing_tests",
+            "rejected",
+            "log"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "batch": {
+              "type": "string",
+              "minLength": 1
+            },
+            "at": {
+              "type": "number",
+              "minimum": 0
+            },
+            "failing_tests": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "rejected": {
+              "type": "string",
+              "minLength": 1
+            },
+            "log": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "prose_lane": {
+      "type": "object",
+      "required": [
+        "state",
+        "branch"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "enum": [
+            "idle",
+            "checking",
+            "landing"
+          ]
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@ when, Depends on or issue. The features F-01 to F-27 and their slices are mapped
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
 20 are pending, and 14 issues are open; B-11 (D-44) and B-01 (D-47) have since closed. When an item lands, its worker removes it from its lane's queue here in
 the same commit, under the [tracking exception](#tracking-and-evidence-exception). S-75 to S-82 were added after that
-reading, on 2026-12-11; none is ready ([Lockkeeper stream](#lockkeeper-stream)).
+reading, on 2026-12-11; S-75 is ready ([Lockkeeper stream](#lockkeeper-stream)).
 
 ## Running the lanes
 
@@ -56,9 +56,9 @@ hold history and admissions. Landed: S-02 to S-05, S-15, S-25, S-28, S-33, S-38,
 | 2 | S-34 — An idle attached device is marked while simulator work waits | blocked | the claude-config simulator-gate waiters contract (cross-repo, D-09, [docs/INTEGRATION.md](docs/INTEGRATION.md)), not recorded as landed |
 | 3 | B-04 — A build-queue reader test can fail under load | blocked | the maintainer's private observation script (human-only) |
 | 4 | B-06 — A device reader test can fail under load | blocked | the maintainer's private observation script (human-only); lands in the same change as B-04 |
-| 5 | S-75 — A Lockkeeper runner's file replays as its merge queue | blocked | `lockkeeper S-12`, Lockkeeper's observation v2 schema and fixtures (cross-repo, private), not recorded as landed |
+| 5 | S-75 — A Lockkeeper runner's file replays as its merge queue | ready | [Lockkeeper S-12 schema and fixtures are available](Tests/Fixtures/lockkeeper/SOURCE.md) |
 | 6 | S-78 — Each runner shows the batch it is gating | waits | S-75 |
-| 7 | S-76 — The service reads each configured runner's file live | blocked | S-75 (D-40 ruled 2026-12-11) |
+| 7 | S-76 — The service reads each configured runner's file live | waits | S-75 (D-40 ruled 2026-12-11) |
 | 8 | S-79 — Waiting and held members stand apart | waits | S-78 |
 | 9 | S-80 — The last red names its failing tests | waits | S-78 |
 | 10 | S-81 — The prose lane says what it is doing | waits | S-78, S-79 |
@@ -283,9 +283,9 @@ restyles them first, and S-16 is far off: it waits on S-14 and so on S-12's real
 
 ## Lockkeeper stream
 
-S-75 to S-82 build F-22 and F-23 under Greg's rulings [D-38](DECISIONS.md) and [D-39](DECISIONS.md). S-75 waits on
-`lockkeeper S-12`, the observation v2 schema and fixtures in Greg's private Lockkeeper repository, and on nothing
-here; S-78 to S-82 wait only on S-75 and each other, so the runner view can be built while D-40 is open. Every one but
+S-75 to S-82 build F-22 and F-23 under Greg's rulings [D-38](DECISIONS.md) and [D-39](DECISIONS.md).
+[Lockkeeper S-12's schema and fixtures](Tests/Fixtures/lockkeeper/SOURCE.md) are available here. S-75 is ready,
+and S-78 to S-82 wait on S-75 and each other. Every one but
 S-77 is CONTROL-OBSERVATION's and names `QueuesView.swift`, so they run one at a time in the queue order above. S-77
 is CONTROL-INTEGRATION's: it removes the old queue report from files of all four lanes (the test files it lists) and
 two hubs, holds them by temporary transfer for that item alone, and pairs with nothing. Lockkeeper's own roadmap row
@@ -342,9 +342,9 @@ These items wait on, or land with, work in another repository. Each is consisten
 - **B-10**: the fix may be the Worker's (its service ignores the Studio's heartbeats) or the Studio's silence rule.
   The frame log on a real pair decides; a signalbox-worker item is filed if the fix is the Worker's.
 - **B-04, B-06**: run only where claude-config's private `verification-fleet.py` is installed.
-- **S-75**: copies Lockkeeper's observation v2 fixtures once `lockkeeper S-12` has landed there (example names only,
-  Lockkeeper D-02) and records the commit it copied; nothing here builds Lockkeeper. S-77 and S-81 check Control's own
-  derived fixtures with `bin/lockkeeper validate` from the maintainer's checkout, never in CI.
+- **S-75**: uses the [copied observation v2 fixtures](Tests/Fixtures/lockkeeper/SOURCE.md).
+  For S-77 and S-81, the maintainer checks Control's derived fixtures with `bin/lockkeeper validate` from
+  the private checkout. Public CI uses the checked-in fixtures.
 
 ## Tracking and evidence exception
 
@@ -383,7 +383,7 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-19 — Motion | S-29, S-30, S-55, S-56, S-57, S-58, S-59, S-60, S-61, S-62 | none | pending |
 | F-20 — Direct interaction | S-31, S-63, S-64, S-65, S-66, S-67, S-68, S-69, S-70, S-71 | none; S-67 waits on the holder working-directory handoff (D-11) | pending |
 | F-21 — Attention | S-73 | none | pending |
-| F-22 — Lockkeeper status as the only merge-queue source | S-75, S-76, S-77 | none; S-75 waits on `lockkeeper S-12`; D-40 ruled | pending |
+| F-22 — Lockkeeper status as the only merge-queue source | S-75, S-76, S-77 | none; Lockkeeper S-12 landed; D-40 ruled | pending |
 | F-23 — Runners drawn as they run | S-78, S-79, S-80, S-81, S-82 | none | pending |
 | F-24 — Authenticated Studio connection | S-83, S-84, S-85 | none | not-required |
 | F-25 — MacBook dashboard and menu-bar meter | S-86, S-87, S-88 | none | not-required |
