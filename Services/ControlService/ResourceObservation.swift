@@ -8,8 +8,8 @@ import SignalboxCore
 // lock, reaps a claim, runs a runner or contacts a remote, and this file runs nothing else: no
 // lease status, prune, acquire or release, no build, test, fetch or cleanup.
 //
-// Three things the owners do not record are carried as not recorded and never worked out here: why
-// a build ticket is still waiting, a merge item's place in its queue, and who waits for the UI gate.
+// Facts the owners do not record, such as why a build ticket still waits and a merge item's place
+// in its queue, are carried as not recorded.
 
 // MARK: - Pool report (decoded subset; unknown keys are ignored)
 
@@ -86,8 +86,25 @@ struct PoolReport: Decodable, Equatable {
     let schemaVersion: Int
     let kind: String
     let api: String
+    struct Machine: Decodable, Equatable { let installationId: String? }
+    struct Capabilities: Decodable, Equatable { let uiGateWaiters: Bool? }
+    let machine: Machine?
+    let capabilities: Capabilities?
     let pools: [Pool]
     let resourceWaits: ResourceWaits
+
+    /// Only tickets the gate lists and the observer confirms as live waiters count as evidence.
+    var simulatorWait: ResourceRowsContent.SimulatorWait? {
+        let gateID = "ui-gate-ios"
+        guard capabilities?.uiGateWaiters == true, let host = machine?.installationId, !host.isEmpty,
+              let gate = pools.first(where: { $0.id == gateID }), gate.waits.recorded,
+              let tickets = gate.waits.tickets else { return nil }
+        let waiting = Set(resourceWaits.tickets.lazy
+            .filter { $0.waitsFor == gateID && $0.state == "waiting" && $0.liveness == "live" }
+            .map(\.ticket))
+        let count = waiting.intersection(tickets).count
+        return count > 0 ? ResourceRowsContent.SimulatorWait(host: host, count: count) : nil
+    }
 
     static func decode(_ data: Data) throws -> Self {
         let decoder = JSONDecoder()

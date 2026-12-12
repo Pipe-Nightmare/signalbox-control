@@ -152,6 +152,12 @@ struct ResourceRowsContent: Codable, Equatable {
     var lastKnown: Bool
     var ageSeconds: Int?
     var pools: [Pool]
+    /// Positive evidence for the device branch. Older service snapshots carry none.
+    struct SimulatorWait: Codable, Equatable {
+        let host: String
+        let count: Int
+    }
+    var simulatorWait: SimulatorWait?
 
     static let notObserved = ResourceRowsContent(state: "unknown", reason: "notObserved", lastKnown: false, ageSeconds: nil, pools: [])
 
@@ -166,6 +172,7 @@ struct ResourceRowsContent: Codable, Equatable {
         reason = failure
         lastKnown = kept && report != nil
         self.ageSeconds = lastKnown ? ageSeconds : nil
+        simulatorWait = kept ? nil : report?.simulatorWait
         pools = (report?.pools ?? []).map { pool in
             let listed = pool.slots ?? []
             let claims = listed.compactMap { slot -> Claim? in

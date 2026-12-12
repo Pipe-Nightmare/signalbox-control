@@ -180,10 +180,19 @@ struct StudioCard: View {
             ForEach(MachineTrack.tracks(content)) { track in
                 if track.worker != nil { Hairline() }
                 MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues),
+                                 simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
                                  deviceRooms: track.branch.map { CardLayout.deviceRooms($0.devices, within: layout.size.height, language: language) } ?? [])
             }
         }
     }
+    /// Both branches must speak about the same current host to place a simulator wait by its devices.
+    static func simulatorWaitCount(_ resources: ResourceRowsContent?, devices: PhysicalDeviceContent) -> Int? {
+        guard let resources, resources.state == "observed", !resources.lastKnown, let wait = resources.simulatorWait,
+              devices.state == "observed", !devices.lastKnown, devices.host == wait.host,
+              devices.claims == "available" else { return nil }
+        return wait.count
+    }
+
     /// What the host's state row says: the Studio's jobs, or the whole when they cannot be read (S-44).
     private var title: HostTitle { HostTitle(content) }
     /// The host's state in words: what is known, and the notes under it. The read-only note is one of them only while

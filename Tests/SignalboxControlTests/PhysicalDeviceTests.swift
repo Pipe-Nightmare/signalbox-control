@@ -283,6 +283,136 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         #expect(try report("devices-mixed.json").isSupported)
     }
 
+    @Test func onlyTheIdleAttachedDeviceIsMarkedAndItsClaimsAndPoolFiguresStayTheSame() throws {
+        let devices = try shown("devices-mixed.json")
+        let waiting = try simulatorPools()
+        let unrecorded = try simulatorPools { $0["capabilities"] = ["ui_gate_waiters": false] }
+        let reading = ResourceReading(resources: waiting, queues: .notObserved)
+        let decoded = try JSONDecoder().decode(ResourceReading.self, from: JSONEncoder().encode(reading))
+        let count = StudioCard.simulatorWaitCount(decoded.resources, devices: devices)
+        #expect(count == 1)
+        #expect(waiting.pools == unrecorded.pools)
+        #expect(waiting.headline == unrecorded.headline)
+        #expect(waiting.pools.map(ResourceRowsContent.places) == unrecorded.pools.map(ResourceRowsContent.places))
+        let marked = devices.devices.filter { PhysicalDeviceRows.wasteMark($0, simulatorWaitCount: count) != nil }
+        #expect(marked.map(\.id) == [udids[0]])
+
+        let idle = try #require(marked.first)
+        let mark = try #require(PhysicalDeviceRows.wasteMark(idle, simulatorWaitCount: count))
+        #expect(mark.symbol == "exclamationmark.square" && mark.role == .waste)
+        #expect(PhysicalDeviceRows.accessibilityText(idle, waste: mark) == PhysicalDeviceRows.accessibilityText(idle) + ", " + mark.words)
+        let without = StudioCard.simulatorWaitCount(unrecorded, devices: devices)
+        #expect(devices.devices.map { PhysicalDeviceRows.wasteMark($0, simulatorWaitCount: without) }.allSatisfy { $0 == nil })
+        #expect(try devices.json() == shown("devices-mixed.json").json())
+        #expect(idle.claim == "idle" && idle.holder == nil && idle.waitingState == "idle" && idle.waiting.isEmpty)
+    }
+
+    @Test(arguments: ["legacy", "unrecorded", "fullWithoutWait", "unlisted", "wrongPool", "notWaiting", "absent", "reused", "pidPresent"])
+    func onlyARecordedLiveSimulatorGateTicketCounts(_ variation: String) throws {
+        let reading = try simulatorPools { object in
+            switch variation {
+            case "legacy":
+                object["capabilities"] = nil
+            case "unrecorded", "fullWithoutWait", "unlisted":
+                var pools = try rows(object, "pools")
+                let gate = try #require(pools.firstIndex { $0["id"] as? String == "ui-gate-ios" })
+                if variation == "unrecorded" {
+                    pools[gate]["waits"] = ["recorded": false]
+                } else {
+                    pools[gate]["waits"] = ["recorded": true, "tickets": [String]()]
+                }
+                object["pools"] = pools
+                if variation == "fullWithoutWait" {
+                    var waits = try #require(object["resource_waits"] as? [String: Any])
+                    waits["tickets"] = [[String: Any]]()
+                    object["resource_waits"] = waits
+                }
+            default:
+                var waits = try #require(object["resource_waits"] as? [String: Any])
+                var tickets = try rows(waits, "tickets")
+                switch variation {
+                case "wrongPool": tickets[0]["waits_for"] = "numbered"
+                case "notWaiting": tickets[0]["state"] = "unknown"
+                case "pidPresent": tickets[0]["liveness"] = "pid_present"
+                default: tickets[0]["liveness"] = variation
+                }
+                waits["tickets"] = tickets
+                object["resource_waits"] = waits
+            }
+        }
+        #expect(reading.pools.first { $0.id == "ui-gate-ios" }?.free == 0)
+        #expect(try StudioCard.simulatorWaitCount(reading, devices: shown("devices-mixed.json")) == nil)
+    }
+
+    @Test func simulatorAdviceClearsWhenEitherReportIsOldOrTheHostIsUnconfirmed() throws {
+        let waiting = try simulatorPools()
+        let devices = try shown("devices-mixed.json")
+        #expect(StudioCard.simulatorWaitCount(waiting.lastKnown(reason: "adapterFailed", ageSeconds: 10), devices: devices) == nil)
+        #expect(StudioCard.simulatorWaitCount(waiting, devices: devices.lastKnown(reason: "adapterFailed", ageSeconds: 10)) == nil)
+        let unread = ResourceRowsContent(try PoolReport.decode(try fixture("pools-sim-waiting.json")), failure: "adapterFailed", ageSeconds: 10)
+        #expect(StudioCard.simulatorWaitCount(unread, devices: devices) == nil)
+        var otherHost = devices
+        otherHost.host = "elsewhere"
+        #expect(StudioCard.simulatorWaitCount(waiting, devices: otherHost) == nil)
+        otherHost.host = nil
+        #expect(StudioCard.simulatorWaitCount(waiting, devices: otherHost) == nil)
+        let unknownHost = try simulatorPools { $0["machine"] = nil }
+        #expect(StudioCard.simulatorWaitCount(unknownHost, devices: devices) == nil)
+        var unknownClaims = devices
+        unknownClaims.claims = "unknown"
+        #expect(StudioCard.simulatorWaitCount(waiting, devices: unknownClaims) == nil)
+
+        var older = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(waiting)) as? [String: Any])
+        older.removeValue(forKey: "simulatorWait")
+        let decoded = try JSONDecoder().decode(ResourceRowsContent.self, from: JSONSerialization.data(withJSONObject: older))
+        #expect(decoded.pools == waiting.pools)
+        #expect(StudioCard.simulatorWaitCount(decoded, devices: devices) == nil)
+    }
+
+    @Test(arguments: ["locked", "missing", "unavailable", "unknown", "claimed", "waiting", "waitUnknown"])
+    func onlyAConfirmedIdleAttachedDeviceCanTakeTheMark(_ variation: String) throws {
+        let changedDevice = try DeviceReport.decode(try changed("devices-mixed.json") { object in
+            var devices = try rows(object, "devices")
+            switch variation {
+            case "claimed":
+                devices[0]["claim"] = devices[1]["claim"]
+            case "waiting":
+                devices[0]["waiting_state"] = "waiting"
+                devices[0]["waiting"] = devices[2]["waiting"]
+            case "waitUnknown":
+                devices[0]["waiting_state"] = "unknown"
+            default:
+                devices[0]["state"] = variation
+            }
+            object["devices"] = devices
+        })
+        let devices = PhysicalDeviceContent(changedDevice, failure: nil, ageSeconds: nil)
+        let first = try #require(devices.devices.first)
+        #expect(first.id == udids[0])
+        #expect(PhysicalDeviceRows.wasteMark(first, simulatorWaitCount: 1) == nil)
+    }
+
+    @Test func simulatorAdviceHasSingularAndPluralWordsInEveryLocale() throws {
+        let device = try #require(shown("devices-mixed.json").devices.first)
+        #expect(PhysicalDeviceRows.wasteMark(device, simulatorWaitCount: 0) == nil)
+        let words = [
+            ("en", "Idle · 1 waiting for a simulator", "Idle · 2 waiting for simulators"),
+            ("es", "Sin uso · 1 espera un simulador", "Sin uso · 2 esperan simuladores"),
+            ("de", "Ungenutzt · 1 wartet auf einen Simulator", "Ungenutzt · 2 warten auf Simulatoren"),
+            ("fr", "Inutilisé · 1 attend un simulateur", "Inutilisé · 2 attendent des simulateurs"),
+            ("ja", "未使用・シミュレータ待ち 1 件", "未使用・シミュレータ待ち 2 件"),
+        ]
+        for (language, one, two) in words {
+            #expect(PhysicalDeviceRows.wasteMark(device, simulatorWaitCount: 1, language: language)?.words == one)
+            #expect(PhysicalDeviceRows.wasteMark(device, simulatorWaitCount: 2, language: language)?.words == two)
+        }
+    }
+
+    private func simulatorPools(_ change: (inout [String: Any]) throws -> Void = { _ in }) throws -> ResourceRowsContent {
+        let report = try PoolReport.decode(try changed("pools-sim-waiting.json", change))
+        return ResourceRowsContent(report, failure: nil, ageSeconds: nil)
+    }
+
     @Test func aStaleOrFutureDeviceListIsLastKnownNeverCurrent() throws {
         let stale = try shown("devices-stale.json")
         #expect(stale.inventory == "stale" && stale.inventoryAgeSeconds == 300 && stale.state == "observed")

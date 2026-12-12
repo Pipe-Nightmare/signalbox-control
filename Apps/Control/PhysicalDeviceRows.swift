@@ -164,6 +164,7 @@ struct PhysicalDeviceContent: Codable, Equatable {
 struct PhysicalDeviceRows: View {
     let content: PhysicalDeviceContent
     var language = "en"
+    var simulatorWaitCount: Int? = nil
     /// A window scrolls; a render has no scroll view and a card of fixed height, so it shows the
     /// devices that fit beneath the host card, caps each one's tickets, and says how many it left out.
     var scrolling = false
@@ -292,11 +293,24 @@ struct PhysicalDeviceRows: View {
     static func waitLine(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String? {
         device.waiting.isEmpty && device.waitingState == "idle" ? nil : waitText(device, language: language)
     }
-    /// Spoken in full: device, its state, what is in its way, its claim and its waiters, the ones the row leaves out included.
-    static func accessibilityText(_ device: PhysicalDeviceContent.Device, language: String = "en") -> String {
+    struct WasteMark: Equatable {
+        let words: String
+        let symbol = ResourceRows.wasteSymbol
+        let role = Palette.waste
+    }
+    /// An attached device with a confirmed idle lease and no wait of its own can carry the advice.
+    static func wasteMark(_ device: PhysicalDeviceContent.Device, simulatorWaitCount: Int?, language: String = "en") -> WasteMark? {
+        guard let count = simulatorWaitCount, count > 0,
+              device.state == "attached", device.connection == DeviceConnection.attached.rawValue, device.lock != "locked",
+              device.claim == "idle", device.lease == LeasePresentation.available.rawValue, device.holder == nil,
+              device.waitingState == "idle", device.waiting.isEmpty else { return nil }
+        return WasteMark(words: ResourceText.count("devices.wasted", count, language: language))
+    }
+    /// Spoken in full: device, its state, what is in its way, its claim, its waiters and the waste advice.
+    static func accessibilityText(_ device: PhysicalDeviceContent.Device, waste: WasteMark? = nil, language: String = "en") -> String {
         let facts = facts(device, language: language)
         return ([title(device), detail(device), stateWord(device.state, language: language), facts.isEmpty ? nil : facts,
-                 claimText(device, language: language), waitText(device, language: language)] as [String?]).compactMap { $0 }.joined(separator: ", ")
+                 claimText(device, language: language), waitText(device, language: language), waste?.words] as [String?]).compactMap { $0 }.joined(separator: ", ")
     }
 
     // MARK: The device as a glyph (S-48)
@@ -384,6 +398,7 @@ struct PhysicalDeviceRows: View {
     }
     private func row(_ device: PhysicalDeviceContent.Device) -> some View {
         let tickets = scrolling ? device.waiting : Array(device.waiting.prefix(Self.renderedTicketLimit))
+        let waste = Self.wasteMark(device, simulatorWaitCount: simulatorWaitCount, language: language)
         return VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 // The device as one glyph (S-48), set in the title style beside its words (S-36). It plays one short effect in
@@ -407,7 +422,11 @@ struct PhysicalDeviceRows: View {
                 Text(verbatim: facts).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             }
             let claim = Self.claimLine(device, language: language), wait = Self.waitLine(device, language: language)
-            if claim != nil || wait != nil {
+            // The advice takes the line a claim or a device wait would have occupied.
+            if let waste {
+                Label { Text(verbatim: waste.words) } icon: { Image(systemName: waste.symbol) }
+                    .typeStyle(.body).foregroundStyle(waste.role.color).lineLimit(1)
+            } else if claim != nil || wait != nil {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     // The label gives way first: who waits is never the part cut short.
                     if let claim {
@@ -439,6 +458,6 @@ struct PhysicalDeviceRows: View {
         // Straight on the surface, the column's whole width: no box, no inset (S-37).
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Self.accessibilityText(device, language: language))
+        .accessibilityLabel(Self.accessibilityText(device, waste: waste, language: language))
     }
 }
