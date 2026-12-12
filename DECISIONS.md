@@ -592,3 +592,25 @@ commitment before it is closed, without this Mac's nonce, so it still shows no c
 **Consequences.** The default capture of a report that fits is 1100×760 as before, and its picture does not change. A 13-slot report at the default is drawn taller, with the slim line at the top and the whole card above the bottom margin; there its devices show the branch's title and count. A capture with `--select` grows when the sidebar's narrower pools need more lines. A named size, the compact meter and every view but the overview are drawn exactly as before. The window is unchanged.
 **Affected items.** `B-09`, `S-31` (the capture size), `S-66` (`--select`), `S-29` (motion strips).
 **Reconsider when** Greg looks at a grown capture, a reviewer wants every device drawn, or a capture needs a fixed height again without naming one.
+## D-47 · B-01: which Core does Control link, and which controller does a restart present? — unattended agent decision
+> **Unattended agent decision, 2026-12-12, made while closing B-01. Not Greg's ruling: an unattended run chose these
+> and records them here for him to keep or overturn.** Greg's ruling is `signalbox-core` D-05 ("A": completeness accepts
+> kept results from an earlier restart of the same machine and the same run), built there as Core B-03 and landed at
+> `27c1028`.
+**Choice.** Control links `signalbox-core` `27c1028b3cd6d3ab8d797ab37ae802a4fcc5f731`, the commit that landed D-05: the
+package revision in the project file and `Package.resolved` (resolved by `xcodebuild -resolvePackageDependencies`),
+`PilotRevisions.resolved.core`, and the Core row of `docs/ACCEPTANCE.md`'s dependency identities all move from `d56f1ca`
+together. The only Core source change between the two is `Completeness.swift`. B-01's test restarts Control the way this
+Mac's link identity numbers a start (`LinkIdentityManager.beginStart`): the same machine and instance, the next epoch.
+**Reasons.** Core's own unattended reading of D-05 counts a kept result only when the attempt's controller has the
+gate's machine and instance and an epoch no later than the gate's. A real Control keeps its instance across starts and
+raises only the start counter, so its kept results count. `RecoveryRig.next`, the fixture restart the other recovery
+tests use, names a different instance; under Core's reading its kept results would not count. It is left as it is,
+because those tests are about fencing and journals, not completeness.
+**Consequences.** `RecoveryTests.aGateInterruptedByARestartIsCompleteFromTheSuccessItKeptAndTheRestFinishedAfterIt`
+fails at `d56f1ca` with `invalidRequirements` on the kept partition and passes at `27c1028`. No pilot run had been
+recorded against the old revision, so no evidence is invalidated. `docs/NATIVE-FOUNDATION.md`'s dependency record notes
+the move beside S-02's. Nothing in Control yet owns a dispatcher across a real restart.
+**Affected items.** B-01; S-12 (its pinned Core revision).
+**Reconsider if** a restarted Control is ever given a new instance identifier, or Core narrows or widens what counts as
+the same controller.

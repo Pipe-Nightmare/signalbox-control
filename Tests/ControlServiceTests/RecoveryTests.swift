@@ -536,6 +536,66 @@ private final class ProbeEndpoint: PartitionEndpoint {
         #expect(try d.dispatch(rig.residual, to: studioAfterRestart).get().assignment.identity.generation == 2)
         #expect(d.snapshot().attempts.count == 4)
     }
+    @Test func aGateInterruptedByARestartIsCompleteFromTheSuccessItKeptAndTheRestFinishedAfterIt() throws {
+        // B-01: Control restarts mid-gate, keeps one success from before, finishes the rest after, and asks Core
+        // whether the gate is complete. Core accepts a result kept from an earlier epoch of the same controller
+        // and run (signalbox-core D-05, at the pinned revision); before that it refused the whole gate.
+        let rig = try RecoveryRig()
+        let d = rig.dispatcher, studio = F.studioOwner, after = R.studioOwnerAfterRestart
+        // Epoch 1: one partition succeeds on the Studio while the Worker runs another; nothing else has started.
+        let kept = try d.dispatch(rig.services, to: R.local()).get().assignment.identity
+        let lost = try d.dispatch(rig.residual, to: F.remote(rig.residual)).get().assignment.identity
+        rig.clock.set(seconds: 1)
+        try R.runLocal(d, kept)
+        try runRemote(d, lost)
+        rig.clock.set(seconds: 10)
+        d.contact(F.studio)
+        _ = try d.collect(F.receipt(kept, rig.services, owner: studio)).get()
+        try d.observe(.cleanup(confirmed: true), attempt: kept, from: studio).get()
+        rig.clock.set(seconds: 11)
+        // The restart, as a real one is numbered: the same instance and the next start counter, as
+        // `LinkIdentityManager.beginStart` makes it (`RecoveryRig.next` names another instance, which Core's
+        // D-05 does not count as the same controller). The success is kept; the Worker's partition is assigned again.
+        let restarted = ControllerIdentity(machine: F.studio, instanceID: F.controller.instanceID, epoch: 2)
+        let recovery = try rig.restart(as: restarted).get()
+        recovery.reconcile(candidate: F.candidate)
+        rig.restartClock.set(seconds: 2)
+        recovery.heard(F.studio)
+        try recovery.reconcile(F.studio).get()
+        let r = recovery.dispatcher
+        #expect(attempt(recovery.summary(), "unit-services#1")?.disposition == "kept")
+        #expect(attempt(recovery.summary(), "unit-residual#1")?.disposition == "reschedule")
+        // The rest is finished under the new epoch, by the restarted Studio.
+        var finished: [AttemptIdentity] = []
+        for (index, planned) in [rig.digest, rig.residual].enumerated() {
+            let next = try r.dispatch(planned, to: studioAfterRestart).get().assignment.identity
+            rig.restartClock.set(seconds: 3 + Double(index) * 2)
+            try R.runLocal(r, next, owner: after)
+            _ = try r.collect(F.receipt(next, planned, owner: after)).get()
+            try r.observe(.cleanup(confirmed: true), attempt: next, from: after).get()
+            finished.append(next)
+        }
+        #expect(kept.run.controller.epoch == 1 && finished.map(\.run.controller.epoch) == [2, 2])
+        #expect(finished.map(\.generation) == [1, 2] && Set(([kept, lost] + finished).map(\.run.runID)) == [F.run.runID])
+        // Completeness, asked as the restarted Control's run over Core's own reading of the attempts.
+        let run = RunIdentity(controller: restarted, runID: F.run.runID)
+        let parts = [(rig.services, kept), (rig.digest, finished[0]), (rig.residual, finished[1])]
+        let required = parts.map { planned, current in
+            RequiredResultPartition(manifest: planned.manifest, manifestDigest: planned.manifestDigest, currentAttempt: current,
+                                    expectedTests: F.receipt(current, planned, owner: studio).tests.map(\.identity))
+        }
+        let receipts = try parts.map { try #require(r.receipt(for: $0.1)) }
+        let request = ResultGateRequest(run: run, candidateTree: F.candidate, plan: "Unit", required: required, authority: r.snapshot(), receipts: receipts)
+        let verdict = ResultCompletenessPolicy.evaluate(request)
+        #expect(verdict.verdict == .passed && verdict.diagnostics.isEmpty, Comment(rawValue: "\(verdict.diagnostics)"))
+        #expect(verdict.executedTests == F.universe.count && verdict.skippedTests == 0 && !verdict.authorizesWholeRunProof)
+        // The lost attempt from epoch 1 is not the current one, so naming it in place of its replacement is refused.
+        var stale = required; stale[2] = RequiredResultPartition(manifest: rig.residual.manifest, manifestDigest: rig.residual.manifestDigest,
+                                                                   currentAttempt: lost, expectedTests: required[2].expectedTests)
+        let refused = ResultCompletenessPolicy.evaluate(ResultGateRequest(run: run, candidateTree: F.candidate, plan: "Unit", required: stale,
+                                                                          authority: r.snapshot(), receipts: receipts))
+        #expect(refused.verdict == .unableToVerify)
+    }
     @Test func anAttemptThatNeverStartedIsAssignedAgainAfterARestart() throws {
         let rig = try RecoveryRig()
         rig.endpoint.deliveryFails = true
