@@ -22,7 +22,7 @@ private func scratch() throws -> URL {
 /// A pools report named by an absolute path is read from there instead of the fixtures.
 private func replay(_ pools: String = "pools-partial.json") -> [String] {
     ["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", pools.hasPrefix("/") ? pools : fixture(pools).path,
-     "--queues-snapshot", fixture("queues-mixed.json").path, "--devices-snapshot", fixture("devices-mixed.json").path, "--destination", "overview"]
+     "--runner-snapshot", fixture("lockkeeper/mixed.json").path, "--devices-snapshot", fixture("devices-mixed.json").path, "--destination", "overview"]
 }
 /// The one read a launcher capture of that replay makes, through the isolated service the launcher builds.
 @MainActor private func replayed(_ pools: String = "pools-partial.json") async throws -> ConnectionState {

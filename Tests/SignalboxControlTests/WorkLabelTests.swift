@@ -14,7 +14,7 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
 /// Every label a fixture holds, as its source wrote it.
 private func fixtureLabels() throws -> [String] {
     var labels: [String] = []
-    for name in ["pools-full.json", "pools-partial.json", "devices-mixed.json", "devices-blocked.json", "queues-mixed.json", "studio-full.json"] {
+    for name in ["pools-full.json", "pools-partial.json", "devices-mixed.json", "devices-blocked.json", "lockkeeper/mixed.json", "studio-full.json"] {
         let text = String(decoding: try fixture(name), as: UTF8.self)
         let pattern = try NSRegularExpression(pattern: #""label"\s*:\s*"((?:[^"\\]|\\.)*)""#)
         for match in pattern.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
@@ -40,22 +40,26 @@ private func row(_ provenance: String, label: String?, detail: String? = nil, re
                             heldSlots: ["numbered:slot-1"], members: [], itemCount: 0, isLastKnown: false)
 }
 
-/// The queue report with each named owner's current runner given that process ID, and the rest as the fixture has them.
-private func queues(_ runners: [String: Any?] = [:], failure: String? = nil) throws -> QueuesContent {
-    var object = try #require(JSONSerialization.jsonObject(with: try fixture("queues-mixed.json")) as? [String: Any])
-    var rows = try #require(object["queues"] as? [[String: Any]])
-    for index in rows.indices {
-        guard let owner = rows[index]["owner"] as? String, let pid = runners[owner] else { continue }
-        for key in ["current", "last_known"] {
-            guard var publication = rows[index][key] as? [String: Any] else { continue }
-            if let pid { var authority = publication["authority"] as? [String: Any] ?? [:]; authority["pid"] = pid; publication["authority"] = authority }
-            else { publication["authority"] = nil }
-            rows[index][key] = publication
-        }
+private struct GateRunnerClock: PresentationClock {
+    func now() -> Date { Date(timeIntervalSince1970: 1796083320) }
+}
+
+/// Each named runner publishes the given PID. An expired reading cannot name a gate.
+private func queues(_ runners: [String: Int], failure: String? = nil) throws -> QueuesContent {
+    let template = try #require(JSONSerialization.jsonObject(with: try fixture("lockkeeper/mixed.json")) as? [String: Any])
+    let readings = try runners.keys.sorted().map { owner in
+        var object = template
+        var source = try #require(object["source"] as? [String: Any])
+        source["key"] = owner
+        object["source"] = source
+        var authority = try #require(object["authority"] as? [String: Any])
+        authority["pid"] = runners[owner]
+        object["authority"] = authority
+        return RunnerObservation.decode(try JSONSerialization.data(withJSONObject: object), fallbackOwner: owner,
+                                        clock: owner == "exodrive" ? GateRunnerClock() : nil)
     }
-    object["queues"] = rows
-    let report = try QueueOwnerReport.decode(try JSONSerialization.data(withJSONObject: object))
-    return QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, queues: report, queueFailure: failure, queueAgeSeconds: nil)
+    let content = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: readings)
+    return failure.map { content.mergeLastKnown(reason: $0, ageSeconds: nil) } ?? content
 }
 /// The full pools as a card shows them beside these queues: the gate pool joined to their runners.
 private func shown(_ queues: QueuesContent?) throws -> ResourceRowsContent {
@@ -218,10 +222,11 @@ private func gateClaim(_ id: String, label: String?, runner: Int32?) -> Resource
     }
     // MARK: Slot names (S-72)
     @Test func aGatePlaceWhoseRunnerMatchesOneQueueReadsGateAndThatProject() throws {
-        let read = try queues(["lvla": 86593])
+        let read = try queues(["lvla": 86593, "moon-cola": 4104, "exodrive": 86593])
         // Only a queue read now carries its runner: a queue shown from its last word names nobody.
         #expect(read.merge.first { $0.owner == "lvla" }?.runnerPID == 86593 && read.merge.first { $0.owner == "moon-cola" }?.runnerPID == 4104)
-        #expect(read.merge.filter { $0.lastKnown }.allSatisfy { $0.runnerPID == nil })
+        #expect(read.merge.filter { $0.lastKnown }.map(\.owner) == ["exodrive"])
+        #expect(read.merge.first { $0.owner == "exodrive" }?.runnerPID == nil)
         let resources = try shown(read)
         let pool = try gate(resources)
         #expect(pool.runners?.contains(SlotName.Runner(pid: 86593, owner: "lvla")) == true)
@@ -300,23 +305,19 @@ private func gateClaim(_ id: String, label: String?, runner: Int32?) -> Resource
         // A changed name changes no key: selection, history and motion still join on the raw id.
         #expect(SlotTile.contents(try gate(resources)).map(\.id) == ResourceRowsContent.places(try gate(resources)).map(\.id))
     }
-    @Test func aQueueReportWithoutTheRunnerFieldDecodesAsBefore() throws {
-        // Removed, or present in a form that is not a number: the report still decodes, and no runner is named.
-        for runners in [["lvla": nil], ["lvla": "86593"], ["lvla": ["nested": 1]]] as [[String: Any?]] {
-            let read = try queues(runners)
-            #expect(read.mergeState == "observed" && read.merge.first { $0.owner == "lvla" }?.runnerPID == nil)
-            #expect(read.merge.first { $0.owner == "lvla" }?.items.count == 4)
+    @Test func aRunnerPublicationNeedsAProcessIDToNameAGate() throws {
+        let plain = RunnerObservation.read(repository.appendingPathComponent("Tests/Fixtures/lockkeeper/mixed.json"))
+        #expect(plain.publication?.authority.pid == 4102)
+        for pid: Any? in [nil, "86593", ["nested": 1]] {
+            var object = try #require(JSONSerialization.jsonObject(with: try fixture("lockkeeper/mixed.json")) as? [String: Any])
+            var authority = try #require(object["authority"] as? [String: Any])
+            authority["pid"] = pid
+            object["authority"] = authority
+            let read = RunnerObservation.decode(try JSONSerialization.data(withJSONObject: object), fallbackOwner: "lvla")
+            #expect(read.owner == "lvla" && read.publication == nil && read.reason == "malformed")
+            let queues = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [read])
+            #expect(queues.merge.first?.runnerPID == nil)
         }
-        var object = try #require(JSONSerialization.jsonObject(with: try fixture("queues-mixed.json")) as? [String: Any])
-        var rows = try #require(object["queues"] as? [[String: Any]])
-        var current = try #require(rows[1]["current"] as? [String: Any])
-        current["authority"] = "not an object"
-        rows[1]["current"] = current; object["queues"] = rows
-        let report = try QueueOwnerReport.decode(try JSONSerialization.data(withJSONObject: object))
-        #expect(report.queues[1].current?.authority?.value == nil && report.queues[1].current?.items?.count == 4)
-        // The fixture as it is names each current runner.
-        let plain = try QueueOwnerReport.decode(try fixture("queues-mixed.json"))
-        #expect(plain.queues.compactMap { $0.current?.authority?.value?.pid } == [4102, 4104])
     }
     @Test func gateAndThePoolNamesExistInEveryLanguageAndProjectsAreNeverTranslated() throws {
         let pool = try gate(try shown(try queues(["lvla": 86593])))

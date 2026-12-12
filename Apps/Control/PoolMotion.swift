@@ -158,7 +158,7 @@ enum PoolMotion {
         }
         return ResourceReading(resources: ResourceRowsContent(report, failure: nil, ageSeconds: nil),
                                queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil,
-                                                     queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
+                                                     runners: []))
     }
 
     /// The reading before, from a pools report file. A file that is not a supported pools report is an error:

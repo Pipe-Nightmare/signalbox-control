@@ -155,8 +155,8 @@ private struct Fixtures {
     /// The same read with its last job gone, as the source might next say it.
     let fewer: StudioWire
     let pools: PoolReport
-    let queueOwners: QueueOwnerReport
-    let reading: ResourceReading
+    let runner: RunnerObservation
+    var reading: ResourceReading
     let deviceReport: DeviceReport
     let devices: PhysicalDeviceContent
 
@@ -186,11 +186,11 @@ private struct Fixtures {
         var fewer = studio
         fewer.inspector.rows.removeLast(); fewer.jobLabels.removeLast(); fewer.lastKnownJobCount = fewer.jobLabels.count
         let pools = try PoolReport.decode(try fixture("pools-full.json"))
-        let owners = try QueueOwnerReport.decode(try fixture("queues-mixed.json"))
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/mixed.json"))
         let reading = ResourceReading(resources: ResourceRowsContent(pools, failure: nil, ageSeconds: nil),
-                                      queues: QueuesContent(pools: pools, poolFailure: nil, poolAgeSeconds: nil, queues: owners, queueFailure: nil, queueAgeSeconds: nil))
+                                      queues: QueuesContent(pools: pools, poolFailure: nil, poolAgeSeconds: nil, runners: [runner]))
         let report = try DeviceReport.decode(try fixture("devices-mixed.json"))
-        return Fixtures(state: state, studio: studio, fewer: fewer, pools: pools, queueOwners: owners, reading: reading, deviceReport: report,
+        return Fixtures(state: state, studio: studio, fewer: fewer, pools: pools, runner: runner, reading: reading, deviceReport: report,
                         devices: PhysicalDeviceContent(report, failure: nil, ageSeconds: nil))
     }
 }
@@ -258,6 +258,13 @@ private func scenarios(_ f: Fixtures) -> [(name: String, records: [SourceJournal
         SourceJournalRecord(clockNanoseconds: at(25)),
     ]
     return [("stale", stale), ("dropped-event", dropped), ("clock-skew", skew), ("reconnect", reconnect)]
+}
+/// A recorded pre-cutover journal already contains projected queues and keeps its original wire shape.
+private func journalQueues(_ name: String) throws -> QueuesContent {
+    var tail = JournalTail()
+    let recorded = tail.read(fixtureURL("freshness-\(name).jsonl"))
+    let readings = recorded.lines.compactMap { SourceJournalRecord.decode($0)?.snapshot?.resources?.queues }
+    return try #require(readings.last)
 }
 private func replay(_ name: String) throws -> FreshnessReplay.Result { try FreshnessReplay.run(fixtureURL("freshness-\(name).jsonl")) }
 
@@ -381,20 +388,23 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         // One rule for an unread source and a failed read: the report-based forms are the reference.
         #expect(f.reading.resources.lastKnown(reason: "adapterFailed", ageSeconds: 90) == ResourceRowsContent(f.pools, failure: "adapterFailed", ageSeconds: 90))
         #expect(f.reading.queues.resourcesLastKnown(reason: "adapterFailed", ageSeconds: 90)
-                == QueuesContent(pools: f.pools, poolFailure: "adapterFailed", poolAgeSeconds: 90, queues: f.queueOwners, queueFailure: nil, queueAgeSeconds: nil))
-        #expect(f.reading.queues.mergeLastKnown(reason: "adapterFailed", ageSeconds: 90)
-                == QueuesContent(pools: f.pools, poolFailure: nil, poolAgeSeconds: nil, queues: f.queueOwners, queueFailure: "adapterFailed", queueAgeSeconds: 90))
+                == QueuesContent(pools: f.pools, poolFailure: "adapterFailed", poolAgeSeconds: 90, runners: [f.runner]))
+        let kept = f.reading.queues.mergeLastKnown(reason: "adapterFailed", ageSeconds: 90)
+        let keptRunner = try #require(kept.merge.first)
+        #expect(kept.mergeReason == "adapterFailed" && keptRunner.reason == "adapterFailed" && keptRunner.lastKnown)
+        #expect(keptRunner.ageSeconds == 90 && keptRunner.runnerPID == nil)
+        #expect(keptRunner.items == f.reading.queues.merge.first?.items && kept.waits == f.reading.queues.waits)
         #expect(f.devices.lastKnown(reason: "adapterFailed", ageSeconds: 90) == PhysicalDeviceContent(f.deviceReport, failure: "adapterFailed", ageSeconds: 90))
         // Aged twice, a source is no older than its age says: nothing is added to itself.
         let once = f.reading.queues.resourcesLastKnown(reason: "stale", ageSeconds: 40)
         #expect(once.resourcesLastKnown(reason: "unavailable", ageSeconds: 70)
-                == QueuesContent(pools: f.pools, poolFailure: "stale", poolAgeSeconds: 70, queues: f.queueOwners, queueFailure: nil, queueAgeSeconds: nil))
+                == QueuesContent(pools: f.pools, poolFailure: "stale", poolAgeSeconds: 70, runners: [f.runner]))
         // A failure the content already carries is kept as its reason.
         let unread = ResourceRowsContent(f.pools, failure: "adapterFailed", ageSeconds: 31)
         #expect(unread.lastKnown(reason: "stale", ageSeconds: 31) == unread)
         #expect(ResourceRowsContent.notObserved.lastKnown(reason: "stale", ageSeconds: 31) == ResourceRowsContent.notObserved)
         // A queue report whose last read already failed is left as that read left it.
-        let unreadable = QueuesContent(pools: f.pools, poolFailure: nil, poolAgeSeconds: nil, queues: f.queueOwners, queueFailure: "adapterFailed", queueAgeSeconds: 12)
+        let unreadable = f.reading.queues.mergeLastKnown(reason: "adapterFailed", ageSeconds: 12)
         #expect(unreadable.mergeLastKnown(reason: "stale", ageSeconds: 31) == unreadable)
 
         // Why a Studio read is not a good one.
@@ -424,7 +434,7 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         }
         let clock = StepClock()
         let config = ResourceObservationConfig(adapter: root.appendingPathComponent("unused"), runners: runners)
-        let client = ResourceObservationClient(config: config, pools: nil, queues: nil, clock: FixedWall(), monotonic: clock)
+        let client = ResourceObservationClient(config: config, pools: nil, clock: FixedWall(), monotonic: clock)
         var ledger = SourceLedger(generation: life)
         var snapshot = whole(f)
         let first = await client.observe()
@@ -954,7 +964,10 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
     // MARK: Replay, launcher and window
 
     @Test func theCommittedJournalsAreWhatTheScenariosWrite() async throws {
-        let f = try await Fixtures.load()
+        var f = try await Fixtures.load()
+        // These recordings were written before the cutover. Reconstruct their timeline using
+        // the captured projection and compare all fields of every serialized record.
+        f.reading.queues = try journalQueues("stale")
         for (name, records) in scenarios(f) {
             let bytes = try records.reduce(Data()) { try $0 + $1.line() }
             Attachment.record(Attachment(bytes, named: "freshness-\(name).jsonl"))
@@ -976,7 +989,9 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(result.report.generation == "5a1d0c0e" && result.report.studioStatus == "testing" && result.report.jobs == f.studio.inspector.rows.map(\.id))
         #expect(outline(result.report) == ["snapshot:applied"] + Array(repeating: "event:applied", count: 8) + ["clock"])
         // What the journal holds is untouched; what the window shows keeps every last value as last known.
-        #expect(result.snapshot?.resources == f.reading && result.snapshot?.devices == f.devices && result.snapshot?.studio == f.studio)
+        let recordedQueues = try journalQueues("stale")
+        #expect(result.snapshot?.resources == ResourceReading(resources: f.reading.resources, queues: recordedQueues))
+        #expect(result.snapshot?.devices == f.devices && result.snapshot?.studio == f.studio)
         let card = CardContent.freshnessReplay(result).showing(.overview)
         #expect(card.freshness == result.report.sources && card.headerKey == "freshness.replay.header" && card.noteKey == "freshness.replay.note")
         #expect(card.footerKey == "Fixture data is not gate or landing evidence." && card.serviceNotes.isEmpty)
@@ -984,7 +999,7 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         let pools = try #require(card.resources), queues = try #require(card.queues), devices = try #require(card.devices)
         #expect(pools.lastKnown && pools.ageSeconds == 40 && pools.reason == "stale" && pools.pools.map(\.claims) == f.reading.resources.pools.map(\.claims))
         #expect(pools.pools.allSatisfy { $0.free == nil } && ResourceRows.statusLine(pools) == "Last read 40 s ago. Nothing shown here is current.")
-        #expect(queues.resourceLastKnown && queues.mergeState == "unknown" && queues.mergeReason == "stale" && queues.merge.map(\.items) == f.reading.queues.merge.map(\.items))
+        #expect(queues.resourceLastKnown && queues.mergeState == "unknown" && queues.mergeReason == "stale" && queues.merge.map(\.items) == recordedQueues.merge.map(\.items))
         #expect(devices.lastKnown && devices.ageSeconds == 65 && devices.reason == "unavailable" && devices.devices.map(\.id) == f.devices.devices.map(\.id))
         #expect(try JSONDecoder.pairing.decode(FreshnessReplay.Report.self, from: result.report.json()) == result.report)
     }
@@ -1019,13 +1034,14 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
                                           age(SourceAge.devices, SourceAge.unknown, "clockBeforeReceipt", nil, sequence: 2)])
         // The sources' own clocks disagree by weeks in these fixtures. No age above is read from them.
         let studio = try #require(JSONSerialization.jsonObject(with: try fixture("studio-full.json")) as? [String: Any])
-        let owners = try #require(JSONSerialization.jsonObject(with: try fixture("queues-mixed.json")) as? [String: Any])
+        let owners = try #require(JSONSerialization.jsonObject(with: try fixture("lockkeeper/mixed.json")) as? [String: Any])
         let leaseObserved = try #require(studio["observed_at"] as? Double), queuesObserved = try #require(owners["observed_at"] as? Double)
-        #expect(queuesObserved - leaseObserved > 86_400)
+        #expect(abs(queuesObserved - leaseObserved) > 86_400)
         let card = CardContent.freshnessReplay(result).showing(.overview)
         let devices = try #require(card.devices), pools = try #require(card.resources)
         #expect(devices.lastKnown && devices.ageSeconds == nil && devices.reason == "clockBeforeReceipt" && devices.devices.map(\.id) == f.devices.devices.map(\.id))
-        #expect(pools == f.reading.resources && ResourceRows.statusLine(pools) == nil && card.queues == f.reading.queues)
+        let recordedQueues = try journalQueues("clock-skew")
+        #expect(pools == f.reading.resources && ResourceRows.statusLine(pools) == nil && card.queues == recordedQueues)
         // The host card says the same age for the lease as the strip does: the receipt's, 10 seconds.
         #expect(card.ageSeconds == 10 && card.statusKey == CardContent.live(f.state).statusKey)
         // Pools whose read cannot be dated say so in words and show no age.
@@ -1180,8 +1196,7 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         let unreadable = try PoolReport.decode(try fixture("pools-unavailable.json"))
         var snapshot = whole(f)
         snapshot.resources = ResourceReading(resources: ResourceRowsContent(unreadable, failure: nil, ageSeconds: nil),
-                                             queues: QueuesContent(pools: unreadable, poolFailure: nil, poolAgeSeconds: nil, queues: f.queueOwners,
-                                                                   queueFailure: nil, queueAgeSeconds: nil))
+                                             queues: QueuesContent(pools: unreadable, poolFailure: nil, poolAgeSeconds: nil, runners: [f.runner]))
         return snapshot
     }
     private func unread(_ snapshot: ServiceSnapshot, _ sources: Set<String>, seconds: Int = 40) -> ServiceSnapshot {

@@ -39,10 +39,7 @@ enum Destination: String, Equatable, CaseIterable {
 }
 
 struct QueuesContent: Codable, Equatable {
-    /// The five queue owners, in the report's own order. Every one always has a row.
-    static let owners = ["exodrive", "lvla", "matter", "moon-cola", "yield"]
     static let ownerNames = ["exodrive": "Exodrive", "lvla": "LVLA", "matter": "Matter", "moon-cola": "Moon Cola", "yield": "YIELD"]
-    static let notConfigured = "not_configured"
     static let reasons: Set<String> = ["not_configured", "publication_missing", "publication_unreadable", "malformed", "unsupported_format",
                                        "identity_mismatch", "unsupported_code_revision", "expired", "from_future", "partial",
                                        "adapterFailed", "schemaUnsupported", "notReported", "notObserved",
@@ -202,36 +199,7 @@ struct QueuesContent: Codable, Equatable {
     var unrecordedPools: [String]
 
     static let notObserved = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil,
-                                           queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil)
-
-    /// Each report is the latest good one; its failure says the latest read was not it, and its age
-    /// is then how long ago that good read was.
-    init(pools: PoolReport?, poolFailure: String?, poolAgeSeconds: Int?,
-         queues: QueueOwnerReport?, queueFailure: String?, queueAgeSeconds: Int?) {
-        let reported = Dictionary((queues?.queues ?? []).map { ($0.owner, $0) }, uniquingKeysWith: { first, _ in first })
-        let extra = (queues?.queues ?? []).map(\.owner).filter { !Self.owners.contains($0) }
-        let merge = (Self.owners + extra).map { owner in
-            guard let row = reported[owner] else {
-                return MergeQueue(owner: owner, state: "unknown", reason: queueFailure ?? "notReported", runnerState: nil, lastKnown: false,
-                                  ageSeconds: nil, membershipComplete: nil, memberCount: nil, items: [], ownerErrors: 0)
-            }
-            // Only a row the report calls observed, in a report that was itself just read, is current.
-            let current = queueFailure == nil && row.state == "observed" && row.current != nil
-            let publication = row.current ?? row.lastKnown
-            let items = (publication?.items ?? []).filter { $0.member ?? false }.map { item in
-                MergeItem(kind: QueueKind.merge.rawValue, branch: item.branch, submittedCommit: item.submittedCommit,
-                          state: item.state ?? "", detail: item.detail.flatMap(Self.firstLine), position: item.position?.value.flatMap(Self.place))
-            }
-            return MergeQueue(owner: owner, state: current ? "observed" : "unknown",
-                              reason: current ? nil : queueFailure ?? row.reason ?? "notReported",
-                              runnerState: publication?.runner?.state, lastKnown: !current && publication != nil,
-                              ageSeconds: publication?.ageSeconds.map { Int($0) + (queueAgeSeconds ?? 0) },
-                              membershipComplete: publication?.membership?.complete, memberCount: publication?.membership?.refs?.count,
-                              items: items, ownerErrors: publication?.errors?.count ?? 0,
-                              runnerPID: current ? row.current?.authority?.value?.pid : nil)
-        }
-        self.init(pools: pools, poolFailure: poolFailure, poolAgeSeconds: poolAgeSeconds, merge: merge, mergeReason: queueFailure)
-    }
+                                           merge: [], mergeReason: "notObserved")
 
     init(pools: PoolReport?, poolFailure: String?, poolAgeSeconds: Int?, runners: [RunnerObservation]) {
         let merge = runners.map { reading in

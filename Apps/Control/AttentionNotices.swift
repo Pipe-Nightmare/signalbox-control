@@ -173,20 +173,17 @@ enum AttentionNotices {
             return try encoder.encode(self)
         }
     }
-    /// The reading before, from the files a capture names: the pools of `--motion-from` and the merge queues of
-    /// `--queues-before`. Neither named is no reading before, as at launch. A file that is not a supported report is an
-    /// error: the capture fails and writes nothing.
-    static func before(pools: URL?, queues: URL?) throws -> Reading? {
-        guard pools != nil || queues != nil else { return nil }
+    /// The previous pools and runner publications named by the capture. An unusable file fails the export.
+    static func before(pools: URL?, runners: [URL]) throws -> Reading? {
+        guard pools != nil || !runners.isEmpty else { return nil }
         var reading = Reading()
         if let pools { reading.merge(debris(try PoolMotion.resourceReading(pools).resources)) { $1 } }
-        if let queues {
-            guard let data = try? Data(contentsOf: queues), let report = try? QueueOwnerReport.decode(data), report.isSupported else {
-                throw PreviewError.motionReadingUnreadable
-            }
-            reading.merge(branches(QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil,
-                                                 queues: report, queueFailure: nil, queueAgeSeconds: nil))) { $1 }
+        let runners = runners.map { RunnerObservation.read($0) }
+        guard runners.allSatisfy({ $0.reason == nil }), Set(runners.map(\.owner)).count == runners.count else {
+            throw PreviewError.motionReadingUnreadable
         }
+        let queues = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: runners)
+        reading.merge(branches(queues)) { $1 }
         return reading
     }
     static func export(from before: Reading?, to now: Reading) -> Export {

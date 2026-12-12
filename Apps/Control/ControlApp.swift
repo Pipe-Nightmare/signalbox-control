@@ -36,6 +36,7 @@ import SwiftUI
             if case PreviewError.invalidAppearance = error { fputs(CaptureAppearance.usage + "\n", stderr) }
             if case PreviewError.invalidCaptureSize = error { fputs(CaptureSize.usage + "\n", stderr) }
             if case PreviewError.invalidSelection = error { fputs(SlotSelection.usage + "\n", stderr) }
+            if case PreviewError.retiredOption(let usage) = error { fputs(usage + "\n", stderr) }
             exit(2)
         }
         _ = options.isolatedDefaults()

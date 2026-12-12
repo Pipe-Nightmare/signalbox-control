@@ -116,7 +116,7 @@ private func shown(_ pools: [Pool]) -> ResourceRowsContent {
 private func reading(_ name: String) throws -> (report: PoolReport, pools: ResourceRowsContent, queues: QueuesContent) {
     let report = try PoolReport.decode(try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name)))
     return (report, ResourceRowsContent(report, failure: nil, ageSeconds: nil),
-            QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, queues: nil, queueFailure: "notObserved", queueAgeSeconds: nil))
+            QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []))
 }
 /// A fixture with its pools edited as the owner's JSON, read as one read of the service gives it.
 private func edited(_ name: String, _ edit: (inout [[String: Any]]) throws -> Void) throws -> ResourceRowsContent {

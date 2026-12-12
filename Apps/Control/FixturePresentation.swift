@@ -51,20 +51,19 @@ struct FixturePresentation: Equatable {
     }
 }
 
-enum PreviewError: Error {
+enum PreviewError: Error, Equatable {
     case invalidArguments, invalidDefaultsSuite, renderingFailed
     /// `--pairing` was not one whole approve or revoke command; the launcher answers with its usage.
     case invalidPairingCommand
     /// `--appearance` was not followed by one of its accepted words; the launcher answers with `CaptureAppearance.usage`.
     case invalidAppearance
-    /// `--motion-from` named a file that is not a supported pools report, or `--queues-before` one that is not a supported
-    /// queue report: the capture fails and writes nothing.
     case motionReadingUnreadable
     /// `--capture-size` was not followed by a width and a height; the launcher answers with `CaptureSize.usage`.
     case invalidCaptureSize
     /// `--select` did not name a place as `pool:slot`, or named one the pools read do not hold; the launcher answers with
     /// `SlotSelection.usage` (S-66).
     case invalidSelection
+    case retiredOption(usage: String)
 }
 /// The appearance a capture is drawn in. The words are the ones the Worker launcher takes for the same option.
 enum CaptureAppearance: String, CaseIterable, Equatable {
@@ -86,13 +85,10 @@ struct ObserveOptions: Equatable {
     var boot: UUID?
     /// Where the UI gate's records are, when not its owner's default.
     var uiGateRoot: URL?
-    /// The caller's legacy queue-owner descriptors.
-    var queueOwners: URL?
     /// The caller's configured Lockkeeper runners. Nil leaves this source unconfigured.
     var runners: [RunnerConfiguration]?
-    /// Injects one pool report file, or one queue report file, in place of running that report.
+    /// Injects one pool report file in place of running the report.
     var poolsSnapshot: URL?
-    var queuesSnapshot: URL?
     var runnerReplay: [RunnerObservation] = []
     /// Where the device lease's record is, when not its owner's default.
     var deviceRoot: URL?
@@ -203,9 +199,8 @@ struct PreviewOptions: Equatable {
     /// `--motion-strip <n>`: the picture is n frames side by side, from the start of the change to the point
     /// named, each labelled with its point. At most `MotionStripMetrics.mostFrames`.
     var motionStrip: Int? = nil
-    /// `--queues-before <absolute queue report>`: the merge queues of the reading before, for `attention-json` (S-73), as
-    /// `--motion-from` gives its pools.
-    var queuesBefore: URL? = nil
+    /// Repeatable `--runners-before <absolute file>` supplies the previous runner publications for attention-json.
+    var runnersBefore: [URL] = []
     /// `--motion-from-view overview|queues|inspector`: the view a change of view left, for a capture of the `--destination` it
     /// went to, drawn as far through the crossfade as the motion's point (S-61). A compact `--capture-size` fades; a wide one
     /// replaces nothing, so nothing fades.
@@ -263,7 +258,7 @@ struct PreviewOptions: Equatable {
         var motionAt: Double?
         var motionElapsed: Double?
         var motionStrip: Int?
-        var queuesBefore: URL?
+        var runnersBefore: [URL] = []
         var motionFromView: Destination?
         var select: String?
         var captureLayout: CaptureLayout?
@@ -289,6 +284,12 @@ struct PreviewOptions: Equatable {
         var index = 0
         while index < arguments.count {
             let key = arguments[index]
+            switch key {
+            case "--queue-owners": throw PreviewError.retiredOption(usage: "Use --runner-config <absolute file> in place of \(key).")
+            case "--queues-snapshot": throw PreviewError.retiredOption(usage: "Use --runner-snapshot <absolute file> in place of \(key).")
+            case "--queues-before": throw PreviewError.retiredOption(usage: "Use --runners-before <absolute file> in place of \(key).")
+            default: break
+            }
             guard index + 1 < arguments.count else {
                 if key == "--appearance" { throw PreviewError.invalidAppearance }
                 if key == "--capture-size" { throw PreviewError.invalidCaptureSize }
@@ -397,16 +398,12 @@ struct PreviewOptions: Equatable {
                 observe = observe ?? ObserveOptions(); observe?.runMetadata = try absolute(value)
             case "--ui-gate-root":
                 observe = observe ?? ObserveOptions(); observe?.uiGateRoot = try absolute(value)
-            case "--queue-owners":
-                observe = observe ?? ObserveOptions(); observe?.queueOwners = try absolute(value)
             case "--runner-config":
                 guard runnerConfig == nil, !value.utf8.contains(0) else { throw PreviewError.invalidArguments }
                 observe = observe ?? ObserveOptions()
                 runnerConfig = try absolute(value)
             case "--pools-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.poolsSnapshot = try absolute(value)
-            case "--queues-snapshot":
-                observe = observe ?? ObserveOptions(); observe?.queuesSnapshot = try absolute(value)
             case "--runner-snapshot":
                 observe = observe ?? ObserveOptions()
                 runnerSnapshots.append(try absolute(value))
@@ -429,8 +426,8 @@ struct PreviewOptions: Equatable {
                 captureSize = parsed
             case "--motion-from":
                 motionFrom = try absolute(value)
-            case "--queues-before":
-                queuesBefore = try absolute(value)
+            case "--runners-before":
+                runnersBefore.append(try absolute(value))
             case "--select":
                 guard SlotSelection.parts(value) != nil else { throw PreviewError.invalidSelection }
                 select = value
@@ -512,13 +509,7 @@ struct PreviewOptions: Equatable {
         }
         // A history file is kept by a service that observes the pools in this process: a replay's, an observed one's or the live link's.
         if historyFile != nil && historyReplay == nil && observe == nil && !linkLive { throw PreviewError.invalidArguments }
-        // An injected queue report stands in for the queue report: descriptors beside it would never be read.
-        if observe?.queuesSnapshot != nil && observe?.queueOwners != nil { throw PreviewError.invalidArguments }
-        if !runnerSnapshots.isEmpty && (observe?.queuesSnapshot != nil || observe?.queueOwners != nil) {
-            throw PreviewError.invalidArguments
-        }
-        if runnerConfig != nil && (observe?.queueOwners != nil || observe?.queuesSnapshot != nil
-                                   || !runnerSnapshots.isEmpty || observe?.snapshot != nil) {
+        if runnerConfig != nil && (!runnerSnapshots.isEmpty || observe?.snapshot != nil) {
             throw PreviewError.invalidArguments
         }
         // An injected device report stands in for the device report: a lease root beside it would never be read.
@@ -534,7 +525,7 @@ struct PreviewOptions: Equatable {
         if format == .attentionJSON && (capture == nil || (observe == nil && !service) || linkState != nil || linkLive) {
             throw PreviewError.invalidArguments
         }
-        if queuesBefore != nil && format != .attentionJSON { throw PreviewError.invalidArguments }
+        if !runnersBefore.isEmpty && format != .attentionJSON { throw PreviewError.invalidArguments }
         // A registered service and an isolated one are different sources; never combine them.
         if service && (observe != nil || fixtureGiven) { throw PreviewError.invalidArguments }
         // The inspector only exists for a live source; a fixture has no job identities to export.
@@ -623,7 +614,7 @@ struct PreviewOptions: Equatable {
                     freshnessReplay: freshnessReplay, historyReplay: historyReplay, historyFile: historyFile, destination: destination, appearance: appearance ?? .unspecified,
                     captureSize: captureSize ?? (captureLayout == .compact ? WindowLayout.meter : .standard),
                     motionFrom: motionFrom, motionAt: motionAt, motionElapsed: motionElapsed, motionStrip: motionStrip,
-                    queuesBefore: queuesBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout, devicesBefore: devicesBefore,
+                    runnersBefore: runnersBefore, motionFromView: motionFromView, select: select, captureLayout: captureLayout, devicesBefore: devicesBefore,
                     captureFits: capture != nil && captureSize == nil && captureLayout != .compact)
     }
     // Volatile settings cannot read or alter standard defaults or another session's preferences.

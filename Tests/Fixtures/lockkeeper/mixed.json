@@ -1,0 +1,102 @@
+{
+  "schema": "lockkeeper-observation/v2",
+  "source": {
+    "key": "lvla",
+    "repo": "/example/repo",
+    "remote": "origin",
+    "remote_url": "https://example.com/repo.git",
+    "target": "master",
+    "machine": "example.local",
+    "version": "0.1.0",
+    "config_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "authority": {
+    "session": "example-session",
+    "pid": 4102,
+    "started_at": 1000
+  },
+  "generation": "example-generation",
+  "observed_at": 1796083200,
+  "expires_at": 1796083320,
+  "membership": {
+    "complete": true,
+    "observed_at": 1796083200,
+    "refs": {
+      "slice/s41-ferry-timetable": "0101010101010101010101010101010101010101",
+      "slice/s38-quay-lights": "0202020202020202020202020202020202020202",
+      "slice/s44-harbour-chart": "0303030303030303030303030303030303030303",
+      "slice/s47-tide-gauge": "0404040404040404040404040404040404040404",
+      "codex/s12-popcorn-pan": "0505050505050505050505050505050505050505",
+      "codex/s15-copper-lid": "0606060606060606060606060606060606060606"
+    }
+  },
+  "runner": {
+    "state": "running"
+  },
+  "items": [
+    {
+      "branch": "slice/s41-ferry-timetable",
+      "submitted_commit": "0101010101010101010101010101010101010101",
+      "member": true,
+      "state": "gating",
+      "status_code": 3,
+      "detail": "landing gate running",
+      "position": null
+    },
+    {
+      "branch": "slice/s38-quay-lights",
+      "submitted_commit": "0202020202020202020202020202020202020202",
+      "member": true,
+      "state": "needs-intervention",
+      "status_code": 3,
+      "detail": "gate failed twice; held for a person",
+      "position": null
+    },
+    {
+      "branch": "slice/s44-harbour-chart",
+      "submitted_commit": "0303030303030303030303030303030303030303",
+      "member": true,
+      "state": "held",
+      "status_code": 3,
+      "detail": "conflicts with an earlier batch member: Tests/Fixtures/pins/Chart.json",
+      "position": null
+    },
+    {
+      "branch": "slice/s47-tide-gauge",
+      "submitted_commit": "0404040404040404040404040404040404040404",
+      "member": true,
+      "state": "queued",
+      "status_code": 3,
+      "detail": "waiting for the batch ahead",
+      "position": null
+    },
+    {
+      "branch": "codex/s12-popcorn-pan",
+      "submitted_commit": "0505050505050505050505050505050505050505",
+      "member": true,
+      "state": "conflict",
+      "status_code": 1,
+      "detail": "Packages/Scenes/Kettle/NOTES.md\nPackages/Scenes/Kettle/SPEC.md",
+      "position": null
+    },
+    {
+      "branch": "codex/s15-copper-lid",
+      "submitted_commit": "0606060606060606060606060606060606060606",
+      "member": true,
+      "state": "unknown",
+      "status_code": 2,
+      "detail": "a row its owner does not classify",
+      "position": null
+    }
+  ],
+  "history": [],
+  "errors": [],
+  "batch": null,
+  "waiting": [],
+  "held": [],
+  "last_red": null,
+  "prose_lane": {
+    "state": "idle",
+    "branch": null
+  }
+}

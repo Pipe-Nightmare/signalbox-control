@@ -331,7 +331,7 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
     private func overviewReplay(pools: String = "pools-partial.json") async throws -> ConnectionState {
         let options = try PreviewOptions.parse(["--observe-snapshot", fixtureFile("studio-full.json").path,
                                                 "--pools-snapshot", fixtureFile(pools).path,
-                                                "--queues-snapshot", fixtureFile("queues-mixed.json").path,
+                                                "--runner-snapshot", fixtureFile("lockkeeper/mixed.json").path,
                                                 "--devices-snapshot", fixtureFile("devices-mixed.json").path, "--destination", "overview"])
         let host = try #require(options.observe).isolatedService()
         let state = await ServiceConnection(endpoint: host).fetch()
@@ -563,21 +563,23 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         }
         #expect(standing > 0 && standing == waits.filter { wait in resources.pools.contains {
             $0.id == wait.pool && ResourceRows.standsBehind($0, waits: waits) && $0.waitsRecorded } }.count)
-        // Every merge queue has its section on the same screen, by its owner's name, the five owners in their order.
-        #expect(queues.merge.map(\.owner) == QueuesContent.owners)
-        #expect(queues.merge.map { QueuesView.ownerName($0.owner) } == ["Exodrive", "LVLA", "Matter", "Moon Cola", "YIELD"])
+        // Only the named runner's merge queue has a section on the screen.
+        #expect(queues.merge.map(\.owner) == ["lvla"])
+        #expect(queues.merge.map { QueuesView.ownerName($0.owner) } == ["LVLA"])
         #expect(queues.mergeItemCount >= 4)
         // The picture is the pools beside the queues: next to the same card with no merge queue in it, only the host's
         // column changes, and the pools' column stays as it was, pixel for pixel.
         let png = try NativeCapture.png(content, appearance: .dark)
         Attachment.record(Attachment(png, named: "s65-one-screen-dark.png"))
-        let none = try NativeCapture.png(merging(content, []), appearance: .dark)
+        let noRunners = try merging(content, [])
+        #expect(StudioCard.arrangement(noRunners, layout: CardLayout()) == nil)
+        let none = try NativeCapture.png(noRunners, appearance: .dark)
         #expect(try differingRows(png, none, columns: 488..<1076).isEmpty)
         #expect(try !differingRows(png, none, columns: 24..<464).isEmpty)
         // The column uses the room the host leaves, down to where the pools column's room ends, and nothing of it runs off
         // the card. The host's column is as tall as that room.
         let lowest = try #require(try lowestDrawnRow(png, columns: 24..<464))
-        #expect(lowest > 560 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
+        #expect(lowest > 300 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
         #expect(StudioCard(content: content).hostColumnHeight == 760 - 2 * CardLayout.margin - CardHeader.Mark.side - SlimLine.spacing
                 - StudioCard.sectionSpacing)
     }

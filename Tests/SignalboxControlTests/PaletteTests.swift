@@ -21,7 +21,7 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
 /// What the overview replay passes the launcher, less its capture: the four fixture reports and these pools in front.
 private func replay(_ pools: String) -> [String] {
     let fixture = { repository.appendingPathComponent("Tests/Fixtures/" + $0).path }
-    return ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture(pools), "--queues-snapshot", fixture("queues-mixed.json"),
+    return ["--observe-snapshot", fixture("studio-full.json"), "--pools-snapshot", fixture(pools), "--runner-snapshot", fixture("lockkeeper/mixed.json"),
             "--devices-snapshot", fixture("devices-mixed.json"), "--destination", "overview"]
 }
 /// The overview the launcher captures of that replay, read through the isolated service it builds: host, pools, waits and devices.

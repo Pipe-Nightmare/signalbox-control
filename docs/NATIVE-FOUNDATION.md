@@ -543,6 +543,9 @@ runs through the launcher and in no test; what it composes is tested. The reader
 yet: the UI gate was held by another session throughout S-23's demonstration, so no second process rendered a state file there
 (ISSUES.md H-02); the rendering it calls is tested. Real Studio/MacBook linking and Greg's first look remain pending.
 # Every configured pool and wait has an owner — S-04
+
+This section records the original queue-owner reader. S-77 below documents the active merge-queue path.
+
 The overview lists every pool this Mac's owners configure, with who holds each place, and a Queues destination keeps merge work
 and resource waits in two sections that never mix. Both are read-only and come from claude-config's two pure reports, run by the
 same fixed-flag executor as the Studio source: `verification-fleet.py --mode pools` (`pool_observation`,
@@ -1230,6 +1233,9 @@ real menu bar.
 - A branch that needs him now calls for the read-only note in the overview too (`InfoNotes.branchNeedsHim`).
 Not done here: the inspector sidebar (S-66), resizing (S-68), filters (S-16), the crossfade (S-61), Greg's look.
 # Debris and a branch that needs him each raise one notification — S-73
+
+This section records the original attention export. S-77 below documents the current previous-runner input.
+
 - `AttentionNotices` (`Apps/Control/AttentionNotices.swift`) turns a reading into items: debris, a pool place whose
   claim's liveness word is `absent` (keyed by pool, place and process), and a merge-queue branch in a state on
   `QueuesContent.attentionStates` (keyed by owner, branch and state). A half-written, unreadable or unconfirmed claim is
@@ -1283,6 +1289,9 @@ the fade on glass; that is Greg's look.
 Not done here: filters, attempts, evidence links and activity (S-16), arrow keys (S-70), the shortcuts (S-71). Clicking a tile
 in the running window is Greg's look.
 # Slot names read as what they mean — S-72
+
+This section records the original runner PID source. The active source is the Lockkeeper publication described in S-76 and S-77.
+
 - `QueueOwnerReport.Publication.authority` reads the runner lock holder's `pid` leniently: a report without it, or with it in
   another form, decodes as before. `QueuesContent.MergeQueue.runnerPID` carries it from a publication read now only.
 - `SlotName` (`Apps/Control/WorkLabel.swift`) names a place: `slot-gate-<n>` whose claim's `runnerPID` matches exactly one
@@ -1408,10 +1417,9 @@ unreadable publication contributes its own unknown row, using the supplied path 
 cannot be decoded. A publication at or beyond its expiry keeps its rows as last known and
 drops the runner PID used for matching gate holders.
 
-The Lockkeeper fixtures have the same source key. To capture two queues, copy one into scratch
-and give the copy a distinct key. A repeated key, relative path or either legacy queue flag
-(`--queues-snapshot` or `--queue-owners`) with a runner snapshot exits 2. The old queue inputs
-remain available on their own until S-77. Configured live reads are S-76.
+The three upstream fixtures share one source key. To replay two of them together, copy one into scratch
+and give the copy a distinct key. A repeated key or relative path exits 2. S-77 records the retirement
+of the queue-owner inputs below.
 
 # The service reads each configured runner's file live — S-76
 
@@ -1419,7 +1427,7 @@ Pass `--runner-config <absolute file>` with `--observe live` to name the Lockkee
 for the isolated service. The caller owns the file. It contains a JSON list such as
 `[{"key":"example","home":"/absolute/folder"}]`. Each key is unique. An empty list supplies
 zero runners. Control supplies no default and discovers no folders. The flag is exclusive
-with the legacy queue-owner and queue snapshot flags and with runner or Studio replay.
+with runner or Studio replay.
 
 On each queues cycle the service opens only `queue-observation-v2.json` through each
 configured directory, without following a symlink at either name. It reads at most 1 MiB
@@ -1475,3 +1483,18 @@ Replay the copied `lockkeeper/gating.json` in the Queues destination to see the
 held row. Its waiting list is empty. A derived scratch replay adds two waiting
 members to show their order alongside the original batch and hold. Greg's first
 look is pending.
+
+
+# The old queue report is no longer read — S-77
+
+The merge queue reads Lockkeeper observation v2. The overview draws a row for each named runner
+and omits the column when no runner is named. The queue export then lists an empty merge array.
+The mixed replay fixture, `Tests/Fixtures/lockkeeper/mixed.json`, derives from Lockkeeper's idle
+fixture and includes a member that needs intervention and a conflicting member.
+
+For live reads use `--runner-config <absolute file>`. For replays use one
+`--runner-snapshot <absolute file>` per runner. For the previous reading in an
+`attention-json` capture use one `--runners-before <absolute file>` per runner.
+A missing, unreadable or duplicate previous publication fails the capture.
+The launcher rejects each replaced queue-owner option with exit 2 and names its replacement.
+Older freshness journals retain their projected merge queue and item fields.

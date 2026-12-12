@@ -123,7 +123,7 @@ private final class GateBench {
 @Suite(.serialized) @MainActor struct PilotPolicyTests {
     // MARK: Off by default
     @Test func theShippedStateRefusesEveryQueueAndAssignsNothing() throws {
-        for owner in QueuesContent.owners + [repository] {
+        for owner in ["exodrive", "lvla", "matter", "moon-cola", "yield", repository] {
             let decision = Policy.evaluate(request(owner))
             #expect(decision.basis == .refused && !decision.optedIn && decision.candidateTree == nil && decision.repositoryKey == owner)
             #expect(decision.refusals.contains(.revisionsUnknown) && decision.refusals.contains(.unitEvidenceAbsent))
