@@ -45,6 +45,29 @@ struct RunnerObservationTests {
         #expect(queue.items.map(\.position) == (fixtureName == "gating" ? [1, 2] : []))
     }
 
+    @Test func readsThePublishedBatchAndOptionalGate() throws {
+        let runner = RunnerObservation.read(fixture("lockkeeper/gating.json"))
+        let batch = try #require(runner.publication?.batch)
+        #expect(batch.id == "batch-1")
+        #expect(batch.tier == "full")
+        #expect(batch.members == ["slice/first"])
+        #expect(batch.base == String(repeating: "c", count: 40))
+        #expect(batch.tip == String(repeating: "d", count: 40))
+        #expect(batch.gate == .init(stage: "run", startedAt: 1090, elapsedSeconds: 10))
+        #expect(queues(runner).first?.batch == batch)
+        let idle = try #require(RunnerObservation.read(fixture("lockkeeper/idle.json")).publication)
+        #expect(idle.batch == nil)
+
+        let noGate = try changedFixture { object in
+            var batch = try #require(object["batch"] as? [String: Any])
+            batch["gate"] = NSNull()
+            object["batch"] = batch
+        }
+        let stagedBatch = try #require(RunnerObservation.decode(noGate, fallbackOwner: "fixture").publication?.batch)
+        #expect(stagedBatch.id == batch.id)
+        #expect(stagedBatch.gate == nil)
+    }
+
     @Test func preservesUnfamiliarWordsAndExistingAttentionRules() throws {
         let data = try changedFixture { object in
             object["additional"] = ["new field": ["a", "b"]]

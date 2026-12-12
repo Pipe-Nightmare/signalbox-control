@@ -28,6 +28,10 @@ private final class TickingClock: MonotonicClock, @unchecked Sendable {
     func advance(seconds: UInt64) { now += seconds * 1_000_000_000 }
 }
 private struct FixedWall: PresentationClock { func now() -> Date { Date(timeIntervalSince1970: 1_800_000_000) } }
+private struct BatchClock: PresentationClock {
+    let seconds: Double
+    func now() -> Date { Date(timeIntervalSince1970: seconds) }
+}
 private struct IdleStudio: StudioObserving { func observe() async -> StudioState { .notObserved } }
 private struct FixedResources: ResourceObserving {
     let reading: ResourceReading
@@ -900,6 +904,98 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
     }
 
     // MARK: Merge queues
+
+    @Test func batchElapsedUsesPublicationAgeOnlyWhileCurrent() throws {
+        let file = fixtureURL("lockkeeper/gating.json")
+        func reading(_ at: Double) -> QueuesContent {
+            QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil,
+                          runners: [RunnerObservation.read(file, clock: BatchClock(seconds: at))])
+        }
+        let current = try #require(reading(1130).merge.first)
+        #expect(QueuesView.batchLine(current) == "Batch batch-1 · full · 1 member · run · 40 s")
+        #expect(QueuesView.staleMark(current) == nil)
+
+        let expired = try #require(reading(1220).merge.first)
+        let later = try #require(reading(1250).merge.first)
+        let stale = try #require(reading(1130).mergeLastKnown(reason: "stale", ageSeconds: 130).merge.first)
+        for queue in [expired, later, stale] {
+            #expect(QueuesView.batchLine(queue) == "Batch batch-1 · full · 1 member · run · 10 s")
+            #expect(QueuesView.staleMark(queue) != nil)
+            #expect(QueuesView.accessibilityText(queue).contains("Batch batch-1 · full · 1 member · run · 10 s"))
+        }
+        let large = RunnerPublication.Batch.Gate(stage: "run", startedAt: 1090, elapsedSeconds: Double(Int.max))
+        #expect(large.seconds(publicationAge: 30) == Int.max)
+    }
+
+    @Test func batchMembersKeepProducerOrderAndOnlyAppearOnce() throws {
+        let data = try changed("lockkeeper/gating.json") { object in
+            var batch = try #require(object["batch"] as? [String: Any])
+            batch["members"] = ["slice/fourth", "slice/first", "slice/third", "slice/fifth", "slice/first"]
+            batch["gate"] = NSNull()
+            object["batch"] = batch
+        }
+        let reading = RunnerObservation.decode(data, fallbackOwner: "fixture")
+        let shown = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [reading])
+        let queue = try #require(shown.merge.first)
+        #expect(queue.batchItems.map(\.branch) == ["slice/fourth", "slice/first", "slice/third", "slice/fifth"])
+        #expect(queue.batchItems.map(\.state) == ["", "gating", "", ""])
+        #expect(queue.otherItems.map(\.branch) == ["slice/second"])
+        #expect(queue.renderedBatchCount == QueuesView.renderedItemLimit)
+        #expect(QueuesView.itemLimits([queue]) == [4])
+        #expect(queue.branchCount == 5)
+        #expect(QueuesView.batchLine(queue) == "Batch batch-1 · full · 4 members · Gate not running")
+        #expect(MergeQueueColumn.summary(queue).contains("full · Gate not running · 5 more branches below"))
+    }
+
+    @Test func batchesRoundTripAndPreviousExportsWithoutBatchStillRead() throws {
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/gating.json"))
+        let source = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [runner])
+        let data = try source.json()
+        #expect(try JSONDecoder().decode(QueuesContent.self, from: data) == source)
+        var object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var oldRows = try rows(object, "merge")
+        let batch = try #require(oldRows[0].removeValue(forKey: "batch") as? [String: Any])
+        #expect(batch["base"] as? String == String(repeating: "c", count: 40))
+        #expect(batch["tip"] as? String == String(repeating: "d", count: 40))
+        object["merge"] = oldRows
+        let previous = try JSONDecoder().decode(QueuesContent.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(previous.merge.first?.batch == nil)
+        #expect(previous.merge.first?.items == source.merge.first?.items)
+    }
+
+    @Test func queueFitMeasuresTheBatchLineAndKeepsTierAndStageWhenFolded() throws {
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/gating.json"))
+        let batch = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(batch.merge.first)
+        var plain = batch
+        // Use the same fully visible branch population, so only the batch header changes height.
+        plain.merge[0].batch = nil
+        func height(_ content: QueuesContent, drawn: MergeQueueColumn.Candidate) throws -> CGFloat {
+            let renderer = ImageRenderer(content: MergeQueueColumn(content: content, width: 650, drawn: drawn).frame(width: 650))
+            return try #require(renderer.nsImage).size.height
+        }
+        let expanded = try #require(MergeQueueColumn.candidates(batch.merge).first)
+        let line = ImageRenderer(content: Text("Batch").typeStyle(.body))
+        let lineHeight = try #require(line.nsImage).size.height
+        let added = try height(batch, drawn: expanded) - height(plain, drawn: expanded)
+        #expect(abs(added - lineHeight - QueuesView.spacing) <= 1)
+        #expect(try height(batch, drawn: .folded([0])) == height(plain, drawn: .folded([0])))
+        #expect(MergeQueueColumn.summary(queue).contains("runner: running · published 0 s ago · full · run"))
+    }
+
+    @Test func batchLabelsHaveFiveTranslationsAndKeepTierAndStageVerbatim() throws {
+        let runner = RunnerObservation.read(fixtureURL("lockkeeper/gating.json"))
+        let shown = QueuesContent(pools: nil, poolFailure: "notObserved", poolAgeSeconds: nil, runners: [runner])
+        let queue = try #require(shown.merge.first)
+        for language in languages {
+            for key in ["queues.batch.id", "queues.batch.members", "queues.batch.notGating"] {
+                #expect(PreviewStrings.text(key, language: language) != key)
+            }
+            let line = try #require(QueuesView.batchLine(queue, language: language))
+            #expect(line.components(separatedBy: " · ").dropFirst().first == "full")
+            #expect(line.components(separatedBy: " · ").dropLast().last == "run")
+        }
+    }
 
     @Test func theFiveQueueOwnersKeepTheirRunnersOwnStates() throws {
         let shown = queues(nil, try queueReport())
@@ -1801,15 +1897,16 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         ("box", try! Regex(#"controlBackgroundColor|in:\s*RoundedRectangle|\.background\(\s*RoundedRectangle|\.(stroke|strokeBorder)\(|Divider\(\)"#)),
     ] }
 
-    @Test func matchingTheOverviewAddsNoString() throws {
+    @Test func queuesUseOnlyTheirCatalogKeysAndSymbols() throws {
         // The keys the view looks up are the ones it looked up before S-38; the dotted names it adds are symbols, not words.
         // S-45 adds the stale mark's two keys, and its status line no longer looks up `queues.lastKnown`. S-46 adds the attention gloss and count.
-        // S-65 adds the one screen's count of a queue's branches below.
+        // S-65 adds the count of branches below. S-78 adds the batch ID, member count and inactive gate.
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
-        #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss", "queues.errors", "queues.lane.", "queues.lane.count",
+        #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss",
+                         "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.errors", "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
                          "queues.merge.title", "queues.more", "queues.note", "queues.position", "queues.position.unpublished", "queues.published", "queues.reason.",
                          "queues.resource.empty", "queues.resource.subtitle", "queues.resource.title", "queues.resource.unrecorded", "queues.runner",

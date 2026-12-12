@@ -1412,3 +1412,21 @@ The Lockkeeper fixtures have the same source key. To capture two queues, copy on
 and give the copy a distinct key. A repeated key, relative path or either legacy queue flag
 (`--queues-snapshot` or `--queue-owners`) with a runner snapshot exits 2. The old queue inputs
 remain available on their own until S-77. Configured live reads are S-76.
+
+# Each runner shows the batch it is gating — S-78
+
+A runner with a batch shows its ID, tier, member count and gate stage on the line
+under the runner state. Its members follow in Lockkeeper's order. Captures show at
+most three batch members and say how many more are below. The window lists them
+all. A member shown in the batch appears once. A folded queue keeps its tier and
+stage on the runner's line.
+
+The gate duration is the published elapsed time plus the publication's age at a
+current read. A last-known queue keeps the published elapsed time and its stale
+mark. A batch with a null gate says the gate is inactive. An idle publication has
+no batch line. Tier and stage use Lockkeeper's words in every locale. The JSON
+export carries the batch's base and tip along with its other published fields.
+Older exports without a batch still read.
+
+Compare the dark queues captures of `lockkeeper/gating.json` and
+`lockkeeper/idle.json` through the S-75 replay route. Greg's first look is pending.
