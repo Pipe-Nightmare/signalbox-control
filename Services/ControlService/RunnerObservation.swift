@@ -29,6 +29,26 @@ struct RunnerPublication: Decodable, Equatable {
         let position: Lenient<Int>?
     }
 
+    struct Batch: Codable, Equatable {
+        struct Gate: Codable, Equatable {
+            let stage: String
+            let startedAt: Double
+            let elapsedSeconds: Double
+
+            func seconds(publicationAge: Int?) -> Int {
+                let elapsed = elapsedSeconds + Double(publicationAge ?? 0)
+                return Int(exactly: max(0, elapsed).rounded(.down)) ?? Int.max
+            }
+        }
+
+        let id: String
+        let tier: String
+        let members: [String]
+        let base: String
+        let tip: String
+        let gate: Gate?
+    }
+
     let schema: String
     let source: Source
     let authority: Authority
@@ -36,6 +56,7 @@ struct RunnerPublication: Decodable, Equatable {
     let expiresAt: Double
     let membership: Membership
     let runner: Runner
+    let batch: Batch?
     let items: [Item]
 }
 
