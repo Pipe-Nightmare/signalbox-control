@@ -191,12 +191,17 @@ private func largestStep(_ one: Capture, from origin: (x: Int, y: Int) = (0, 0),
                          wide: Int, high: Int) throws -> Int {
     let mine = try #require(one.bitmap.bitmapData), theirs = try #require(other.bitmap.bitmapData)
     try #require(origin.x + wide <= one.width && origin.y + high <= one.height && start.x + wide <= other.width && start.y + high <= other.height)
+    defer { withExtendedLifetime((one.bitmap, other.bitmap)) {} }
+    let mineStride = one.bitmap.bytesPerRow, theirsStride = other.bitmap.bytesPerRow
+    let mineSamples = one.bitmap.samplesPerPixel, theirsSamples = other.bitmap.samplesPerPixel
     var largest = 0
     for y in 0..<high {
+        let first = mine + (origin.y + y) * mineStride + origin.x * mineSamples
+        let second = theirs + (start.y + y) * theirsStride + start.x * theirsSamples
+        if mineSamples == theirsSamples, memcmp(first, second, wide * mineSamples) == 0 { continue }
         for x in 0..<wide {
-            let here = (origin.y + y) * one.bitmap.bytesPerRow + (origin.x + x) * one.bitmap.samplesPerPixel
-            let there = (start.y + y) * other.bitmap.bytesPerRow + (start.x + x) * other.bitmap.samplesPerPixel
-            for channel in 0..<3 { largest = max(largest, abs(Int(mine[here + channel]) - Int(theirs[there + channel]))) }
+            let here = first + x * mineSamples, there = second + x * theirsSamples
+            for channel in 0..<3 { largest = max(largest, abs(Int(here[channel]) - Int(there[channel]))) }
         }
     }
     return largest
@@ -206,12 +211,17 @@ private func largestStep(_ one: Capture, from origin: (x: Int, y: Int) = (0, 0),
 private func apartBox(_ one: Capture, _ other: Capture, wide: Int, high: Int) throws -> (left: Int, top: Int, right: Int, bottom: Int)? {
     let mine = try #require(one.bitmap.bitmapData), theirs = try #require(other.bitmap.bitmapData)
     try #require(wide <= one.width && high <= one.height && wide <= other.width && high <= other.height)
+    defer { withExtendedLifetime((one.bitmap, other.bitmap)) {} }
+    let mineStride = one.bitmap.bytesPerRow, theirsStride = other.bitmap.bytesPerRow
+    let mineSamples = one.bitmap.samplesPerPixel, theirsSamples = other.bitmap.samplesPerPixel
     var box: (left: Int, top: Int, right: Int, bottom: Int)?
     for y in 0..<high {
+        let first = mine + y * mineStride, second = theirs + y * theirsStride
+        if mineSamples == theirsSamples, memcmp(first, second, wide * mineSamples) == 0 { continue }
         for x in 0..<wide {
-            let here = y * one.bitmap.bytesPerRow + x * one.bitmap.samplesPerPixel
-            let there = y * other.bitmap.bytesPerRow + x * other.bitmap.samplesPerPixel
-            guard (0..<3).contains(where: { abs(Int(mine[here + $0]) - Int(theirs[there + $0])) > 1 }) else { continue }
+            let here = first + x * mineSamples, there = second + x * theirsSamples
+            guard abs(Int(here[0]) - Int(there[0])) > 1 || abs(Int(here[1]) - Int(there[1])) > 1
+                || abs(Int(here[2]) - Int(there[2])) > 1 else { continue }
             box = box.map { (min($0.left, x), min($0.top, y), max($0.right, x), max($0.bottom, y)) } ?? (x, y, x, y)
         }
     }

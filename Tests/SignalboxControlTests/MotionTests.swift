@@ -113,19 +113,25 @@ private struct Picture {
         bitmap = try #require(NSBitmapImageRep(data: png))
         try #require(bitmap.bitsPerSample == 8 && bitmap.samplesPerPixel >= 3 && !bitmap.isPlanar)
     }
-    private func samples(_ x: Int, _ y: Int, _ data: UnsafeMutablePointer<UInt8>) -> [Int] {
+    private func samples(_ x: Int, _ y: Int, _ data: UnsafeMutablePointer<UInt8>) -> (red: Int, green: Int, blue: Int) {
         let offset = y * bitmap.bytesPerRow + x * bitmap.samplesPerPixel
-        return [Int(data[offset]), Int(data[offset + 1]), Int(data[offset + 2])]
+        return (Int(data[offset]), Int(data[offset + 1]), Int(data[offset + 2]))
     }
     /// The largest step in any channel between a region of this picture and the same-sized region of another.
     func largestStep(from origin: (x: Int, y: Int), to other: Picture, from otherOrigin: (x: Int, y: Int), wide: Int, high: Int) throws -> Int {
         let mine = try #require(bitmap.bitmapData), theirs = try #require(other.bitmap.bitmapData)
         try #require(origin.x + wide <= self.wide && origin.y + high <= self.high && otherOrigin.x + wide <= other.wide && otherOrigin.y + high <= other.high)
+        defer { withExtendedLifetime((bitmap, other.bitmap)) {} }
+        let mineStride = bitmap.bytesPerRow, theirsStride = other.bitmap.bytesPerRow
+        let mineSamples = bitmap.samplesPerPixel, theirsSamples = other.bitmap.samplesPerPixel
         var largest = 0
         for y in 0..<high {
+            let first = mine + (origin.y + y) * mineStride + origin.x * mineSamples
+            let second = theirs + (otherOrigin.y + y) * theirsStride + otherOrigin.x * theirsSamples
+            if mineSamples == theirsSamples, memcmp(first, second, wide * mineSamples) == 0 { continue }
             for x in 0..<wide {
-                let one = samples(origin.x + x, origin.y + y, mine), two = other.samples(otherOrigin.x + x, otherOrigin.y + y, theirs)
-                largest = max(largest, abs(one[0] - two[0]), abs(one[1] - two[1]), abs(one[2] - two[2]))
+                let one = first + x * mineSamples, two = second + x * theirsSamples
+                for part in 0..<3 { largest = max(largest, abs(Int(one[part]) - Int(two[part]))) }
             }
         }
         return largest
@@ -133,12 +139,15 @@ private struct Picture {
     /// How many pixels of a region are more than one step from the pixel at its top-left corner.
     func marks(from origin: (x: Int, y: Int), wide: Int, high: Int) throws -> Int {
         let data = try #require(bitmap.bitmapData)
+        defer { withExtendedLifetime(bitmap) {} }
         let ground = samples(origin.x, origin.y, data)
+        let stride = bitmap.bytesPerRow, samplesPerPixel = bitmap.samplesPerPixel
         var count = 0
         for y in 0..<high {
+            let row = data + (origin.y + y) * stride + origin.x * samplesPerPixel
             for x in 0..<wide {
-                let here = samples(origin.x + x, origin.y + y, data)
-                if max(abs(here[0] - ground[0]), abs(here[1] - ground[1]), abs(here[2] - ground[2])) > 1 { count += 1 }
+                let here = row + x * samplesPerPixel
+                if abs(Int(here[0]) - ground.red) > 1 || abs(Int(here[1]) - ground.green) > 1 || abs(Int(here[2]) - ground.blue) > 1 { count += 1 }
             }
         }
         return count
@@ -146,7 +155,7 @@ private struct Picture {
     /// 0 is black and 1 is white.
     func brightness(_ x: Int, _ y: Int) throws -> Double {
         let here = samples(x, y, try #require(bitmap.bitmapData))
-        return Double(here[0] + here[1] + here[2]) / 765
+        return Double(here.red + here.green + here.blue) / 765
     }
 }
 
