@@ -583,6 +583,15 @@ commitment before it is closed, without this Mac's nonce, so it still shows no c
 > **What was not chosen.** Changing the default size, 1100×760, to a taller one: every capture would be taller, and a big enough Mac would still run off its bottom.
 **What it unblocks:** `B-09`, whose row recorded "Blocked by (2026-12-10, not resolved): Greg's choice". Its next action is now to make a capture grow to fit its pools and test a 13-slot report at the default.
 **Context.** A capture is a fixed size, and since S-27 the pools column grows with what it has to show, so a picture with more in it than the card has room for runs off the bottom of the card. The window is not affected: it scrolls.
+## D-46 · B-09: which captures grow, in which direction, and what of the devices? — unattended agent decision
+> **Unattended agent decision, 2026-12-11, made while building `B-09` in an unattended run, under Greg's choice in [D-45](#d-45--b-09-does-a-capture-grow-to-fit-its-pools-or-does-the-default-size-change--gregs-decision) that a capture grows to fit its pools. It is not a ruling by Greg and records no approval or first look of his.**
+**Context.** D-45 says a capture grows; it does not say which captures, which way, or what the devices under the pools then draw. A render gives each device branch the height the pools leave, as many rows as fit and a line for the rest, falling to the branch's title and count where not even one row fits. `--capture-size` (S-31) names an exact size, and the tests lay the card out in fixed frames on purpose.
+**Options.** Which captures: (a) every capture; (b) only one that names no `--capture-size` and no compact layout; (c) also `NativeCapture.png` called with no size. Which way: (d) taller only, at the default width; (e) wider too. The devices: (f) grow to fit them as well; (g) grow to fit the pools with each device branch at its smallest, and let the devices take what room that leaves. Which views: (h) every view; (i) the overview, which draws the pools.
+**Choice.** (b), (d), (g) and (i). `PreviewOptions.captureFits` is true for a capture that names no size; `NativeCapture.fitted` measures the card at 1100 wide with no height asked of it and its device branches at their smallest, and the capture is drawn at 1100 by that height or 760, whichever is taller, up to the 8000 a side may be. A motion strip's frames all take the height found at its point.
+**Reasons.** (b) keeps a named size exact, which is what S-31 promised and what a reviewer asks for when comparing pictures, and (c) would move every test that lays the card out at the default. (d) keeps the default's layout: a wider card would put the pools and the host in different places. (f) would grow captures whose pools already fit, such as the default replay of `pools-partial.json`, only to draw one more device row. (i) is where the pools are; the other views keep the room they had.
+**Consequences.** The default capture of a report that fits is 1100×760 as before, and its picture does not change. A 13-slot report at the default is drawn taller, with the slim line at the top and the whole card above the bottom margin; there its devices show the branch's title and count. A capture with `--select` grows when the sidebar's narrower pools need more lines. A named size, the compact meter and every view but the overview are drawn exactly as before. The window is unchanged.
+**Affected items.** `B-09`, `S-31` (the capture size), `S-66` (`--select`), `S-29` (motion strips).
+**Reconsider when** Greg looks at a grown capture, a reviewer wants every device drawn, or a capture needs a fixed height again without naming one.
 ## D-47 · B-01: which Core does Control link, and which controller does a restart present? — unattended agent decision
 > **Unattended agent decision, 2026-12-12, made while closing B-01. Not Greg's ruling: an unattended run chose these
 > and records them here for him to keep or overturn.** Greg's ruling is `signalbox-core` D-05 ("A": completeness accepts
@@ -600,9 +609,8 @@ tests use, names a different instance; under Core's reading its kept results wou
 because those tests are about fencing and journals, not completeness.
 **Consequences.** `RecoveryTests.aGateInterruptedByARestartIsCompleteFromTheSuccessItKeptAndTheRestFinishedAfterIt`
 fails at `d56f1ca` with `invalidRequirements` on the kept partition and passes at `27c1028`. No pilot run had been
-recorded against the old revision, so no evidence is invalidated. `docs/NATIVE-FOUNDATION.md` still says S-02 recorded
-`d56f1ca` as of 2026-12-06; it was not edited because B-09 held that file while B-01 ran, and its S-02 sentence is a dated
-record. Nothing in Control yet owns a dispatcher across a real restart.
+recorded against the old revision, so no evidence is invalidated. `docs/NATIVE-FOUNDATION.md`'s dependency record notes
+the move beside S-02's. Nothing in Control yet owns a dispatcher across a real restart.
 **Affected items.** B-01; S-12 (its pinned Core revision).
 **Reconsider if** a restarted Control is ever given a new instance identifier, or Core narrows or widens what counts as
 the same controller.

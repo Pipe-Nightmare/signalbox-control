@@ -19,8 +19,9 @@ private func scratch() throws -> URL {
     return url
 }
 /// What the overview replay passes the launcher, less its capture: the four fixture reports and the pools in front.
+/// A pools report named by an absolute path is read from there instead of the fixtures.
 private func replay(_ pools: String = "pools-partial.json") -> [String] {
-    ["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", fixture(pools).path,
+    ["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", pools.hasPrefix("/") ? pools : fixture(pools).path,
      "--queues-snapshot", fixture("queues-mixed.json").path, "--devices-snapshot", fixture("devices-mixed.json").path, "--destination", "overview"]
 }
 /// The one read a launcher capture of that replay makes, through the isolated service the launcher builds.
@@ -30,6 +31,37 @@ private func replay(_ pools: String = "pools-partial.json") -> [String] {
     await host.stopObserving()
     guard case .connected = state else { throw PreviewError.renderingFailed }
     return state
+}
+/// `pools-full.json` as a Mac whose build cap is 13 reports it (B-09): the numbered pool and the simulator gate that follows
+/// the cap each have 13 places, the added ones held by copies of the pool's first holder under their own process.
+private func thirteenSlotReport(in directory: URL) throws -> URL {
+    var report = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture("pools-full.json"))) as? [String: Any])
+    var pools = try #require(report["pools"] as? [[String: Any]])
+    for (id, prefix) in [("numbered", "slot-"), ("ui-gate-ios", "ios-")] {
+        let index = try #require(pools.firstIndex { $0["id"] as? String == id })
+        var pool = pools[index], places = try #require(pool["slots"] as? [[String: Any]])
+        let first = try #require(places.first { $0["state"] as? String == "held" })
+        for number in (places.count + 1)...13 {
+            var place = first, holder = try #require(first["holder"] as? [String: Any])
+            var identity = try #require(holder["identity"] as? [String: Any]), source = try #require(holder["source"] as? [String: Any])
+            identity["pid"] = 87_000 + 100 * index + number
+            source["path"] = "/fixture/lease/\(prefix)\(number)/owner"
+            holder["identity"] = identity; holder["source"] = source; holder["label"] = "verify-app.sh job \(number)"
+            place["id"] = prefix + String(number); place["holder"] = holder
+            places.append(place)
+        }
+        var capacity = try #require(pool["capacity"] as? [String: Any])
+        capacity["value"] = 13
+        pool["capacity"] = capacity; pool["slots"] = places
+        pool["held"] = places.filter { $0["state"] as? String == "held" }.count
+        pools[index] = pool
+    }
+    report["pools"] = pools
+    var configuration = try #require(report["configuration"] as? [String: Any]), values = try #require(configuration["values"] as? [String: Any])
+    values["slots"] = 13; configuration["values"] = values; report["configuration"] = configuration
+    let url = directory.appendingPathComponent("pools-thirteen.json")
+    try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]).write(to: url)
+    return url
 }
 private let wide = CaptureSize.standard
 private let narrow = CaptureSize(width: 760, height: 900)
@@ -154,6 +186,57 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let plain = try Drawn(NativeCapture.png(content, appearance: .dark)), named = try Drawn(NativeCapture.png(content, appearance: .dark, size: wide))
         let apart = try plain.largestStep(to: named)
         #expect(plain.wide == 1100 && plain.high == 760 && apart <= 1)
+    }
+
+    @Test func aCaptureThatNamesNoSizeGrowsToFitAThirteenSlotReport() async throws {
+        // B-09 (D-45, D-46): a Mac whose build cap is 13, with a simulator gate that follows it, has three lines of tiles in
+        // each where the fixture has one, which ran off the bottom of the default 1100×760 capture.
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let report = try thirteenSlotReport(in: directory)
+        let sources = replay(report.path)
+        let host = try #require(PreviewOptions.parse(sources).observe).isolatedService()
+        let state = await ServiceConnection(endpoint: host).fetch()
+        await host.stopObserving()
+        guard case .connected = state else { throw PreviewError.renderingFailed }
+        let content = CardContent.service(state).showing(.overview)
+        try #require(content.resources?.pools.first { $0.id == "numbered" }?.claims.count == 13)
+        try #require(content.resources?.pools.first { $0.id == "ui-gate-ios" }?.capacity == 13)
+        func capture(_ name: String, _ options: [String]) throws -> Drawn {
+            let out = directory.appendingPathComponent(name)
+            try NativeCapture.write(PreviewOptions.parse(sources + ["--capture", out.path, "--appearance", "dark"] + options), service: state)
+            let png = try Data(contentsOf: out)
+            Attachment.record(Attachment(png, named: name))
+            return try Drawn(png)
+        }
+        #expect(try PreviewOptions.parse(sources + ["--capture", "/o.png"]).captureFits)
+        #expect(try !PreviewOptions.parse(sources + ["--capture", "/o.png", "--capture-size", "1100x760"]).captureFits)
+        #expect(try !PreviewOptions.parse(sources).captureFits)
+        let grown = try capture("b-09-thirteen-default-dark.png", [])
+        let fixed = try capture("b-09-thirteen-1100x760-dark.png", ["--capture-size", "1100x760"])
+        let tall = try capture("b-09-thirteen-1100x2000-dark.png", ["--capture-size", "1100x2000"])
+        // The default width, and taller than the default; a size that is named is drawn exactly.
+        #expect(grown.wide == 1100 && grown.high > 760, Comment(rawValue: "\(grown.wide)x\(grown.high)"))
+        #expect(fixed.wide == 1100 && fixed.high == 760 && tall.high == 2000)
+        #expect(NativeCapture.fitted(content) == CaptureSize(width: 1100, height: grown.high))
+        // The named default still runs off its bottom: its last drawn row is in the bottom margin or cut by the edge.
+        #expect(fixed.extent.bottom >= 760 - Int(CardLayout.margin), Comment(rawValue: "\(fixed.extent)"))
+        // The grown capture has its header at the top and the whole card above its bottom margin.
+        #expect(grown.titleStart == 52 && grown.extent.top < 48)
+        #expect(grown.extent.bottom < grown.high - Int(CardLayout.margin) + 2, Comment(rawValue: "\(grown.extent) in \(grown.high)"))
+        // Every held and unconfirmed place and track is drawn whole, where a capture with room to spare draws it. At the named
+        // default the tiles still fit; what runs off is the device branch and the footer under them.
+        let colours = [try #require(Palette.held.value(in: .dark)), try #require(Palette.unconfirmed.value(in: .dark))]
+        func tiles(_ name: String) throws -> [String] {
+            let capture = try Capture(Data(contentsOf: directory.appendingPathComponent(name)))
+            return try colours.flatMap { try capture.tiles($0) }.map { "\($0.left),\($0.top),\($0.right),\($0.bottom)" }.sorted()
+        }
+        let grownTiles = try tiles("b-09-thirteen-default-dark.png")
+        #expect(grownTiles == (try tiles("b-09-thirteen-1100x2000-dark.png")))
+        #expect(!grownTiles.isEmpty)
+        // A report that fits keeps the default size: nothing grows that did not run off.
+        #expect(NativeCapture.fitted(CardContent.service(try await replayed()).showing(.overview)) == .standard)
+        // Only the overview grows: the queues are the default size.
+        #expect(NativeCapture.fitted(CardContent.service(state).showing(.queues)) == .standard)
     }
 
     @Test func inTheDefaultCaptureTheTitleTheFirstTileAndTheDeviceColumnStartWhereTheyDid() async throws {
