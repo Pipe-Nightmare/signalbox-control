@@ -1,0 +1,33 @@
+Apps/Control/FixturePresentation.swift
+  s_4c389306873939::t_58c1a6f10762eb 190-191,219-222,598-599
+DECISIONS.md
+  s_4c389306873939::t_58c1a6f10762eb 586-594,612-613
+Apps/Control/MachineTracks.swift
+  s_4c389306873939::t_58c1a6f10762eb 207-208,320-323
+Tests/SignalboxControlTests/SelectionTests.swift
+  s_4c389306873939::t_58c1a6f10762eb 348-350
+Tests/SignalboxControlTests/WindowLayoutTests.swift
+  s_4c389306873939::t_58c1a6f10762eb 22,24,35-65,191-240
+  s_4c389306873939::t_0b56ae4a33d530 241
+docs/NATIVE-FOUNDATION.md
+  s_4c389306873939::t_58c1a6f10762eb 73-74,1386-1398
+Apps/Control/StudioCard.swift
+  s_4c389306873939::t_58c1a6f10762eb 18-19,57,59,103-104,718-720,722,726-748,928-935
+  s_4c389306873939::t_54dc91f5385c3b 936
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0291deefb6cc2344f74c790361a4443dade09e5a",
+  "prompts": {},
+  "sessions": {
+    "s_4c389306873939": {
+      "agent_id": {
+        "tool": "kiro",
+        "id": "fix/b-01-kept-results-across-restart",
+        "model": "claude"
+      },
+      "human_author": "engine-turning <11393323+engine-turning@users.noreply.github.com>"
+    }
+  }
+}
