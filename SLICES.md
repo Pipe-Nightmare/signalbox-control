@@ -29,9 +29,9 @@ under F-13 so the slot history survives a restart, making fifty-one interface sl
 Eight Lockkeeper slices, S-75 to S-82, were added on 2026-12-11. Lockkeeper is the one merge-queue runner every queue
 is moving to, and Greg ruled that day that Control reads only its status file, with no backwards compatibility
 ([D-38](DECISIONS.md)), and shows the runners while Croisquessein shows each item's journey ([D-39](DECISIONS.md)).
-They build F-22 and F-23 under v1.0.0, as the gap case above. S-75 waits on Lockkeeper's S-12 (its observation v2
-schema and fixtures, in a private repository, written `lockkeeper S-12`) and on nothing else, so it and then S-78 to
-S-82 can be taken as soon as that lands; S-76, the live reading, follows S-75 (D-40 ruled 2026-12-11). No earlier row is reworded.
+They build F-22 and F-23 under v1.0.0, as the gap case above. Lockkeeper S-12 has landed and its
+[schema and example fixtures](Tests/Fixtures/lockkeeper/SOURCE.md) are available here. S-75 is ready.
+S-76, the live reading, follows S-75 (D-40 ruled 2026-12-11).
 
 In these briefs **the overview replay** is
 `scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --queues-snapshot <abs>/Tests/Fixtures/queues-mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,
