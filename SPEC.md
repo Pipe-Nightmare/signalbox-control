@@ -14,6 +14,66 @@ It never becomes a merge runner, pushes a branch, cancels/reorders queues or res
 Closing a window or quitting the UI must leave service-owned work running.
 No website, cloud scheduler, remote compilation or remote macOS pointer testing is included.
 
+## Native Studio monitoring
+
+v1.1.0 extends Signalbox Control to a native macOS and iPadOS app with shared SwiftUI
+presentation, read models and remote client. Mac Studio remains the only controller and
+runs the existing ControlService, runners, jobs and queues and records results. The
+MacBook and iPad display Studio-published observations. Keep the Mac's local Studio
+connection, existing menu-bar meter and window behaviour. A Mac configured for remote
+viewing explicitly selects and labels the Studio. An unavailable remote Studio never
+causes a switch to the MacBook's own readings. iPadOS uses the remote client and has a
+touch-first dashboard with native navigation, an inspector appropriate to window width,
+Dynamic Type and VoiceOver. The native targets build separately over shared code, with
+platform-only integration kept in the appropriate target.
+
+### Viewer trust and read boundary
+
+A viewer connects over an owner-configured private route. The service publishes a
+versioned, bounded, allowlisted monitor projection from its existing readings. The
+service verifies a viewer-only credential and the app verifies the configured Studio
+identity before displaying live data. Route access alone grants no viewer access.
+Enrollment and revocation are owner-authorized and separate from Worker enrollment.
+Store client credentials in the platform Keychain. Refuse untrusted or changed host
+identity, unapproved or revoked viewers and incompatible protocol versions. The viewer
+endpoint stays disabled until explicitly configured. Keep credentials, local paths,
+commands and raw logs out of the projection, logs and fixtures. The remote protocol
+cannot call the local service's drain or access Worker, execution, queue mutation,
+file access or arbitrary command operations. Changing or closing a viewer affects only
+the view.
+
+### Viewer readings and reconnect
+
+The shared client labels the Studio and the connection state. It reads a whole snapshot
+on connect and reconnect, keeps source identity and age, and rejects old or out-of-order
+responses. A connection loss can display the last authorized in-memory reading marked
+last known, stale or unavailable. With no reading, show unavailable. A host or
+credential change, untrusted identity, definitive authorization refusal, or incompatible
+protocol stops automatic retry and hides cached readings until a fresh authorized
+connection succeeds. Retry temporary interruptions with backoff, and refresh when the
+iPad returns to the foreground. Never present unavailable data as idle or current.
+
+The window on both platforms reads Studio slots and current jobs, keeps merge runners
+separate from resource admission waits, and shows Studio-recorded results with their
+provenance. Missing queue/result sources remain unknown. The Mac menu-bar meter and
+window use the same selected Studio reading and one refresh session. The iPad uses
+touch-sized selection controls and native navigation from the dashboard to details even
+in a narrow window. A browser, separate viewer product and remote work controls are
+outside this milestone.
+
+### Viewer verification
+
+Keep transport/projection tests and fixture captures, app-target builds, and the real
+Studio, MacBook and iPad journey as separate evidence. On a signed, authorized setup,
+compare the same stable source identities, values and ages on the Studio, the MacBook,
+and the physical iPad. Record close/reopen, background/foreground, disconnect and
+recovery, and revocation. Observe changes from existing legitimate workload; viewing
+does not start work or change admissions or authority. If credentials, the private
+route, signing or hardware are unavailable, record which prerequisite is missing.
+This milestone plans installable native targets and verification with an authorized
+setup. Release, distribution, uploads and changes to live service installation or
+network configuration require their own authorization.
+
 ## Native overview
 
 The first screen answers what is running, where it is running, what is waiting and what

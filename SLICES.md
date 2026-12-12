@@ -2737,6 +2737,259 @@ gate tile reads "Gate · " and the runner's key, and the runner's batch line nam
 
 ---
 
+## v1.1.0 — Native Studio monitoring
+
+The authenticated Mac reading comes first. The iPad uses the same remote client after
+its trust and recovery path has landed. [Lane ownership and readiness](LANES.md#native-studio-monitoring-stream)
+cover this stream while v1.0.0 remains current.
+
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+| S-83 | An authenticated Mac window shows one Studio slot | The Mac's remote mode names the authenticated Studio and draws its one published numbered slot | S-06; S-15 | | CONTROL-INTEGRATION |
+| S-84 | A Studio owner can remove a viewer's access | A separately approved viewer reads the Studio slot until the owner revokes that viewer, when reads stop | S-83 | | CONTROL-COORDINATION |
+| S-85 | A Mac viewer keeps the Studio reading through a lost connection | After transport loss the window marks the retained Studio reading last known, then replaces it with a fresh Studio snapshot after reconnect | S-84 | | CONTROL-INTEGRATION |
+| S-86 | The Mac menu bar follows the selected Studio | With the Mac window closed, the existing menu-bar meter updates from the same selected Studio session | S-85; S-54 | | CONTROL-INTEGRATION |
+| S-87 | A remote job opens its Studio-recorded result | Selecting a Studio job on Mac opens its correlated result with Studio provenance and known or missing evidence | S-83; S-03; S-11 | | CONTROL-OBSERVATION |
+| S-88 | A remote queue shows the Studio's runners and waits | The Mac window shows each published Lockkeeper runner separately from waits for Studio resources | S-83; S-76; S-80; S-81; S-82 | | CONTROL-OBSERVATION |
+| S-89 | An iPad reads the Studio in a native dashboard | The app on iPad opens the authenticated Studio slot dashboard at both regular and narrow widths | S-85 | | CONTROL-PRESENTATION |
+| S-90 | A touch opens Studio work and its result | Selecting a Studio slot or queue job on iPad opens the matching native detail, with a return to its prior selection | S-87; S-88; S-89 | | CONTROL-PRESENTATION |
+| S-91 | MacBook and iPad read the same live Studio | A receipt correlates a live Studio observation on the Studio, MacBook and physical iPad through the authorized read-only route | S-86; S-90; authorized signed setup and available hardware | | CONTROL-INTEGRATION |
+
+### S-83 — An authenticated Mac window shows one Studio slot
+
+**Feature** F-24 — Authenticated Studio connection.
+
+**Owns** New `Apps/Control/Monitoring/MonitorReading.swift`, `MonitorClient.swift`,
+`MacMonitorView.swift` in that folder, `Services/ControlService/Monitoring/MonitorListener.swift`
+and `MonitorPublisher.swift` in that folder. `ControlServiceHost` in `Services/ControlService/ServiceMain.swift`,
+`Apps/Control/ControlApp.swift`, the project membership, catalog, `scripts/run-control.sh`,
+`docs/NATIVE-FOUNDATION.md` and new `Tests/ControlServiceTests/MonitorConnectionTests.swift`.
+
+**Context** [Viewer read boundary](SPEC.md#viewer-trust-and-read-boundary).
+Use the published service reading and the current SwiftUI slot rendering in `SlotTile.swift`
+and `ResourceRows.swift`, with a small adapter at the Mac remote view. The local `ServiceEndpoint` includes
+`drain`; neither it nor the Worker protocol is the remote interface. Inject viewer authorization,
+identity, transport and a published-reading source for a bounded versioned whole snapshot. Start with a
+disabled-by-default listener and isolated, explicitly supplied test trust. S-84 adds owner enrollment.
+
+**Tests** Swift Testing in `MonitorConnectionTests.swift`, using the injected seams and one slot:
+- One trusted viewer receives one correctly labelled slot; a missing slot remains unknown.
+- A wrong Studio identity, unknown viewer, unsupported version or non-read request yields no reading.
+- The wire contains only allowlisted fields; no lease, executor, queue or service-control effect occurs.
+- The local window still uses XPC; remote failure never tries XPC; catalog covers en/es/de/fr/ja.
+
+**Demonstrate** Extend the gated launcher for a headless remote window capture with an isolated
+loopback service and test trust. Compare the native slot label and Studio identity with its input.
+
+**Out of scope** S-84 owns real viewer enrollment, S-85 reconnect and S-86 menu-bar wiring.
+
+### S-84 — A Studio owner can remove a viewer's access
+
+**Feature** F-24 — Authenticated Studio connection.
+
+**Owns** New `Services/ControlService/Monitoring/MonitorAuthorization.swift`,
+`Apps/Control/Monitoring/MonitorCredentials.swift`, `MonitorSetupView.swift` in that folder and
+`Tests/ControlServiceTests/MonitorAuthorizationTests.swift`. Take the listener/client injection points
+and the setup entry in `MacMonitorView.swift`; hold the project and catalog for membership and strings.
+
+**Context** [Viewer trust](SPEC.md#viewer-trust-and-read-boundary). Review `LinkIdentity.swift`'s
+Keychain boundary and `LinkListenerTests.swift`'s injected identity patterns. Viewer credentials
+need their own role and store. Provide owner-local provisioning and revocation. The native
+setup view explicitly selects the Studio endpoint, confirms its identity and saves the
+approved viewer credential to the platform Keychain. Keep the test trust seam.
+
+**Tests** Swift Testing in `MonitorAuthorizationTests.swift`, exercising one viewer and a separate Worker identity:
+- Selecting a configured Studio restores its trusted identity and Keychain credential on relaunch.
+- An unknown or Worker credential fails; a missing endpoint stays in setup.
+- Revocation refuses the next read, including on an open session; rotated Studio identity requires explicit re-trust.
+- Denied Keychain access gives an actionable state; stored or logged diagnostics include no credential material.
+- Cover setup and refusal text in en/es/de/fr/ja and with spoken labels.
+
+**Demonstrate** Run the S-83 loopback route with isolated trust storage. Record the allowed
+Studio selected in native setup, the allowed reading and the denied app state after revocation.
+
+**Out of scope** S-85 owns recovery from transient failure; S-91 proves real signed identity storage.
+
+### S-85 — A Mac viewer keeps the Studio reading through a lost connection
+
+**Feature** F-24 — Authenticated Studio connection.
+
+**Owns** `Apps/Control/Monitoring/MonitorClient.swift`, `MacMonitorView.swift` in that folder,
+the shared catalog and new `Tests/SignalboxControlTests/MonitorRecoveryTests.swift`
+with its project membership. Extend the S-83 launcher option and document it in `docs/NATIVE-FOUNDATION.md`.
+
+**Context** [Viewer readings](SPEC.md#viewer-readings-and-reconnect).
+Model failures through S-83's transport seam and an injected monotonic clock. Follow the
+receipt-age and generation tests in `FreshnessTests.swift` and the local `SnapshotReconciler`
+ordering semantics. The viewer requests a current whole snapshot after reconnect.
+
+**Tests** Swift Testing in `MonitorRecoveryTests.swift`, advancing the clock and using two readings:
+- Loss before a first reading is unavailable; loss after a read marks last known with per-source age.
+- A temporary failure backs off; reconnect with a new generation replaces cache and drops a late reply.
+- A refusal, protocol mismatch or identity change stops retries and hides cached data until trusted again.
+- Remote recovery never forwards to local XPC; state and accessibility text cover en/es/de/fr/ja.
+
+**Demonstrate** Use the remote loopback capture for the same Studio name in current, last
+known and reconnected frames. Compare a terminal trust failure capture with no retained readings.
+
+**Out of scope** S-86 owns the meter and S-89 owns iPad lifecycle wiring.
+
+### S-86 — The Mac menu bar follows the selected Studio
+
+**Feature** F-25 — MacBook dashboard and menu-bar meter.
+
+**Owns** `Apps/Control/ControlApp.swift` at its model and scene composition,
+`Apps/Control/MenuBarMeter.swift` and `Tests/SignalboxControlTests/MenuBarMeterTests.swift`.
+Use the existing service capture route; update `Resources/Localizable.xcstrings` if new labels are needed.
+
+**Context** [Viewer readings](SPEC.md#viewer-readings-and-reconnect) and [menu-bar meter](SPEC.md#menu-bar-meter).
+`ServiceModel` in `ServiceConnection.swift` already owns the local app-level loop for S-54.
+Drive the window and bar from one remote session in remote mode. Keep the local meter's
+numbered/reserved and unknown semantics.
+
+**Tests** Swift Testing in `MenuBarMeterTests.swift`, using the S-83 transport seam:
+- One changed numbered slot updates the remote meter after the window closes; reopen starts no second loop.
+- A lost source gets the unknown or last-known treatment; a trust failure clears the old view.
+- Switching to an explicitly selected local source restores the S-54 route without carrying over remote data.
+- Spoken state distinguishes the selected Studio from local data in en/es/de/fr/ja.
+
+**Demonstrate** Run the S-54 light and dark meter exports and the remote loopback route.
+Compare the changed segments and single-loop evidence while cycling the window state.
+
+**Out of scope** iPad shell (S-89) and physical MacBook check (S-91).
+
+### S-87 — A remote job opens its Studio-recorded result
+
+**Feature** F-25 — MacBook dashboard and menu-bar meter.
+
+**Owns** New `Apps/Control/Monitoring/MonitorJobDetail.swift` and
+`Tests/SignalboxControlTests/MonitorJobTests.swift`; extend the job fields in `MonitorReading.swift`,
+`MonitorPublisher.swift` and `MacMonitorView.swift`. Hold project and catalog for their membership and labels.
+
+**Context** [Viewer readings](SPEC.md#viewer-readings-and-reconnect).
+Reuse S-03 `JobIdentityView.swift` and S-11 `GateDetail.swift` presentation and records
+where their dependencies permit. Adapt the read projection to stable job, candidate and result IDs. S-16's full
+queue-to-proof journey includes separate Worker pilot dependencies; this viewer reads
+already published Studio facts. A missing join remains unknown. Paths and raw logs stay on the Studio.
+
+**Tests** Swift Testing in `MonitorJobTests.swift`, using the S-83 published-reading seam:
+- One candidate with a verified result links by identity and retains Studio provenance.
+- A missing or mismatched result shows no proof; a prior valid result never gets assigned to another job.
+- The projection contains allowed identifiers and summaries only. Cover en/es/de/fr/ja and spoken status.
+
+**Demonstrate** Use the remote fixture launcher to open one row, then compare its native
+detail and emitted state with the supplied matching and missing result cases.
+
+**Out of scope** Queue runner display (S-88), proof production or evidence file access.
+
+### S-88 — A remote queue shows the Studio's runners and waits
+
+**Feature** F-25 — MacBook dashboard and menu-bar meter.
+
+**Owns** New `Apps/Control/Monitoring/MonitorQueueView.swift`,
+`Tests/SignalboxControlTests/MonitorQueueTests.swift`; extend the queue fields in
+`MonitorReading.swift`, `MonitorPublisher.swift` and `MacMonitorView.swift`. Hold the
+project and catalog for membership and strings.
+
+**Context** [Viewer readings](SPEC.md#viewer-readings-and-reconnect),
+[merge runners](SPEC.md#merge-runners) and [handoffs](docs/INTEGRATION.md#native-studio-monitor-handoffs).
+Project the landed `QueuesContent` and reuse the read-only sections of `QueuesView.swift`;
+source waits from `ResourceReading` in `ResourceObservation.swift`. Clients never open a runner file. Show existing runner state,
+current batch, waiting and held members, last red, prose lane and gate-slot link as published.
+
+**Tests** Swift Testing in `MonitorQueueTests.swift`, feeding two runners and one resource wait:
+- Distinct runner states, held/wait order and gate-slot link survive projection; the resource wait stays separate.
+- An absent runner publication shows unknown; no legacy or local queue fills it.
+- Last-red IDs and the prose lane follow the supplied result; empty and stale labels cover en/es/de/fr/ja and VoiceOver.
+
+**Demonstrate** Use the remote fixture launcher to capture the runner and wait sections.
+Compare their source ages and runner identities to the two supplied publications.
+
+**Out of scope** Runner/queue changes and iPad detail wiring (S-90).
+
+### S-89 — An iPad reads the Studio in a native dashboard
+
+**Feature** F-26 — Native iPad dashboard and inspection.
+
+**Owns** New `Apps/Control/iPad/ControlPadApp.swift`, `PadDashboard.swift` in that folder and
+`Tests/SignalboxControlPadTests/PadDashboardTests.swift`; iPad target, test scheme, shared-source
+membership, entitlements and signing settings in `SignalboxControl.xcodeproj`. Own the catalog,
+the iPad fixture entry in `docs/NATIVE-FOUNDATION.md` and any isolation of dependencies required in
+`Apps/Control/Monitoring/MonitorClient.swift` and `MonitorCredentials.swift`. Hold `Apps/Control/SlotTile.swift`, `Palette.swift` and
+`TypeScale.swift` only if their platform code needs isolation.
+
+**Context** [Native monitoring](SPEC.md#native-studio-monitoring) and
+[Core handoff](docs/INTEGRATION.md#native-studio-monitor-handoffs). Share the monitor connection and
+reading types. AppKit, local XPC, ServiceManagement and service execution belong to the Mac;
+keep iPad out of those target memberships. Share platform-neutral setup and slot views; place
+AppKit pasteboard code in `SlotTile.swift` behind the Mac boundary and isolate `Palette.swift`
+and `TypeScale.swift` platform code if needed. Add the iPad app-hosted fixture route here.
+
+**Tests** Swift Testing in `PadDashboardTests.swift` with S-83 transport and S-85 clock:
+- An authenticated Studio slot renders in regular and narrow widths, with a spoken Studio and slot label.
+- Inactive/active lifecycle refreshes without duplicate sessions; refused trust stays refused.
+- Native setup selects and trusts the Studio using the S-84 credential seam.
+- Dynamic Type retains labels; connection/empty text is covered in en/es/de/fr/ja.
+- Record a real app-target build and package compatibility. A Mac build cannot prove the iPad target.
+
+**Demonstrate** Run the iPad scheme on a simulator with a deterministic monitor fixture, capturing
+the dashboard at regular and narrow widths through its test runner. The physical route is S-91.
+
+**Out of scope** Tap-through detail (S-90), live device installation and distribution.
+
+### S-90 — A touch opens Studio work and its result
+
+**Feature** F-26 — Native iPad dashboard and inspection.
+
+**Owns** `Apps/Control/iPad/PadDashboard.swift`, new `Apps/Control/iPad/PadJobInspector.swift`,
+`Tests/SignalboxControlPadTests/PadDashboardTests.swift` and new
+`Tests/SignalboxControlPadTests/PadInspectionTests.swift`; hold the project and catalog.
+
+**Context** [Viewer readings](SPEC.md#viewer-readings-and-reconnect). Reuse S-87's job detail
+reading, S-88's queue reading, and share their platform-neutral list and detail views. Reuse
+selection and presentation patterns from `InspectorView.swift` and `SlotSelection.swift`. Keep stable job selection across adaptive split and stack navigation.
+Unavailable sources must stay marked in detail as well as on the dashboard.
+
+**Tests** Swift Testing in `PadInspectionTests.swift` with one job and one resource wait:
+- Touch-sized controls open the stable job identity from a slot or queue and return to it after Back.
+- A width change preserves selection; loss of the selected job shows unavailable without picking another.
+- The result reports Studio provenance; large text and VoiceOver expose the route, state and return.
+- Cover detail and unavailable labels in en/es/de/fr/ja.
+
+**Demonstrate** Use the iPad fixture route to capture one navigation journey at regular width
+and at narrow width with large text. Pair the capture with the app-hosted selection test.
+
+**Out of scope** Signed physical-host evidence (S-91) and remote controls.
+
+### S-91 — MacBook and iPad read the same live Studio
+
+**Feature** F-27 — Live Studio monitoring from both devices.
+
+**Owns** `docs/ACCEPTANCE.md`, new `Tests/SignalboxControlTests/LiveMonitorContractTests.swift`
+and project membership. Keep private endpoints, credentials and raw evidence out of the repository;
+link sanitized observations from the authorized evidence location.
+
+**Context** [Viewer verification](SPEC.md#viewer-verification). A signed setup, private connectivity,
+authorized viewer identities and the three machines must be available first. An unattended run
+may take the fixture checks; where a prompt, permission or device access needs a person, record
+the missing prerequisite. No ordinary slice installs or changes the Studio service.
+
+**Tests** Swift Testing in `LiveMonitorContractTests.swift` at the S-83/S-85 seams:
+- Two sessions follow the same Studio source identity and revision without mutating admission or queues.
+- Close either viewer and the other keeps reading; an epoch change replaces both retained readings.
+- The revoked client cannot subscribe or read again. Physical route, signing, wake/resume and platform
+  permission behaviour require the real-device demonstration.
+
+**Demonstrate** With authorized signed builds, compare a Studio-originated source change on
+the Studio and in the MacBook window/menu bar and physical iPad. Record stable IDs, source ages,
+loss/reconnect, Mac window close/reopen, iPad background/foreground, viewer revocation and no
+admission or queue changes from viewing. Use the device lease for scoped iPad tests and retain
+the repository's required simulator gate. Record fixture, native gate and physical results separately.
+
+**Out of scope** Service installation or rollout, release, submission, uploads and Worker pilots.
+
+---
+
 ## Parked
 
 None. Release, submission and upload are outside this construction stream.

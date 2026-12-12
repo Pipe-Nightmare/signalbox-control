@@ -4,8 +4,8 @@ Lanes assign ownership, not new scope or permission to skip a dependency. Every 
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
 Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. This file changes no brief, Done
-when, Depends on or issue. The features F-01 to F-23 and their slices are mapped in
-[ROADMAP-LINKS.md](ROADMAP-LINKS.md); every acceptance is pending ([coverage](#complete-feature-coverage)).
+when, Depends on or issue. The features F-01 to F-27 and their slices are mapped in
+[ROADMAP-LINKS.md](ROADMAP-LINKS.md) ([coverage](#complete-feature-coverage)).
 
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
 20 are pending, and 14 issues are open; B-11 (D-44) and B-01 (D-47) have since closed. When an item lands, its worker removes it from its lane's queue here in
@@ -292,6 +292,43 @@ two hubs, holds them by temporary transfer for that item alone, and pairs with n
 "Croisquessein and Signalbox read observation v2" tracks the same work from its side; Lockkeeper's Glass Darkly
 cut-over is the date it is wanted by.
 
+## Native Studio monitoring stream
+
+v1.1.0 is a later milestone. Keep the default v1.0.0 queue in its current order.
+For a run explicitly scoped to native monitoring, start with `/do-slice S-83` in
+Signalbox Control when the integration lane and its named hubs are free. S-06 and S-15
+have landed, so S-83 can start while older v1.0.0 work is pending. The table is the queue
+for this stream. Recheck both streams' active worktrees and exclusive paths before
+dispatch and record path transfers under the existing [hub rule](#hub-files).
+
+| Lane | Queue in order | Initial readiness |
+|---|---|---|
+| CONTROL-INTEGRATION | S-83, S-85, S-86, S-91 | S-83 ready; S-85 waits on S-84; S-86 waits on S-85; S-91 waits on S-86/S-90 and needs the authorized signed three-device setup |
+| CONTROL-COORDINATION | S-84 | Waits on S-83 |
+| CONTROL-OBSERVATION | S-87, S-88 | Both wait on S-83; S-88 also waits on the landed Control runner projections listed in its row |
+| CONTROL-PRESENTATION | S-89, S-90 | S-89 waits on S-85; S-90 waits on S-87/S-88/S-89 |
+
+| Owner | Paths for this stream |
+|---|---|
+| CONTROL-INTEGRATION | Shared `MonitorReading.swift` and `MonitorClient.swift`, `MacMonitorView.swift`, service `MonitorListener.swift` and `MonitorPublisher.swift`, the Mac window and meter composition, shared project and catalog, live evidence |
+| CONTROL-COORDINATION | `MonitorAuthorization.swift`, `MonitorCredentials.swift`, `MonitorSetupView.swift` and authorization tests; temporary listener/client/Mac view transfer in S-84 |
+| CONTROL-OBSERVATION | `MonitorJobDetail.swift`, `MonitorQueueView.swift` and their projection tests; temporary shared reading/publisher/Mac view transfer in S-87/S-88 |
+| CONTROL-PRESENTATION | `Apps/Control/iPad/**`, `Tests/SignalboxControlPadTests/**`; temporary client/credentials transfer for S-89's platform compatibility if needed; S-89 holds shared presentation files named in its brief for any platform isolation |
+
+S-83 creates the shared seam. Keep its wiring, S-84 trust, S-85 reconnect and S-89
+iPad adoption in that order. S-87 can become ready alongside S-84, but both need the
+project/catalog hubs and touch the monitor path, so dispatch them serially. Keep S-87 and
+S-88 serial on the shared projection. S-86 and S-89 can become ready together; they
+share catalog ownership, so take that hub one item at a time. Run items alongside an
+older stream only when the existing [collision test](#what-can-run-side-by-side) passes.
+
+Only the queue display depends on the Lockkeeper reader work directly. The shared
+connection, Mac meter and iPad dashboard have no Worker pilot dependency. The [Core
+handoff](docs/INTEGRATION.md#native-studio-monitor-handoffs) applies only if a scoped iPad
+compile identifies a required dependency change. S-91 needs an already authorized
+signed setup, private connectivity and physical hardware. Fixture results can be
+recorded while the live receipt is blocked.
+
 ## Cross-repository handoffs
 
 These items wait on, or land with, work in another repository. Each is consistent with
@@ -348,8 +385,11 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-21 — Attention | S-73 | none | pending |
 | F-22 — Lockkeeper status as the only merge-queue source | S-75, S-76, S-77 | none; S-75 waits on `lockkeeper S-12`; D-40 ruled | pending |
 | F-23 — Runners drawn as they run | S-78, S-79, S-80, S-81, S-82 | none | pending |
+| F-24 — Authenticated Studio connection | S-83, S-84, S-85 | none | not-required |
+| F-25 — MacBook dashboard and menu-bar meter | S-86, S-87, S-88 | none | not-required |
+| F-26 — Native iPad dashboard and inspection | S-89, S-90 | none | not-required |
+| F-27 — Live Studio monitoring from both devices | S-91 | none; requires real signed setup and hardware | not-required |
 
-Empty remaining construction means the plan covers the promise; it means no code or
-acceptance has completed. Cross-project handoffs remain in
+An empty unsliced column means the slices cover the feature. Cross-project handoffs remain in
 [docs/INTEGRATION.md](docs/INTEGRATION.md#lane-handoffs). Build/UI/device leases and all
 existing verification/landing gates still apply independently of lane ownership.

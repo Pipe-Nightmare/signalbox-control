@@ -77,6 +77,25 @@ to choose, and the schema as landed there wins over any brief here.
 | S-82 — Native first look | S-17 | Worker S-12; Greg's separate explicit approval |
 | S-83 — Signed installation/retirement | S-18 | Worker S-10/S-13; all adapters landed and every acceptance recorded |
 
+## Native Studio monitor handoffs
+
+The later native client milestone uses the ControlService observation stream and a
+Control-owned, viewer-only protocol. Worker pairing, dispatch and the unit/UI pilots
+have no new prerequisites or consumers in this milestone. S-88 consumes the landed
+Control projections for Lockkeeper runners through S-76 and S-78 to S-82. Their existing
+Lockkeeper prerequisites carry through those slices. S-87 displays already published
+Studio job identity and result facts from the S-03 and S-11 sources, keeping missing joins
+unknown. S-16 owns the fuller queue-to-proof journey and its separate Worker dependencies.
+
+S-89 records an iPad compile/link result for the shared client and the actual pinned Core
+revision if it is imported by shared code. Core's manifest currently declares macOS.
+Confirm the pinned revision and compile for iPad before assuming it needs a change.
+If a required Core API or platform declaration blocks the build, file a focused Core
+compatibility handoff with the failing target, diagnostic and minimum needed change.
+Keep S-89 pending until the required Core revision has landed and is pinned in Control.
+The viewer protocol stays in Control and any shared Core values keep their original
+owner. Copying Core definitions into a second contract would break that ownership.
+
 ## Evidence contract
 
 Future `docs/ACCEPTANCE.md` names actual hosts, core/consumer/config/queue revisions,
