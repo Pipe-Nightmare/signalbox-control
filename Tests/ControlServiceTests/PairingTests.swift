@@ -165,7 +165,7 @@ private func temp(_ name: String) -> URL {
             let result = endpoint.receive(try frame(operation, request: index + 1), from: peer)
             #expect(rejection(result) == .notWorkerOperation(operation.kind), Comment(rawValue: operation.kind.rawValue))
         }
-        #expect(Set(PairingEndpoint.workerOperations) == [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse])
+        #expect(Set(PairingEndpoint.workerOperations) == [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse, .productAcknowledgement])
     }
 
     @Test func aRejectedFrameDoesNotUseUpItsRequestID() throws {

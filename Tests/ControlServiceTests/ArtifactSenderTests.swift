@@ -45,6 +45,39 @@ private func capabilities(arch: String = "arm64", xcodeBuild: String = "18C99", 
 private func untouched(_ sink: CollectingSink) -> Bool { sink.events.isEmpty && sink.header == nil && sink.members.isEmpty }
 
 @Suite(.serialized) @MainActor struct ArtifactSenderTests {
+    @Test func pairedOfferRequiresExactRelocationProofAndUnchangedMembers() throws {
+        try withPackage { package, _ in
+            func prepare(_ digest: ArtifactDigest, relocated: Bool = true, chunk: Int = 1024) throws -> PairedPackage {
+                var sender = ArtifactSender()
+                sender.limits.chunkBytes = chunk
+                return try sender.package(package.product, request: package.request, capabilities: TransferFixture.capabilities,
+                    evidence: ArtifactRemoteEvidence(manifestDigest: digest, relocationVerified: relocated))
+            }
+            let digest = package.product.manifestDigest
+            #expect(throws: ProductRefusal(.eligibility(.relocationUnverified))) { try prepare(digest, relocated: false) }
+            #expect(throws: ProductRefusal(.eligibility(.proofDigestMismatch))) { try prepare(ArtifactDigest(content: Data())) }
+            for count in [0, ProductTransfer.maximumChunkBytes + 1] {
+                #expect(throws: ProductRefusal(.tooLarge)) { try prepare(digest, chunk: count) }
+            }
+            let packageBytes = try prepare(digest).bytes
+            let size = LinkWire.count(header: packageBytes.prefix(4))
+            let header = try JSONDecoder().decode(ProductHeader.self, from: packageBytes.dropFirst(4).prefix(size))
+            #expect(header.manifestDigest == digest && header.provenanceDigest == package.product.provenanceDigest)
+            var offset = size + 4
+            for member in header.members {
+                let bytes = packageBytes.dropFirst(offset).prefix(member.size)
+                #expect(ArtifactDigest(content: bytes) == member.digest)
+                #expect(bytes == (try Data(contentsOf: package.product.root.appendingPathComponent(member.path))))
+                offset += member.size
+            }
+            #expect(offset == packageBytes.count)
+            let file = package.payload.appendingPathComponent("Fixture.xctestrun")
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+            try Data("changed".utf8).write(to: file)
+            #expect(throws: ProductRefusal.self) { try prepare(digest) }
+        }
+    }
+
     // MARK: Mismatch refuses sending
 
     @Test func aMismatchedCandidatePlanConfigurationOrPartitionRefusesBeforeAnythingIsAdmitted() throws {

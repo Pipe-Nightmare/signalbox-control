@@ -167,7 +167,117 @@ private func bundled(_ name: String) throws -> SecIdentity {
     #expect(condition(), Comment(rawValue: what))
 }
 
+private final class DeliveryLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var events: [DeliveryEvent] = []
+    var values: [DeliveryEvent] { lock.lock(); defer { lock.unlock() }; return events }
+    func add(_ event: DeliveryEvent) { lock.lock(); events.append(event); lock.unlock() }
+}
+
 @Suite(.serialized) @MainActor struct LinkSessionTests {
+    @Test func onlyTheSelectedPeerCanConfirmTheExactOffer() async throws {
+        guard let rig = try Rig.make() else { return }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? TransferFixture.remove(scratch) }
+        let fixture = try TransferFixture.write(into: scratch)
+        let digest = fixture.product.manifestDigest
+        var sender = ArtifactSender()
+        sender.limits.chunkBytes = 1024
+        let package = try sender.package(fixture.product, request: fixture.request, capabilities: TransferFixture.capabilities,
+            evidence: ArtifactRemoteEvidence(manifestDigest: digest, relocationVerified: true))
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        let worker = caller()
+        let other = caller(2)
+        try await rig.pair(started.port)
+        try await rig.pair(started.port, other, with: rig.rekeyed)
+        for scenario in ["interrupted", "changed", "cache", "stalled", "matched"] {
+            let lanes = try await rig.link(started.port)
+            defer { lanes.control.close(); lanes.bulk.close() }
+            let before = rig.accepted().count
+            try await lanes.control.send(heartbeat())
+            await eventually("worker heard") { rig.accepted().count > before }
+            let log = DeliveryLog()
+            listener.deliver(package, to: worker.machine) { log.add($0) }
+            let presentation = try await lanes.control.frame()
+            let approval = ControllerApproval.approved(ControllerPin(machine: started.controller.machine,
+                instanceID: started.controller.instanceID, fingerprint: lanes.control.fingerprint))
+            let peer = PresentedController(identity: lanes.control.controller, fingerprint: lanes.control.fingerprint)
+            let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
+            let frame = try await lanes.control.frame()
+            var transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), paired: paired,
+                                               worker: worker.machine, approval: approval, peer: peer)
+            #expect(transfer.offer.evidence.manifestDigest == digest)
+            if scenario == "changed" {
+                let original = String(decoding: try ControlFrameCodec.encode(frame).dropFirst(4), as: UTF8.self)
+                let changed = original.replacingOccurrences(of: digest.sha256, with: ArtifactDigest(content: Data()).sha256)
+                #expect(throws: FrameRejection.malformed) {
+                    try ProductTransfer(request: LinkWire.framed(Data(changed.utf8)), paired: paired,
+                                        worker: worker.machine, approval: approval, peer: peer)
+                }
+                print("S-93 changed offer refused before receiving bytes")
+            }
+            let busy = DeliveryLog()
+            listener.deliver(package, to: worker.machine) { busy.add($0) }
+            await eventually("one transfer per Worker") { busy.values == [.refused] }
+            let empty = transfer
+            var received = Data()
+            while transfer.offset < transfer.offer.byteCount {
+                let bytes = try await lanes.bulk.chunk()
+                #expect(bytes.count <= 1024)
+                try transfer.append(at: transfer.offset, bytes: bytes)
+                received.append(bytes)
+                if received.count == 1024 {
+                    rig.ticker.fire()
+                    #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+                }
+            }
+            #expect(received == package.bytes)
+            await eventually("only locally sent") { log.values.last == .sent }
+            let offsets = log.values.compactMap { event -> Int? in
+                guard case .sending(let offset, let total) = event else { return nil }
+                #expect(total == received.count && offset <= total)
+                return offset
+            }
+            #expect(offsets.first == 0 && offsets.last == received.count && offsets == offsets.sorted())
+            let ack = try transfer.acknowledgement(for: digest, source: .received)
+            let reply = ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(), operation: .productAcknowledgement(ack))
+            if scenario == "interrupted" {
+                lanes.bulk.close()
+                await eventually("interrupted") { log.values.last == .refused }
+            } else if scenario == "cache" {
+                let cache = try empty.acknowledgement(for: digest, source: .cacheHit)
+                try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(),
+                                                         operation: .productAcknowledgement(cache)))
+                await eventually("wrong acknowledgement type") { log.values.last == .refused }
+            } else if scenario == "stalled" {
+                rig.mono.set(seconds: 31)
+                let before = rig.accepted().count
+                try await lanes.control.send(heartbeat(2))
+                await eventually("heard from peer") { rig.accepted().count > before }
+                rig.ticker.fire()
+                await eventually("no transfer progress") { log.values.last == .refused }
+            } else if scenario == "changed" {
+                let text = String(decoding: try ControlFrameCodec.encode(reply).dropFirst(4), as: UTF8.self)
+                let changed = text.replacingOccurrences(of: digest.sha256, with: ArtifactDigest(content: Data()).sha256)
+                try await lanes.control.send(LinkWire.framed(Data(changed.utf8)))
+                await eventually("changed digest") { log.values.last == .refused }
+            } else {
+                let foreign = try await rig.link(started.port, other, with: rig.rekeyed)
+                defer { foreign.control.close(); foreign.bulk.close() }
+                let count = rig.accepted().count
+                try await foreign.control.send(reply)
+                await eventually("foreign reply processed") { rig.accepted().count > count }
+                #expect(log.values.last == .sent)
+                try await lanes.control.send(reply)
+                await eventually("exact match") { log.values.last == .delivered(ack) }
+            }
+            print("S-93", scenario, digest.sha256, offsets, log.values.suffix(2))
+            #expect(rig.card()?.acceptsNewWork != true)
+        }
+    }
+
     // MARK: A report becomes the card
 
     @Test func aPairedWorkerMustAnswerForEachPreparedProduct() async throws {

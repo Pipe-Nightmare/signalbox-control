@@ -33,8 +33,8 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // Moved from d56f1ca on 2026-12-12 for B-01: completeness accepts a result kept across a restart (Core D-05).
-        core: "27c1028b3cd6d3ab8d797ab37ae802a4fcc5f731",
+        // S-93 uses the paired product offer and acknowledgement from Core S-10.
+        core: "4638947c58f66454081ffd53fe159fa9a020ba0d",
         worker: "735fe2c26477784a58a7a8b067d9aa635704fdee",
         tooling: "5fd2ca133acfbc5854bb5f401dbd68424ea11bfd",
         unitExecutor: "705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2",
