@@ -34,8 +34,8 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // S-94 uses the admitted unit order from Core S-11.
-        core: "21a52e517d7784c2c94d99c7d5a19e3242cf0b11",
+        // S-95 uses the evidence exchange from Core S-12.
+        core: "c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b",
         worker: "735fe2c26477784a58a7a8b067d9aa635704fdee",
         tooling: "5fd2ca133acfbc5854bb5f401dbd68424ea11bfd",
         unitExecutor: "705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2",

@@ -13,8 +13,8 @@ import SignalboxCore
 // receipt exist. It is the verifier adapter's own object, handed back to the verifier through `VerifierReturn`.
 //
 // What a candidate receipt proves: the raw current evidence covered every required partition of this exact
-// candidate, on the Studio. It is not a gate pass, a landing or an acceptance. This file writes one thing: its
-// request, into its own directory. It never writes a pass stamp, a lease, a queue file or any evidence.
+// candidate, on the Studio. It is not a gate pass, a landing or an acceptance. The collector writes only its
+// request. The paired receiver stages raw evidence separately. Neither can stamp a pass.
 // MARK: - Trusted inputs
 /// Trusted Studio configuration for one gate. Peers never supply any of it.
 struct GateDescription: Equatable, Sendable {
@@ -39,7 +39,7 @@ struct GateDescription: Equatable, Sendable {
     var isWholePlan: Bool { only.isEmpty && testConfiguration == nil }
 }
 /// One result as it arrived: the structured receipt and where the Studio stored that attempt's raw evidence.
-struct ReceivedResult: Equatable, Sendable {
+struct ReceivedResult: Codable, Equatable, Sendable {
     let receipt: ResultReceipt
     /// Relative to the gate's evidence root.
     let resultBundle: String
@@ -51,6 +51,73 @@ enum ReceiveOutcome: Equatable, Sendable {
     case recordedUnusable
     case historyFull
 }
+/// One paired order, confined to the listener queue. Never interpret Worker names
+/// as local paths. A private directory contains the exact offer and durable prefix.
+/// Only a completed, journaled attempt can publish these paths to its collector.
+final class EvidenceIntake {
+    let request: Data
+    private var exchange: EvidenceExchange
+    private let directory: URL
+    private let result: FileHandle
+    private let log: FileHandle
+    private(set) var published = false
+
+    init(request: Data, order: JournaledOrder, assignment: AttemptAssignment,
+         environment: ArtifactEnvironment, root: URL) throws {
+        let transfer = try EvidenceExchange(request: request, orderID: order.requestID,
+                                            order: order.value, environment: environment)
+        guard transfer.offer.receipt.owner == assignment.owner,
+              transfer.offer.receipt.attempt == assignment.identity else { throw EvidenceRejection.mismatch }
+        self.request = request
+        exchange = transfer
+        directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let files = FileManager.default
+        try files.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        do {
+            try request.write(to: directory.appendingPathComponent("offer"), options: .withoutOverwriting)
+            func openStream(_ file: URL) throws -> FileHandle {
+                try Data().write(to: file, options: .withoutOverwriting)
+                return try FileHandle(forWritingTo: file)
+            }
+            result = try openStream(directory.appendingPathComponent("test.xcresult"))
+            log = try openStream(directory.appendingPathComponent("test.log"))
+        } catch {
+            try? files.removeItem(at: directory)
+            throw error
+        }
+    }
+
+    deinit {
+        if !published { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    func append(_ bytes: Data, session: ProductSession) throws {
+        let raw = exchange.offset < exchange.offer.result.byteCount
+        let path = raw ? exchange.offer.result.path : exchange.offer.log.path
+        try exchange.append(path: path, at: exchange.offset, bytes: bytes, session: session)
+        let file = raw ? result : log
+        try file.write(contentsOf: bytes)
+        try file.synchronize()
+    }
+
+    func checkpoint(session: ProductSession, run: UnitRun) throws -> EvidenceAcknowledgement {
+        let checkpoint = try exchange.checkpoint(request: request, from: session, authority: run.dispatcher.snapshot())
+        if let receipt = checkpoint.receipt {
+            try result.close()
+            try log.close()
+            let name = directory.lastPathComponent
+            let received = ReceivedResult(receipt: receipt, resultBundle: name + "/test.xcresult", log: name + "/test.log")
+            guard ResultCollector.isUsable(received) else { throw EvidenceRejection.mismatch }
+            // The journal records the outcome before a final acknowledgement can leave.
+            try JSONEncoder.pairing.encode(received).write(to: directory.appendingPathComponent("delivery.json"), options: .atomic)
+            _ = try run.dispatcher.collect(receipt).get()
+            published = true
+            guard run.collector.receive(received) == .recorded else { throw EvidenceRejection.fenced }
+        }
+        return checkpoint.reply
+    }
+}
+
 // MARK: - Seams
 /// The Studio verifier's read-only completeness report for one request file. Blocking: call it from the
 /// service's own queue, never from a cooperative thread.
@@ -298,6 +365,22 @@ final class ResultCollector: @unchecked Sendable {
     init(gate: GateDescription, required: [RequiredResultPartition], aggregator: any GateAggregating,
          verifier: any VerifierReturn, requests: URL) {
         self.gate = gate; self.required = required; self.aggregator = aggregator; self.verifier = verifier; self.requests = requests
+    }
+    /// The returned partition alone can never complete a whole gate. S-96
+    /// supplies the local residual and authenticated verifier intake.
+    private struct PendingVerifier: GateAggregating {
+        func report(request: URL, candidateTree: String, machine: UUID) throws -> Data {
+            throw GateAggregationError.failed(2)
+        }
+    }
+    convenience init(job: UnitJob, assignment: AttemptAssignment) {
+        let remote = RequiredResultPartition(manifest: job.package.manifest,
+            manifestDigest: job.package.evidence.manifestDigest, currentAttempt: assignment.identity,
+            expectedTests: job.universe.filter { job.carve.testIdentifiers.contains($0.testIdentifier) })
+        var scoped = job.gate
+        scoped.only = job.carve.testIdentifiers
+        self.init(gate: scoped, required: [remote], aggregator: PendingVerifier(), verifier: HeldReceipts(),
+                  requests: job.gate.evidenceRoot.appendingPathComponent("requests"))
     }
     var received: [ReceivedResult] { lock.lock(); defer { lock.unlock() }; return history.map(\.result) }
     // MARK: Receiving

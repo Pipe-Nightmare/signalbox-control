@@ -175,6 +175,28 @@ private final class DeliveryLog: @unchecked Sendable {
 }
 
 @Suite(.serialized) @MainActor struct LinkSessionTests {
+    @Test func approvedPeerWithNoOrderCannotOfferEvidence() async throws {
+        guard let rig = try Rig.make() else { return }
+        let listener = rig.listener()
+        let started = try await listener.start()
+        defer { listener.stop() }
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        defer { lanes.control.close(); lanes.bulk.close() }
+        let plan = PartitionFixture.planned(PartitionFixture.selection().carved[0].partition)
+        let attempt = AttemptIdentity(run: RunIdentity(controller: started.controller, runID: UUID()),
+                                      partitionID: plan.identifier, generation: 1)
+        let owner = QualifiedProcessIdentity(machine: caller().machine, bootGeneration: UUID(), processID: 52, startNanoseconds: 10)
+        let receipt = PartitionFixture.receipt(attempt, plan, owner: owner)
+        let offer = EvidenceOffer(orderID: UUID(), receipt: receipt,
+            result: EvidenceStream(path: "test.xcresult", byteCount: 1, digest: ArtifactDigest(content: Data([1]))),
+            log: EvidenceStream(path: "test.log", byteCount: 0, digest: ArtifactDigest(content: Data())))
+        try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 6), requestID: UUID(),
+                                                  operation: .evidenceOffer(offer)))
+        #expect(await lanes.control.closed())
+        #expect(await lanes.bulk.closed())
+    }
+
     @Test func onlyTheSelectedPeerCanConfirmTheExactOffer() async throws {
         guard let rig = try Rig.make() else { return }
         let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -725,7 +747,7 @@ private final class DeliveryLog: @unchecked Sendable {
         let listener = rig.listener()
         let started = try await listener.start()
         try await rig.pair(started.port)
-        // Nothing reads `bulk` yet: bytes on it end the link, so a Worker never takes them as delivered.
+        // No evidence offer is active. Unsolicited bytes end the link.
         let lanes = try await rig.link(started.port)
         try await lanes.bulk.send(Data([1, 2, 3]))
         #expect(await lanes.control.closed())

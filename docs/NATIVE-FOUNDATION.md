@@ -73,7 +73,8 @@ Dependencies recorded: signalbox-core `d56f1ca8e8930656581c3bac222c9e1b3608d4fd`
 revision pin in the project and `Package.resolved`; S-02 landed there as of 2026-12-06; moved to `27c1028b3cd6d3ab8d797ab37ae802a4fcc5f731`
 on 2026-12-12 for B-01, D-47, where completeness accepts a result kept across a restart; moved to
 `4638947c58f66454081ffd53fe159fa9a020ba0d` on 2026-12-13 for S-93, paired product delivery, then to
-`21a52e517d7784c2c94d99c7d5a19e3242cf0b11` for S-94, paired unit orders);
+`21a52e517d7784c2c94d99c7d5a19e3242cf0b11` for S-94, paired unit orders, then to
+`c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` for S-95, paired evidence);
 claude-config adapter at `f9e6cdd` (`verification-fleet.py` sha256 `772e975b...16f`, not
 pinned by Control; it is read from the shared checkout path at run time).
 Real Studio/MacBook acceptance and Greg's first look remain pending (S-17, S-18).
