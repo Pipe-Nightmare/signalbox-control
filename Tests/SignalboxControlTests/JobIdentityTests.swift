@@ -124,9 +124,14 @@ private func fingerprint(_ root: URL) throws -> [String] {
     }
     return records
 }
+func writeStudioInventory(in root: URL, processes: [String: String]?) throws {
+    try write(try json(["adapter": ObservationConfig.defaultAdapter.path, "processes": orNull(processes)]),
+              to: root.appendingPathComponent("process-inventory.json"))
+}
+
 // Run the real adapter CLI in a child process, supplying only the process inventory that
 // its Studio collector normally gets from ps. All lease and registration reads stay real.
-private func studioAdapterLauncher(in root: URL) throws -> URL {
+func studioAdapterLauncher(in root: URL) throws -> URL {
     let launcher = root.appendingPathComponent("studio-adapter.py")
     try write("""
         import json
@@ -419,12 +424,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let pid = 4242, unlinkedPID = 4243
         let start = "Mon Dec  7 09:00:00 2026", unlinkedStart = "Mon Dec  7 09:01:00 2026"
         let launcher = try studioAdapterLauncher(in: root)
-        let inventory = root.appendingPathComponent("process-inventory.json")
-        func writeInventory(_ processes: [String: String]?) throws {
-            try write(try json(["adapter": ObservationConfig.defaultAdapter.path,
-                                "processes": orNull(processes)]), to: inventory)
-        }
-        try writeInventory([String(pid): start, String(unlinkedPID): unlinkedStart])
+        try writeStudioInventory(in: root, processes: [String(pid): start, String(unlinkedPID): unlinkedStart])
         try write("slots=3\n", to: root.appendingPathComponent("build-lease.conf"))
         try write("\(pid)\nS-03 verify\n\(start)\n", to: lease.appendingPathComponent("slot-1/owner"))
         // Another process in the inventory that no registration names is an unlinked job.
@@ -487,7 +487,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
 
         // If the inventory is unavailable, registrations still exist but prove no slot is held.
         config.runMetadata = descriptors
-        try writeInventory(nil)
+        try writeStudioInventory(in: root, processes: nil)
         let beforeUnavailableRead = try fingerprint(root)
         let raw = try await executor.execute(config.arguments(now: Wall().now()))
         let source = try AdapterObservation.decode(raw).processSource

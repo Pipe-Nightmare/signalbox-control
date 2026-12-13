@@ -84,19 +84,6 @@ func observationFingerprint(_ root: URL) throws -> [String] {
     }
     return records
 }
-private func shell(_ tool: String, _ arguments: [String]) throws -> String {
-    let process = Process(); let pipe = Pipe()
-    process.executableURL = URL(fileURLWithPath: tool); process.arguments = arguments
-    process.environment = ["LC_ALL": "C"]; process.standardOutput = pipe
-    try process.run(); let data = pipe.fileHandleForReading.readDataToEndOfFile(); process.waitUntilExit()
-    return String(decoding: data, as: UTF8.self)
-}
-private func ownStart() throws -> String {
-    let pid = ProcessInfo.processInfo.processIdentifier
-    let table = try shell("/bin/ps", ["-axo", "pid=,lstart="])
-    let line = try #require(table.split(separator: "\n").first { $0.split(separator: " ").first.map(String.init) == String(pid) })
-    return line.trimmingCharacters(in: .whitespaces).split(separator: " ", maxSplits: 1)[1].trimmingCharacters(in: .whitespaces)
-}
 private func temporaryRoot() throws -> URL {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("control-observation-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -106,13 +93,16 @@ private func write(_ text: String, to url: URL) throws {
     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
     try text.write(to: url, atomically: false, encoding: .utf8)
 }
-private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
-    let adapter = ObservationConfig.defaultAdapter
+private func realConfig(root: URL, adapter: URL, queues: URL? = nil) -> ObservationConfig {
     var config = ObservationConfig(adapter: adapter, roots: ObservationRoots(leases: root.appendingPathComponent("lease"), queues: root),
                                    machine: machineID, boot: bootID)
     config.config = root.appendingPathComponent("build-lease.conf")
     config.queues = queues
-    return ObservationClient(config: config, executor: ProcessExecutor(script: adapter), clock: FixedWall())
+    return config
+}
+private func realClient(root: URL, queues: URL) -> ObservationClient {
+    let config = realConfig(root: root, adapter: ObservationConfig.defaultAdapter, queues: queues)
+    return ObservationClient(config: config, executor: ProcessExecutor(script: config.adapter), clock: FixedWall())
 }
 
 @Suite(.serialized) @MainActor struct ObservationTests {
@@ -305,40 +295,60 @@ private func realClient(root: URL, queues: URL? = nil) -> ObservationClient {
     @Test func realAdapterReadsEveryStateWithoutChangingTheSource() async throws {
         let root = try temporaryRoot(); defer { try? FileManager.default.removeItem(at: root) }
         let lease = root.appendingPathComponent("lease")
+        let start = "Mon Dec  7 09:00:00 2026"
+        let launcher = try studioAdapterLauncher(in: root)
+        try writeStudioInventory(in: root, processes: ["4242": start])
+        let config = realConfig(root: root, adapter: launcher)
+        // Inspect the very bytes mapped by Control. A second adapter read could miss the failure.
+        func read(expecting degradation: DegradedReason? = nil) async throws -> ObservationResult {
+            let before = try observationFingerprint(root)
+            let raw = try await ProcessExecutor(script: config.adapter).execute(config.arguments(now: FixedWall().now()))
+            #expect(try observationFingerprint(root) == before)
+            let source = try AdapterObservation.decode(raw).processSource
+            let result = await ObservationClient(config: config, executor: ScriptedExecutor([.success(raw)]),
+                                                 clock: FixedWall()).observe()
+            let detail: Comment = "Inventory \(source.status), reason \(source.reason ?? "none"), degraded \(String(describing: result.degraded))"
+            #expect(result.degraded == degradation, detail)
+            let unavailable = degradation == .sourceIncomplete("process table unavailable")
+            #expect(source.status == (unavailable ? "unavailable" : "available"), detail)
+            #expect(source.reason == (unavailable ? "fixture process inventory unavailable" : nil), detail)
+            return result
+        }
         try write("slots=3\n", to: root.appendingPathComponent("build-lease.conf"))
-        try write("\(ProcessInfo.processInfo.processIdentifier)\nS-02 live label\n\(try ownStart())\n",
-                  to: lease.appendingPathComponent("slot-1/owner"))
+        try write("4242\nS-02 live label\n\(start)\n", to: lease.appendingPathComponent("slot-1/owner"))
         // slot-2 names a process that cannot exist; slot-3 is absent (idle after a successful listing).
         try write("999999\nghost\nMon Dec  7 09:00:00 2026\n", to: lease.appendingPathComponent("slot-2/owner"))
         try FileManager.default.createDirectory(at: lease.appendingPathComponent("q"), withIntermediateDirectories: true)
-        let before = try observationFingerprint(root)
-        let populated = await realClient(root: root).observe()
-        #expect(try observationFingerprint(root) == before)
+        let populated = try await read(expecting: .sourceIncomplete("slot slot-2 unknown"))
         // The stale owner keeps the whole read partial: unknown, never idle, never free capacity.
         let state = StudioState(populated)
         #expect(state.status == .unknown)
         #expect(state.availableCapacity == nil)
-        #expect(populated.degraded == .sourceIncomplete("slot slot-2 unknown"))
 
         try FileManager.default.removeItem(at: lease.appendingPathComponent("slot-2"))
-        let healed = await realClient(root: root).observe()
-        #expect(try observationFingerprint(root).count == before.count - 2)
+        let healed = try await read()
         #expect(StudioState(healed).status == .testing)
         #expect(StudioState(healed).jobLabels == ["S-02 live label"])
         #expect(StudioState(healed).availableCapacity == 2)
 
+        try writeStudioInventory(in: root, processes: nil)
+        let unknown = try await read(expecting: .sourceIncomplete("process table unavailable"))
+        #expect(StudioState(unknown).status == .unknown)
+        #expect(StudioState(unknown).jobLabels.isEmpty)
+        #expect(StudioState(unknown).availableCapacity == nil)
+
+        try writeStudioInventory(in: root, processes: ["4242": start])
         try FileManager.default.removeItem(at: lease.appendingPathComponent("slot-1"))
-        let afterEmpty = try observationFingerprint(root)
-        let idle = await realClient(root: root).observe()
-        #expect(try observationFingerprint(root) == afterEmpty)
+        let idle = try await read()
         #expect(StudioState(idle).status == .idle)
         #expect(StudioState(idle).availableCapacity == 3)
 
         // A partially written owner record and a missing root are unknown, not idle.
-        try write("\(ProcessInfo.processInfo.processIdentifier)\nhalf", to: lease.appendingPathComponent("slot-3/owner"))
-        #expect(StudioState(await realClient(root: root).observe()).status == .unknown)
+        try write("4242\nhalf", to: lease.appendingPathComponent("slot-3/owner"))
+        let partial = try await read(expecting: .sourceIncomplete("slot slot-3 unknown"))
+        #expect(StudioState(partial).status == .unknown)
         try FileManager.default.removeItem(at: lease)
-        let missingRoot = await realClient(root: root).observe()
+        let missingRoot = try await read(expecting: .sourceIncomplete("lease root missing"))
         #expect(StudioState(missingRoot).status == .unknown)
         #expect(StudioState(missingRoot).availableCapacity == nil)
     }
