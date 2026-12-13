@@ -704,7 +704,7 @@ pending.
 # Remote unit work stays off until it is proven — S-12
 `Services/ControlService/RemoteOptInPolicy.swift` is the one rule that switches remote unit work on for a repository, a Worker
 and a work kind. It reads trusted Studio state and recorded results; it runs nothing, contacts nobody and writes nothing. Source
-and tests only: no actual run occurred, no queue is selected ([D-06](../DECISIONS.md)), and the pending real checks are in
+and tests only: no actual run occurred, Moon Cola is selected ([D-06](decisions/D-06.md)), and the pending real checks are in
 [ACCEPTANCE.md](ACCEPTANCE.md).
 - Always required: the repository is the one selected shared-verifier queue (`PilotQueue`); the active peers and adapters are
   exactly the pinned ones (`PilotRevisions.resolved`: Core, Worker and tooling commits, the unit-execution front's and the lease
@@ -724,12 +724,23 @@ and tests only: no actual run occurred, no queue is selected ([D-06](../DECISION
   reported as a failure and nothing recorded or accepted later changes it.
 - The decision gives the dispatcher its `RepositoryEnrollment`: `proven` when the queue, revisions, work kind and Worker are in
   order, `enabled` only with a pilot or accepted evidence as well. Every reason is listed, not only the first.
-- `RemoteOptInSource` is where the trusted state comes from. The only one that exists, `ShippedOptInSource`, holds no selected
-  queue, no observed revisions, no pilot and no evidence, so every request is refused today.
-No launcher option and no view were added: nothing shows the decision yet.
-Not done here: choosing the queue (D-06); a source that reads observed revisions, a pilot authorisation and recorded evidence
-from the Studio; a service run that asks the rule before it assigns; the real unit run, the real gate, their acceptance, any
-paired-host or MacBook use, and Greg's review. No timing was measured.
+
+# Service decisions from Studio records — S-98
+Each call to `ControlServiceHost.remoteEligibility` reads one local snapshot through `ShippedOptInSource`.
+The service takes no authority records from viewers or Workers. S-94 must bind the request to the authenticated
+Worker, its current capabilities and the prepared candidate before acting on that decision.
+
+The Studio owner controls `~/Library/Application Support/com.signalbox.control/pilot/authority.json`.
+The private directory and single regular file must belong to the service user, with no group or other access,
+extended ACLs or links. The owner replaces the whole file atomically. Missing records leave work off.
+An unsafe, corrupt, oversized (over 1 MiB) or unknown version returns `recordsUnreadable`.
+
+The version 1 JSON envelope carries `records` (the Worker installation UUID, observed revisions, optional
+pilot, unit and gate, and the acceptance list) and `digest` (`RemoteOptInPolicy.digest(records)`).
+The digest detects edits. Ownership establishes trust, so this assumes the Studio user account is trusted.
+A pilot names a full lowercase Git tree ID. The selected queue, custom gates and pins remain compiled into Control.
+Replacing or removing the file affects the next request. To withdraw all authority, remove both the pilot and
+standing acceptance. The service creates no grants, records or proof. No real pairing or run is implied.
 
 # A capture renders in the appearance it is asked for — S-24
 `--appearance light|dark` beside `--capture` names the appearance the picture is drawn in. The words are the ones the Worker

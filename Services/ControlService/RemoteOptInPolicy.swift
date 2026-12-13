@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import SignalboxCore
 // Decides whether remote unit work may be switched on for one repository, one Worker and one work kind.
@@ -15,7 +16,7 @@ import SignalboxCore
 //
 // What a decision proves: the inputs it was given satisfy these rules. It is not a test result, a gate pass,
 // a landing or an acceptance, and nothing here creates any of those. The shipped source selects Moon Cola
-// (D-06, 2026-12-08) and holds no observed revisions, no pilot and no evidence, so today every request is refused.
+// (D-06, 2026-12-08). Without protected Studio records every request is refused.
 
 // MARK: - Pinned revisions
 /// The exact landed peers and adapters this build of Control was resolved against (S-12, 2026-12-08).
@@ -82,6 +83,7 @@ struct RemoteOptInInputs: Equatable, Sendable {
     /// Queues whose gate is their own verifier. They stay local whatever else is configured.
     var customGates: Set<String> = RemoteOptInInputs.knownCustomGates
     /// What is actually active on the Studio and reported by the Worker. Nil means nobody has read it.
+    var observedWorker: UUID? = nil
     var observed: PilotRevisions? = nil
     var pilot: PilotAuthorization? = nil
     var unit: UnitRunEvidence? = nil
@@ -96,10 +98,69 @@ struct RemoteOptInInputs: Equatable, Sendable {
 protocol RemoteOptInSource: Sendable {
     func inputs() throws -> RemoteOptInInputs
 }
-/// The only source that exists today. Moon Cola is selected (D-06), nothing has been observed, no pilot is
-/// authorised and no evidence has been recorded or accepted anywhere, so every request is still refused.
+/// One atomic Studio snapshot. The owner supplies observations and decisions, never the
+/// queue selection, custom gate exclusions or the pins against which observations are checked.
+struct PilotRecords: Codable, Sendable {
+    let worker: UUID
+    var observed: PilotRevisions
+    var pilot: PilotAuthorization?
+    var unit: UnitRunEvidence?
+    var gate: GateRunEvidence?
+    var acceptances: [PilotAcceptance] = []
+}
+
 struct ShippedOptInSource: RemoteOptInSource {
-    func inputs() throws -> RemoteOptInInputs { RemoteOptInInputs() }
+    struct Envelope: Codable {
+        let version: Int
+        let records: PilotRecords
+        let digest: String
+    }
+    var directory: URL = FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent()
+        .appendingPathComponent("pilot", isDirectory: true)
+    static let filename = "authority.json"
+    static let limit = 1_048_576
+
+    /// The private directory and file descriptors establish local owner authority.
+    /// The digest detects edits. It cannot authenticate a writer.
+    private func ownerOnly(_ fd: Int32, type: mode_t) throws -> stat {
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_uid == getuid(), info.st_mode & S_IFMT == type,
+              info.st_mode & 0o077 == 0, info.st_mode & 0o400 != 0 else { throw CocoaError(.fileReadNoPermission) }
+        if let acl = acl_get_fd_np(fd, ACL_TYPE_EXTENDED) {
+            acl_free(UnsafeMutableRawPointer(acl))
+            throw CocoaError(.fileReadNoPermission)
+        }
+        guard errno == ENOENT else { throw CocoaError(.fileReadNoPermission) }
+        return info
+    }
+
+    func inputs() throws -> RemoteOptInInputs {
+        let root = open(directory.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        if root < 0 && errno == ENOENT { return RemoteOptInInputs() }
+        guard root >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        defer { close(root) }
+        _ = try ownerOnly(root, type: S_IFDIR)
+        let fd = openat(root, Self.filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        if fd < 0 && errno == ENOENT { return RemoteOptInInputs() }
+        guard fd >= 0 else { throw CocoaError(.fileReadNoPermission) }
+        defer { close(fd) }
+        let info = try ownerOnly(fd, type: S_IFREG)
+        guard info.st_nlink == 1, info.st_size > 0, info.st_size <= Self.limit else { throw CocoaError(.fileReadCorruptFile) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        guard let data = try handle.read(upToCount: Int(info.st_size) + 1), data.count == info.st_size else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let value = try JSONDecoder().decode(Envelope.self, from: data)
+        let records = value.records
+        guard value.version == 1, value.digest == RemoteOptInPolicy.digest(records) else { throw CocoaError(.fileReadCorruptFile) }
+        if let pilot = records.pilot {
+            let tree = pilot.candidateTree
+            guard pilot.worker == records.worker, [40, 64].contains(tree.utf8.count),
+                  tree.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return RemoteOptInInputs(observedWorker: records.worker, observed: records.observed, pilot: records.pilot,
+                                 unit: records.unit, gate: records.gate, acceptances: records.acceptances)
+    }
 }
 
 // MARK: - Recorded results
@@ -220,7 +281,7 @@ enum RemoteOptInRefusal: Equatable, Sendable {
     case workKind(WorkKind)
     case revisionsUnknown
     case revisionMismatch([String])
-    case workerUnknown, workerKindNotAllowed
+    case workerUnknown, workerKindNotAllowed, observedWorkerMismatch
     case workerNotOneSlot(Int)
     case pilotForAnotherCandidate
     case unitEvidenceAbsent, unitEvidenceForAnother, unitNotAccepted
@@ -276,6 +337,7 @@ enum RemoteOptInPolicy {
             else if queue.verifier == .custom { ground.append(.customGate) }
         } else { ground.append(.queueNotSelected) }
         if request.workKind != .simulatorUnit { ground.append(.workKind(request.workKind)) }
+        if let worker = inputs.observedWorker, worker != request.worker.installationID { ground.append(.observedWorkerMismatch) }
         if let observed = inputs.observed {
             let names = inputs.pinned.differences(from: observed)
             if !names.isEmpty { ground.append(.revisionMismatch(names)) }
@@ -354,7 +416,7 @@ enum RemoteOptInPolicy {
         if places != workerSimulatorPlaces { findings.append(.notOneSlot) }
         guard !samples.isEmpty else { return findings + [.noSamples] }
         if samples.contains(where: { $0.managed < 0 || $0.unmanaged < 0 || $0.waiting < 0 }) { return findings + [.malformed] }
-        if samples.contains(where: { $0.managed + $0.unmanaged > workerSimulatorPlaces }) { findings.append(.exceeded) }
+        if samples.contains(where: { $0.managed > workerSimulatorPlaces || $0.unmanaged > workerSimulatorPlaces - $0.managed }) { findings.append(.exceeded) }
         if !samples.contains(where: { $0.managed == 1 && $0.unmanaged == 0 && $0.waiting >= 1 }) { findings.append(.competitionNotObserved) }
         if !samples.contains(where: { $0.managed == 0 && $0.unmanaged >= 1 && $0.waiting >= 1 }) { findings.append(.unmanagedUseNotObserved) }
         return findings

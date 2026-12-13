@@ -217,6 +217,42 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 // MARK: - Tests
 
 @Suite(.serialized) @MainActor struct LinkCompositionTests {
+    @Test func serviceRechecksProtectedAuthorityForEveryCandidate() async throws {
+        let fixture = try PilotFixture()
+        defer { fixture.remove() }
+        let service = try await ServiceMain.run(lockDirectory: fixture.source.directory, observer: IdleStudio(),
+                                                validator: Accepting(), requirement: nil, listener: .anonymous(), optIn: fixture.source)
+        do {
+            let host = service.host
+            let empty = await host.remoteEligibility(fixture.candidate)
+            #expect(empty.basis == .refused && empty.refusals.contains(.revisionsUnknown))
+            try fixture.store(fixture.observation)
+            let observed = await host.remoteEligibility(fixture.candidate)
+            #expect(observed.basis == .refused && observed.refusals == [.unitEvidenceAbsent, .gateEvidenceAbsent])
+            try fixture.store(fixture.grant)
+            let pilot = await host.remoteEligibility(fixture.candidate)
+            #expect(pilot.basis == .pilot && pilot.candidateTree == fixture.candidate.candidateTree)
+            let other = await host.remoteEligibility(fixture.next)
+            #expect(other.basis == .refused && other.refusals.contains(.pilotForAnotherCandidate))
+            try fixture.store(fixture.reviewed)
+            let accepted = await host.remoteEligibility(fixture.next)
+            #expect(accepted.basis == .accepted && accepted.candidateTree == nil)
+            var revoked = fixture.reviewed
+            revoked.acceptances.removeLast()
+            try fixture.store(revoked)
+            let partial = await host.remoteEligibility(fixture.next)
+            #expect(partial.basis == .refused && partial.refusals == [.gateNotAccepted])
+            try FileManager.default.removeItem(at: fixture.file)
+            #expect(await host.remoteEligibility(fixture.candidate) == empty)
+            print("Pilot fixture", fixture.key, fixture.candidate.worker.installationID, fixture.candidate.workKind,
+                  empty, observed, pilot, other, accepted, partial)
+        } catch {
+            await service.stop()
+            throw error
+        }
+        await service.stop()
+    }
+
     // MARK: The snapshot
 
     @Test func aRequestAnApprovalFromAnotherStoreAndAReportEachEnterTheSnapshotAndRaiseItsRevision() async throws {
