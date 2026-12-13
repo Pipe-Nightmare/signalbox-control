@@ -108,6 +108,7 @@ protocol OwnedWork: Sendable {
 
 actor ControlServiceHost: ServiceEndpoint {
     nonisolated let epoch: UUID
+    private let optIn: any RemoteOptInSource
     private let observer: any StudioObserving
     private let pause: @Sendable () async -> Void
     private let link: (any LinkSource)?
@@ -162,7 +163,9 @@ actor ControlServiceHost: ServiceEndpoint {
          linkFile: LinkStateFile? = nil, linkClock: any PresentationClock = SystemPresentationClock(),
          resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil,
          monotonic: any MonotonicClock = SystemMonotonicClock(), journalCapacity: Int = EventJournal.defaultCapacity,
-         history store: (any HoldHistoryStore)? = nil, wallClock: any PresentationClock = SystemPresentationClock()) {
+         history store: (any HoldHistoryStore)? = nil, wallClock: any PresentationClock = SystemPresentationClock(),
+         optIn: any RemoteOptInSource = ShippedOptInSource()) {
+        self.optIn = optIn
         self.observer = observer; self.pause = pause
         self.link = link; self.linkPause = linkPause; self.linkFile = linkFile; self.linkClock = linkClock
         self.resources = resources; self.devices = devices; self.monotonic = monotonic
@@ -318,6 +321,12 @@ actor ControlServiceHost: ServiceEndpoint {
         admission = .draining
         return current()
     }
+    /// Service jobs only. A viewer or peer cannot supply policy inputs. Re-read for
+    /// each candidate so removing a grant takes effect without restarting the host.
+    func remoteEligibility(_ request: RemoteOptInRequest) -> RemoteOptInDecision {
+        RemoteOptInPolicy.evaluate(request, source: optIn)
+    }
+
     func admit(_ item: any OwnedWork) throws {
         guard admission == .open else { throw ServiceError.admissionClosed }
         if work[item.id] == nil { order.append(item.id) }
@@ -367,10 +376,10 @@ enum ServiceMain {
                     pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(5)) },
                     link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil,
                     resources: (any ResourceObserving)? = nil, devices: (any DeviceObserving)? = nil,
-                    history: (any HoldHistoryStore)? = nil) async throws -> RunningService {
+                    history: (any HoldHistoryStore)? = nil, optIn: any RemoteOptInSource = ShippedOptInSource()) async throws -> RunningService {
         let lock = try InstanceLock(directory: lockDirectory)
         let host = ControlServiceHost(observer: observer, pause: pause, link: link, linkFile: linkFile, resources: resources, devices: devices,
-                                      history: history)
+                                      history: history, optIn: optIn)
         await host.start()
         let delegate = ServiceListenerDelegate(host: host, validator: validator, requirement: requirement)
         listener.delegate = delegate

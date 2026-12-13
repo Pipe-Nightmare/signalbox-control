@@ -50,9 +50,9 @@ construction owed by S-12.
   on another Mac.
 - The Studio verifier (`verify-app.sh`) has no intake for the candidate receipt Control
   returns, so it cannot finish a gate from local-plus-remote evidence.
-- No Control service run owns a dispatcher and a collector for a real job, and nothing
-  reads recorded evidence into the rule: the only source it has (`ShippedOptInSource`)
-  holds only the Moon Cola selection and no observed revisions, pilot or evidence.
+- No Control service run owns a dispatcher and a collector for a real job. S-98 reads
+  [protected owner records](NATIVE-FOUNDATION.md#service-decisions-from-studio-records--s-98).
+  Its synthetic fixtures supply no pilot authority or acceptance for a real run.
 
 ### Real unit partition
 

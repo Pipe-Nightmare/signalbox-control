@@ -120,11 +120,125 @@ private final class GateBench {
     var files: [String] { (FileManager.default.enumerator(atPath: root.path)?.compactMap { $0 as? String } ?? []).sorted() }
 }
 
+/// Only synthetic values in a private, disposable directory. No test consults live owner records.
+struct PilotFixture {
+    let source: ShippedOptInSource
+    let key = "moon-cola"
+    var file: URL { source.directory.appendingPathComponent(ShippedOptInSource.filename) }
+    init() throws {
+        // Foundation abbreviates /private/var to /var even after resolvingSymlinksInPath.
+        // Resolve the test parent only, keeping the reader's no-links check intact.
+        let parent = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))
+        defer { free(parent) }
+        let root = URL(fileURLWithPath: String(cString: parent)).appendingPathComponent(UUID().uuidString)
+        source = ShippedOptInSource(directory: root)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    }
+    func remove() { try? FileManager.default.removeItem(at: source.directory) }
+    var observation: PilotRecords { PilotRecords(worker: workerID, observed: pins) }
+    var grant: PilotRecords {
+        var value = observation
+        value.pilot = PilotAuthorization(repositoryKey: key, worker: workerID, candidateTree: tree)
+        return value
+    }
+    var reviewed: PilotRecords {
+        let records = accepted(unit: unitRun(key: key), gate: gateRun(key: key))
+        return PilotRecords(worker: workerID, observed: pins, unit: records.unit, gate: records.gate, acceptances: records.acceptances)
+    }
+    var candidate: RemoteOptInRequest { request(key) }
+    var next: RemoteOptInRequest { request(key, candidate: otherTree) }
+    func store(_ snapshot: PilotRecords, version: Int = 1, digest: String? = nil) throws {
+        let value = ShippedOptInSource.Envelope(version: version, records: snapshot, digest: digest ?? Policy.digest(snapshot))
+        try JSONEncoder().encode(value).write(to: file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+    }
+}
+
 @Suite(.serialized) @MainActor struct PilotPolicyTests {
+    @Test func protectedRecordsCannotOverrideTheQueueWorkerOrPins() throws {
+        let f = try PilotFixture()
+        defer { f.remove() }
+        func check(_ asked: RemoteOptInRequest) -> [RemoteOptInRefusal] {
+            Policy.evaluate(asked, source: f.source).refusals
+        }
+        var drift = f.grant
+        drift.observed.tooling = "changed"
+        try f.store(drift)
+        #expect(check(f.candidate).contains(.revisionMismatch(["tooling"])))
+        try f.store(drift, digest: Policy.digest(f.grant))
+        #expect(check(f.candidate) == [.recordsUnreadable])
+        try f.store(f.grant, version: 2)
+        #expect(check(f.candidate) == [.recordsUnreadable])
+        var invalid = f.observation
+        invalid.pilot = PilotAuthorization(repositoryKey: f.key, worker: workerID, candidateTree: "")
+        try f.store(invalid)
+        #expect(check(request(f.key, candidate: "")) == [.recordsUnreadable])
+        try f.store(f.grant)
+        #expect(check(request(f.key, worker: F.studio)).contains(.observedWorkerMismatch))
+        #expect(check(request("yield")).contains(.customGate))
+        #expect(check(request(f.key, kind: .simulatorUI)).contains(.workKind(.simulatorUI)))
+        #expect(check(request(f.key, capabilities: capabilities(places: [2]))).contains(.workerNotOneSlot(2)))
+        var changed = f.reviewed
+        changed.unit = unitRun(key: f.key, executed: 7)
+        try f.store(changed)
+        #expect(check(f.candidate) == [.unitNotAccepted])
+        var overflow = f.reviewed
+        overflow.gate = gateRun(key: f.key, occupancy: [sample(.max, 1, 0)])
+        try f.store(overflow)
+        #expect(check(f.candidate).contains(.gateNotAccepted))
+    }
+
+    @Test func unreadableSharedLinkedOrOversizedFilesNeverAuthorize() throws {
+        let f = try PilotFixture()
+        defer { f.remove() }
+        let fm = FileManager.default
+        func refused() -> Bool { Policy.evaluate(f.candidate, source: f.source).refusals == [.recordsUnreadable] }
+        let absent = ShippedOptInSource(directory: f.source.directory.appendingPathComponent("missing"))
+        #expect(try absent.inputs() == RemoteOptInInputs())
+        let alias = f.source.directory.appendingPathComponent("alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: f.source.directory)
+        try f.store(f.grant)
+        #expect(Policy.evaluate(f.candidate, source: ShippedOptInSource(directory: alias)).refusals == [.recordsUnreadable])
+        for mode in [0o000, 0o640] {
+            try fm.setAttributes([.posixPermissions: mode], ofItemAtPath: f.file.path)
+            #expect(refused())
+        }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: f.file.path)
+        try fm.setAttributes([.posixPermissions: 0o750], ofItemAtPath: f.source.directory.path)
+        #expect(refused())
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: f.source.directory.path)
+        // An ACL can grant access outside the mode bits. Exercise its presence on
+        // a private fixture using a deny entry so no access is granted.
+        let chmod = Process()
+        chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        chmod.arguments = ["+a", "everyone deny execute", f.file.path]
+        try chmod.run()
+        chmod.waitUntilExit()
+        try #require(chmod.terminationStatus == 0)
+        #expect(refused())
+        try fm.removeItem(at: f.file)
+        try f.store(f.grant)
+        let other = f.source.directory.appendingPathComponent("other")
+        try fm.linkItem(at: f.file, to: other)
+        #expect(refused())
+        try fm.removeItem(at: f.file)
+        try fm.createSymbolicLink(at: f.file, withDestinationURL: other)
+        #expect(refused())
+        try fm.removeItem(at: f.file)
+        for data in [Data(), Data("{}".utf8), Data(count: ShippedOptInSource.limit + 1)] {
+            try data.write(to: f.file)
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: f.file.path)
+            #expect(refused())
+        }
+    }
+
     // MARK: Off by default
     @Test func theShippedStateRefusesEveryQueueAndAssignsNothing() throws {
+        let fixture = try PilotFixture()
+        defer { fixture.remove() }
+        let source = fixture.source
         for owner in ["exodrive", "lvla", "matter", "moon-cola", "yield", repository] {
-            let decision = Policy.evaluate(request(owner))
+            let decision = Policy.evaluate(request(owner), source: source)
             #expect(decision.basis == .refused && !decision.optedIn && decision.candidateTree == nil && decision.repositoryKey == owner)
             #expect(decision.refusals.contains(.revisionsUnknown) && decision.refusals.contains(.unitEvidenceAbsent))
             #expect(decision.refusals.contains(.gateEvidenceAbsent))
@@ -139,13 +253,13 @@ private final class GateBench {
             }
             #expect(decision.enrollment == RepositoryEnrollment(key: owner, enabled: false, proven: false))
         }
-        #expect(try ShippedOptInSource().inputs() == RemoteOptInInputs())
+        #expect(try source.inputs() == RemoteOptInInputs())
         let shipped = RemoteOptInInputs()
         #expect(shipped.queue == PilotQueue(repositoryKey: "moon-cola", verifier: .shared))
         #expect(shipped.observed == nil && shipped.pilot == nil && shipped.unit == nil && shipped.gate == nil)
         #expect(shipped.acceptances.isEmpty && shipped.pinned == pins && shipped.customGates == ["yield"])
         // The real dispatcher, given that enrolment, journals and sends nothing.
-        let rig = try PartitionRig(enrollment: Policy.evaluate(request()).enrollment)
+        let rig = try PartitionRig(enrollment: Policy.evaluate(request(), source: source).enrollment)
         #expect(refusal(rig.dispatcher.dispatch(rig.remotePlan, to: F.remote(rig.remotePlan))) == .repositoryDisabled)
         #expect(refusal(rig.dispatcher.dispatch(rig.localPlan, to: F.local())) == .repositoryDisabled)
         #expect(rig.endpoint.events.isEmpty && rig.dispatcher.snapshot().attempts.isEmpty)
