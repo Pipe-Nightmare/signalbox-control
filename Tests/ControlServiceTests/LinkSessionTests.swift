@@ -821,6 +821,30 @@ private final class DeliveryLog: @unchecked Sendable {
 
     // MARK: The replay
 
+    @Test func aReportsLaneFailureKeepsTheFinalDialButTheCommandWithholdsIt() async throws {
+        var calls = 0
+        do {
+            _ = try await LinkReplay.openReportLane(LinkWire.bulk, phase: .initial, port: 51949) {
+                calls += 1
+                throw LinkStandIn.Failure.refused("EADDRINUSE attempt \(calls)")
+            }
+            Issue.record("A refused lane opened")
+        } catch let failure as LinkReplay.LaneFailure {
+            #expect(calls == LinkStandIn.dialAttempts)
+            #expect(failure == .init(phase: .initial, lane: LinkWire.bulk, port: 51949, attempts: calls,
+                                     cause: .refused("EADDRINUSE attempt \(calls)")))
+            #expect(LinkReplayCommand.refusal(failure) == .init(code: "standIn.notLinked", key: "link.error.standInLinked"))
+        }
+
+        let expected = LinkReplay.LaneFailure(phase: .reconnect, lane: LinkWire.control, port: 49319,
+                                              attempts: 1, cause: .invalidReply)
+        await #expect(throws: expected) {
+            _ = try await LinkReplay.openReportLane(LinkWire.control, phase: .reconnect, port: 49319) {
+                throw LinkStandIn.Failure.invalidReply
+            }
+        }
+    }
+
     @Test func theReportsReplayTakesItsStandInFromARequestToACardThatReadsSetupBlocked() async throws {
         guard let rig = try Rig.make() else { return }
         let outcome = try await LinkReplay.runReports(manager: rig.manager, credentials: Credentials(identity: rig.controller),

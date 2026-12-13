@@ -273,7 +273,7 @@ enum LinkStandIn {
                 try await openOnce(lane, worker: worker, port: port, credential: credential, pin: pin, clock: clock, timeout: timeout)
             }
         }
-        private static func openOnce(_ lane: String, worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity,
+        fileprivate static func openOnce(_ lane: String, worker: WorkerIntroduction.Worker, port: UInt16, credential: SecIdentity,
                                      pin: PublicKeyFingerprint?, clock: any PresentationClock, timeout: TimeInterval) async throws -> Lane {
             let queue = DispatchQueue(label: "com.signalbox.control.link.standin.lane", qos: .userInitiated)
             let seen = Seen()
@@ -388,6 +388,30 @@ enum LinkReplay {
         let content: WorkerContent
         let report: Report
     }
+    enum ReportsPhase: Sendable { case initial, reconnect }
+
+    /// Diagnostics for the in-process replay only. Never export arbitrary error text or pairing data.
+    struct LaneFailure: Error, Equatable, Sendable {
+        let phase: ReportsPhase
+        let lane: String
+        let port: UInt16
+        let attempts: Int
+        let cause: LinkStandIn.Failure?
+    }
+
+    static func openReportLane(_ lane: String, phase: ReportsPhase, port: UInt16,
+                               attempt: () async throws -> LinkStandIn.Lane) async throws -> LinkStandIn.Lane {
+        var attempts = 0
+        do {
+            return try await LinkStandIn.redialing {
+                attempts += 1
+                return try await attempt()
+            }
+        } catch {
+            throw LaneFailure(phase: phase, lane: lane, port: port, attempts: attempts, cause: error as? LinkStandIn.Failure)
+        }
+    }
+
     /// Which step of the longer replay did not happen. Each is the stand-in's own view.
     enum ReportsFailure: String, Error, Equatable, Sendable { case notApproved, notLinked, lanesDisagree, notAsked, notShown }
 
@@ -468,11 +492,13 @@ extension LinkReplay {
         // The code typed is the one the stand-in worked out, as a person reads it from the Worker's screen.
         guard case .success = endpoint.approve(standIn.machine, code: proposal.code) else { throw ReportsFailure.notApproved }
         /// Both lanes, `control` first, each reply checked the way a Worker checks it: one controller, start counter included.
-        func dial() async throws -> (control: LinkStandIn.Lane, bulk: LinkStandIn.Lane) {
+        func dial(_ phase: ReportsPhase) async throws -> (control: LinkStandIn.Lane, bulk: LinkStandIn.Lane) {
             var lanes: [LinkStandIn.Lane] = []
             for lane in [LinkWire.control, LinkWire.bulk] {
-                guard let opened = try? await LinkStandIn.Lane.open(lane, worker: standIn, port: started.port, credential: started.credential,
-                                                                    pin: started.fingerprint, clock: clock) else { throw ReportsFailure.notLinked }
+                let opened = try await openReportLane(lane, phase: phase, port: started.port) {
+                    try await LinkStandIn.Lane.openOnce(lane, worker: standIn, port: started.port, credential: started.credential,
+                                                        pin: started.fingerprint, clock: clock, timeout: 10)
+                }
                 lanes.append(opened)
             }
             guard lanes.allSatisfy({ $0.controller == proposal.controller && $0.fingerprint == proposal.fingerprint }) else { throw ReportsFailure.lanesDisagree }
@@ -480,13 +506,13 @@ extension LinkReplay {
         }
         func card() -> WorkerCardRow? { registry.content().workers.first }
 
-        var lanes = try await dial()
+        var lanes = try await dial(.initial)
         guard (try? await lanes.control.send(frame(report(externalPower: false), sequence: 1))) != nil,
               await until({ card()?.power == "battery" }) else { throw ReportsFailure.notShown }
 
         // A Worker dials again five seconds after an interruption. The stand-in does not wait.
         lanes.control.close(); lanes.bulk.close()
-        lanes = try await dial()
+        lanes = try await dial(.reconnect)
         // The controller knows this Worker's source now, so it asks for a full report. Heartbeats may come first.
         var asked: UUID?
         for _ in 0..<8 where asked == nil {
@@ -564,6 +590,7 @@ enum LinkReplayCommand {
     /// for the shorter replay; a later step that did not happen names itself.
     static func refusal(_ error: any Error) -> Refusal {
         if let start = error as? LinkListener.StartFailure { return Refusal(code: start.code, key: start.messageKey) }
+        if error is LinkReplay.LaneFailure { return refusal(LinkReplay.ReportsFailure.notLinked) }
         if let step = error as? LinkReplay.ReportsFailure { return Refusal(code: "standIn." + step.rawValue, key: "link.error.standInLinked") }
         return Refusal(code: "standIn", key: "link.error.standIn")
     }
