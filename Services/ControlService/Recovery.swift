@@ -303,7 +303,7 @@ final class RecoveryRig {
     }
     /// Admitted and started on the Studio. The Studio's own lease decides admission; this only reports it.
     static func runLocal(_ dispatcher: PartitionDispatcher, _ attempt: AttemptIdentity, owner: QualifiedProcessIdentity = PartitionFixture.studioOwner) throws {
-        try dispatcher.observe(.admission(PartitionAdmission(state: .admitted, ticket: UUID(), order: 1)), attempt: attempt, from: owner).get()
+        try dispatcher.observe(.admission(PartitionAdmission(state: .admitted, ticket: UUID(uuidString: "00000000-0000-4000-8000-000000000001")!, order: 1)), attempt: attempt, from: owner).get()
         try dispatcher.observe(.started, attempt: attempt, from: owner).get()
     }
     /// The first epoch: one result kept, one genuine failure, and a Worker that stops answering after 10 s.
@@ -315,7 +315,7 @@ final class RecoveryRig {
         clock.set(seconds: 1)
         try Self.runLocal(d, first)
         try d.observe(.transfer(sent: 6, total: 6), attempt: remote, from: worker).get()
-        try d.observe(.admission(PartitionAdmission(state: .admitted, ticket: UUID(), order: 1)), attempt: remote, from: worker).get()
+        try d.observe(.admission(PartitionAdmission(state: .admitted, ticket: UUID(uuidString: "00000000-0000-4000-8000-000000000002")!, order: 1)), attempt: remote, from: worker).get()
         try d.observe(.started, attempt: remote, from: worker).get()
         clock.set(seconds: 10)
         d.contact(PartitionFixture.studio); d.contact(PartitionFixture.worker)

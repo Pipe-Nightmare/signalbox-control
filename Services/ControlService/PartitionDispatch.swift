@@ -197,8 +197,12 @@ struct PartitionAssignment: Equatable, Sendable {
 /// Delivery seam. The Worker endpoint (Worker S-06/S-07) is constructed independently of this slice, so the
 /// controller talks to a protocol and tests and replays supply fakes. `journal` runs before `deliver`.
 protocol PartitionEndpoint: AnyObject {
+    func order(for assignment: AttemptAssignment) -> JournaledOrder?
     func journal(_ assignment: AttemptAssignment) throws
     func deliver(_ assignment: AttemptAssignment, partition: PlannedPartition, location: ArtifactExecutionLocation) throws
+}
+extension PartitionEndpoint {
+    func order(for assignment: AttemptAssignment) -> JournaledOrder? { nil }
 }
 // MARK: - Presentation values
 struct PartitionRow: Codable, Equatable, Identifiable {
@@ -222,6 +226,7 @@ struct PartitionRow: Codable, Equatable, Identifiable {
     let stage: String
     let phase: String
     let admission: String?
+    var admissionTicket: UUID? = nil
     let admissionOrder: UInt64?
     let admissionPosition: UInt64?
     let transferSent: Int?
@@ -454,7 +459,8 @@ final class PartitionDispatcher: @unchecked Sendable {
             $0.assignment.identity.run.runID == run.runID && $0.assignment.identity.partitionID == id
         }.map(\.assignment.identity.generation).max() ?? 0) + 1
         let assignment = AttemptAssignment(identity: AttemptIdentity(run: run, partitionID: id, generation: generation), owner: target.owner)
-        let placement = JournaledPlacement(manifest: manifest, manifestDigest: planned.manifestDigest, location: target.location)
+        let placement = JournaledPlacement(manifest: manifest, manifestDigest: planned.manifestDigest,
+            location: target.location, wireOrder: endpoint.order(for: assignment))
         switch step(.assign(assignment), entry: { .assigned($0, placement) }) {
         case .rejected(let rejection): return refuse(.authority(rejection))
         case .unrecorded: return refuse(.journalFailed)
@@ -656,7 +662,7 @@ final class PartitionDispatcher: @unchecked Sendable {
             manifestDigest: String(entry.partition.manifestDigest.sha256.prefix(12)),
             generation: entry.assignment.identity.generation, earlierGenerations: earlier,
             stage: stage(entry, record).rawValue, phase: record.phase.rawValue, admission: entry.admission?.state.rawValue,
-            admissionOrder: entry.admission?.order, admissionPosition: entry.admission?.position,
+            admissionTicket: entry.admission?.ticket, admissionOrder: entry.admission?.order, admissionPosition: entry.admission?.position,
             transferSent: entry.transferSent, transferTotal: entry.transferTotal,
             holdsStudioSimulator: holdsStudioSimulator(entry), holdUnconfirmed: holdUnconfirmed(entry, record), cleanup: record.cleanup.rawValue,
             passed: entry.outcome?.passed, failed: entry.outcome?.failed, skipped: entry.outcome?.skipped,
@@ -685,5 +691,132 @@ final class PartitionDispatcher: @unchecked Sendable {
             default: return .neverStarted
             }
         }
+    }
+}
+
+// MARK: - One service job, backed by the Studio verifier's whole selection
+
+struct UnitJob: Sendable {
+    let gate: GateDescription
+    let universe: [ResultTestIdentity]
+    let carve: ArtifactPartition
+    let package: PairedPackage
+    let owner: QualifiedProcessIdentity
+    let resource: ResourceIdentity
+    let admissionSource: SourceIdentity
+    let admissionGeneration: UUID
+    let journal: AttemptJournal
+
+    @discardableResult func validate() throws -> SelectedPartition {
+        let manifest = package.manifest
+        let selection = try PartitionPlanner.select(universe: universe, carve: [(carve.identifier, carve.testIdentifiers)]).get()
+        guard gate.isWholePlan, gate.verifier == gate.run.controller.machine, gate.verifier != owner.machine,
+              resource.machine == owner.machine, admissionSource.machine == owner.machine,
+              manifest.candidateTree == gate.candidateTree, manifest.plan == gate.plan,
+              gate.configurations.contains(manifest.configuration),
+              selection.carved.first?.partition == carve, manifest.partition == carve,
+              let residual = selection.residual else { throw DispatchRefusal.artifact(.invalidManifest) }
+        return residual
+    }
+
+    func authorize(_ registry: WorkerRegistry, policy: any RemoteOptInSource) throws -> (RepositoryEnrollment, WorkerTarget) {
+        let target = registry.target(owner.machine, owner: owner, location: .remote, remoteEvidence: package.evidence)
+        let request = RemoteOptInRequest(repositoryKey: gate.repositoryKey, worker: owner.machine,
+            workKind: carve.kind, candidateTree: gate.candidateTree, capabilities: target.capabilities)
+        let decision = RemoteOptInPolicy.evaluate(request, source: policy)
+        guard decision.optedIn else { throw DispatchRefusal.repositoryDisabled }
+        guard registry.prepared(package.evidence.manifestDigest), target.state.acceptsNewWork else {
+            throw DispatchRefusal.workerNotReady(target.state)
+        }
+        return (decision.enrollment, target)
+    }
+}
+
+struct UnitRun: Sendable {
+    let dispatcher: PartitionDispatcher
+    let residual: SelectedPartition
+    let assignment: AttemptAssignment
+}
+
+struct JournaledOrder: Codable, Equatable, Sendable {
+    let requestID: UUID
+    let value: UnitOrder
+}
+
+/// Bound to the listener queue. The assignment record contains the exact eventual
+/// order, even if the Worker never admits it. Only the reservation leaves initially.
+final class PairedUnitEndpoint: PartitionEndpoint {
+    private let receipt: ProductAcknowledgement
+    private let job: UnitJob
+    private let clock: any MonotonicClock
+    private let send: (ControlFrame) throws -> Void
+    private let requestID = UUID(), backend = UUID()
+    private var admission: AdmissionReceiver?
+    private var pendingOrder: JournaledOrder?
+    private var sequence: UInt64 = 0
+    private var renewal: UInt64 = 0
+    private var ticket: UUID?
+
+    init(_ job: UnitJob, receipt: ProductAcknowledgement, clock: any MonotonicClock,
+         send: @escaping (ControlFrame) throws -> Void) {
+        self.job = job; self.receipt = receipt; self.clock = clock; self.send = send
+    }
+
+    func order(for assignment: AttemptAssignment) -> JournaledOrder? {
+        let binding = AdmissionBinding(attempt: assignment.identity, backendAttemptID: backend, resource: job.resource)
+        return JournaledOrder(requestID: requestID, value: UnitOrder(binding: binding, acknowledgement: receipt,
+            candidateTree: job.gate.candidateTree, plan: job.gate.plan, configuration: job.package.manifest.configuration,
+            partition: job.carve))
+    }
+
+    func journal(_ assignment: AttemptAssignment) throws {
+        guard case .assigned(_, let placement) = try job.journal.read().get().entries.last,
+              placement.wireOrder == order(for: assignment) else { throw DispatchRefusal.journalFailed }
+        pendingOrder = placement.wireOrder
+    }
+
+    func deliver(_ assignment: AttemptAssignment, partition: PlannedPartition, location: ArtifactExecutionLocation) throws {
+        guard let pendingOrder, pendingOrder.value.binding.attempt == assignment.identity,
+              partition.manifestDigest == receipt.manifestDigest, location == .remote else { throw DispatchRefusal.deliveryFailed }
+        admission = AdmissionReceiver(binding: pendingOrder.value.binding, source: job.admissionSource, generation: job.admissionGeneration)
+        try request(.acquire(label: job.carve.identifier))
+    }
+
+    private func request(_ action: AdmissionAction) throws {
+        guard var receiver = admission else { throw DispatchRefusal.deliveryFailed }
+        sequence += 1
+        let request = AdmissionRequest(binding: receiver.binding, sequence: sequence, action: action)
+        let frame = ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(), operation: .admissionRequest(request))
+        try receiver.expectResponse(to: frame, sentAtNanoseconds: clock.nowNanoseconds())
+        admission = receiver
+        try send(frame)
+    }
+
+    func receive(_ frame: ControlFrame, run: UnitRun) throws {
+        guard let pendingOrder, case .admissionResponse(let response) = frame.operation,
+              admission?.receive(frame, receivedAtNanoseconds: clock.nowNanoseconds()) == true else { return }
+        let id = run.assignment.identity
+        let reading = PartitionAdmission(state: response.state, ticket: response.ticket,
+            order: response.order ?? admission?.contact(clock: clock).order, position: response.position)
+        try run.dispatcher.observe(.admission(reading), attempt: id, from: job.owner).get()
+        switch response.state {
+        case .waiting: ticket = response.ticket
+        case .admitted:
+            try send(ControlFrame(version: ProtocolVersion(minor: 5), requestID: pendingOrder.requestID,
+                                  operation: .unitOrder(pendingOrder.value)))
+            self.pendingOrder = nil
+        default: throw DispatchRefusal.deliveryFailed
+        }
+    }
+
+    func beat(_ run: UnitRun) throws {
+        let id = run.assignment.identity
+        try run.dispatcher.observe(.renewed, attempt: id, from: job.owner).get()
+        if pendingOrder != nil, let ticket, admission?.contact(clock: clock).responsePending == false {
+            try request(.poll(ticket: ticket))
+        }
+        renewal += 1
+        try send(ControlFrame(version: ProtocolVersion(minor: 3), requestID: UUID(),
+                              operation: .renewAttempt(id, sequence: renewal)))
     }
 }

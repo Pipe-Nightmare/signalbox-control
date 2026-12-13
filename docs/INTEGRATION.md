@@ -145,6 +145,27 @@ manifest-bound relocation evidence. Transfer alone grants no permission to run w
   Keep heartbeats independent of the transfer. The paired loopback uses synthetic packages
   only and supplies no real relocation or cache proof.
 
+### Paired unit order
+
+Control S-94 pins Core `21a52e517d7784c2c94d99c7d5a19e3242cf0b11`.
+The Studio verifier supplies the whole gate, discovered tests and explicit carve,
+the matching sealed package, a fresh journal for this run, and the authenticated
+Worker owner, resource and admission source/generation. The owner is local
+accounting information. No Studio lease or process identity goes on the wire.
+
+- Set the verified product on the live link and wait for its readiness reply.
+  Call the service's `dispatchUnit` with those trusted inputs. It checks the policy
+  before transfer and again before assignment. Drain during transfer prevents
+  assignment. Keep the returned residual on the Studio.
+- After the exact offer reply the Studio journals the full 1.5 order, stable frame
+  request ID and binding before sending a 1.2 acquire. The Worker uses its own
+  simulator admission. Reply on control with the matching request ID, sequence,
+  binding and known source generation. Polling retains the same ticket and order.
+- Only an admitted reply allows the 1.5 order to leave, once. A journaled order
+  proves intent only. Continue 1.3 renewals for the active generation on that
+  connection. On disconnect, fence it. Reconcile before any new assignment.
+  No automatic resend. S-95 still owns execution evidence and S-97 owns restart.
+
 ## Agent observation handoff
 
 - Control S-99 through S-104 use isolated inputs. Reuse the pure pool adapter,

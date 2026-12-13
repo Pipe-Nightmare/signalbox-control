@@ -327,6 +327,16 @@ actor ControlServiceHost: ServiceEndpoint {
         RemoteOptInPolicy.evaluate(request, source: optIn)
     }
 
+    /// Trusted verifier input only. No viewer or Worker can submit a job.
+    func dispatchUnit(_ job: UnitJob) async throws -> UnitRun {
+        guard admission == .open else { throw ServiceError.admissionClosed }
+        guard let live = link as? LiveLink else { throw DispatchRefusal.deliveryFailed }
+        try job.validate()
+        let receipt = try await live.transfer(job, policy: optIn)
+        guard admission == .open else { throw ServiceError.admissionClosed }
+        return try live.listener.assign(job, receipt: receipt, policy: optIn)
+    }
+
     func admit(_ item: any OwnedWork) throws {
         guard admission == .open else { throw ServiceError.admissionClosed }
         if work[item.id] == nil { order.append(item.id) }
@@ -482,7 +492,7 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     private let manager: LinkIdentityManager
     private let endpoint: PairingEndpoint
     private let registry: WorkerRegistry
-    private let listener: LinkListener
+    fileprivate let listener: LinkListener
     private let port: UInt16
     private let lock = NSLock()
     private var began = false
@@ -501,6 +511,19 @@ final class LiveLink: LinkSource, @unchecked Sendable {
         registry.setPreparedProduct(preparedProduct)
         let sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic, ticker: ticker)
         listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock, port: port, bind: bind, sessions: sessions)
+    }
+
+    fileprivate func transfer(_ job: UnitJob, policy: any RemoteOptInSource) async throws -> ProductAcknowledgement {
+        _ = try job.authorize(registry, policy: policy)
+        return try await withCheckedThrowingContinuation { continuation in
+            listener.deliver(job.package, to: job.owner.machine) { event in
+                switch event {
+                case .delivered(let receipt): continuation.resume(returning: receipt)
+                case .refused: continuation.resume(throwing: DispatchRefusal.deliveryFailed)
+                case .sending, .sent: break
+                }
+            }
+        }
     }
 
     /// Service-side only. The viewer's LinkSource remains read-only.

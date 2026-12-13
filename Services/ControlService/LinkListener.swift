@@ -410,6 +410,15 @@ final class LinkListener: @unchecked Sendable {
         }
     }
 
+    /// Called only by the service actor. Admit on the listener queue before the
+    /// actor can process a drain, with no suspension between the two decisions.
+    func assign(_ job: UnitJob, receipt: ProductAcknowledgement, policy: any RemoteOptInSource) throws -> UnitRun {
+        try queue.sync {
+            guard let sessions else { throw DispatchRefusal.deliveryFailed }
+            return try sessions.assign(job, receipt: receipt, policy: policy)
+        }
+    }
+
     /// Call after preparing the package off the listener queue. No admission or order is implied.
     func deliver(_ package: PairedPackage, to worker: MachineIdentity,
                  report: @escaping @Sendable (DeliveryEvent) -> Void) {

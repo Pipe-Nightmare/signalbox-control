@@ -98,9 +98,9 @@ final class PartitionRig {
         try dispatcher.observe(event, attempt: attempt, from: attempt.partitionID == localPlan.identifier ? PartitionFixture.studioOwner : PartitionFixture.workerOwner).get()
     }
     func waiting(_ order: UInt64, _ position: UInt64) -> PartitionEvent {
-        .admission(PartitionAdmission(state: .waiting, ticket: UUID(), order: order, position: position))
+        .admission(PartitionAdmission(state: .waiting, ticket: UUID(uuidString: "00000000-0000-4000-8000-000000000007")!, order: order, position: position))
     }
-    var admitted: PartitionEvent { .admission(PartitionAdmission(state: .admitted, ticket: UUID(), order: 1)) }
+    var admitted: PartitionEvent { .admission(PartitionAdmission(state: .admitted, ticket: UUID(uuidString: "00000000-0000-4000-8000-000000000007")!, order: 1)) }
     /// Local: waiting, admitted, started. The Studio's own lease decides admission; this only reports it.
     func runLocal(_ attempt: AttemptIdentity) throws {
         try event(waiting(1, 2), attempt); try event(admitted, attempt); try event(.started, attempt)
