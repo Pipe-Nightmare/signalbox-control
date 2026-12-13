@@ -97,6 +97,22 @@ private final class ProbeEndpoint: PartitionEndpoint {
     }
 }
 @Suite(.serialized) @MainActor struct RecoveryTests {
+    @Test func aServiceRestartCannotChangeInstanceOrReuseAnEpoch() throws {
+        let rig = try RecoveryRig()
+        let before = rig.store.bytes
+        for controller in [F.controller, R.next] {
+            let result = Recovery.restart(journal: AttemptJournal(store: rig.store), as: controller,
+                enrollment: R.enrollment, clock: rig.restartClock, endpoint: nil, sameInstance: true)
+            #expect(refused(result) == .controllerNotNewer)
+            #expect(rig.store.bytes == before)
+        }
+        let next = ControllerIdentity(machine: F.studio, instanceID: F.controller.instanceID, epoch: 2)
+        let recovery = try Recovery.restart(journal: AttemptJournal(store: rig.store), as: next,
+            enrollment: R.enrollment, clock: rig.restartClock, endpoint: nil, sameInstance: true).get()
+        recovery.reconcile(candidate: F.candidate)
+        #expect(refused(recovery.dispatcher.dispatch(rig.services, to: R.local())) == .deliveryFailed)
+    }
+
     // MARK: The journal is written before a decision counts
     @Test func anAssignmentIsInTheJournalWithItsProductBeforeItIsDelivered() throws {
         let store = MemoryJournalStore()

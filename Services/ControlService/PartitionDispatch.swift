@@ -343,7 +343,7 @@ final class PartitionDispatcher: @unchecked Sendable {
     private struct Recorded { let notice: PartitionRow.Notice; let entriesAtTheTime: Int }
     private let lock = NSLock()
     private let clock: any MonotonicClock
-    private let endpoint: any PartitionEndpoint
+    private let endpoint: (any PartitionEndpoint)?
     private let run: RunIdentity
     private var authority: AttemptAuthority
     private var enrollment: RepositoryEnrollment
@@ -364,7 +364,7 @@ final class PartitionDispatcher: @unchecked Sendable {
     /// The same run after a controller restart: Core's authority as the journal replays it, what each journaled
     /// attempt was assigned and returned, and a hold that assigns nothing until the candidate is reconciled.
     init(restoring run: RunIdentity, authority: AttemptAuthority, attempts: [RestoredAttempt], enrollment: RepositoryEnrollment,
-         clock: any MonotonicClock, endpoint: any PartitionEndpoint, journal: AttemptJournal) {
+         clock: any MonotonicClock, endpoint: (any PartitionEndpoint)?, journal: AttemptJournal) {
         self.run = run; self.enrollment = enrollment; self.clock = clock; self.endpoint = endpoint; self.journal = journal
         self.authority = authority
         hold = .candidateUnknown
@@ -426,7 +426,8 @@ final class PartitionDispatcher: @unchecked Sendable {
         return settle(step(.admission(mode)))
     }
     // MARK: Assigning
-    func dispatch(_ planned: PlannedPartition, to target: WorkerTarget) -> Result<PartitionAssignment, DispatchRefusal> {
+    func dispatch(_ planned: PlannedPartition, to target: WorkerTarget,
+                  via route: (any PartitionEndpoint)? = nil) -> Result<PartitionAssignment, DispatchRefusal> {
         lock.lock(); defer { lock.unlock() }
         let id = planned.identifier
         func refuse(_ reason: DispatchRefusal) -> Result<PartitionAssignment, DispatchRefusal> {
@@ -434,6 +435,9 @@ final class PartitionDispatcher: @unchecked Sendable {
             partitions[id] = partitions[id] ?? planned
             return .failure(reason)
         }
+        // A restarted service has no default endpoint. The listener supplies
+        // one for this assignment only, after validating the new connection.
+        guard let endpoint = route ?? self.endpoint else { return refuse(.deliveryFailed) }
         switch hold {
         case .candidateUnknown?: return refuse(.recovering(.candidateUnknown))
         case .candidateChanged?: return refuse(.recovering(.candidateChanged))
