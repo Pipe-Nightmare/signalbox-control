@@ -74,6 +74,28 @@ This milestone plans installable native targets and verification with an authori
 setup. Release, distribution, uploads and changes to live service installation or
 network configuration require their own authorization.
 
+## Verification observations for agents
+
+In v1.2.0 one authorized read of the Studio service returns a versioned JSON snapshot.
+Use [viewer trust](#viewer-trust-and-read-boundary), [freshness](#freshness) and the
+existing collection cadence. Read only already observed facts. Report source, age,
+generation, sequence and reason for missing or stale data per section. Use opaque
+scoped identifiers. Keep exact candidate commit and tree for the authorized reader.
+Never include account or machine names, credentials, paths, command text or raw logs.
+Bound records, bytes and retained history at the source. Document limits, schema,
+consistent ordering, truncation, error codes and legacy behavior with a synthetic example.
+
+Show availability and suitability separately for each resource. Keep resource waits,
+runner state and partition execution distinct. A heartbeat confirms contact. Progress
+requires a witnessed phase transition or advancing count on the same attempt.
+Explain stalls only with direct evidence. Record stage coverage and the initiating
+verifier’s own exit separately from candidate completeness, landing and acceptance.
+
+Use recorded durations only. Separate lease waits, UI waits, simulator preparation
+and execution. Mark overlap and gaps. Flag comparable repeated work for inspection
+without promising savings or waiving a check. The read path is optional. Losing it
+must leave admissions, renewals, dispatch, gate execution and local fallback unchanged.
+
 ## Native overview
 
 The first screen answers what is running, where it is running, what is waiting and what

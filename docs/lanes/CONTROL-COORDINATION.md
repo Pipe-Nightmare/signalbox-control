@@ -15,3 +15,7 @@ and Control S-92, then S-95 after
 Core S-12 and Control S-94. Hand off the Core pin and service composition to
 CONTROL-INTEGRATION inside each item. S-98 can overlap the S-92 or S-93 leaves
 only outside those exclusive handoffs and with disjoint paths.
+
+## Agent observations
+
+S-102 starts with isolated Studio summaries. S-105 joins S-99, S-100 and S-102 after S-92, S-95 and S-97 and the [landed Core S-13 through S-16 pin](../INTEGRATION.md#agent-observation-handoff). Hold link and registry files exclusively and coordinate project membership and revisions with integration.

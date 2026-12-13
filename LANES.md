@@ -6,7 +6,7 @@ Lanes assign ownership, not new scope or permission to skip a dependency. Every 
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
 Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. This file changes no brief, Done
-when, Depends on or issue. The features F-01 to F-27 and their slices are mapped in
+when, Depends on or issue. The features F-01 to F-32 and their slices are mapped in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md) ([coverage](#complete-feature-coverage)).
 
 The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
@@ -330,6 +330,19 @@ compile identifies a required dependency change. S-91 needs an already authorize
 signed setup, private connectivity and physical hardware. Fixture results can be
 recorded while the live receipt is blocked.
 
+## Agent observations
+
+S-99 and S-102 each start from landed local seams. Use the [external handoff](docs/INTEGRATION.md#agent-observation-handoff)
+for the two paired steps. Lane order and blockers are in the
+[observation](docs/lanes/CONTROL-OBSERVATION.md#agent-observations),
+[coordination](docs/lanes/CONTROL-COORDINATION.md#agent-observations) and
+[integration](docs/lanes/CONTROL-INTEGRATION.md#agent-observations) records.
+Every new test file needs project membership. Serialize these items until membership
+is already present and the normal disjoint-file check permits a pair. The integration
+owner transfers the project file to one item at a time and reserves the shared
+pin, service entry point, monitor protocol and acceptance records exclusively.
+No change to pilot priority or native viewer ownership.
+
 ## Cross-repository handoffs
 
 These items wait on, or land with, work in another repository. Each is consistent with
@@ -387,6 +400,11 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-25 — MacBook dashboard and menu-bar meter | S-86, S-87, S-88 | none | not-required |
 | F-26 — Native iPad dashboard and inspection | S-89, S-90 | none | not-required |
 | F-27 — Live Studio monitoring from both devices | S-91 | none; requires real signed setup and hardware | not-required |
+| F-28 — Capacity by resource and source | S-99 | none | not-required |
+| F-29 — Verification progress and blockers | S-100, S-101 | none | not-required |
+| F-30 — Whole-gate evidence | S-102 | none | not-required |
+| F-31 — Wait breakdown and repeated work | S-103, S-104 | none | not-required |
+| F-32 — Read-only agent observations | S-105, S-106, S-107 | none | not-required |
 
 An empty unsliced column means the slices cover the feature. Cross-project handoffs remain in
 [docs/INTEGRATION.md](docs/INTEGRATION.md#lane-handoffs). Build/UI/device leases and all

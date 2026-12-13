@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-12
+  updated: 2026-12-13
   milestone: "v1.0.0 — Studio verification control"
   state: in-progress
   target: null
@@ -68,6 +68,20 @@ milestone remains Studio verification control.
 | Native iPad dashboard and inspection | F-26. The same app adapts to wide and narrow iPad windows, with touch and VoiceOver navigation to Studio work and results. | F-26: 0/2 slices; open: S-89, S-90; acceptance: not-required |
 | Live Studio monitoring from both devices | F-27. Record the real authenticated route from the MacBook and physical iPad to the Studio with live observations and no changes to running work. | F-27: 0/1 slices; open: S-91; acceptance: not-required |
 
+## v1.2.0 — Verification observations for agents
+
+An agent can inspect what the Studio has seen, explain a wait and compare completed
+checks without taking a slot. The Studio verifier still decides the gate. Start with
+local examples while the [paired handoff](docs/INTEGRATION.md#agent-observation-handoff)
+and native monitoring proceed. Keep v1.0.0 current.
+
+| Feature | Notes | Progress |
+| --- | --- | --- |
+| Capacity by resource and source | F-28. Identify busy, available, unavailable and unknown resources separately from environment eligibility. | F-28: 0/1 slices; open: S-99; acceptance: not-required |
+| Verification progress and blockers | F-29. Distinguish admission waits, actual advances, evidenced stalls and gaps. | F-29: 0/2 slices; open: S-100, S-101; acceptance: not-required |
+| Whole-gate evidence | F-30. Compare the exact requested work with observed stages and the Studio verifier’s own result. | F-30: 0/1 slices; open: S-102; acceptance: not-required |
+| Wait breakdown and repeated work | F-31. Explain recorded wait and execution costs and identify possible duplicate gates without changing verification. | F-31: 0/2 slices; open: S-103, S-104; acceptance: not-required |
+| Read-only agent observations | F-32. Read bounded, redacted snapshots through the existing service and verify recovery with a paired Worker. | F-32: 0/3 slices; open: S-105, S-106, S-107; acceptance: not-required |
 ## Deliberately not doing
 
 No release, submission, upload, queue migration, cloud scheduler, remote compilation,

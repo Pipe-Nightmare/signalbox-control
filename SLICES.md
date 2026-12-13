@@ -128,6 +128,18 @@ cover this stream while v1.0.0 remains current.
 
 <!-- tracker-records: docs/slices/v1.1.0/S-*.md bodies -->
 
+## v1.2.0 — Verification observations for agents
+
+[Slice records](docs/slices/v1.2.0/) and [lane order](LANES.md#agent-observations).
+Start with S-99 or S-102 against landed seams. Check [external requirements](docs/INTEGRATION.md#agent-observation-handoff)
+before S-105 and S-107. A fixture result proves no real pairing or verifier outcome.
+
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+<!-- tracker-records: docs/slices/v1.2.0/S-*.md rows -->
+
+<!-- tracker-records: docs/slices/v1.2.0/S-*.md bodies -->
+
 ## Parked
 
 None. Release, submission and upload are outside this construction stream.
