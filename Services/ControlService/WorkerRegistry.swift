@@ -215,14 +215,47 @@ final class WorkerRegistry: @unchecked Sendable {
         var link: Bool? = nil
         /// The snapshot request this Mac last sent and has not seen answered.
         var awaiting: UUID? = nil
+        var needsContext = false
+        /// A current, full reply is required after every link or product change.
+        var confirmed = false
     }
     private let lock = NSLock()
     private let clock: any MonotonicClock
-    private let requirements: ReadinessRequirements?
+    private var requirements: ReadinessRequirements?
+    private var productDigest: ArtifactDigest?
     private var entries: [UUID: Entry] = [:]
     /// `requirements` is the controller's own context. Without it no Worker can be `ready`.
     init(clock: any MonotonicClock, requirements: ReadinessRequirements?) {
         self.clock = clock; self.requirements = requirements
+    }
+
+    /// Only the local sender supplies verified products. Even two builds for an identical
+    /// environment get distinct challenges. Re-reading the same plan leaves a live reply intact.
+    func setPreparedProduct(_ plan: ProductPlan?) {
+        let unit = plan?.manifest.partition.kind == .simulatorUnit ? plan : nil
+        lock.lock(); defer { lock.unlock() }
+        guard productDigest != unit?.manifestDigest || (unit == nil && requirements != nil) else { return }
+        productDigest = unit?.manifestDigest
+        requirements = unit.map {
+            ReadinessRequirements(identifier: UUID(), environment: $0.manifest.environment,
+                                  workKind: .simulatorUnit, minimumStorageBytes: UInt64($0.totalBytes))
+        }
+        for key in entries.keys {
+            entries[key]?.confirmed = false
+            entries[key]?.awaiting = nil
+            entries[key]?.needsContext = true
+        }
+    }
+
+    /// The listener takes the context once it knows this authenticated Worker's source.
+    /// A nil requirement explicitly clears the previous product on the other Mac.
+    func takeContext(for machine: MachineIdentity) -> ReadinessContext? {
+        lock.lock(); defer { lock.unlock() }
+        let key = machine.installationID
+        guard let entry = entries[key], entry.link == true, entry.needsContext,
+              let receiver = entry.receiver else { return nil }
+        entries[key]?.needsContext = false
+        return ReadinessContext(source: receiver.contact(clock: clock).source.source, requirements: requirements)
     }
 
     /// Takes a frame the pairing endpoint already accepted for `peer`.
@@ -238,6 +271,13 @@ final class WorkerRegistry: @unchecked Sendable {
             // Core requires the caller to bind the source machine to the authenticated peer.
             guard snapshot.event.source.machine == peer.machine else { return .rejected(.sourceMismatch) }
             guard entries[key] != nil || entries.count < Self.workerLimit else { return .rejected(.registryFull) }
+            // Superseded replies must not consume the current challenge, even when Core
+            // still remembers an earlier request. A first unsolicited reply follows the
+            // normal rejection path below, retaining contact with an unknown Worker.
+            if let entry = entries[key], let reply = snapshot.inReplyTo {
+                guard reply == entry.awaiting else { return .rejected(.eventRejected) }
+                if let requirements, snapshot.report.requirements != requirements { return .rejected(.eventRejected) }
+            }
             var receiver = entries[key]?.receiver ?? ReadinessReceiver(source: snapshot.event.source)
             guard receiver.receive(snapshot, receivedAtNanoseconds: clock.nowNanoseconds()) else {
                 // A rejected event keeps what was known; an unseen Worker still shows as contacted.
@@ -246,7 +286,10 @@ final class WorkerRegistry: @unchecked Sendable {
             }
             var entry = entries[key] ?? Entry(receiver: nil)
             entry.receiver = receiver
-            if let reply = snapshot.inReplyTo, reply == entry.awaiting { entry.awaiting = nil }
+            if snapshot.inReplyTo != nil {
+                entry.awaiting = nil
+                entry.confirmed = entry.link == true && !entry.needsContext && requirements != nil
+            }
             entries[key] = entry
             return .recorded
         default: return .ignored
@@ -269,6 +312,9 @@ final class WorkerRegistry: @unchecked Sendable {
         guard entries[key] != nil || (up && entries.count < Self.workerLimit) else { return }
         var entry = entries[key] ?? Entry(receiver: nil)
         entry.link = up
+        entry.confirmed = false
+        entry.awaiting = nil
+        entry.needsContext = entry.needsContext || requirements != nil
         entries[key] = entry
     }
     /// The source to name in a snapshot request to `machine`, once one of its reports has said what
@@ -289,12 +335,21 @@ final class WorkerRegistry: @unchecked Sendable {
         return entries[machine.installationID]?.awaiting != nil
     }
 
+    /// Keep the last report visible while waiting, but never offer it to dispatch as ready.
+    private func verdict(_ contact: ReadinessContact, entry: Entry) -> WorkerReadinessRule.Verdict {
+        let result = WorkerReadinessRule.classify(contact, requirements: requirements)
+        if result.state == .ready, entry.link != nil, !entry.confirmed {
+            return .init(state: .setupBlocked, blockers: [.requirementsUnknown])
+        }
+        return result
+    }
+
     /// What dispatch may ask about one Worker: its card state and the capabilities it last reported.
     func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?) {
         lock.lock(); defer { lock.unlock() }
-        guard let receiver = entries[machine.installationID]?.receiver else { return (.unknown, nil) }
+        guard let entry = entries[machine.installationID], let receiver = entry.receiver else { return (.unknown, nil) }
         let contact = receiver.contact(clock: clock, requirements: requirements)
-        return (WorkerReadinessRule.classify(contact, requirements: requirements).state, contact.report?.capabilities)
+        return (verdict(contact, entry: entry).state, contact.report?.capabilities)
     }
     func content(studioPlaces: Int? = nil) -> WorkerContent {
         lock.lock(); defer { lock.unlock() }
@@ -306,7 +361,7 @@ final class WorkerRegistry: @unchecked Sendable {
         guard let up = entry.link else { return row }
         var row = row
         row.link = up ? "linked" : "lost"
-        row.requirementsSent = requirements != nil
+        row.requirementsSent = requirements != nil && !entry.needsContext
         return row
     }
 
@@ -318,7 +373,7 @@ final class WorkerRegistry: @unchecked Sendable {
                                         power: "unknown", places: []), entry)
         }
         let contact = receiver.contact(clock: clock, requirements: requirements)
-        let verdict = WorkerReadinessRule.classify(contact, requirements: requirements)
+        let verdict = verdict(contact, entry: entry)
         var lastKnown: WorkerEligibility?
         if verdict.state == .stale || verdict.state == .unavailable, let report = contact.report {
             // Re-run the rule on the retained report, only to label what was last known.

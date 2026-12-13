@@ -394,8 +394,7 @@ extension ObserveOptions {
 // The Worker link composed into the service: S-19's identity, S-20's listener, S-21's records file
 // and S-22's lanes and registry, started once and read as one value. It runs in the app's
 // in-process service host for now, so it ends when Control quits; the installed background service
-// is S-18's. It sends no readiness requirements (none exist before the S-12 pilot), so no Worker
-// it shows can read ready. Nothing here approves anyone: that is the owner's typed code, in a
+// is S-18's. A prepared unit product supplies readiness requirements. Nothing here approves anyone: that is the owner's typed code, in a
 // second process, against the same records file.
 
 /// The link as the service holds it: whether this Mac is listening, its own identity, every pairing
@@ -484,16 +483,20 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     private var identity: LinkIdentityContent?
 
     /// `bind` is `.network` for the live link, so another Mac can dial it; a test passes `.loopback`.
-    /// The registry holds no requirements: Core forbids an invented environment and no real
-    /// product's exists before the S-12 pilot, so every card here is short of ready.
     init(manager: LinkIdentityManager, credentials: any LinkCredentialSource, store: any PairingStore,
          clock: any PresentationClock = SystemPresentationClock(), monotonic: any MonotonicClock = SystemMonotonicClock(),
-         port: UInt16 = LiveLink.defaultPort, bind: LinkListener.Bind = .network, ticker: any LinkTicker = TimerTicker()) {
+         preparedProduct: ProductPlan? = nil, port: UInt16 = LiveLink.defaultPort, bind: LinkListener.Bind = .network, ticker: any LinkTicker = TimerTicker()) {
         self.manager = manager; self.port = port
         endpoint = PairingEndpoint(store: store, clock: clock)
         registry = WorkerRegistry(clock: monotonic, requirements: nil)
+        registry.setPreparedProduct(preparedProduct)
         let sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic, ticker: ticker)
         listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock, port: port, bind: bind, sessions: sessions)
+    }
+
+    /// Service-side only. The viewer's LinkSource remains read-only.
+    func setPreparedProduct(_ product: ProductPlan?) {
+        registry.setPreparedProduct(product)
     }
 
     /// Opens the port once, or records why not: without S-19's identity and its key nothing is
