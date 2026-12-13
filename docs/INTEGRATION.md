@@ -96,6 +96,31 @@ Keep S-89 pending until the required Core revision has landed and is pinned in C
 The viewer protocol stays in Control and any shared Core values keep their original
 owner. Copying Core definitions into a second contract would break that ownership.
 
+## Unit pilot handoff
+
+CONTROL-INTEGRATION owns the Moon Cola pilot selected by [D-06](decisions/D-06.md).
+The following prerequisites complete the existing S-12 dependency on landed pilot adapters.
+Do not start the real pilot until all are in place.
+
+1. Pin landed Core S-09 (paired authority), S-10 (product), S-11 (order) and S-12
+   (evidence) as each endpoint needs them. Control and Worker can build against Core
+   fixtures independently. Record exact revisions at each handoff.
+2. Control S-98 reads the policy inputs independently. S-92 uses the environment from
+   a prepared product, then S-93 transfers it. The service joins those paths at S-94,
+   receives evidence at S-95 and must have both S-96 and S-97 before the real run.
+3. Worker S-28 and S-31 through S-39 must land alongside the existing S-07/S-08
+   execution prerequisites, through owner controls for draining and stopping work.
+4. The shared tooling owner supplies proof that the exact Studio product can move,
+   a prepared pinned execution front and **landed Studio verifier receipt intake**.
+   That last contract lets the initiating verifier recheck raw results and reject a
+   stale or mismatched candidate receipt before issuing its own verdict. S-96 consumes
+   it. The Moon Cola owner confirms its shared verifier route and normal queue authority.
+   Verify the affected remote revisions and refresh the dependency pins together.
+5. Confirm the authorized two-host setup, fresh pairing, matching environment and
+   a pilot grant bound to this Worker and candidate. Only S-12 uses that grant for
+   the exclusive real unit and whole-gate run. Keep ordinary dispatch off until the
+   [evidence](ACCEPTANCE.md) is actually accepted. S-14 and Worker S-11 follow it.
+
 ## Evidence contract
 
 Future `docs/ACCEPTANCE.md` names actual hosts, core/consumer/config/queue revisions,
@@ -110,8 +135,7 @@ initial planning state passes no runtime acceptance and creates no publication/i
 [system lane index](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/INTEGRATION.md#system-lanes)
 coordinates the three repositories, and the
 [Worker lanes](https://github.com/Pipe-Nightmare/signalbox-worker/blob/master/LANES.md)
-retain their own path and readiness limits. All eleven Control features remain completely
-mapped with no unsliced construction; S-01 supplies the native foundation; later implementation and all product acceptance remain pending.
+retain their own path and readiness limits. Use [feature records](features/) for live mappings and acceptance.
 
 - CONTROL-INTEGRATION establishes the native target/test seams at S-01, completes S-06's
   service handoff after S-02, and serially owns common files, unit pilot and final rollout.
