@@ -186,6 +186,23 @@ result format with Worker S-36 and supply the native bundle to the verifier.
 These synthetic streams establish byte delivery only. No real pilot, acceptance
 or aggregate proof follows from a transfer.
 
+### Recovering a pending paired unit (S-97)
+
+On a fresh service start, the trusted verifier calls `recoverUnit` before any
+new dispatch. Supply the original run ID and product, a fresh journal object
+over the same file, the new live controller start and the authenticated Worker
+owner. A corrupt journal blocks new dispatch. The returned summary distinguishes
+retained results from unavailable claims. Drain still permits reading results.
+
+For an interrupted order call `resumeUnit` with the runner's current tree and
+the exact old assignment only after its owner confirms it stopped. A reconnect
+alone cannot release it. Existing pairing approval, current policy, a fresh product receipt and
+admission still apply. The returned run keeps the old receipts on its dispatcher.
+For a completed order, pass the Studio delivery directory UUID to `recoveredResult`.
+It checks the saved offer, receipt and both byte streams. No old order is resent.
+This is a trusted service interface. It performs no discovery or process cleanup
+and supplies no final verification proof. Real restart evidence remains S-18.
+
 ## Agent observation handoff
 
 - Control S-99 through S-104 use isolated inputs. Reuse the pure pool adapter,

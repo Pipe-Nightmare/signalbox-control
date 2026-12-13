@@ -255,3 +255,26 @@ final class AttemptJournal: @unchecked Sendable {
         tail = next
     }
 }
+
+extension JournalReading {
+    /// Only a trusted verifier may identify the pending run. No previously issued
+    /// order is sent again. Its product and owner constrain the replacement.
+    func pendingOrder(for job: UnitJob) throws -> JournaledOrder {
+        let run = job.gate.run
+        guard let header, header.runID == run.runID, header.controller.machine == run.controller.machine,
+              header.controller.instanceID == run.controller.instanceID else { throw RecoveryRefusal.controllerNotNewer }
+        for entry in entries.reversed() {
+            guard case .assigned(let event, let placement) = entry,
+                  case .assign(let assignment) = event.action,
+                  assignment.identity.partitionID == job.carve.identifier else { continue }
+            guard placement.location == .remote, placement.manifest == job.package.manifest,
+                  placement.manifestDigest == job.package.evidence.manifestDigest,
+                  assignment.owner.machine == job.owner.machine, let order = placement.wireOrder,
+                  order.value.binding.attempt == assignment.identity,
+                  order.value.acknowledgement.manifestDigest == placement.manifestDigest,
+                  order.value.partition == job.carve else { throw DispatchRefusal.artifact(.invalidManifest) }
+            return order
+        }
+        throw RecoveryRefusal.nothingToRecover
+    }
+}

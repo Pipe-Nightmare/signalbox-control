@@ -373,7 +373,8 @@ final class LinkSessions: @unchecked Sendable {
     }
 
     /// Consume a confirmed offer once, on the exact paired connection that received it.
-    func assign(_ job: UnitJob, receipt: ProductAcknowledgement, policy: any RemoteOptInSource) throws -> UnitRun {
+    func assign(_ job: UnitJob, receipt: ProductAcknowledgement, policy: any RemoteOptInSource,
+                pending: PendingUnit? = nil) throws -> UnitRun {
         let worker = job.owner.machine
         guard let link = links[worker.installationID.uuidString.lowercased()], link.unit == nil,
               link.session == receipt.session, link.session.controller == job.gate.run.controller,
@@ -398,11 +399,21 @@ final class LinkSessions: @unchecked Sendable {
                 if error != nil { self?.drop(link) }
             })
         }
-        let dispatcher = try PartitionDispatcher(run: job.gate.run, enrollment: enrollment,
-            clock: clock, endpoint: paired, journal: job.journal)
-        dispatcher.contact(worker)
         let planned = PlannedPartition(manifest: job.package.manifest, digest: receipt.manifestDigest)
-        let assigned = try dispatcher.dispatch(planned, to: target).get()
+        let dispatcher: PartitionDispatcher
+        let assigned: PartitionAssignment
+        if let pending {
+            dispatcher = pending.recovery.dispatcher
+            dispatcher.setEnrollment(enrollment)
+            pending.recovery.heard(worker)
+            try pending.recovery.reconcile(worker).get()
+            assigned = try dispatcher.dispatch(planned, to: target, via: paired).get()
+        } else {
+            dispatcher = try PartitionDispatcher(run: job.gate.run, enrollment: enrollment,
+                clock: clock, endpoint: paired, journal: job.journal)
+            dispatcher.contact(worker)
+            assigned = try dispatcher.dispatch(planned, to: target).get()
+        }
         let run = UnitRun(dispatcher: dispatcher, residual: residual,
                           collector: ResultCollector(job: job, assignment: assigned.assignment), assignment: assigned.assignment)
         link.acknowledged = nil

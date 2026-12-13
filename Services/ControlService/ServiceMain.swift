@@ -137,6 +137,13 @@ actor ControlServiceHost: ServiceEndpoint {
     private var studio = StudioWire.notObserved
     private var revision: UInt64 = 0
     private var admission = AdmissionState.open
+    // The caller and live link own runs. Keep only a drain handle here so an
+    // ended job does not pin the sealed package and its journal indefinitely.
+    private struct DrainHandle { weak var dispatcher: PartitionDispatcher? }
+    private var unitDispatchers: [UUID: DrainHandle] = [:]
+    private var pendingUnit: PendingUnit?
+    private var reopening = false
+    private var transferring = Set<UUID>()
     private var clients = Set<UUID>()
     private var work: [String: any OwnedWork] = [:]
     private var order: [String] = []
@@ -319,6 +326,11 @@ actor ControlServiceHost: ServiceEndpoint {
     func drain(_ client: UUID) async throws -> ServiceSnapshot {
         guard clients.contains(client) else { throw ServiceError.unknownClient }
         admission = .draining
+        var unrecorded = false
+        for handle in unitDispatchers.values {
+            if case .failure = handle.dispatcher?.setAdmission(.draining) { unrecorded = true }
+        }
+        if unrecorded { throw EventRefusal.journalFailed }
         return current()
     }
     /// Service jobs only. A viewer or peer cannot supply policy inputs. Re-read for
@@ -331,10 +343,53 @@ actor ControlServiceHost: ServiceEndpoint {
     func dispatchUnit(_ job: UnitJob) async throws -> UnitRun {
         guard admission == .open else { throw ServiceError.admissionClosed }
         guard let live = link as? LiveLink else { throw DispatchRefusal.deliveryFailed }
+        let id = job.gate.run.runID
+        unitDispatchers = unitDispatchers.filter { $0.value.dispatcher != nil }
+        guard !reopening, !transferring.contains(id), unitDispatchers[id] == nil else { throw ServiceError.admissionClosed }
         try job.validate()
+        transferring.insert(id)
+        defer { transferring.remove(id) }
         let receipt = try await live.transfer(job, policy: optIn)
         guard admission == .open else { throw ServiceError.admissionClosed }
-        return try live.listener.assign(job, receipt: receipt, policy: optIn)
+        let run = try live.listener.assign(job, receipt: receipt, policy: optIn)
+        unitDispatchers[id] = DrainHandle(dispatcher: run.dispatcher)
+        return run
+    }
+
+    /// First trusted input on restart. An unreadable journal must never fall
+    /// through to fresh dispatch. No UI or peer can reopen or clear this hold.
+    func recoverUnit(_ job: UnitJob) throws -> RecoveryContent {
+        guard unitDispatchers.isEmpty, transferring.isEmpty else { throw ServiceError.admissionClosed }
+        reopening = true
+        guard let controller = (link as? LiveLink)?.controller else { throw DispatchRefusal.deliveryFailed }
+        let pending = try PendingUnit(job: job, controller: controller, clock: monotonic)
+        pendingUnit = pending
+        let dispatcher = pending.recovery.dispatcher
+        unitDispatchers[job.gate.run.runID] = DrainHandle(dispatcher: dispatcher)
+        if dispatcher.snapshot().admission != .accepting { admission = .draining }
+        else if admission == .draining { try dispatcher.setAdmission(.draining).get() }
+        return pending.recovery.summary()
+    }
+
+    func recoveredResult(delivery: UUID) throws -> UnitRun {
+        guard let pendingUnit else { throw EvidenceRejection.fenced }
+        return try pendingUnit.collected(delivery: delivery)
+    }
+
+    func resumeUnit(candidate: String?, stopped: AttemptAssignment?) async throws -> UnitRun {
+        guard let pendingUnit, let live = link as? LiveLink, admission == .open, transferring.isEmpty else {
+            throw ServiceError.admissionClosed
+        }
+        try pendingUnit.reconcile(candidate: candidate, stopped: stopped)
+        let id = pendingUnit.job.gate.run.runID
+        transferring.insert(id)
+        defer { transferring.remove(id) }
+        let receipt = try await live.transfer(pendingUnit.job, policy: optIn)
+        guard admission == .open else { throw ServiceError.admissionClosed }
+        let run = try live.listener.assign(pendingUnit.job, receipt: receipt, policy: optIn, pending: pendingUnit)
+        self.pendingUnit = nil
+        reopening = false
+        return run
     }
 
     func admit(_ item: any OwnedWork) throws {
@@ -511,6 +566,11 @@ final class LiveLink: LinkSource, @unchecked Sendable {
         registry.setPreparedProduct(preparedProduct)
         let sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic, ticker: ticker)
         listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock, port: port, bind: bind, sessions: sessions)
+    }
+
+    fileprivate var controller: ControllerIdentity? {
+        lock.lock(); defer { lock.unlock() }
+        return stopped ? nil : started?.controller
     }
 
     fileprivate func transfer(_ job: UnitJob, policy: any RemoteOptInSource) async throws -> ProductAcknowledgement {

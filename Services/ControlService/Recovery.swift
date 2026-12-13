@@ -135,7 +135,8 @@ final class Recovery: @unchecked Sendable {
     }
     /// Reads the journal, replays it and opens the new epoch. Nothing is delivered and nothing is assigned.
     static func restart(journal: AttemptJournal, as next: ControllerIdentity, enrollment: RepositoryEnrollment,
-                        clock: any MonotonicClock, endpoint: any PartitionEndpoint) -> Result<Recovery, RecoveryRefusal> {
+                        clock: any MonotonicClock, endpoint: (any PartitionEndpoint)?,
+                        sameInstance: Bool = false) -> Result<Recovery, RecoveryRefusal> {
         let reading: JournalReading
         switch journal.read() {
         case .failure(let failure): return .failure(.journal(failure))
@@ -171,7 +172,8 @@ final class Recovery: @unchecked Sendable {
             last = event.atNanoseconds
         }
         let previous = authority.controller
-        guard next.machine == previous.machine, next.epoch > previous.epoch else { return .failure(.controllerNotNewer) }
+        guard next.machine == previous.machine, next.epoch > previous.epoch,
+              !sameInstance || next.instanceID == previous.instanceID else { return .failure(.controllerNotNewer) }
         let resumed = ResumedClock(clock, after: last)
         // No session survived the restart: the epoch changes first, then every known machine is disconnected.
         // Each is journaled before it counts, like everything else.
@@ -394,5 +396,76 @@ enum RecoveryReplay {
             _ = d.dispatch(rig.digest, to: studio)
         }
         return recovery.content()
+    }
+}
+
+struct PendingUnit: Sendable {
+    let job: UnitJob
+    let recovery: Recovery
+    let order: JournaledOrder
+
+    init(job: UnitJob, controller: ControllerIdentity, clock: any MonotonicClock) throws {
+        guard job.gate.run.controller == controller else { throw RecoveryRefusal.controllerNotNewer }
+        try job.validate()
+        self.job = job
+        order = try job.journal.read().get().pendingOrder(for: job)
+        recovery = try Recovery.restart(journal: job.journal, as: controller,
+            enrollment: RepositoryEnrollment(key: job.gate.repositoryKey, enabled: false, proven: false),
+            clock: clock, endpoint: nil, sameInstance: true).get()
+    }
+
+    /// The trusted owner supplies the exact stopped attempt, independently of
+    /// Worker readiness. A new heartbeat alone cannot release a retained claim.
+    func reconcile(candidate: String?, stopped: AttemptAssignment?) throws {
+        switch recovery.reconcile(candidate: candidate) {
+        case .unknown: throw DispatchRefusal.recovering(.candidateUnknown)
+        case .changed: throw DispatchRefusal.recovering(.candidateChanged)
+        case .confirmed: break
+        }
+        let dispatcher = recovery.dispatcher
+        guard let prior = dispatcher.accounts().first(where: { $0.assignment.identity == order.value.binding.attempt }),
+              prior.isCurrent, prior.record.outcome == .infrastructureInconclusive || prior.record.outcome == .neverStarted
+        else { throw DispatchRefusal.authority(.retryNotAllowed) }
+        if prior.record.cleanup != .confirmed {
+            guard stopped == prior.assignment else { throw ServiceError.admissionClosed }
+            try dispatcher.observe(.cleanup(confirmed: true), attempt: prior.assignment.identity, from: prior.assignment.owner).get()
+        }
+    }
+
+    /// Reuse a finished paired result only from its Studio-selected directory.
+    /// Recheck the offer and both byte streams against the original order.
+    func collected(delivery: UUID) throws -> UnitRun {
+        let dispatcher = recovery.dispatcher
+        let id = order.value.binding.attempt
+        guard let prior = dispatcher.accounts().first(where: { $0.assignment.identity == id }), prior.isCurrent,
+              prior.record.outcome == .succeeded || prior.record.outcome == .testFailed,
+              let receipt = dispatcher.receipt(for: id) else { throw EvidenceRejection.fenced }
+        let name = delivery.uuidString
+        let root = job.gate.evidenceRoot.appendingPathComponent(name)
+        func file(_ path: String) throws -> URL {
+            let url = root.appendingPathComponent(path)
+            guard url.resolvingSymlinksInPath() == job.gate.evidenceRoot.resolvingSymlinksInPath()
+                    .appendingPathComponent(name).appendingPathComponent(path),
+                  try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { throw EvidenceRejection.mismatch }
+            return url
+        }
+        let saved = try JSONDecoder.pairing.decode(ReceivedResult.self, from: Data(contentsOf: file("delivery.json")))
+        var exchange = try EvidenceExchange(request: Data(contentsOf: file("offer")), orderID: order.requestID,
+            order: order.value, environment: job.package.manifest.environment)
+        guard saved == ReceivedResult(receipt: receipt, resultBundle: name + "/test.xcresult", log: name + "/test.log"),
+              receipt == exchange.offer.receipt, receipt.owner == prior.assignment.owner else { throw EvidenceRejection.mismatch }
+        for (path, stream) in [("test.xcresult", exchange.offer.result), ("test.log", exchange.offer.log)] {
+            let handle = try FileHandle(forReadingFrom: file(path))
+            defer { try? handle.close() }
+            var count: UInt64 = 0
+            while let bytes = try handle.read(upToCount: ProductTransfer.maximumChunkBytes), !bytes.isEmpty {
+                try exchange.append(path: stream.path, at: exchange.offset, bytes: bytes, session: order.value.acknowledgement.session)
+                count += UInt64(bytes.count)
+            }
+            guard count == stream.byteCount else { throw EvidenceRejection.mismatch }
+        }
+        let collector = ResultCollector(job: job, assignment: prior.assignment)
+        guard collector.receive(saved) == .recorded else { throw EvidenceRejection.mismatch }
+        return UnitRun(dispatcher: dispatcher, residual: try job.validate(), collector: collector, assignment: prior.assignment)
     }
 }

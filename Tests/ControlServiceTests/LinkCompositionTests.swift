@@ -217,7 +217,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 // MARK: - Tests
 
 @Suite(.serialized) @MainActor struct LinkCompositionTests {
-    @Test(arguments: ["disconnect", "truncated", "oversized", "corrupt", "complete"])
+    @Test(arguments: ["disconnect", "truncated", "oversized", "corrupt", "complete", "restart"])
     func pairedUnitOrderMatchesTheJournalAndRetainsTheOriginalTicket(_ scenario: String) async throws {
         guard let rig = try Rig.make() else { return }
         defer { rig.remove() }
@@ -333,8 +333,18 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         #expect(!String(decoding: wire, as: UTF8.self).contains("processID"))
         #expect(run.dispatcher.content().rows.first?.admissionTicket == ticket)
         try await reply(poll, ticket: ticket, state: .admitted)
-        _ = try await host.drain(client)
-        await #expect(throws: ServiceError.admissionClosed) { try await host.dispatchUnit(job(tree, journal)) }
+        if scenario == "restart" {
+            let kept = try finishResidual(run, job: current)
+            lanes.control.close()
+            await eventually("old connection fenced") { run.dispatcher.snapshot().attempts.first?.isActive == false }
+            live.stop()
+            try await restartPaired(rig, current, fixture, plan, run.assignment, approval, kept: kept)
+            return
+        }
+        if scenario != "complete" {
+            _ = try await host.drain(client)
+            await #expect(throws: ServiceError.admissionClosed) { try await host.dispatchUnit(job(tree, journal)) }
+        }
         rig.ticker.fire()
         #expect(try await lanes.control.frame().operation == .renewAttempt(run.assignment.identity, sequence: 2))
         #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
@@ -396,6 +406,8 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             #expect(run.collector.evaluate(authority: run.dispatcher.snapshot()).verdict == .failed)
             print("S95 result", ResultCollector.sha256(saved), "log", ResultCollector.sha256(savedLog),
                   "duplicate replay, entries", entries.count, String(decoding: requestData, as: UTF8.self))
+            live.stop()
+            try await restartPaired(rig, current, fixture, plan, run.assignment, approval, failure: received)
             return
         }
         lanes.control.close()
@@ -407,6 +419,112 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         print("S94 journal", stored.requestID, "received", selected.requestID, "partition", selected.order.partition.identifier,
               "generation", request.binding.attempt.generation, "ticket", ticket, "residual", run.residual.expectedTests,
               "drain refused next, disconnected", actions.last as Any)
+        live.stop()
+        try await restartPaired(rig, current, fixture, plan, run.assignment, approval)
+    }
+
+    private func finishResidual(_ run: UnitRun, job: UnitJob) throws -> ResultReceipt {
+        let studio = job.gate.verifier
+        let owner = QualifiedProcessIdentity(machine: studio, bootGeneration: generation, processID: 32, startNanoseconds: 10)
+        let target = WorkerTarget(machine: studio, state: .ready, capabilities: TransferFixture.capabilities, owner: owner,
+                                  location: .local, remoteEvidence: nil)
+        let planned = PartitionFixture.planned(run.residual.partition, candidate: job.gate.candidateTree)
+        let dispatcher = run.dispatcher
+        dispatcher.contact(studio)
+        let id = try dispatcher.dispatch(planned, to: target, via: RecordingEndpoint()).get().assignment.identity
+        try RecoveryRig.runLocal(dispatcher, id, owner: owner)
+        let receipt = ResultReceipt(attempt: id, owner: owner, manifestDigest: planned.manifestDigest,
+            candidateTree: job.gate.candidateTree, plan: job.gate.plan, configuration: planned.manifest.configuration,
+            environment: planned.manifest.environment, bundlePaths: planned.manifest.partition.bundlePaths,
+            tests: run.residual.expectedTests.map { ResultTest(identity: $0, outcome: .passed) })
+        _ = try dispatcher.collect(receipt).get()
+        try dispatcher.observe(.cleanup(confirmed: true), attempt: id, from: owner).get()
+        return receipt
+    }
+
+    private func restartPaired(_ rig: Rig, _ original: UnitJob, _ fixture: PilotFixture, _ plan: ProductPlan,
+                               _ prior: AttemptAssignment, _ approval: ControllerApproval,
+                               kept: ResultReceipt? = nil, failure: ReceivedResult? = nil) async throws {
+        let live = rig.link()
+        live.setPreparedProduct(plan)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        let host = ControlServiceHost(observer: IdleStudio(), link: live, monotonic: rig.mono, optIn: fixture.source)
+        let tree = original.gate.candidateTree, worker = original.owner.machine
+        let gate = GateDescription(run: RunIdentity(controller: started.controller, runID: original.gate.run.runID),
+            repositoryKey: fixture.key, candidateTree: tree, plan: "Unit", configurations: ["Debug"],
+            bundlePathsByName: original.gate.bundlePathsByName, verifier: started.controller.machine, evidenceRoot: rig.directory)
+        func job(_ journal: AttemptJournal) -> UnitJob {
+            UnitJob(gate: gate, universe: original.universe, carve: original.carve, package: original.package,
+                owner: original.owner, resource: original.resource, admissionSource: original.admissionSource,
+                admissionGeneration: generation, journal: journal)
+        }
+        let reopened = job(AttemptJournal(store: FileJournalStore(file: rig.directory.appendingPathComponent("attempts"))))
+        let corrupt = MemoryJournalStore()
+        corrupt.bytes = Data("not a record\n".utf8)
+        await #expect(throws: JournalFailure.malformed(line: 1)) { try await host.recoverUnit(job(AttemptJournal(store: corrupt))) }
+        await #expect(throws: ServiceError.admissionClosed) { try await host.dispatchUnit(reopened) }
+        let held = try await host.recoverUnit(reopened)
+        #expect(held.epoch == prior.identity.run.controller.epoch + 1 && held.candidate == "unknown")
+        if let failure {
+            #expect(held.admission == "accepting" && held.attempts.first?.disposition == "keptFailure")
+            let delivery = try #require(UUID(uuidString: String(failure.log.prefix(36))))
+            let restored = try await host.recoveredResult(delivery: delivery)
+            #expect(restored.collector.received == [failure])
+            #expect(restored.collector.evaluate(authority: restored.dispatcher.snapshot()).verdict == .failed)
+            await #expect(throws: DispatchRefusal.authority(.retryNotAllowed)) {
+                try await host.resumeUnit(candidate: tree, stopped: prior)
+            }
+            try Data([0]).write(to: rig.directory.appendingPathComponent(failure.log))
+            await #expect(throws: EvidenceRejection.mismatch) { try await host.recoveredResult(delivery: delivery) }
+            return
+        }
+        guard let kept else {
+            #expect(held.admission == "draining" && held.attempts.first?.claim == "unavailable")
+            await #expect(throws: ServiceError.admissionClosed) { try await host.resumeUnit(candidate: tree, stopped: prior) }
+            return
+        }
+        #expect(held.attempts.map(\.disposition).sorted() == ["kept", "reschedule"])
+        #expect(held.workers.flatMap(\.retainedClaims) == ["unit-a#1"])
+        await #expect(throws: DispatchRefusal.recovering(.candidateUnknown)) { try await host.resumeUnit(candidate: nil, stopped: prior) }
+        await #expect(throws: DispatchRefusal.recovering(.candidateChanged)) { try await host.resumeUnit(candidate: "other", stopped: prior) }
+        await #expect(throws: ServiceError.admissionClosed) { try await host.resumeUnit(candidate: tree, stopped: nil) }
+        let wrong = AttemptAssignment(identity: prior.identity, owner: kept.owner)
+        await #expect(throws: ServiceError.admissionClosed) { try await host.resumeUnit(candidate: tree, stopped: wrong) }
+        let lanes = try await rig.lanes(started.port)
+        defer { lanes.control.close(); lanes.bulk.close() }
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true)))
+        guard case .readinessContext(let context) = try await lanes.control.frame().operation else { throw LinkStandIn.Failure.unanswered }
+        let ask = try await lanes.control.frame()
+        let report = ReadinessReport(requirements: context.requirements, capabilities: TransferFixture.capabilities,
+            runtimeInventoryComplete: true, externalPower: true, pressureNormal: true, awake: true,
+            executionUserAvailable: true, lease: .available, advice: .ready)
+        try await lanes.control.send(frame(report, sequence: 2, reply: ask.requestID))
+        await eventually("reconnected") { live.snapshot().workers.workers.first?.acceptsNewWork == true }
+        let task = Task { try await host.resumeUnit(candidate: tree, stopped: prior) }
+        let peer = PresentedController(identity: lanes.control.controller, fingerprint: lanes.control.fingerprint)
+        let presentation = try await lanes.control.frame()
+        let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
+        let offer = try await lanes.control.frame()
+        var transfer = try ProductTransfer(request: ControlFrameCodec.encode(offer), paired: paired,
+            worker: worker, approval: approval, peer: peer)
+        while transfer.offset < transfer.offer.byteCount {
+            let chunk = try await lanes.bulk.chunk()
+            try transfer.append(at: transfer.offset, bytes: chunk)
+        }
+        let ack = try transfer.acknowledgement(for: plan.manifestDigest, source: .received)
+        try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(),
+                                                 operation: .productAcknowledgement(ack)))
+        let run = try await task.value
+        let acquire = try await lanes.control.frame()
+        guard case .admissionRequest(let request) = acquire.operation else { throw LinkStandIn.Failure.unanswered }
+        let id = run.assignment.identity
+        #expect(request.binding.attempt == id && id.generation == 2 && id.run == gate.run)
+        #expect(run.dispatcher.receipt(for: kept.attempt) == kept && run.collector.received.isEmpty)
+        let late = PartitionFixture.receipt(prior.identity, PlannedPartition(verified: plan), owner: prior.owner)
+        #expect(throws: CollectionRefusal.staleAttempt) { try run.dispatcher.collect(late).get() }
+        await #expect(throws: ServiceError.admissionClosed) { try await host.resumeUnit(candidate: tree, stopped: prior) }
+        print("S97 held", held.attempts, "after", run.dispatcher.content().rows, "late result rejected")
     }
 
     @Test func serviceRechecksProtectedAuthorityForEveryCandidate() async throws {
