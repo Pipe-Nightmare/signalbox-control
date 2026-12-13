@@ -186,6 +186,53 @@ private func object(_ data: Data?) throws -> [String: Any] {
     return value
 }
 @Suite(.serialized) @MainActor struct GateEvidenceTests {
+    @Test func pairedEvidenceChecksOrderOwnerManifestAndCurrentAuthorityBeforePublication() throws {
+        let bench = try Bench(), rig = bench.rig
+        let id = try rig.start(0)
+        let receipt = rig.receipt(id, 0)
+        let assignment = AttemptAssignment(identity: id, owner: receipt.owner)
+        let run = UnitRun(dispatcher: rig.dispatcher,
+            residual: SelectedPartition(partition: rig.planned[1].manifest.partition, expectedTests: []),
+            collector: rig.collector, assignment: assignment)
+        let session = ProductSession(controller: id.run.controller, presentationID: UUID(), worker: receipt.owner.machine)
+        let resource = ResourceIdentity(machine: receipt.owner.machine, poolKind: "simulator", localResourceID: UUID().uuidString)
+        let product = ProductOffer(session: session, manifest: rig.planned[0].manifest,
+            evidence: F.evidence(for: rig.planned[0]), byteCount: 1, packageDigest: ArtifactDigest(content: Data([123])))
+        let frame = ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(), operation: .productOffer(product))
+        let transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), session: session)
+        let order = JournaledOrder(requestID: UUID(), value: UnitOrder(
+            binding: AdmissionBinding(attempt: id, backendAttemptID: UUID(), resource: resource),
+            acknowledgement: try transfer.acknowledgement(for: receipt.manifestDigest, source: .cacheHit),
+            candidateTree: receipt.candidateTree, plan: receipt.plan, configuration: receipt.configuration,
+            partition: rig.planned[0].manifest.partition))
+        let raw = Data([123])
+        func start(_ value: ResultReceipt, assigned: AttemptAssignment, path: String = "a.xcresult",
+                   size: UInt64 = 1) throws -> EvidenceIntake {
+            let offer = EvidenceOffer(orderID: order.requestID, receipt: value,
+                result: EvidenceStream(path: path, byteCount: size, digest: ArtifactDigest(content: raw)),
+                log: EvidenceStream(path: "empty.log", byteCount: 0, digest: ArtifactDigest(content: Data())))
+            let bytes = try ControlFrameCodec.encode(ControlFrame(version: ProtocolVersion(minor: 6),
+                requestID: UUID(), operation: .evidenceOffer(offer)))
+            return try EvidenceIntake(request: bytes, order: order, assignment: assigned,
+                                      environment: receipt.environment, root: bench.evidence)
+        }
+        let before = try fingerprint(bench.evidence)
+        #expect(throws: EvidenceRejection.mismatch) {
+            try start(altered(receipt, digest: ArtifactDigest(content: raw)), assigned: assignment)
+        }
+        #expect(throws: EvidenceRejection.mismatch) {
+            try start(receipt, assigned: AttemptAssignment(identity: id, owner: F.workerOwner))
+        }
+        #expect(throws: FrameRejection.malformed) { try start(receipt, assigned: assignment, path: "../a.xcresult") }
+        #expect(throws: FrameRejection.malformed) { try start(receipt, assigned: assignment, size: (4 << 30) + 1) }
+        #expect(try fingerprint(bench.evidence) == before)
+        let intake = try start(receipt, assigned: assignment)
+        try intake.append(raw, session: session)
+        _ = rig.dispatcher.lost(receipt.owner.machine)
+        #expect(throws: EvidenceRejection.fenced) { try intake.checkpoint(session: session, run: run) }
+        #expect(!intake.published && rig.collector.received.isEmpty)
+    }
+
     // MARK: A complete gate
     @Test func completeNonoverlappingCurrentEvidenceYieldsTheVerifiersReceiptAndReturnsItOnce() throws {
         let bench = try Bench().finishAll()

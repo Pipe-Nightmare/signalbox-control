@@ -735,6 +735,7 @@ struct UnitJob: Sendable {
 struct UnitRun: Sendable {
     let dispatcher: PartitionDispatcher
     let residual: SelectedPartition
+    let collector: ResultCollector
     let assignment: AttemptAssignment
 }
 
@@ -747,12 +748,13 @@ struct JournaledOrder: Codable, Equatable, Sendable {
 /// order, even if the Worker never admits it. Only the reservation leaves initially.
 final class PairedUnitEndpoint: PartitionEndpoint {
     private let receipt: ProductAcknowledgement
-    private let job: UnitJob
+    let job: UnitJob
     private let clock: any MonotonicClock
     private let send: (ControlFrame) throws -> Void
     private let requestID = UUID(), backend = UUID()
     private var admission: AdmissionReceiver?
     private var pendingOrder: JournaledOrder?
+    private(set) var sentOrder: JournaledOrder?
     private var sequence: UInt64 = 0
     private var renewal: UInt64 = 0
     private var ticket: UUID?
@@ -804,6 +806,7 @@ final class PairedUnitEndpoint: PartitionEndpoint {
         case .admitted:
             try send(ControlFrame(version: ProtocolVersion(minor: 5), requestID: pendingOrder.requestID,
                                   operation: .unitOrder(pendingOrder.value)))
+            sentOrder = pendingOrder
             self.pendingOrder = nil
         default: throw DispatchRefusal.deliveryFailed
         }

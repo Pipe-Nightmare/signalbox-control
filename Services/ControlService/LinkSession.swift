@@ -5,7 +5,7 @@ import SignalboxCore
 // The working lanes of an approved Worker (S-22). After mutual TLS and its introduction, a Worker the
 // owner approved opens `control` and then `bulk`; the listener answers both with one controller
 // identity and hands the connections here. `control` carries the Worker's frames in and this Mac's
-// heartbeats and snapshot requests out. `bulk` carries only outbound, length-prefixed product chunks. Every
+// heartbeats and snapshot requests out. `bulk` carries framed product chunks out and ordered evidence back. Every
 // inbound frame goes through `PairingEndpoint.receive` and only then to the `WorkerRegistry`, so trust
 // is read again for each one. The two lanes live and end together. A verified unit product adds a readiness
 // context and a full snapshot request, never admission or work.
@@ -65,6 +65,7 @@ final class LinkSessions: @unchecked Sendable {
         var delivery: Delivery?
         var acknowledged: ProductAcknowledgement?
         var unit: (endpoint: PairedUnitEndpoint, run: UnitRun)?
+        var intake: EvidenceIntake?
         var bulk: NWConnection?
         var heartbeats: UInt64 = 0
         /// When the last whole frame arrived, on the injected monotonic clock.
@@ -128,7 +129,7 @@ final class LinkSessions: @unchecked Sendable {
             if !sendContext(link) { ask(link) }
         } else {
             guard let link = links[key] else { connection.cancel(); return }
-            guard link.delivery == nil, link.peer == peer else { connection.cancel(); return }
+            guard link.delivery == nil, link.unit == nil, link.peer == peer else { connection.cancel(); return }
             let old = link.bulk
             link.bulk = connection
             old?.cancel()
@@ -159,6 +160,7 @@ final class LinkSessions: @unchecked Sendable {
     }
     private func close(_ link: Link) {
         link.unit?.run.dispatcher.lost(link.peer.machine)
+        link.intake = nil
         link.unit = nil
         let interrupted = link.delivery
         link.delivery = nil
@@ -204,6 +206,10 @@ final class LinkSessions: @unchecked Sendable {
         switch outcome {
         case .failure(let reason):
             switch reason {
+            case .replayed:
+                // The endpoint checked trust again. Only the byte-identical offer
+                // can repeat its checkpoint. Never collect the receipt twice.
+                if link.intake?.request == bytes { acknowledge(link) }
             // The Worker is no longer one this Mac answers: both lanes close.
             case .unpaired, .pendingApproval, .revoked, .identityMismatch, .pinMismatch, .noSession: drop(link)
             // The frame is refused and logged by the endpoint; the lane goes on.
@@ -211,6 +217,22 @@ final class LinkSessions: @unchecked Sendable {
             }
         case .success(let frame):
             link.unit?.run.dispatcher.contact(link.peer.machine)
+            if case .evidenceOffer = frame.operation {
+                if let intake = link.intake {
+                    guard intake.request == bytes else { drop(link); return }
+                } else {
+                    guard let unit = link.unit, let order = unit.endpoint.sentOrder else { drop(link); return }
+                    do {
+                        let job = unit.endpoint.job
+                        let assignment = unit.run.assignment
+                        link.intake = try EvidenceIntake(request: bytes, order: order, assignment: assignment,
+                            environment: job.package.manifest.environment, root: job.gate.evidenceRoot)
+                        try unit.run.dispatcher.observe(.started, attempt: assignment.identity, from: assignment.owner).get()
+                    } catch { drop(link); return }
+                }
+                acknowledge(link)
+                return
+            }
             if case .admissionResponse = frame.operation {
                 guard let unit = link.unit else { return }
                 do { try unit.endpoint.receive(frame, run: unit.run) }
@@ -248,12 +270,40 @@ final class LinkSessions: @unchecked Sendable {
         }
     }
 
-    /// The bulk lane is outbound only. Bytes on it are refused by closing the link, so a Worker never takes them as delivered.
+    private func acknowledge(_ link: Link) {
+        guard let unit = link.unit, let intake = link.intake, endpoint.establish(link.peer) == nil,
+              let reply = try? intake.checkpoint(session: link.session, run: unit.run) else { drop(link); return }
+        send(.evidenceAcknowledgement(reply), version: ProtocolVersion(minor: 6), on: link)
+    }
+
+    /// Read the first byte separately to refuse unsolicited traffic immediately.
+    /// After the offer reply, each bounded record advances one stream only.
     private func hold(_ connection: NWConnection, _ link: Link) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] data, _, _, _ in
             guard let self, self.holds(link), link.bulk === connection else { return }
-            if let data, !data.isEmpty { self.endpoint.note(LinkRefusal.bulkNotServed.event(host: link.peer.host)) }
-            self.drop(link)
+            guard let data, data.count == 1 else { self.drop(link); return }
+            guard let intake = link.intake, !intake.published else {
+                self.endpoint.note(LinkRefusal.bulkNotServed.event(host: link.peer.host))
+                self.drop(link)
+                return
+            }
+            connection.receive(minimumIncompleteLength: 3, maximumLength: 3) { [weak self] tail, _, _, _ in
+                guard let self, self.holds(link), link.bulk === connection else { return }
+                guard let tail, tail.count == 3 else { self.drop(link); return }
+                let count = LinkWire.count(header: data + tail)
+                guard (1...ProductTransfer.maximumChunkBytes).contains(count) else { self.drop(link); return }
+                connection.receive(minimumIncompleteLength: count, maximumLength: count) { [weak self] bytes, _, _, _ in
+                    guard let self, self.holds(link), link.bulk === connection else { return }
+                    guard let bytes, bytes.count == count, self.endpoint.establish(link.peer) == nil else {
+                        self.drop(link)
+                        return
+                    }
+                    do { try intake.append(bytes, session: link.session) }
+                    catch { self.drop(link); return }
+                    self.acknowledge(link)
+                    if self.holds(link) { self.hold(connection, link) }
+                }
+            }
         }
     }
 
@@ -353,7 +403,8 @@ final class LinkSessions: @unchecked Sendable {
         dispatcher.contact(worker)
         let planned = PlannedPartition(manifest: job.package.manifest, digest: receipt.manifestDigest)
         let assigned = try dispatcher.dispatch(planned, to: target).get()
-        let run = UnitRun(dispatcher: dispatcher, residual: residual, assignment: assigned.assignment)
+        let run = UnitRun(dispatcher: dispatcher, residual: residual,
+                          collector: ResultCollector(job: job, assignment: assigned.assignment), assignment: assigned.assignment)
         link.acknowledged = nil
         link.unit = (paired, run)
         let count = job.package.bytes.count
@@ -380,7 +431,7 @@ final class LinkSessions: @unchecked Sendable {
             // A new or withdrawn product invalidates readiness immediately in the registry.
             // Deliver the change on this authenticated queue even if the Worker is idle.
             sendContext(link)
-            if let unit = link.unit {
+            if let unit = link.unit, link.intake?.published != true {
                 do { try unit.endpoint.beat(unit.run) }
                 catch { drop(link); continue }
             }

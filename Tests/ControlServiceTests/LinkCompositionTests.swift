@@ -217,7 +217,8 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 // MARK: - Tests
 
 @Suite(.serialized) @MainActor struct LinkCompositionTests {
-    @Test func pairedUnitOrderMatchesTheJournalAndRetainsTheOriginalTicket() async throws {
+    @Test(arguments: ["disconnect", "truncated", "oversized", "corrupt", "complete"])
+    func pairedUnitOrderMatchesTheJournalAndRetainsTheOriginalTicket(_ scenario: String) async throws {
         guard let rig = try Rig.make() else { return }
         defer { rig.remove() }
         let fixture = try PilotFixture()
@@ -337,6 +338,66 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         rig.ticker.fire()
         #expect(try await lanes.control.frame().operation == .renewAttempt(run.assignment.identity, sequence: 2))
         #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
+        if scenario != "disconnect" {
+            let raw = Data([1, 2, 3]), log = Data("failure".utf8)
+            let attempt = run.assignment.identity
+            let receipt = ResultReceipt(attempt: attempt, owner: current.owner, manifestDigest: plan.manifestDigest,
+                candidateTree: tree, plan: "Unit", configuration: product.manifest.configuration,
+                environment: product.manifest.environment, bundlePaths: carve.bundlePaths,
+                tests: [ResultTest(identity: ids[0], outcome: .failed)])
+            let offer = EvidenceOffer(orderID: stored.requestID, receipt: receipt,
+                result: EvidenceStream(path: "remote/result.xcresult", byteCount: UInt64(raw.count), digest: ArtifactDigest(content: raw)),
+                log: EvidenceStream(path: "remote/worker.log", byteCount: UInt64(log.count), digest: ArtifactDigest(content: log)))
+            let bytes = try ControlFrameCodec.encode(ControlFrame(version: ProtocolVersion(minor: 6),
+                requestID: UUID(), operation: .evidenceOffer(offer)))
+            func checkpoint(_ prefix: Data) async throws {
+                guard case .evidenceAcknowledgement(let reply) = try await lanes.control.frame().operation else {
+                    throw LinkStandIn.Failure.unanswered
+                }
+                #expect(reply.session == ack.session && reply.offerDigest == ArtifactDigest(content: bytes))
+                #expect(reply.offset == UInt64(prefix.count) && reply.prefixDigest == ArtifactDigest(content: prefix))
+            }
+            try await lanes.control.send(bytes)
+            try await checkpoint(Data())
+            try await lanes.bulk.send(LinkWire.framed(raw))
+            try await checkpoint(raw)
+            #expect(run.collector.received.isEmpty && run.dispatcher.receipt(for: attempt) == nil)
+            if scenario != "complete" {
+                switch scenario {
+                case "truncated":
+                    try await lanes.bulk.send(Data(LinkWire.framed(log).dropLast()))
+                    lanes.bulk.close()
+                case "oversized": try await lanes.bulk.send(Data([0, 1, 0, 1]))
+                case "corrupt": try await lanes.bulk.send(LinkWire.framed(Data(repeating: 0, count: log.count)))
+                default: Issue.record("Unknown scenario")
+                }
+                #expect(await lanes.control.closed())
+                #expect(run.collector.received.isEmpty && run.dispatcher.receipt(for: attempt) == nil)
+                return
+            }
+            try await lanes.bulk.send(LinkWire.framed(log))
+            try await checkpoint(raw + log)
+            try await lanes.control.send(bytes)
+            try await checkpoint(raw + log)
+            let received = try #require(run.collector.received.first)
+            #expect(run.collector.received == [received] && received.receipt == receipt)
+            #expect(run.dispatcher.receipt(for: attempt) == receipt)
+            let saved = try Data(contentsOf: rig.directory.appendingPathComponent(received.resultBundle))
+            let savedLog = try Data(contentsOf: rig.directory.appendingPathComponent(received.log))
+            #expect(saved == raw && savedLog == log && !received.log.contains("remote"))
+            let requestData = try #require(run.collector.request().data)
+            let document = try #require(JSONSerialization.jsonObject(with: requestData) as? [String: Any])
+            let entries = try #require(document["results"] as? [[String: Any]])
+            let gate = try #require(document["gate"] as? [String: Any])
+            #expect(gate["scope"] as? String == "scoped")
+            #expect(entries.count == 1 && entries.first?["result_bundle"] as? String == received.resultBundle)
+            #expect(entries.first?["log"] as? String == received.log)
+            #expect(run.dispatcher.snapshot().attempts.first?.outcome == .testFailed)
+            #expect(run.collector.evaluate(authority: run.dispatcher.snapshot()).verdict == .failed)
+            print("S95 result", ResultCollector.sha256(saved), "log", ResultCollector.sha256(savedLog),
+                  "duplicate replay, entries", entries.count, String(decoding: requestData, as: UTF8.self))
+            return
+        }
         lanes.control.close()
         await eventually("loss fenced the assignment") { run.dispatcher.content().rows.first?.stage == "disconnected" }
         rig.ticker.fire()

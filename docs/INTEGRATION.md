@@ -164,7 +164,27 @@ accounting information. No Studio lease or process identity goes on the wire.
 - Only an admitted reply allows the 1.5 order to leave, once. A journaled order
   proves intent only. Continue 1.3 renewals for the active generation on that
   connection. On disconnect, fence it. Reconcile before any new assignment.
-  No automatic resend. S-95 still owns execution evidence and S-97 owns restart.
+  No automatic resend.
+
+### Paired evidence
+
+Control S-95 pins Core `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b`.
+Worker S-36 sends the 1.6 evidence offer on control for the admitted order.
+Keep that exact frame and request ID. Wait for a 1.6 evidence acknowledgement
+at offset zero. On bulk send a four-byte big-endian payload length, then that
+many bytes (1 to 65,536). Send the serialized result first, then the retained
+log. End a chunk at the stream boundary. Wait for the authenticated offset and
+prefix digest on control after each chunk. A byte-identical reoffer on this
+connection repeats the current acknowledgement without a second delivery.
+
+The Studio chooses a private directory under the supplied existing evidence
+root. Match its saved offer and delivery record against the journaled completion
+before reuse. An interrupted link fences the assignment. S-97 owns reconciliation,
+including reconnect authority. The returned UnitRun collector holds the remote
+partition only. S-96 must add the trusted residual, validate the serialized
+result format with Worker S-36 and supply the native bundle to the verifier.
+These synthetic streams establish byte delivery only. No real pilot, acceptance
+or aggregate proof follows from a transfer.
 
 ## Agent observation handoff
 
