@@ -30,11 +30,11 @@ private func caller(_ n: Int = 1) -> WorkerIntroduction.Worker {
 }
 private let generation = UUID(uuidString: "77777777-7777-4777-8777-777777777777")!
 /// One report as a Worker frames it: a full snapshot, protocol 1.1.
-private func frame(_ report: ReadinessReport, from worker: WorkerIntroduction.Worker = caller(), sequence: UInt64 = 1) -> ControlFrame {
+private func frame(_ report: ReadinessReport, from worker: WorkerIntroduction.Worker = caller(), sequence: UInt64 = 1, reply: UUID? = nil) -> ControlFrame {
     let named = SourceIdentity(machine: worker.machine, localSourceID: "worker-readiness")
     let event = SnapshotEvent(source: named, generation: generation, sequence: sequence, receivedAtNanoseconds: 0, kind: .full)
     return ControlFrame(version: ProtocolVersion(major: 1, minor: 1), requestID: UUID(),
-                        operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report, inReplyTo: nil)))
+                        operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report, inReplyTo: reply)))
 }
 
 private final class StoredCertificate: LinkKeychain, @unchecked Sendable {
@@ -217,6 +217,137 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 // MARK: - Tests
 
 @Suite(.serialized) @MainActor struct LinkCompositionTests {
+    @Test func pairedUnitOrderMatchesTheJournalAndRetainsTheOriginalTicket() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let fixture = try PilotFixture()
+        defer { fixture.remove() }
+        let worker = caller().machine, tree = fixture.candidate.candidateTree
+        let ids = ["Tests/A", "Tests/B"].map { ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: $0) }
+        let carve = ArtifactPartition(identifier: "unit-a", kind: .simulatorUnit, bundlePaths: ["Fixture.app"], testIdentifiers: ["Tests/A"])
+        let product = try TransferFixture.write(into: rig.directory, partition: carve, candidate: tree)
+        let caps = TransferFixture.capabilities, sender = ArtifactSender()
+        let plan = try sender.prepare(product.product, request: product.request, capabilities: caps).get()
+        let evidence = ArtifactRemoteEvidence(manifestDigest: plan.manifestDigest, relocationVerified: true)
+        let package = try sender.package(product.product, request: product.request, capabilities: caps, evidence: evidence)
+        let live = rig.link()
+        live.setPreparedProduct(plan)
+        let host = ControlServiceHost(observer: IdleStudio(), link: live, monotonic: rig.mono, optIn: fixture.source)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        let client = try await host.attach().client
+        let proposal = try await rig.request(started.port)
+        try #require(rig.approve("a0000001", code: proposal.code).succeeded)
+        let lanes = try await rig.lanes(started.port)
+        defer { lanes.control.close(); lanes.bulk.close() }
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true)))
+        guard case .readinessContext(let context) = try await lanes.control.frame().operation else { throw LinkStandIn.Failure.unanswered }
+        let ask = try await lanes.control.frame()
+        let report = ReadinessReport(requirements: context.requirements, capabilities: caps, runtimeInventoryComplete: true,
+            externalPower: true, pressureNormal: true, awake: true, executionUserAvailable: true, lease: .available, advice: .ready)
+        try await lanes.control.send(frame(report, sequence: 2, reply: ask.requestID))
+        await eventually("answered for this product") { live.snapshot().workers.workers.first?.acceptsNewWork == true }
+
+        let journal = AttemptJournal(store: FileJournalStore(file: rig.directory.appendingPathComponent("attempts")))
+        let source = SourceIdentity(machine: worker, localSourceID: "admission")
+        let resource = ResourceIdentity(machine: worker, poolKind: "simulator", localResourceID: UUID().uuidString)
+        func job(_ candidate: String, _ store: AttemptJournal) -> UnitJob {
+            let gate = GateDescription(run: RunIdentity(controller: started.controller, runID: UUID()), repositoryKey: fixture.key,
+                candidateTree: candidate, plan: "Unit", configurations: ["Debug"], bundlePathsByName: ["Tests": "Fixture.app"],
+                verifier: started.controller.machine, evidenceRoot: rig.directory)
+            return UnitJob(gate: gate, universe: ids, carve: carve, package: package,
+                owner: QualifiedProcessIdentity(machine: worker, bootGeneration: generation, processID: 52, startNanoseconds: 10),
+                resource: resource, admissionSource: source, admissionGeneration: generation, journal: store)
+        }
+        let current = job(tree, journal)
+        await #expect(throws: DispatchRefusal.repositoryDisabled) { try await host.dispatchUnit(current) }
+        try fixture.store(PilotRecords(worker: worker.installationID, observed: .resolved,
+            pilot: PilotAuthorization(repositoryKey: fixture.key, worker: worker.installationID, candidateTree: tree)))
+        await #expect(throws: DispatchRefusal.artifact(.invalidManifest)) { try await host.dispatchUnit(job("other", journal)) }
+        rig.mono.set(seconds: 35)
+        await #expect(throws: DispatchRefusal.workerNotReady(.stale)) { try await host.dispatchUnit(current) }
+        try await lanes.control.send(frame(report, sequence: 3))
+        await eventually("fresh again") { live.snapshot().workers.workers.first?.acceptsNewWork == true }
+        let approval = ControllerApproval.approved(ControllerPin(machine: started.controller.machine,
+            instanceID: started.controller.instanceID, fingerprint: lanes.control.fingerprint))
+        let peer = PresentedController(identity: lanes.control.controller, fingerprint: lanes.control.fingerprint)
+        func acknowledge(_ paired: PairedAuthority) async throws -> ProductAcknowledgement {
+            let offer = try await lanes.control.frame()
+            var transfer = try ProductTransfer(request: ControlFrameCodec.encode(offer), paired: paired,
+                                               worker: worker, approval: approval, peer: peer)
+            while transfer.offset < transfer.offer.byteCount {
+                let bytes = try await lanes.bulk.chunk()
+                try transfer.append(at: transfer.offset, bytes: bytes)
+            }
+            let ack = try transfer.acknowledgement(for: plan.manifestDigest, source: .received)
+            try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(),
+                                                       operation: .productAcknowledgement(ack)))
+            return ack
+        }
+        let full = AttemptJournal(store: MemoryJournalStore(), maximumRecords: 2)
+        let denied = Task { try await host.dispatchUnit(job(tree, full)) }
+        let presentation = try await lanes.control.frame()
+        let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
+        _ = try await acknowledge(paired)
+        await #expect(throws: DispatchRefusal.journalFailed) { try await denied.value }
+        let accepted = Task { try await host.dispatchUnit(current) }
+        let ack = try await acknowledge(paired)
+        let run = try await accepted.value
+        let acquire = try await lanes.control.frame()
+        guard case .admissionRequest(let request) = acquire.operation,
+              case .assigned(let event, let placement) = try journal.read().get().entries.last else { throw LinkStandIn.Failure.unanswered }
+        let stored = try #require(placement.wireOrder)
+        #expect(event.action == .assign(run.assignment))
+        #expect(request.binding == stored.value.binding && request.action.kind == .acquire)
+        #expect(run.residual.expectedTests == [ids[1]])
+        let ticket = UUID()
+        func reply(_ incoming: ControlFrame, ticket: UUID, state: SignalboxCore.AdmissionState) async throws {
+            guard case .admissionRequest(let request) = incoming.operation else { throw LinkStandIn.Failure.unanswered }
+            let response = AdmissionResponse(binding: request.binding, inReplyTo: incoming.requestID,
+                requestSequence: request.sequence, action: request.action.kind, source: source, generation: generation,
+                sequence: request.sequence, state: state, ticket: ticket, order: 7, position: state == .waiting ? 2 : nil)
+            try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(),
+                                                       operation: .admissionResponse(response)))
+        }
+        try await reply(acquire, ticket: ticket, state: .waiting)
+        await eventually("waiting") { run.dispatcher.content().rows.first?.admissionTicket == ticket }
+        let waiting = try #require(run.dispatcher.content().rows.first)
+        #expect(waiting.admissionOrder == 7 && waiting.admissionPosition == 2 && !waiting.holdsStudioSimulator)
+        #expect(waiting.transferSent == package.bytes.count && waiting.stage == "waitingAdmission")
+        rig.ticker.fire()
+        let poll = try await lanes.control.frame()
+        guard case .admissionRequest(let check) = poll.operation else { throw LinkStandIn.Failure.unanswered }
+        #expect(check.action == .poll(ticket: ticket) && check.binding == request.binding)
+        #expect(try await lanes.control.frame().operation == .renewAttempt(run.assignment.identity, sequence: 1))
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        try await reply(poll, ticket: UUID(), state: .admitted)
+        try await reply(poll, ticket: ticket, state: .admitted)
+        let order = try await lanes.control.frame()
+        let wire = try ControlFrameCodec.encode(order)
+        var receiver = UnitOrderReceiver()
+        let selected = try receiver.receive(wire, paired: paired, worker: worker, approval: approval, peer: peer,
+            admitted: request.binding, acknowledged: ack, manifest: product.manifest, inventory: product.manifest.entries,
+            environment: product.manifest.environment, evidence: evidence, capabilities: caps)
+        #expect(!selected.isReplay && selected.requestID == stored.requestID && selected.order == stored.value)
+        #expect(!String(decoding: wire, as: UTF8.self).contains("processID"))
+        #expect(run.dispatcher.content().rows.first?.admissionTicket == ticket)
+        try await reply(poll, ticket: ticket, state: .admitted)
+        _ = try await host.drain(client)
+        await #expect(throws: ServiceError.admissionClosed) { try await host.dispatchUnit(job(tree, journal)) }
+        rig.ticker.fire()
+        #expect(try await lanes.control.frame().operation == .renewAttempt(run.assignment.identity, sequence: 2))
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
+        lanes.control.close()
+        await eventually("loss fenced the assignment") { run.dispatcher.content().rows.first?.stage == "disconnected" }
+        rig.ticker.fire()
+        let actions = try journal.read().get().entries.compactMap(\.event?.action)
+        #expect(actions.last == .disconnect(worker))
+        #expect(actions.filter { if case .renew = $0 { true } else { false } }.count == 2)
+        print("S94 journal", stored.requestID, "received", selected.requestID, "partition", selected.order.partition.identifier,
+              "generation", request.binding.attempt.generation, "ticket", ticket, "residual", run.residual.expectedTests,
+              "drain refused next, disconnected", actions.last as Any)
+    }
+
     @Test func serviceRechecksProtectedAuthorityForEveryCandidate() async throws {
         let fixture = try PilotFixture()
         defer { fixture.remove() }

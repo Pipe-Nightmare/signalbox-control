@@ -345,6 +345,11 @@ final class WorkerRegistry: @unchecked Sendable {
     }
 
     /// What dispatch may ask about one Worker: its card state and the capabilities it last reported.
+    func prepared(_ digest: ArtifactDigest) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return productDigest == digest
+    }
+
     func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?) {
         lock.lock(); defer { lock.unlock() }
         guard let entry = entries[machine.installationID], let receiver = entry.receiver else { return (.unknown, nil) }

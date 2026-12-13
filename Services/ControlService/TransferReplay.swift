@@ -80,7 +80,8 @@ enum TransferFixture {
     }
 
     /// `files` are payload-relative; every parent directory is created. `declare` lets a test make the manifest lie.
-    static func write(into scratch: URL, extraFiles: [String: Data] = [:], mutate: (inout [ArtifactEntry]) -> Void = { _ in }) throws -> Package {
+    static func write(into scratch: URL, partition: ArtifactPartition = TransferFixture.partition,
+                      candidate: String = "fixture-tree-0001", extraFiles: [String: Data] = [:], mutate: (inout [ArtifactEntry]) -> Void = { _ in }) throws -> Package {
         let manager = FileManager.default
         let root = scratch.resolvingSymlinksInPath().appendingPathComponent("package")
         try? remove(root)
@@ -113,7 +114,7 @@ enum TransferFixture {
         entries.append(ArtifactEntry(path: "Fixture.app/DepLink", kind: .symbolicLink, mode: 0o755, linkTarget: "../Dep.framework"))
         mutate(&entries)
         entries.sort { $0.path < $1.path }
-        let manifest = ArtifactManifest(candidateTree: "fixture-tree-0001", plan: "Unit", configuration: "Debug",
+        let manifest = ArtifactManifest(candidateTree: candidate, plan: "Unit", configuration: "Debug",
             environment: environment, xctestrunPath: "Fixture.xctestrun", requiredPaths: ["Fixture.app", "Dep.framework"],
             entries: entries, partition: partition)
         let digest = try manifest.digest()

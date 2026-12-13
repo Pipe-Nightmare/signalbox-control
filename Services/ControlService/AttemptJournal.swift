@@ -21,6 +21,8 @@ struct JournaledPlacement: Codable, Equatable, Sendable {
     let manifest: ArtifactManifest
     let manifestDigest: ArtifactDigest
     let location: ArtifactExecutionLocation
+    /// Optional for older journals and Studio-local attempts.
+    var wireOrder: JournaledOrder? = nil
 }
 enum JournalEntry: Codable, Equatable, Sendable {
     case opened(JournalHeader)

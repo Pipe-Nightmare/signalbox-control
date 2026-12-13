@@ -31,6 +31,19 @@ private func target(_ base: WorkerTarget, state: WorkerEligibility? = nil, capab
 private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.snapshot().attempts }
 @Suite(.serialized) @MainActor struct DispatchTests {
     // MARK: Refusing an assignment
+    @Test func theWorkerTicketSurvivesPositionChangesAndPartitionExport() throws {
+        let rig = try makeRig()
+        let remote = try rig.assignRemote()
+        let ticket = UUID()
+        for position: UInt64 in [2, 1] {
+            try rig.event(.admission(PartitionAdmission(state: .waiting, ticket: ticket, order: 7, position: position)), remote)
+            let content = try JSONDecoder.pairing.decode(PartitionContent.self, from: rig.dispatcher.content().json())
+            let row = try #require(content.rows.first)
+            #expect(row.admissionTicket == ticket && row.admissionPosition == position && row.admissionOrder == 7)
+            #expect(!row.holdsStudioSimulator && content.studioSimulatorsHeld == 0)
+        }
+    }
+
     @Test func aDisabledOrUnprovenRepositoryRefusesBeforeAnythingIsJournaledOrSent() throws {
         let off = try makeRig(RepositoryEnrollment(key: "r", enabled: false, proven: true))
         #expect(refusal(off.dispatcher.dispatch(off.localPlan, to: F.local())) == .repositoryDisabled)

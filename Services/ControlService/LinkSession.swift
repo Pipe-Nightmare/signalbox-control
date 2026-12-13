@@ -63,6 +63,8 @@ final class LinkSessions: @unchecked Sendable {
         let session: ProductSession
         var presented = false
         var delivery: Delivery?
+        var acknowledged: ProductAcknowledgement?
+        var unit: (endpoint: PairedUnitEndpoint, run: UnitRun)?
         var bulk: NWConnection?
         var heartbeats: UInt64 = 0
         /// When the last whole frame arrived, on the injected monotonic clock.
@@ -156,6 +158,8 @@ final class LinkSessions: @unchecked Sendable {
         registry.linked(link.peer.machine, false)
     }
     private func close(_ link: Link) {
+        link.unit?.run.dispatcher.lost(link.peer.machine)
+        link.unit = nil
         let interrupted = link.delivery
         link.delivery = nil
         interrupted?.report(.refused)
@@ -206,6 +210,13 @@ final class LinkSessions: @unchecked Sendable {
             default: break
             }
         case .success(let frame):
+            link.unit?.run.dispatcher.contact(link.peer.machine)
+            if case .admissionResponse = frame.operation {
+                guard let unit = link.unit else { return }
+                do { try unit.endpoint.receive(frame, run: unit.run) }
+                catch { drop(link) }
+                return
+            }
             if case .productAcknowledgement(let acknowledgement) = frame.operation {
                 guard let delivery = link.delivery else { return }
                 // This endpoint always streams the package. Cache-only negotiation
@@ -265,11 +276,12 @@ final class LinkSessions: @unchecked Sendable {
     func deliver(_ package: PairedPackage, to worker: MachineIdentity,
                  report: @escaping @Sendable (DeliveryEvent) -> Void) {
         guard let link = links[worker.installationID.uuidString.lowercased()], link.delivery == nil,
-              link.bulk != nil, endpoint.establish(link.peer) == nil,
+              link.unit == nil, link.bulk != nil, endpoint.establish(link.peer) == nil,
               let offer = try? package.offer(on: link.session),
               let transfer = try? ProductTransfer(request: offer, session: link.session)
         else { report(.refused); return }
         let delivery = Delivery(transfer: transfer, now: clock.nowNanoseconds(), report: report)
+        link.acknowledged = nil
         link.delivery = delivery
         if !link.presented {
             send(.presentController(link.session.controller), id: link.session.presentationID,
@@ -306,7 +318,47 @@ final class LinkSessions: @unchecked Sendable {
     private func complete(_ link: Link, _ delivery: Delivery) {
         guard delivery.sent, let receipt = delivery.receipt else { return }
         link.delivery = nil
+        link.acknowledged = receipt
         delivery.report(.delivered(receipt))
+    }
+
+    /// Consume a confirmed offer once, on the exact paired connection that received it.
+    func assign(_ job: UnitJob, receipt: ProductAcknowledgement, policy: any RemoteOptInSource) throws -> UnitRun {
+        let worker = job.owner.machine
+        guard let link = links[worker.installationID.uuidString.lowercased()], link.unit == nil,
+              link.session == receipt.session, link.session.controller == job.gate.run.controller,
+              link.acknowledged == receipt, receipt.manifestDigest == job.package.evidence.manifestDigest,
+              endpoint.establish(link.peer) == nil else { throw DispatchRefusal.deliveryFailed }
+        let residual = try job.validate()
+        let (enrollment, target) = try job.authorize(registry, policy: policy)
+        let digest = receipt.manifestDigest
+        let paired = PairedUnitEndpoint(job, receipt: receipt, clock: clock) { [weak self, weak link] frame in
+            guard let self, let link, self.holds(link) else { throw DispatchRefusal.deliveryFailed }
+            if case .unitOrder = frame.operation {
+                // A reservation may have waited for a long time. Do not demand a
+                // free slot again after admission, but recheck the grant and product.
+                let request = RemoteOptInRequest(repositoryKey: job.gate.repositoryKey, worker: worker,
+                    workKind: job.carve.kind, candidateTree: job.gate.candidateTree,
+                    capabilities: self.registry.readiness(of: worker).capabilities)
+                guard self.registry.prepared(digest), RemoteOptInPolicy.evaluate(request, source: policy).optedIn
+                else { throw DispatchRefusal.repositoryDisabled }
+            }
+            let bytes = try ControlFrameCodec.encode(frame)
+            link.control.send(content: bytes, completion: .contentProcessed { [weak self] error in
+                if error != nil { self?.drop(link) }
+            })
+        }
+        let dispatcher = try PartitionDispatcher(run: job.gate.run, enrollment: enrollment,
+            clock: clock, endpoint: paired, journal: job.journal)
+        dispatcher.contact(worker)
+        let planned = PlannedPartition(manifest: job.package.manifest, digest: receipt.manifestDigest)
+        let assigned = try dispatcher.dispatch(planned, to: target).get()
+        let run = UnitRun(dispatcher: dispatcher, residual: residual, assignment: assigned.assignment)
+        link.acknowledged = nil
+        link.unit = (paired, run)
+        let count = job.package.bytes.count
+        try dispatcher.observe(.transfer(sent: count, total: count), attempt: run.assignment.identity, from: job.owner).get()
+        return run
     }
 
     // MARK: Outbound
@@ -328,6 +380,10 @@ final class LinkSessions: @unchecked Sendable {
             // A new or withdrawn product invalidates readiness immediately in the registry.
             // Deliver the change on this authenticated queue even if the Worker is idle.
             sendContext(link)
+            if let unit = link.unit {
+                do { try unit.endpoint.beat(unit.run) }
+                catch { drop(link); continue }
+            }
             link.heartbeats += 1
             send(.heartbeat(sequence: link.heartbeats), on: link)
         }
