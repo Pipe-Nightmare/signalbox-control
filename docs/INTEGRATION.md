@@ -181,10 +181,37 @@ The Studio chooses a private directory under the supplied existing evidence
 root. Match its saved offer and delivery record against the journaled completion
 before reuse. An interrupted link fences the assignment. S-97 owns reconciliation,
 including reconnect authority. The returned UnitRun collector holds the remote
-partition only. S-96 must add the trusted residual, validate the serialized
-result format with Worker S-36 and supply the native bundle to the verifier.
+partition only. S-96 adds the trusted residual and validates the serialized
+result format before supplying the native bundle to the verifier.
 These synthetic streams establish byte delivery only. No real pilot, acceptance
 or aggregate proof follows from a transfer.
+
+### Combined candidate return
+
+S-96 uses Core `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` and the
+`verifier-intake-v1` contract at tooling revision
+`9975a357cbc1db0c9be42d2d1e289b3c70087142`. The trusted Studio caller supplies
+the initiating verifier's registration digest, nonce, exact owner (installation,
+boot, process and start), private log directory, original intake plan bytes and
+separate fresh authority directory. No peer or viewer supplies them. Keep the
+evidence root canonical and private. Use a new root for every run.
+
+- Bind the candidate commit and tree on the job. Prepare the whole-plan request
+  without results, with the explicit Worker carve first and the Studio residual
+  second. Keep both immutable manifest digests, discovered identities and exact
+  generations. Dispatch and journal the local partition via the returned run's
+  dispatcher and collect the local receipt there.
+- Worker S-36 sends the canonical SBXR0001 stream and retained log. For the
+  Studio remainder, supply the same packed stream format and original log
+  (at most 256 KiB) in `StudioResidual`. Preserve both original streams.
+- Call `returnUnit` with the service's run. The trusted current-run callback must
+  independently confirm active owner, paired installation and unchanged clean
+  candidate. On revocation immediately call `StudioIntake.revoke()`, including
+  during final verification. The authority directory is single-use.
+- Only the initiating verifier runs intake. It compares the returned request
+  and report to its own plan and raw reads, checks current authority (90 seconds
+  maximum) and rechecks Git. A returned receipt is no pass stamp. All ordinary
+  stages still run. Activation, actual pairing and pilot proof remain separate.
 
 ### Recovering a pending paired unit (S-97)
 

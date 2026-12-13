@@ -356,6 +356,31 @@ actor ControlServiceHost: ServiceEndpoint {
         return run
     }
 
+    /// Like dispatchUnit, this is a trusted Studio call, never an XPC viewer
+    /// command. Raw decoding and aggregation must not block listener heartbeats.
+    func returnUnit(_ run: UnitRun, job: UnitJob, residual: StudioResidual, to intake: StudioIntake,
+                    scripts: URL = ObservationConfig.defaultAdapter.deletingLastPathComponent()) async -> GateEvidence {
+        let id = job.gate.run.runID
+        guard unitDispatchers[id]?.dispatcher === run.dispatcher, !transferring.contains(id) else {
+            return run.refusal()
+        }
+        transferring.insert(id)
+        defer { transferring.remove(id) }
+        return await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                do {
+                    let adapter = NativeResultAdapter(scripts: scripts)
+                    let evidence = try run.combined(job: job, local: residual, intake: intake,
+                        aggregator: adapter.aggregator(),
+                        unpack: adapter.unpack)
+                    continuation.resume(returning: evidence)
+                } catch {
+                    continuation.resume(returning: run.refusal())
+                }
+            }
+        }
+    }
+
     /// First trusted input on restart. An unreadable journal must never fall
     /// through to fresh dispatch. No UI or peer can reopen or clear this hold.
     func recoverUnit(_ job: UnitJob) throws -> RecoveryContent {

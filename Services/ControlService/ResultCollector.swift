@@ -13,8 +13,8 @@ import SignalboxCore
 // receipt exist. It is the verifier adapter's own object, handed back to the verifier through `VerifierReturn`.
 //
 // What a candidate receipt proves: the raw current evidence covered every required partition of this exact
-// candidate, on the Studio. It is not a gate pass, a landing or an acceptance. The collector writes only its
-// request. The paired receiver stages raw evidence separately. Neither can stamp a pass.
+// candidate, on the Studio. It is not a gate pass, a landing or an acceptance. The receiver stages raw evidence and StudioReturn publishes
+// the handoff in private owner directories. Neither can stamp a pass.
 // MARK: - Trusted inputs
 /// Trusted Studio configuration for one gate. Peers never supply any of it.
 struct GateDescription: Equatable, Sendable {
@@ -128,7 +128,7 @@ protocol GateAggregating: Sendable {
 protocol VerifierReturn: AnyObject {
     func accept(_ receipt: CandidateReceipt) throws
 }
-/// Holds returned receipts in memory until the verifier's own intake exists. It writes nothing.
+/// In-memory replay destination. It writes nothing.
 final class HeldReceipts: VerifierReturn, @unchecked Sendable {
     private let lock = NSLock()
     private var held: [CandidateReceipt] = []
@@ -147,9 +147,13 @@ struct ProcessAggregator: GateAggregating {
          "--candidate-tree", candidateTree, "--machine-id", machine.uuidString.lowercased()]
     }
     func report(request: URL, candidateTree: String, machine: UUID) throws -> Data {
+        try Self.invoke(Self.arguments(script: script, request: request, candidateTree: candidateTree, machine: machine),
+                        timeout: timeout, outputLimit: outputLimit)
+    }
+    static func invoke(_ arguments: [String], timeout: TimeInterval, outputLimit: Int) throws -> Data {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        process.arguments = Self.arguments(script: script, request: request, candidateTree: candidateTree, machine: machine)
+        process.arguments = arguments
         process.environment = ["PATH": "/usr/bin:/bin", "HOME": NSHomeDirectory(), "LC_ALL": "C"]
         let pipe = Pipe()
         process.standardOutput = pipe
@@ -366,8 +370,7 @@ final class ResultCollector: @unchecked Sendable {
          verifier: any VerifierReturn, requests: URL) {
         self.gate = gate; self.required = required; self.aggregator = aggregator; self.verifier = verifier; self.requests = requests
     }
-    /// The returned partition alone can never complete a whole gate. S-96
-    /// supplies the local residual and authenticated verifier intake.
+    /// The delivery inbox remains scoped until UnitRun.combined binds the Studio residual.
     private struct PendingVerifier: GateAggregating {
         func report(request: URL, candidateTree: String, machine: UUID) throws -> Data {
             throw GateAggregationError.failed(2)
@@ -689,4 +692,270 @@ struct GateContent: Codable, Equatable {
         handoff = evidence.handoff.rawValue
     }
     func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
+}
+
+// MARK: - Studio verifier intake v1
+/// Trusted local inputs only. The initiating verifier supplies its seal, process identity
+/// and private directories. The active-run callback must check current pairing, owner
+/// liveness and the actual candidate independently of the returned result.
+struct StudioIntake: Sendable {
+    struct Owner: Codable, Equatable, Sendable {
+        let machine_id: UUID
+        let boot_session_id: String
+        let pid: Int32
+        let process_start: String
+    }
+    let logs: URL
+    let authority: URL
+    let owner: Owner
+    let registrationSHA256: String
+    let nonce: String
+    let plan: Data
+    let isCurrent: @Sendable (RunIdentity, String, String, MachineIdentity) -> Bool
+
+    private struct Registration: Decodable {
+        let status: String
+        let registration_path: String
+        let owner: Owner
+        let envelope: RunEnvelope
+    }
+    private struct Challenge: Decodable {
+        let api: String
+        let owner: Owner
+        let registration_sha256: String
+        let nonce: String
+    }
+    static let api = "verifier-intake-v1"
+    func validate(gate: GateDescription, worker: MachineIdentity, request: Data) throws -> Any {
+        let root = gate.evidenceRoot.path
+        let bytes = try Data(contentsOf: logs.appendingPathComponent("run-envelope.json"))
+        let registration = try JSONDecoder().decode(Registration.self, from: bytes)
+        let challenge = try JSONDecoder().decode(Challenge.self, from: Data(contentsOf: logs.appendingPathComponent("intake.json")))
+        let run = registration.envelope
+        guard ResultCollector.sha256(bytes) == registrationSHA256, registration.status == "available",
+              registration.registration_path == logs.path, registration.owner == owner,
+              owner.machine_id == gate.verifier.installationID, owner.pid > 0,
+              !owner.boot_session_id.isEmpty, !owner.process_start.isEmpty,
+              challenge.api == Self.api, challenge.owner == owner,
+              challenge.registration_sha256 == registrationSHA256, challenge.nonce == nonce,
+              (try? ArtifactDigest(sha256: nonce)) != nil,
+              run.identity == gate.run, run.repository.key == gate.repositoryKey, run.plan == gate.plan,
+              run.partitionID == nil, run.configuration == nil, run.attemptGeneration == nil,
+              let commit = gate.candidateCommit, !commit.isEmpty, commit == run.candidateCommit,
+              run.candidateTree == gate.candidateTree, gate.isWholePlan,
+              gate.evidenceRoot.resolvingSymlinksInPath().path == root,
+              authority.resolvingSymlinksInPath().path == authority.path,
+              authority.path != root, !root.hasPrefix(authority.path + "/"), !authority.path.hasPrefix(root + "/"),
+              let registrationObject = try JSONSerialization.jsonObject(with: bytes) as? [String: Any],
+              let envelope = registrationObject["envelope"] as? [String: Any], let identity = envelope["identity"],
+              var actual = try JSONSerialization.jsonObject(with: request) as? [String: Any],
+              let contract = try JSONSerialization.jsonObject(with: plan) as? [String: Any],
+              contract["api"] as? String == Self.api, contract["authority_root"] as? String == authority.path,
+              let executors = contract["executors"] as? [String: String],
+              let results = actual.removeValue(forKey: "results") as? [[String: Any]], results.count == 2,
+              executors.count == 2, (actual as NSDictionary).isEqual(contract["request"]),
+              isCurrent(run.identity, commit, gate.candidateTree, worker) else { throw EvidenceRejection.fenced }
+        for result in results {
+            guard let id = result["partition_id"] as? String,
+                  let executor = result["executor"] as? [String: Any],
+                  let machine = executor["machine"] as? String, executors[id] == machine,
+                  machine == (id == PartitionPlanner.residualIdentifier ? owner.machine_id : worker.installationID).uuidString.lowercased()
+            else { throw EvidenceRejection.mismatch }
+        }
+        // Preserve the registration's exact UUID casing for the verifier.
+        return identity
+    }
+
+    /// The authority owner calls this on revocation, including after a return.
+    func revoke() throws {
+        try Data(#"{"current":false}"#.utf8).write(to: authority.appendingPathComponent("current.json"), options: .atomic)
+    }
+}
+
+struct StudioResidual: Sendable {
+    let receipt: ResultReceipt
+    let stream: URL
+    let digest: ArtifactDigest
+    let log: Data
+}
+
+/// Private, fresh output per partition. The canonical decoder validates every
+/// member and the entire re-serialized tree against the original stream digest.
+struct NativeResultAdapter: Sendable {
+    let scripts: URL
+    func aggregator() throws -> ProcessAggregator {
+        let script = scripts.appendingPathComponent("verification-fleet.py")
+        let module = scripts.appendingPathComponent("verification_fleet/aggregate.py")
+        guard ResultCollector.sha256(try Data(contentsOf: script)) == "184576f7bb7a85f35c70866f67e10e9ac5d328fd0838fef4f558f1e8dd4439fd",
+              ResultCollector.sha256(try Data(contentsOf: module)) == "cf4264daef78047a279e4ab33942d6d45ed88095cf94a6e71432ad08835296d8"
+        else { throw EvidenceRejection.mismatch }
+        return ProcessAggregator(script: script)
+    }
+
+    func unpack(_ input: URL, into output: URL, digest: String) throws {
+        let script = scripts.appendingPathComponent("verification_fleet/native_result.py")
+        guard ResultCollector.sha256(try Data(contentsOf: script)) == "d976a125832be7ff9896ca9f176b79ceb742d63cac14710c3cd251b224f454da"
+        else { throw EvidenceRejection.mismatch }
+        let bytes = try ProcessAggregator.invoke(["-I", "-B", script.path, "unpack", input.path, output.path, digest],
+                                                 timeout: 900, outputLimit: 128)
+        guard bytes == Data((digest + "\n").utf8) else { throw EvidenceRejection.mismatch }
+    }
+}
+
+final class StudioReturn: VerifierReturn {
+    struct Binding {
+        let stream: String
+        let log: String
+        let outcome: String
+    }
+    let intake: StudioIntake
+    let gate: GateDescription
+    let worker: MachineIdentity
+    let bindings: [String: Binding]
+    let checkJournal: () throws -> Void
+
+    init(intake: StudioIntake, gate: GateDescription, worker: MachineIdentity,
+         bindings: [String: Binding], checkJournal: @escaping () throws -> Void) {
+        self.intake = intake
+        self.gate = gate
+        self.worker = worker
+        self.bindings = bindings
+        self.checkJournal = checkJournal
+    }
+
+    func accept(_ receipt: CandidateReceipt) throws {
+        guard receipt.candidateTree == gate.candidateTree, receipt.run == gate.run.runID.uuidString.lowercased(),
+              receipt.partitions.count == bindings.count,
+              receipt.partitions.allSatisfy({ bindings[$0.partition]?.outcome == "passed" })
+        else { throw EvidenceRejection.mismatch }
+        try publish(digest: receipt.requestDigest, report: receipt.document)
+    }
+
+    /// For a genuine failure the verifier needs the current binding and raw inputs,
+    /// even though there is no complete candidate receipt.
+    func publish(digest: String, report: Data?) throws {
+        let root = gate.evidenceRoot
+        let request = try Data(contentsOf: root.appendingPathComponent("requests/gate-request-\(digest.prefix(16)).json"))
+        guard ResultCollector.sha256(request) == digest else { throw EvidenceRejection.mismatch }
+        let final = intake.authority.appendingPathComponent("current.json")
+        guard !FileManager.default.fileExists(atPath: final.path) else { throw EvidenceRejection.fenced }
+        let identity = try intake.validate(gate: gate, worker: worker, request: request)
+        try checkJournal()
+        let current: [String: Any] = [
+            "api": StudioIntake.api, "current": true, "issued_at": Int(Date().timeIntervalSince1970),
+            "identity": identity, "registration_sha256": intake.registrationSHA256,
+            "nonce": intake.nonce, "request_sha256": digest,
+            "partitions": bindings.mapValues { ["stream_sha256": $0.stream, "log_sha256": $0.log, "outcome": $0.outcome] }
+        ]
+        let bytes = try JSONSerialization.data(withJSONObject: current)
+        // One handoff only. An existing or revoked run cannot be overwritten.
+        try request.write(to: root.appendingPathComponent("request.json"), options: .withoutOverwriting)
+        if let report { try report.write(to: root.appendingPathComponent("report.json"), options: .withoutOverwriting) }
+        let temp = intake.authority.appendingPathComponent(UUID().uuidString)
+        try bytes.write(to: temp, options: .withoutOverwriting)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try FileManager.default.linkItem(at: temp, to: final)
+    }
+}
+
+extension UnitRun {
+    /// Called off the service actor. Only the two journaled current attempts
+    /// are eligible. Keep the remote-only collector intact for recovery.
+    func combined(job: UnitJob, local: StudioResidual, intake: StudioIntake,
+                  aggregator: any GateAggregating,
+                  unpack: (URL, URL, String) throws -> Void) throws -> GateEvidence {
+        let root = job.gate.evidenceRoot
+        let received = collector.received
+        guard try job.validate() == residual, received.count == 1, let remote = received.first,
+              remote.receipt.attempt == assignment.identity, remote.receipt.owner == job.owner,
+              local.receipt.owner.machine == job.gate.verifier,
+              local.receipt.attempt.partitionID == residual.partition.identifier,
+              local.receipt.attempt.run == job.gate.run else { throw EvidenceRejection.mismatch }
+        let journal = try job.journal.read().get()
+        let order = try journal.pendingOrder(for: job)
+        let name = String(remote.resultBundle.prefix(while: { $0 != "/" }))
+        guard UUID(uuidString: name) != nil, remote.resultBundle == name + "/test.xcresult", remote.log == name + "/test.log",
+              order.value.binding.attempt == assignment.identity,
+              case .evidenceOffer(let offer) = try ControlFrameCodec.decode(
+                Data(contentsOf: root.appendingPathComponent(name + "/offer"))).operation,
+              offer.orderID == order.requestID, offer.receipt == remote.receipt,
+              let placement = journal.entries.compactMap({ entry -> JournaledPlacement? in
+                  guard case .assigned(let event, let placement) = entry,
+                        case .assign(let assignment) = event.action,
+                        assignment.identity == local.receipt.attempt else { return nil }
+                  return placement
+              }).first, placement.location == .local, placement.manifest.partition == residual.partition,
+              placement.manifestDigest == local.receipt.manifestDigest else { throw EvidenceRejection.mismatch }
+        let required = [
+            RequiredResultPartition(manifest: job.package.manifest, manifestDigest: job.package.evidence.manifestDigest,
+                currentAttempt: assignment.identity, expectedTests: job.universe.filter { job.carve.testIdentifiers.contains($0.testIdentifier) }),
+            RequiredResultPartition(manifest: placement.manifest, manifestDigest: placement.manifestDigest,
+                currentAttempt: local.receipt.attempt, expectedTests: residual.expectedTests)
+        ]
+        let receipts = [remote.receipt, local.receipt]
+        func check() throws {
+            let current = try job.journal.read().get()
+            guard !current.tornTail, try current.pendingOrder(for: job) == order, collector.received == received
+            else { throw EvidenceRejection.fenced }
+            for receipt in receipts {
+                guard dispatcher.currentAttempt(of: receipt.attempt.partitionID) == receipt.attempt,
+                      dispatcher.receipt(for: receipt.attempt) == receipt,
+                      current.entries.contains(where: {
+                          if case .collected(_, _, let recorded) = $0 { return recorded == receipt }
+                          return false
+                      }) else { throw EvidenceRejection.fenced }
+            }
+        }
+        try check()
+        let snapshot = dispatcher.snapshot()
+        var bindings: [String: StudioReturn.Binding] = [:]
+        var staged: [ReceivedResult] = []
+        for receipt in receipts {
+            let isLocal = receipt == local.receipt
+            let stream = isLocal ? local.stream : root.appendingPathComponent(remote.resultBundle)
+            let digest = isLocal ? local.digest.sha256 : offer.result.digest.sha256
+            let log = try isLocal ? local.log : Data(contentsOf: root.appendingPathComponent(remote.log))
+            let hash = ResultCollector.sha256(log)
+            guard log.count <= 256 * 1024, isLocal || hash == offer.log.digest.sha256,
+                  let record = snapshot.attempts.first(where: { $0.assignment.identity == receipt.attempt }),
+                  record.assignment.owner == receipt.owner else { throw EvidenceRejection.mismatch }
+            let outcome = record.outcome == .succeeded ? "passed" : record.outcome == .testFailed ? "failed" : "inconclusive"
+            bindings[receipt.attempt.partitionID] = .init(stream: digest, log: hash, outcome: outcome)
+            let folder = UUID().uuidString
+            let directory = root.appendingPathComponent(folder)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            try unpack(stream, directory.appendingPathComponent("test.xcresult"), digest)
+            try log.write(to: directory.appendingPathComponent("test.log"), options: .withoutOverwriting)
+            staged.append(ReceivedResult(receipt: receipt, resultBundle: folder + "/test.xcresult", log: folder + "/test.log"))
+        }
+        let destination = StudioReturn(intake: intake, gate: job.gate, worker: job.owner.machine,
+                                       bindings: bindings, checkJournal: check)
+        let whole = ResultCollector(gate: job.gate, required: required, aggregator: aggregator, verifier: destination,
+                                    requests: root.appendingPathComponent("requests"))
+        for result in staged { whole.receive(result) }
+        let evidence = whole.evaluate(authority: snapshot)
+        if evidence.handoff == .failed {
+            return GateEvidence(verdict: .unableToVerify,
+                issues: [GateIssue(source: "control", code: "intake_refused", partition: nil, detail: nil)],
+                partitions: evidence.partitions, receipt: nil, handoff: .failed,
+                requestDigest: evidence.requestDigest, structured: evidence.structured)
+        }
+        if evidence.verdict == .failed, let digest = evidence.requestDigest {
+            do { try destination.publish(digest: digest, report: nil) }
+            catch {
+                return GateEvidence(verdict: .failed, issues: evidence.issues, partitions: evidence.partitions,
+                                    receipt: nil, handoff: .failed, requestDigest: digest, structured: evidence.structured)
+            }
+        }
+        return evidence
+    }
+}
+
+extension UnitRun {
+    func refusal() -> GateEvidence {
+        let failed = dispatcher.snapshot().attempts.contains { $0.outcome == .testFailed }
+        return GateEvidence(verdict: failed ? .failed : .unableToVerify,
+            issues: [GateIssue(source: "control", code: "intake_refused", partition: nil, detail: nil)],
+            partitions: [], receipt: nil, handoff: .failed, requestDigest: nil, structured: failed ? .failed : .unableToVerify)
+    }
 }
