@@ -23,8 +23,8 @@ struct TrustedProduct: Equatable, Sendable {
     let provenanceDigest: ArtifactDigest
 }
 
-/// What the sender is asked for. The execution location is always local: this checks that the product is
-/// sendable and matches, and grants no remote execution eligibility.
+/// A local send checks the product only. A paired offer also requires this Studio's
+/// evidence bound to the exact manifest. Neither grants permission to execute.
 struct ProductRequest: Equatable, Sendable {
     let manifestDigest: ArtifactDigest
     let candidateTree: String
@@ -32,9 +32,10 @@ struct ProductRequest: Equatable, Sendable {
     let configuration: String
     let partition: ArtifactPartition
     let environment: ArtifactEnvironment
-    var eligibility: ArtifactEligibilityRequest {
+    func eligibility(_ evidence: ArtifactRemoteEvidence?) -> ArtifactEligibilityRequest {
         ArtifactEligibilityRequest(manifestDigest: manifestDigest, candidateTree: candidateTree, plan: plan,
-                                   configuration: configuration, partition: partition, environment: environment, location: .local)
+                                   configuration: configuration, partition: partition, environment: environment,
+                                   location: evidence == nil ? .local : .remote, remoteEvidence: evidence)
     }
 }
 
@@ -108,7 +109,7 @@ struct ProductPlan: Equatable, Sendable {
     var totalBytes: Int { members.reduce(0) { $0 + $1.size } }
 }
 
-struct ProductHeader: Equatable, Sendable {
+struct ProductHeader: Equatable, Codable, Sendable {
     let manifestDigest: ArtifactDigest
     let provenanceDigest: ArtifactDigest
     let members: [ProductMember]
@@ -149,7 +150,7 @@ struct ArtifactSender: Sendable {
     private struct Verified { let plan: ProductPlan; let metadata: [String: Data] }
     private struct SealDeclaration: Decodable { let manifestDigest: ArtifactDigest; let signatures: [String: String] }
 
-    private func verify(_ product: TrustedProduct, request: ProductRequest, capabilities: WorkerCapabilities) throws -> Verified {
+    private func verify(_ product: TrustedProduct, request: ProductRequest, capabilities: WorkerCapabilities, evidence: ArtifactRemoteEvidence? = nil) throws -> Verified {
         let root = product.root
         guard root.path.hasPrefix("/"), root.standardizedFileURL.path == root.path, root.resolvingSymlinksInPath().path == root.path,
               let names = try? FileManager.default.contentsOfDirectory(atPath: root.path)
@@ -180,7 +181,7 @@ struct ArtifactSender: Sendable {
         let verdict: ArtifactEligibility
         do {
             verdict = try ArtifactEligibilityPolicy.evaluate(manifest: manifest, inventory: scan.entries,
-                                                             request: request.eligibility, capabilities: capabilities)
+                                                             request: request.eligibility(evidence), capabilities: capabilities)
         } catch { throw ProductRefusal(.eligibility(.invalidManifest)) }
         guard verdict.eligible else {
             throw ProductRefusal(.eligibility(verdict.rejection ?? .invalidManifest), path: verdict.path)
@@ -200,10 +201,11 @@ struct ArtifactSender: Sendable {
     /// held, re-hashed against the verified plan, and only then offered in chunks, so bytes that changed
     /// after verification are never sent.
     func send(_ product: TrustedProduct, request: ProductRequest, capabilities: WorkerCapabilities, to sink: any ProductSink,
+              evidence: ArtifactRemoteEvidence? = nil,
               progress: (TransferProgress) -> Void = { _ in }) -> Result<ProductPlan, ProductRefusal> {
         progress(TransferProgress(stage: .verifying, sentBytes: 0, totalBytes: 0, sentMembers: 0, members: 0))
         let verified: Verified
-        do { verified = try verify(product, request: request, capabilities: capabilities) }
+        do { verified = try verify(product, request: request, capabilities: capabilities, evidence: evidence) }
         catch let refusal as ProductRefusal {
             progress(TransferProgress(stage: .refused, sentBytes: 0, totalBytes: 0, sentMembers: 0, members: 0))
             return .failure(refusal)
@@ -221,6 +223,7 @@ struct ArtifactSender: Sendable {
         }
         do { try sink.begin(ProductHeader(manifestDigest: plan.manifestDigest, provenanceDigest: plan.provenanceDigest,
                                           members: plan.members, totalBytes: plan.totalBytes)) }
+        catch let refusal as ProductRefusal { return fail(refusal, started: false) }
         catch { return fail(ProductRefusal(.transportFailed), started: false) }
         progress(state)
         for member in plan.members {
@@ -250,6 +253,19 @@ struct ArtifactSender: Sendable {
         state.stage = .sent
         progress(state)
         return .success(plan)
+    }
+
+    /// Capture one verified, bounded package off the listener queue. The offer must
+    /// commit to its exact wire digest before the first byte can cross the link.
+    func package(_ product: TrustedProduct, request: ProductRequest, capabilities: WorkerCapabilities,
+                 evidence: ArtifactRemoteEvidence) throws -> PairedPackage {
+        guard limits.chunkBytes > 0, limits.chunkBytes <= ProductTransfer.maximumChunkBytes else {
+            throw ProductRefusal(.tooLarge)
+        }
+        let sink = PackageSink()
+        let plan = try send(product, request: request, capabilities: capabilities, to: sink, evidence: evidence).get()
+        return PairedPackage(manifest: plan.manifest, evidence: evidence, bytes: sink.bytes,
+                             digest: ArtifactDigest(content: sink.bytes), chunkBytes: limits.chunkBytes)
     }
 
     // MARK: Reading without trust
@@ -331,5 +347,38 @@ struct ArtifactSender: Sendable {
                 }
             }
         }
+    }
+}
+
+/// A four-byte length and JSON member header, then each member's bytes in header order.
+/// The header has its own bound, independent of the existing total member limit.
+private final class PackageSink: ProductSink {
+    private(set) var bytes = Data()
+    func begin(_ header: ProductHeader) throws {
+        let metadata = try JSONEncoder().encode(header)
+        guard metadata.count <= ControlFrameCodec.maximumPayloadBytes else { throw ProductRefusal(.tooLarge) }
+        bytes = LinkWire.framed(metadata)
+    }
+    func chunk(member: String, offset: Int, bytes: Data) { self.bytes.append(bytes) }
+    func finish() {}
+    func abort(_ refusal: ProductRefusal) { bytes = Data() }
+}
+
+struct PairedPackage: Sendable {
+    fileprivate init(manifest: ArtifactManifest, evidence: ArtifactRemoteEvidence, bytes: Data, digest: ArtifactDigest, chunkBytes: Int) {
+        self.manifest = manifest; self.evidence = evidence; self.bytes = bytes; self.digest = digest; self.chunkBytes = chunkBytes
+    }
+
+    let manifest: ArtifactManifest
+    let evidence: ArtifactRemoteEvidence
+    let bytes: Data
+    let digest: ArtifactDigest
+    let chunkBytes: Int
+
+    func offer(on session: ProductSession) throws -> Data {
+        let offer = ProductOffer(session: session, manifest: manifest, evidence: evidence,
+                                 byteCount: UInt64(bytes.count), packageDigest: digest)
+        return try ControlFrameCodec.encode(ControlFrame(version: ProtocolVersion(minor: 4),
+            requestID: UUID(), operation: .productOffer(offer)))
     }
 }

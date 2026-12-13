@@ -300,6 +300,13 @@ enum LinkStandIn {
         func send(_ frame: ControlFrame) async throws { try await send(ControlFrameCodec.encode(frame)) }
         /// Bytes exactly as given, so a test can send what a Worker never would.
         func send(_ bytes: Data) async throws { try await Lane.write(bytes, to: connection) }
+        /// One bounded bulk record. Validate the declared size before receiving its payload.
+        func chunk(within timeout: TimeInterval = 10) async throws -> Data {
+            let header = try await Lane.read(4, from: connection, on: queue, within: timeout)
+            let count = LinkWire.count(header: header)
+            guard count > 0, count <= ProductTransfer.maximumChunkBytes else { throw Failure.unanswered }
+            return try await Lane.read(count, from: connection, on: queue, within: timeout)
+        }
         /// The next frame from the controller. A lane that timed out reading must not be read again:
         /// the read that gave up is still waiting and would swallow what comes next.
         func frame(within timeout: TimeInterval = 10) async throws -> ControlFrame {

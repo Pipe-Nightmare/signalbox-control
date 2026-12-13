@@ -410,6 +410,15 @@ final class LinkListener: @unchecked Sendable {
         }
     }
 
+    /// Call after preparing the package off the listener queue. No admission or order is implied.
+    func deliver(_ package: PairedPackage, to worker: MachineIdentity,
+                 report: @escaping @Sendable (DeliveryEvent) -> Void) {
+        queue.async {
+            guard let sessions = self.sessions else { report(.refused); return }
+            sessions.deliver(package, to: worker, report: report)
+        }
+    }
+
     /// Closes the port, every caller still being heard and every Worker's open lanes.
     func stop() {
         queue.async {
@@ -543,7 +552,7 @@ final class LinkListener: @unchecked Sendable {
             if error != nil { self.end(connection, nil); return }
             // No longer a caller being heard: the lane is the sessions' to hold. One closed meanwhile stays closed.
             guard self.callers.removeValue(forKey: ObjectIdentifier(connection)) != nil else { return }
-            sessions.open(hello.lane, connection, for: worker)
+            sessions.open(hello.lane, connection, for: worker, controller: session.controller)
         })
     }
 }

@@ -121,6 +121,30 @@ Do not start the real pilot until all are in place.
    the exclusive real unit and whole-gate run. Keep ordinary dispatch off until the
    [evidence](ACCEPTANCE.md) is actually accepted. S-14 and Worker S-11 follow it.
 
+### Paired package wire format
+
+Control S-93 pins Core `4638947c58f66454081ffd53fe159fa9a020ba0d`.
+Prepare the package off the listener queue using the trusted Studio inputs and the
+manifest-bound relocation evidence. Transfer alone grants no permission to run work.
+
+- Control sends Core 1.3 `presentController` once on the authenticated control connection,
+  then a 1.4 `productOffer` with a fresh request ID per package. Bind presentation and
+  offer to the controller from the handshake and the selected installation.
+- One offer at a time owns that peer's authenticated bulk stream. Read each four-byte
+  unsigned big-endian length before its bytes (1 through 65,536). Feed **only the payloads**
+  in order to Core at the cumulative offset. Stop at the exact offered byte count.
+- Concatenated payloads start with a four-byte unsigned big-endian JSON length (1 through
+  65,536), then the UTF-8 `ProductHeader` with `manifestDigest`, `provenanceDigest`,
+  `members` (ordered `path`, `size`, `digest`) and `totalBytes` (member bytes only).
+  The remaining bytes are the files in order, with no padding, including empty files.
+  The offer's package hash and byte count include the inner length and header.
+- Worker S-34 must consume the offered stream and validate the contents before replying
+  with `received` on control, even when reusing a validated cache entry. A zero-byte
+  `cacheHit` exchange is outside this always-streaming endpoint.
+  An interrupted transfer closes the link. A new connection needs a new presentation.
+  Keep heartbeats independent of the transfer. The paired loopback uses synthetic packages
+  only and supplies no real relocation or cache proof.
+
 ## Agent observation handoff
 
 - Control S-99 through S-104 use isolated inputs. Reuse the pure pool adapter,

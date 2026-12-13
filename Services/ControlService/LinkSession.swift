@@ -5,7 +5,7 @@ import SignalboxCore
 // The working lanes of an approved Worker (S-22). After mutual TLS and its introduction, a Worker the
 // owner approved opens `control` and then `bulk`; the listener answers both with one controller
 // identity and hands the connections here. `control` carries the Worker's frames in and this Mac's
-// heartbeats and snapshot requests out. `bulk` is held open and idle: nothing reads it yet. Every
+// heartbeats and snapshot requests out. `bulk` carries only outbound, length-prefixed product chunks. Every
 // inbound frame goes through `PairingEndpoint.receive` and only then to the `WorkerRegistry`, so trust
 // is read again for each one. The two lanes live and end together. A verified unit product adds a readiness
 // context and a full snapshot request, never admission or work.
@@ -35,6 +35,13 @@ final class TimerTicker: LinkTicker, @unchecked Sendable {
     deinit { timer?.cancel() }
 }
 
+enum DeliveryEvent: Equatable, Sendable {
+    case sending(Int, total: Int)
+    case sent
+    case delivered(ProductAcknowledgement)
+    case refused
+}
+
 final class LinkSessions: @unchecked Sendable {
     struct Limits: Equatable, Sendable {
         /// A Worker drops its link when nothing arrives on `control` for 30 seconds. A heartbeat leaves this often.
@@ -53,11 +60,17 @@ final class LinkSessions: @unchecked Sendable {
     private final class Link {
         let peer: PresentedWorker
         let control: NWConnection
+        let session: ProductSession
+        var presented = false
+        var delivery: Delivery?
         var bulk: NWConnection?
         var heartbeats: UInt64 = 0
         /// When the last whole frame arrived, on the injected monotonic clock.
         var heardAt: UInt64
-        init(peer: PresentedWorker, control: NWConnection, heardAt: UInt64) { self.peer = peer; self.control = control; self.heardAt = heardAt }
+        init(peer: PresentedWorker, control: NWConnection, heardAt: UInt64, controller: ControllerIdentity) {
+            self.peer = peer; self.control = control; self.heardAt = heardAt
+            session = ProductSession(controller: controller, presentationID: UUID(), worker: peer.machine)
+        }
     }
 
     private let endpoint: PairingEndpoint
@@ -98,12 +111,12 @@ final class LinkSessions: @unchecked Sendable {
     }
 
     /// Takes over a connection whose introduction was just answered.
-    func open(_ lane: String, _ connection: NWConnection, for peer: PresentedWorker) {
+    func open(_ lane: String, _ connection: NWConnection, for peer: PresentedWorker, controller: ControllerIdentity) {
         let key = Self.key(peer)
         if lane == LinkWire.control {
             // The Worker dialled again, as it does five seconds after an interruption: the new lanes replace the old.
             let old = links[key]
-            let link = Link(peer: peer, control: connection, heardAt: clock.nowNanoseconds())
+            let link = Link(peer: peer, control: connection, heardAt: clock.nowNanoseconds(), controller: controller)
             links[key] = link
             if let old { close(old) }
             registry.linked(peer.machine, true)
@@ -113,6 +126,7 @@ final class LinkSessions: @unchecked Sendable {
             if !sendContext(link) { ask(link) }
         } else {
             guard let link = links[key] else { connection.cancel(); return }
+            guard link.delivery == nil, link.peer == peer else { connection.cancel(); return }
             let old = link.bulk
             link.bulk = connection
             old?.cancel()
@@ -142,6 +156,9 @@ final class LinkSessions: @unchecked Sendable {
         registry.linked(link.peer.machine, false)
     }
     private func close(_ link: Link) {
+        let interrupted = link.delivery
+        link.delivery = nil
+        interrupted?.report(.refused)
         link.control.cancel()
         link.bulk?.cancel()
     }
@@ -174,11 +191,11 @@ final class LinkSessions: @unchecked Sendable {
 
     private func take(_ bytes: Data, from link: Link) {
         link.heardAt = clock.nowNanoseconds()
-        var outcome = registry.ingest(bytes, from: link.peer, through: endpoint)
+        var outcome = endpoint.receive(bytes, from: link.peer)
         if case .failure(.noSession) = outcome, endpoint.establish(link.peer) == nil {
             // A refused caller that named this Worker took the endpoint's pin with it. This lane is
             // still the approved key's, so it is pinned again and the frame is judged once more.
-            outcome = registry.ingest(bytes, from: link.peer, through: endpoint)
+            outcome = endpoint.receive(bytes, from: link.peer)
         }
         switch outcome {
         case .failure(let reason):
@@ -188,24 +205,108 @@ final class LinkSessions: @unchecked Sendable {
             // The frame is refused and logged by the endpoint; the lane goes on.
             default: break
             }
-        case .success(.rejected(let reason)):
-            endpoint.note(reason.event(host: link.peer.host))
-            // Core's remedy for a report out of order is a full one. One request is out at a time.
-            if reason == .eventRejected, !registry.awaitsSnapshot(from: link.peer.machine) { ask(link) }
-        case .success(.recorded):
-            // First report supplies the source. A product may already be waiting.
-            sendContext(link)
-        case .success: break
+        case .success(let frame):
+            if case .productAcknowledgement(let acknowledgement) = frame.operation {
+                guard let delivery = link.delivery else { return }
+                // This endpoint always streams the package. Cache-only negotiation
+                // requires a separate offer with no bytes in flight.
+                guard acknowledgement.source == .received,
+                      let receipt = try? delivery.transfer.confirm(bytes, from: link.session) else {
+                    drop(link)
+                    return
+                }
+                // The reply can arrive before Network reports the last write complete.
+                delivery.receipt = receipt
+                complete(link, delivery)
+                return
+            }
+            record(frame, from: link)
         }
     }
 
-    /// Nothing reads `bulk` yet. Bytes on it are refused by closing the link, so a Worker never takes them as delivered.
+    private func record(_ frame: ControlFrame, from link: Link) {
+        switch registry.receive(frame, from: link.peer) {
+        case .rejected(let reason):
+            endpoint.note(reason.event(host: link.peer.host))
+            // Core's remedy for a report out of order is a full one. One request is out at a time.
+            if reason == .eventRejected, !registry.awaitsSnapshot(from: link.peer.machine) { ask(link) }
+        case .recorded:
+            // First report supplies the source. A product may already be waiting.
+            sendContext(link)
+        default: break
+        }
+    }
+
+    /// The bulk lane is outbound only. Bytes on it are refused by closing the link, so a Worker never takes them as delivered.
     private func hold(_ connection: NWConnection, _ link: Link) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { [weak self] data, _, _, _ in
             guard let self, self.holds(link), link.bulk === connection else { return }
             if let data, !data.isEmpty { self.endpoint.note(LinkRefusal.bulkNotServed.event(host: link.peer.host)) }
             self.drop(link)
         }
+    }
+
+    // MARK: Paired product transfer
+
+    private final class Delivery {
+        var transfer: ProductTransfer
+        var receipt: ProductAcknowledgement?
+        var sent = false
+        var advancedAt: UInt64
+        let report: @Sendable (DeliveryEvent) -> Void
+
+        init(transfer: ProductTransfer, now: UInt64, report: @escaping @Sendable (DeliveryEvent) -> Void) {
+            self.transfer = transfer; advancedAt = now; self.report = report
+        }
+    }
+
+    /// One offer owns the bulk stream until a matching reply or disconnection.
+    /// Never queue an entire package in Network, or block the control lane waiting for it.
+    func deliver(_ package: PairedPackage, to worker: MachineIdentity,
+                 report: @escaping @Sendable (DeliveryEvent) -> Void) {
+        guard let link = links[worker.installationID.uuidString.lowercased()], link.delivery == nil,
+              link.bulk != nil, endpoint.establish(link.peer) == nil,
+              let offer = try? package.offer(on: link.session),
+              let transfer = try? ProductTransfer(request: offer, session: link.session)
+        else { report(.refused); return }
+        let delivery = Delivery(transfer: transfer, now: clock.nowNanoseconds(), report: report)
+        link.delivery = delivery
+        if !link.presented {
+            send(.presentController(link.session.controller), id: link.session.presentationID,
+                 version: ProtocolVersion(minor: 3), on: link)
+            link.presented = true
+        }
+        link.control.send(content: offer, completion: .contentProcessed { [weak self] error in
+            guard let self, link.delivery === delivery else { return }
+            guard error == nil else { self.drop(link); return }
+            self.write(package, on: link, delivery: delivery)
+        })
+    }
+
+    private func write(_ package: PairedPackage, on link: Link, delivery: Delivery) {
+        let offset = Int(delivery.transfer.offset)
+        delivery.advancedAt = clock.nowNanoseconds()
+        delivery.report(.sending(offset, total: package.bytes.count))
+        if offset == package.bytes.count {
+            delivery.sent = true
+            delivery.report(.sent)
+            complete(link, delivery)
+            return
+        }
+        let chunk = package.bytes.subdata(in: offset..<min(package.bytes.count, offset + package.chunkBytes))
+        do { try delivery.transfer.append(at: UInt64(offset), bytes: chunk) }
+        catch { drop(link); return }
+        link.bulk?.send(content: LinkWire.framed(chunk), completion: .contentProcessed { [weak self] error in
+            guard let self, link.delivery === delivery else { return }
+            guard error == nil else { self.drop(link); return }
+            self.write(package, on: link, delivery: delivery)
+        })
+    }
+
+    private func complete(_ link: Link, _ delivery: Delivery) {
+        guard delivery.sent, let receipt = delivery.receipt else { return }
+        link.delivery = nil
+        delivery.report(.delivered(receipt))
     }
 
     // MARK: Outbound
@@ -218,7 +319,8 @@ final class LinkSessions: @unchecked Sendable {
             // Revoked here or by another process: the endpoint logs why and both lanes close.
             if endpoint.establish(link.peer) != nil { drop(link); continue }
             let now = clock.nowNanoseconds()
-            if now >= link.heardAt, now - link.heardAt >= quiet {
+            let lastProgress = min(link.heardAt, link.delivery?.advancedAt ?? link.heardAt)
+            if now >= lastProgress, now - lastProgress >= quiet {
                 endpoint.note(LinkRefusal.silent.event(host: link.peer.host))
                 drop(link)
                 continue
