@@ -217,7 +217,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
 // MARK: - Tests
 
 @Suite(.serialized) @MainActor struct LinkCompositionTests {
-    @Test(arguments: ["disconnect", "truncated", "oversized", "corrupt", "complete", "restart"])
+    @Test(arguments: ["disconnect", "truncated", "oversized", "corrupt", "complete", "restart", "handoff"])
     func pairedUnitOrderMatchesTheJournalAndRetainsTheOriginalTicket(_ scenario: String) async throws {
         guard let rig = try Rig.make() else { return }
         defer { rig.remove() }
@@ -254,12 +254,13 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         let resource = ResourceIdentity(machine: worker, poolKind: "simulator", localResourceID: UUID().uuidString)
         func job(_ candidate: String, _ store: AttemptJournal) -> UnitJob {
             let gate = GateDescription(run: RunIdentity(controller: started.controller, runID: UUID()), repositoryKey: fixture.key,
-                candidateTree: candidate, plan: "Unit", configurations: ["Debug"], bundlePathsByName: ["Tests": "Fixture.app"],
-                verifier: started.controller.machine, evidenceRoot: rig.directory)
+                candidateCommit: String(repeating: "b", count: 40), candidateTree: candidate, plan: "Unit", configurations: ["Debug"], bundlePathsByName: ["Tests": "Fixture.app"],
+                verifier: started.controller.machine, evidenceRoot: rig.directory.appendingPathComponent("evidence").resolvingSymlinksInPath())
             return UnitJob(gate: gate, universe: ids, carve: carve, package: package,
                 owner: QualifiedProcessIdentity(machine: worker, bootGeneration: generation, processID: 52, startNanoseconds: 10),
                 resource: resource, admissionSource: source, admissionGeneration: generation, journal: store)
         }
+        try FileManager.default.createDirectory(at: rig.directory.appendingPathComponent("evidence"), withIntermediateDirectories: false)
         let current = job(tree, journal)
         await #expect(throws: DispatchRefusal.repositoryDisabled) { try await host.dispatchUnit(current) }
         try fixture.store(PilotRecords(worker: worker.installationID, observed: .resolved,
@@ -341,7 +342,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             try await restartPaired(rig, current, fixture, plan, run.assignment, approval, kept: kept)
             return
         }
-        if scenario != "complete" {
+        if scenario != "complete" && scenario != "handoff" {
             _ = try await host.drain(client)
             await #expect(throws: ServiceError.admissionClosed) { try await host.dispatchUnit(job(tree, journal)) }
         }
@@ -354,7 +355,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             let receipt = ResultReceipt(attempt: attempt, owner: current.owner, manifestDigest: plan.manifestDigest,
                 candidateTree: tree, plan: "Unit", configuration: product.manifest.configuration,
                 environment: product.manifest.environment, bundlePaths: carve.bundlePaths,
-                tests: [ResultTest(identity: ids[0], outcome: .failed)])
+                tests: [ResultTest(identity: ids[0], outcome: scenario == "handoff" ? .passed : .failed)])
             let offer = EvidenceOffer(orderID: stored.requestID, receipt: receipt,
                 result: EvidenceStream(path: "remote/result.xcresult", byteCount: UInt64(raw.count), digest: ArtifactDigest(content: raw)),
                 log: EvidenceStream(path: "remote/worker.log", byteCount: UInt64(log.count), digest: ArtifactDigest(content: log)))
@@ -372,7 +373,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             try await lanes.bulk.send(LinkWire.framed(raw))
             try await checkpoint(raw)
             #expect(run.collector.received.isEmpty && run.dispatcher.receipt(for: attempt) == nil)
-            if scenario != "complete" {
+            if scenario != "complete" && scenario != "handoff" {
                 switch scenario {
                 case "truncated":
                     try await lanes.bulk.send(Data(LinkWire.framed(log).dropLast()))
@@ -392,8 +393,8 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             let received = try #require(run.collector.received.first)
             #expect(run.collector.received == [received] && received.receipt == receipt)
             #expect(run.dispatcher.receipt(for: attempt) == receipt)
-            let saved = try Data(contentsOf: rig.directory.appendingPathComponent(received.resultBundle))
-            let savedLog = try Data(contentsOf: rig.directory.appendingPathComponent(received.log))
+            let saved = try Data(contentsOf: current.gate.evidenceRoot.appendingPathComponent(received.resultBundle))
+            let savedLog = try Data(contentsOf: current.gate.evidenceRoot.appendingPathComponent(received.log))
             #expect(saved == raw && savedLog == log && !received.log.contains("remote"))
             let requestData = try #require(run.collector.request().data)
             let document = try #require(JSONSerialization.jsonObject(with: requestData) as? [String: Any])
@@ -402,6 +403,10 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             #expect(gate["scope"] as? String == "scoped")
             #expect(entries.count == 1 && entries.first?["result_bundle"] as? String == received.resultBundle)
             #expect(entries.first?["log"] as? String == received.log)
+            if scenario == "handoff" {
+                try await verifyReturn(host: host, job: current, run: run, received: received, root: rig.directory.resolvingSymlinksInPath())
+                return
+            }
             #expect(run.dispatcher.snapshot().attempts.first?.outcome == .testFailed)
             #expect(run.collector.evaluate(authority: run.dispatcher.snapshot()).verdict == .failed)
             print("S95 result", ResultCollector.sha256(saved), "log", ResultCollector.sha256(savedLog),
@@ -421,6 +426,41 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
               "drain refused next, disconnected", actions.last as Any)
         live.stop()
         try await restartPaired(rig, current, fixture, plan, run.assignment, approval)
+    }
+
+    private func verifyReturn(host: ControlServiceHost, job: UnitJob, run: UnitRun,
+                              received: ReceivedResult, root: URL) async throws {
+        let receipt = try finishResidual(run, job: job)
+        let local = StudioResidual(receipt: receipt, stream: job.gate.evidenceRoot.appendingPathComponent(received.resultBundle),
+                                   digest: ArtifactDigest(content: Data([1, 2, 3])), log: Data("local".utf8))
+        let planned = PartitionFixture.planned(run.residual.partition, candidate: job.gate.candidateTree)
+        let required = [
+            RequiredResultPartition(manifest: job.package.manifest, manifestDigest: job.package.evidence.manifestDigest,
+                currentAttempt: run.assignment.identity, expectedTests: [job.universe[0]]),
+            RequiredResultPartition(manifest: planned.manifest, manifestDigest: planned.manifestDigest,
+                currentAttempt: receipt.attempt, expectedTests: [job.universe[1]])
+        ]
+        let adapter = VerifierDouble()
+        let expected = ResultCollector(gate: job.gate, required: required, aggregator: adapter,
+                                       verifier: HeldReceipts(), requests: root)
+        let authority = root.appendingPathComponent("authority")
+        let request = try #require(expected.request().data)
+        let intake = try fixtureIntake(gate: job.gate, request: request, authority: authority,
+                                       worker: job.owner.machine, scenario: "valid")
+        let refused = await host.returnUnit(run, job: job, residual: local, to: intake, scripts: root)
+        #expect(refused.handoff == .failed && refused.verdict == .unableToVerify && refused.receipt == nil)
+        let evidence = try run.combined(job: job, local: local, intake: intake, aggregator: adapter) { source, output, digest in
+            let bytes = try Data(contentsOf: source)
+            #expect(digest == ResultCollector.sha256(bytes))
+            try FileManager.default.createDirectory(at: output, withIntermediateDirectories: false)
+        }
+        let returned = try #require(evidence.receipt)
+        #expect(evidence.handoff == .returned && evidence.verdict == .complete)
+        #expect(returned.run == job.gate.run.runID.uuidString.lowercased())
+        #expect(returned.partitions.count == 2 && !returned.passStampWritten && !returned.fullGateProof)
+        #expect(try Data(contentsOf: job.gate.evidenceRoot.appendingPathComponent("request.json")) == adapter.lastRequest)
+        #expect(try Data(contentsOf: job.gate.evidenceRoot.appendingPathComponent("report.json")) == returned.document)
+        print("combined", returned.run, returned.candidateTree, returned.requestDigest, evidence.handoff.rawValue)
     }
 
     private func finishResidual(_ run: UnitRun, job: UnitJob) throws -> ResultReceipt {
@@ -453,7 +493,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         let tree = original.gate.candidateTree, worker = original.owner.machine
         let gate = GateDescription(run: RunIdentity(controller: started.controller, runID: original.gate.run.runID),
             repositoryKey: fixture.key, candidateTree: tree, plan: "Unit", configurations: ["Debug"],
-            bundlePathsByName: original.gate.bundlePathsByName, verifier: started.controller.machine, evidenceRoot: rig.directory)
+            bundlePathsByName: original.gate.bundlePathsByName, verifier: started.controller.machine, evidenceRoot: original.gate.evidenceRoot)
         func job(_ journal: AttemptJournal) -> UnitJob {
             UnitJob(gate: gate, universe: original.universe, carve: original.carve, package: original.package,
                 owner: original.owner, resource: original.resource, admissionSource: original.admissionSource,
@@ -475,7 +515,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             await #expect(throws: DispatchRefusal.authority(.retryNotAllowed)) {
                 try await host.resumeUnit(candidate: tree, stopped: prior)
             }
-            try Data([0]).write(to: rig.directory.appendingPathComponent(failure.log))
+            try Data([0]).write(to: original.gate.evidenceRoot.appendingPathComponent(failure.log))
             await #expect(throws: EvidenceRejection.mismatch) { try await host.recoveredResult(delivery: delivery) }
             return
         }

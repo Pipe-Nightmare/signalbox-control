@@ -185,7 +185,98 @@ private func object(_ data: Data?) throws -> [String: Any] {
     guard let data, let value = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw CocoaError(.coderInvalidValue) }
     return value
 }
+func fixtureIntake(gate: GateDescription, request: Data, authority: URL, worker: MachineIdentity,
+                   scenario: String) throws -> StudioIntake {
+    let logs = authority.appendingPathComponent("logs")
+    try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+    let owner = StudioIntake.Owner(machine_id: gate.verifier.installationID, boot_session_id: "fixture",
+                                   pid: 42, process_start: "fixture-start")
+    let ownerJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(owner))
+    let run = RunEnvelope(identity: gate.run, repository: RepositoryIdentity(key: gate.repositoryKey),
+        candidateCommit: gate.candidateCommit, candidateTree: scenario == "changed" ? GateReplay.otherTree : gate.candidateTree,
+        plan: gate.plan)
+    let registration = try JSONSerialization.data(withJSONObject: [
+        "registration_path": logs.path, "status": "available", "owner": ownerJSON,
+        "envelope": try JSONSerialization.jsonObject(with: JSONEncoder().encode(run))
+    ])
+    let hash = ResultCollector.sha256(registration)
+    try registration.write(to: logs.appendingPathComponent("run-envelope.json"))
+    let nonce = sha("nonce")
+    let challenge: [String: Any] = ["api": StudioIntake.api, "owner": ownerJSON, "registration_sha256": hash,
+                                    "nonce": scenario == "replaced" ? sha("next") : nonce]
+    try JSONSerialization.data(withJSONObject: challenge).write(to: logs.appendingPathComponent("intake.json"))
+    var plan = try object(request)
+    plan.removeValue(forKey: "results")
+    if scenario == "plan" { plan.removeValue(forKey: "gate") }
+    let required = try #require(plan["required"] as? [[String: Any]])
+    var executors = [String: String]()
+    for item in required {
+        let machine = item["residual"] as? Bool == true ? gate.verifier : worker
+        executors[try #require(item["partition_id"] as? String)] = machine.installationID.uuidString.lowercased()
+    }
+    let contract: [String: Any] = ["api": StudioIntake.api, "request": plan, "executors": executors, "authority_root": authority.path]
+    return StudioIntake(logs: logs, authority: authority,
+        owner: scenario == "foreign" ? .init(machine_id: owner.machine_id, boot_session_id: "fixture", pid: 41, process_start: "other") : owner,
+        registrationSHA256: hash, nonce: nonce, plan: try JSONSerialization.data(withJSONObject: contract),
+        isCurrent: { _, _, _, _ in scenario != "inactive" })
+}
+
 @Suite(.serialized) @MainActor struct GateEvidenceTests {
+    @Test(arguments: ["valid", "foreign", "changed", "replaced", "plan", "inactive", "revoked"])
+    func onlyTheRegisteredVerifierCanReceiveTheExactRequestAndReport(_ scenario: String) throws {
+        let bench = try Bench().finishAll()
+        let gate = bench.rig.gate
+        let commit = String(repeating: "b", count: 40)
+        let registered = GateDescription(run: gate.run, repositoryKey: gate.repositoryKey, candidateCommit: commit,
+            candidateTree: tree, plan: gate.plan, configurations: gate.configurations, bundlePathsByName: gate.bundlePathsByName,
+            verifier: gate.verifier, evidenceRoot: bench.evidence)
+        // GateRig exercises the reverse placement. Build the verifier packet for
+        // an explicit Worker carve and Studio residual instead.
+        var document = try object(bench.rig.collector.request().data)
+        var results = try #require(document["results"] as? [[String: Any]])
+        for index in results.indices {
+            let machine = index == 0 ? F.worker : F.studio
+            results[index]["executor"] = ["machine": machine.installationID.uuidString.lowercased(), "process": 42] as [String: Any]
+        }
+        document["results"] = results
+        document["candidate"] = ["tree": tree, "commit": commit, "repository_key": gate.repositoryKey]
+        let request = try JSONSerialization.data(withJSONObject: document)
+        let folder = bench.evidence.appendingPathComponent("requests")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let digest = ResultCollector.sha256(request)
+        let file = folder.appendingPathComponent("gate-request-\(digest.prefix(16)).json")
+        try request.write(to: file)
+        let intake = try fixtureIntake(gate: registered, request: request, authority: bench.root.appendingPathComponent("authority"),
+                                       worker: F.worker, scenario: scenario)
+        if scenario == "revoked" { try intake.revoke() }
+        let report = try bench.double.report(request: file, candidateTree: tree, machine: F.studio.installationID)
+        let partitionIDs = [journalID, residualID]
+        let bindings = Dictionary(uniqueKeysWithValues: partitionIDs.map {
+            ($0, StudioReturn.Binding(stream: sha("stream"), log: sha("log"), outcome: "passed"))
+        })
+        let destination = StudioReturn(intake: intake, gate: registered, worker: F.worker,
+                                       bindings: bindings, checkJournal: {})
+        let current = intake.authority.appendingPathComponent("current.json")
+        let returned = bench.evidence.appendingPathComponent("report.json")
+        if scenario == "valid" {
+            try destination.publish(digest: digest, report: report)
+            #expect(try Data(contentsOf: returned) == report)
+            #expect(try Data(contentsOf: bench.evidence.appendingPathComponent("request.json")) == request)
+            let snapshot = try object(Data(contentsOf: current))
+            #expect(snapshot["request_sha256"] as? String == digest)
+            #expect(snapshot["nonce"] as? String == intake.nonce)
+            #expect(snapshot["current"] as? Bool == true)
+            #expect(throws: (any Error).self) { try destination.publish(digest: digest, report: report) }
+            try intake.revoke()
+            let revoked = try object(Data(contentsOf: current))
+            #expect(revoked["current"] as? Bool == false)
+        } else {
+            #expect(throws: (any Error).self) { try destination.publish(digest: digest, report: report) }
+            #expect(!FileManager.default.fileExists(atPath: returned.path))
+        }
+        #expect(!FileManager.default.fileExists(atPath: bench.root.appendingPathComponent("pass-stamp").path))
+    }
+
     @Test func pairedEvidenceChecksOrderOwnerManifestAndCurrentAuthorityBeforePublication() throws {
         let bench = try Bench(), rig = bench.rig
         let id = try rig.start(0)
