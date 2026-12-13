@@ -121,6 +121,30 @@ Do not start the real pilot until all are in place.
    the exclusive real unit and whole-gate run. Keep ordinary dispatch off until the
    [evidence](ACCEPTANCE.md) is actually accepted. S-14 and Worker S-11 follow it.
 
+## Agent observation handoff
+
+- Control S-99 through S-104 use isolated inputs. Reuse the pure pool adapter,
+  run envelopes, completed lease phase records and verifier evidence when present.
+  A completed phase alone gives no current step. A candidate handoff gives no final
+  exit. No new producer is assumed. Preserve missing facts and avoid mutable probes.
+- Before S-105 verify fetched signalbox-core master contains the implementations of
+  S-13 capacity, S-14 progress, S-15 gate evidence and S-16 compatibility. Record
+  commit ancestry and replay its ObservationsV1 examples, including old and malformed
+  inputs. In one integration window reconcile the project revision, its tracked
+  Package.resolved, PilotRevisions.resolved, NATIVE-FOUNDATION.md and ACCEPTANCE.md
+  as in [D-47](decisions/D-47.md). Preserve newer compatible pins and historical
+  evidence. Review exhaustive switches and invalidate stale permissions on revision
+  mismatch. A planning commit is insufficient. No live Worker is needed here.
+- S-106 builds on the native read path. Keep the viewer protocol distinct from
+  paired operations. S-86 and S-89 through S-91 remain separate native client work.
+- S-107 requires the [unit pilot handoff](#unit-pilot-handoff), current opt-in,
+  real viewer authorization and the S-105 pin. Verify fetched signalbox-worker
+  master contains S-40 occupancy, S-41 ordered advances and S-42 terminal recovery.
+  Record exact deployed Worker, Control, Core and verifier revisions and compatible
+  fixtures before comparing the same authorized run. Use existing evidence when
+  it covers the journey. Do not rerun work to fill telemetry gaps. Keep restricted
+  material local. Publish only synthetic examples and sanitized findings.
+
 ## Evidence contract
 
 Future `docs/ACCEPTANCE.md` names actual hosts, core/consumer/config/queue revisions,
