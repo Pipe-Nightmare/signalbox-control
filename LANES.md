@@ -338,7 +338,9 @@ These items wait on, or land with, work in another repository. Each is consisten
 - **S-34, S-67**: the claude-config simulator-gate waiters (D-09) and holder working-directory (D-11) contracts.
   Each slice starts only once its change has landed in claude-config and the pool report carries it.
 - **S-12**: shares one real unit/full-gate pilot with Worker S-07/S-08, and needs the landed claude-config pilot
-  adapters. Its accepted evidence gates Control S-14 and Worker S-11.
+  adapters. Follow the [unit pilot handoff](docs/INTEGRATION.md#unit-pilot-handoff)
+  for the complete prerequisites including S-92 through S-98. Its accepted evidence gates
+  Control S-14 and Worker S-11.
 - **S-18**: shares the real signed lifecycle with Worker S-13, after `signalbox-worker:S-11`.
 - **B-10**: the fix may be the Worker's (its service ignores the Studio's heartbeats) or the Studio's silence rule.
   The frame log on a real pair decides; a signalbox-worker item is filed if the fix is the Worker's.
@@ -360,10 +362,10 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 |---|---|---|---|
 | F-01 — Truthful native local overview | S-01, S-02, S-03 | none | pending |
 | F-02 — Every pool, queue and attached device | S-04, S-05 | none | pending |
-| F-03 — Persistent service and trusted workers | S-06, S-07, S-08, S-19, S-20, S-21, S-22, S-23 | Sending the Studio's readiness requirements to a paired Worker; it needs a real product's environment, first available at the S-12 pilot | pending |
-| F-04 — Exact products and unit partition dispatch | S-09, S-10, S-12 | none | pending |
-| F-05 — Studio-only whole-gate authority | S-11, S-12 | none | pending |
-| F-06 — Fenced recovery and safe draining | S-13 | none | pending |
+| F-03 — Persistent service and trusted workers | S-06, S-07, S-08, S-19, S-20, S-21, S-22, S-23, S-92 | none | pending |
+| F-04 — Exact products and unit partition dispatch | S-09, S-10, S-12, S-93, S-94, S-98 | none | pending |
+| F-05 — Studio-only whole-gate authority | S-11, S-12, S-95, S-96 | none | pending |
+| F-06 — Fenced recovery and safe draining | S-13, S-97 | none | pending |
 | F-07 — Simulator UI after accepted unit execution | S-14 | none | pending |
 | F-08 — Fresh live state across machines | S-15 | none | pending |
 | F-09 — Queue-to-proof inspection | S-16 | none | pending |

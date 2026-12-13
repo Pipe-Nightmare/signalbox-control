@@ -7,3 +7,10 @@ Pending and landed lists below record the state at the layout change. Consult th
 | Lane | Queue in order | Initial readiness |
 |---|---|---|
 | CONTROL-INTEGRATION | S-83, S-85, S-86, S-91 | S-83 ready; S-85 waits on S-84; S-86 waits on S-85; S-91 waits on S-86/S-90 and needs the authorized signed three-device setup |
+
+## [Unit pilot handoff](../INTEGRATION.md#unit-pilot-handoff)
+
+S-98 can start with the landed opt-in policy. S-94 joins it to S-93. After S-95,
+take S-96 when the Studio verifier intake has landed and S-97 independently of that
+external change. Both are required for the exclusive S-12 pilot. Take temporary
+ownership of the coordination files named in each brief during these service changes.
