@@ -7,9 +7,8 @@ import SignalboxCore
 // identity and hands the connections here. `control` carries the Worker's frames in and this Mac's
 // heartbeats and snapshot requests out. `bulk` is held open and idle: nothing reads it yet. Every
 // inbound frame goes through `PairingEndpoint.receive` and only then to the `WorkerRegistry`, so trust
-// is read again for each one. The two lanes live and end together. This Mac sends `heartbeat` and
-// `requestSnapshot` and nothing else: no readiness requirements (Core forbids an invented environment
-// and no real product's exists before S-12), no admission, no work. Nothing here runs a command.
+// is read again for each one. The two lanes live and end together. A verified unit product adds a readiness
+// context and a full snapshot request, never admission or work.
 
 /// When heartbeats leave and trust is read again. The service uses a repeating timer; a test fires by hand.
 protocol LinkTicker: AnyObject, Sendable {
@@ -111,7 +110,7 @@ final class LinkSessions: @unchecked Sendable {
             watch(connection, link)
             read(link)
             // A Worker this Mac has heard before is asked for a full report at once, not at its next interval.
-            ask(link)
+            if !sendContext(link) { ask(link) }
         } else {
             guard let link = links[key] else { connection.cancel(); return }
             let old = link.bulk
@@ -193,6 +192,9 @@ final class LinkSessions: @unchecked Sendable {
             endpoint.note(reason.event(host: link.peer.host))
             // Core's remedy for a report out of order is a full one. One request is out at a time.
             if reason == .eventRejected, !registry.awaitsSnapshot(from: link.peer.machine) { ask(link) }
+        case .success(.recorded):
+            // First report supplies the source. A product may already be waiting.
+            sendContext(link)
         case .success: break
         }
     }
@@ -221,9 +223,19 @@ final class LinkSessions: @unchecked Sendable {
                 drop(link)
                 continue
             }
+            // A new or withdrawn product invalidates readiness immediately in the registry.
+            // Deliver the change on this authenticated queue even if the Worker is idle.
+            sendContext(link)
             link.heartbeats += 1
             send(.heartbeat(sequence: link.heartbeats), on: link)
         }
+    }
+
+    @discardableResult private func sendContext(_ link: Link) -> Bool {
+        guard let context = registry.takeContext(for: link.peer.machine) else { return false }
+        send(.readinessContext(context), version: ProtocolVersion(major: 1, minor: 1), on: link)
+        if context.requirements != nil { ask(link) }
+        return true
     }
 
     /// Asks for a full report, naming the source the Worker's own reports named. Before its first
@@ -234,8 +246,8 @@ final class LinkSessions: @unchecked Sendable {
         send(.requestSnapshot(source), id: id, on: link)
     }
 
-    private func send(_ operation: ControlOperation, id: UUID = UUID(), on link: Link) {
-        guard let bytes = try? ControlFrameCodec.encode(ControlFrame(requestID: id, operation: operation)) else { return }
+    private func send(_ operation: ControlOperation, id: UUID = UUID(), version: ProtocolVersion = ProtocolVersion(), on link: Link) {
+        guard let bytes = try? ControlFrameCodec.encode(ControlFrame(version: version, requestID: id, operation: operation)) else { return }
         link.control.send(content: bytes, completion: .contentProcessed { [weak self] error in
             if error != nil { self?.drop(link) }
         })

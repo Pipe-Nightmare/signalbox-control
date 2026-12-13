@@ -170,6 +170,81 @@ private func bundled(_ name: String) throws -> SecIdentity {
 @Suite(.serialized) @MainActor struct LinkSessionTests {
     // MARK: A report becomes the card
 
+    @Test func aPairedWorkerMustAnswerForEachPreparedProduct() async throws {
+        guard let rig = try Rig.make() else { return }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? TransferFixture.remove(scratch) }
+        func prepare(_ label: String) throws -> ProductPlan {
+            let package = try TransferFixture.write(into: scratch.appendingPathComponent(label),
+                                                    extraFiles: ["identity": Data(label.utf8)])
+            return try ArtifactSender().prepare(package.product, request: package.request, capabilities: TransferFixture.capabilities).get()
+        }
+        let first = try prepare("A"), second = try prepare("B")
+        #expect(first.manifestDigest != second.manifestDigest)
+        let live = LiveLink(manager: rig.manager, credentials: Credentials(identity: rig.controller), store: rig.store,
+                            clock: rig.clock, monotonic: rig.mono, preparedProduct: first, port: 0, bind: .loopback, ticker: rig.ticker)
+        let started = await live.start()
+        defer { live.stop() }
+        let port = try #require(started?.port)
+        try await rig.pair(port)
+        func card() -> WorkerCardRow? { live.snapshot().workers.workers.first }
+        func export(_ phase: String, ready: Bool) throws {
+            let data = try live.snapshot().workers.json()
+            let row = try #require(JSONDecoder.pairing.decode(WorkerContent.self, from: data).workers.first)
+            #expect(row.link == "linked" && row.acceptsNewWork == ready)
+            print("S-92 " + phase + " " + String(decoding: data, as: UTF8.self))
+        }
+        func challenge(_ lane: LinkStandIn.Lane, _ plan: ProductPlan) async throws -> (ReadinessRequirements, UUID) {
+            let frame = try await lane.frame()
+            guard case .readinessContext(let context) = frame.operation else { throw LinkStandIn.Failure.unanswered }
+            let required = try #require(context.requirements)
+            #expect(context.source == source(caller()))
+            #expect(required.environment == plan.manifest.environment && required.workKind == .simulatorUnit)
+            #expect(required.minimumStorageBytes == UInt64(plan.totalBytes))
+            let ask = try await lane.frame()
+            #expect(ask.operation == .requestSnapshot(source(caller())))
+            return (required, ask.requestID)
+        }
+        func echo(_ requirements: ReadinessRequirements) -> ReadinessReport {
+            ReadinessReport(requirements: requirements, capabilities: TransferFixture.capabilities, runtimeInventoryComplete: true,
+                            externalPower: true, pressureNormal: true, awake: true, executionUserAvailable: true,
+                            lease: .available, advice: .ready)
+        }
+
+        let lanes = try await rig.link(port)
+        try await lanes.control.send(frame())
+        let (a, firstID) = try await challenge(lanes.control, first)
+        try await lanes.control.send(frame(echo(a), sequence: 2, inReplyTo: firstID))
+        await eventually("first product ready") { card()?.acceptsNewWork == true }
+        live.setPreparedProduct(first)
+        try export("first", ready: true)
+
+        live.setPreparedProduct(second)
+        try export("changed", ready: false)
+        rig.ticker.fire()
+        let (b, secondID) = try await challenge(lanes.control, second)
+        #expect(a.identifier != b.identifier)
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        try await lanes.control.send(frame(echo(a), sequence: 3, inReplyTo: firstID))
+        try await lanes.control.send(heartbeat())
+        try await lanes.control.send(frame(echo(b), sequence: 4))
+        await eventually("uncorrelated report shown") { card()?.requirementsMismatched == false }
+        #expect(card()?.acceptsNewWork == false)
+        try await lanes.control.send(frame(echo(b), sequence: 5, inReplyTo: secondID))
+        await eventually("second product ready") { card()?.acceptsNewWork == true }
+        try export("second", ready: true)
+
+        let again = try await rig.link(port)
+        let (current, reconnectID) = try await challenge(again.control, second)
+        #expect(reconnectID != secondID && card()?.acceptsNewWork == false)
+        try await again.control.send(frame(echo(current), sequence: 6, inReplyTo: reconnectID))
+        await eventually("fresh after reconnect") { card()?.acceptsNewWork == true }
+        live.setPreparedProduct(nil)
+        #expect(card()?.acceptsNewWork == false)
+        rig.ticker.fire()
+        #expect(try await again.control.frame().operation == .readinessContext(.init(source: source(caller()), requirements: nil)))
+    }
+
     @Test func anApprovedWorkersReportAppearsAsItsCardWithWhatItSent() async throws {
         guard let rig = try Rig.make() else { return }
         let listener = rig.listener()
@@ -594,13 +669,13 @@ private func bundled(_ name: String) throws -> SecIdentity {
         let rows = registry.content().workers
         #expect(rows.map(\.link) == ["linked", nil] && rows.map(\.requirementsSent) == [false, nil] && rows[1].capabilities != nil)
         #expect(try !String(decoding: WorkerContent(workers: [rows[1]], capacity: registry.content().capacity).json(), as: UTF8.self).contains("link"))
-        // A registry that holds requirements says so on a linked card.
+        // A link with no source yet has not been sent its requirements.
         let environment = ArtifactEnvironment(sdk: "iphonesimulator", architecture: "arm64", xcodeVersion: "27.2", xcodeBuild: "18C99",
                                               runtimeIdentifier: "iOS-27-2", runtimeBuild: "24C101", modelIdentifier: "iPhone-17", verifierVersion: "v")
         let holding = WorkerRegistry(clock: clock, requirements: ReadinessRequirements(identifier: UUID(), environment: environment,
                                                                                        workKind: .simulatorUnit, minimumStorageBytes: 1))
         holding.linked(worker.machine, true)
-        #expect(holding.content().workers.first?.requirementsSent == true)
+        #expect(holding.content().workers.first?.requirementsSent == false)
         // The registry is bounded: a link beyond its limit makes no card.
         let full = WorkerRegistry(clock: clock, requirements: nil)
         for n in 0..<WorkerRegistry.workerLimit { full.linked(caller(100 + n).machine, true) }

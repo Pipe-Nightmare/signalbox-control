@@ -35,11 +35,11 @@ private func report(requirements: ReadinessRequirements? = required, capabilitie
                     lease: lease, advice: advice, blockers: blockers)
 }
 private func frame(_ report: ReadinessReport, for worker: PresentedWorker = peer(), sequence: UInt64 = 1, request: Int = 1,
-                   generation: UUID = generation, source: MachineIdentity? = nil) -> ControlFrame {
+                   generation: UUID = generation, source: MachineIdentity? = nil, reply: UUID? = nil) -> ControlFrame {
     let identity = SourceIdentity(machine: source ?? worker.machine, localSourceID: "worker-readiness")
     let event = SnapshotEvent(source: identity, generation: generation, sequence: sequence, receivedAtNanoseconds: 0, kind: .full)
     return ControlFrame(version: ProtocolVersion(major: 1, minor: 1), requestID: UUID(uuidString: String(format: "30000000-0000-0000-0000-%012d", request))!,
-                        operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report)))
+                        operation: .readinessSnapshot(ReadinessSnapshot(event: event, report: report, inReplyTo: reply)))
 }
 private func newRegistry(requirements: ReadinessRequirements? = required, clock: SteppedMonotonicClock = SteppedMonotonicClock()) -> WorkerRegistry {
     WorkerRegistry(clock: clock, requirements: requirements)
@@ -165,6 +165,39 @@ private func workerRow(_ host: String = "10000021", state: String, places: [Work
 }
 
 @Suite(.serialized) @MainActor struct WorkerReadinessTests {
+    @Test func aLinkedWorkerNeedsACurrentAnswerAndEnoughStorageAndPower() throws {
+        let registry = newRegistry(), worker = peer()
+        let machine = worker.machine
+        registry.linked(machine, true)
+        #expect(registry.takeContext(for: machine) == nil)
+        #expect(registry.receive(frame(report()), from: worker) == .recorded)
+        #expect(registry.takeContext(for: machine)?.requirements == required)
+        #expect(registry.readiness(of: machine).state != .ready)
+        let request = UUID()
+        _ = registry.snapshotRequest(to: machine, requestID: request)
+        #expect(registry.receive(frame(report(capabilities: capabilities(storage: 49)), sequence: 2, reply: request), from: worker) == .recorded)
+        #expect(registry.content().workers.first?.blockers == ["storageLow"])
+        #expect(registry.receive(frame(report(power: false), sequence: 3), from: worker) == .recorded)
+        #expect(registry.content().workers.first?.blockers == ["externalPowerRequired"])
+        #expect(registry.receive(frame(report(), sequence: 4), from: worker) == .recorded)
+        #expect(registry.readiness(of: machine).state == .ready)
+        registry.linked(machine, false)
+        #expect(registry.readiness(of: machine).state != .ready)
+        registry.linked(machine, true)
+        _ = registry.takeContext(for: machine)
+        let next = UUID()
+        _ = registry.snapshotRequest(to: machine, requestID: next)
+        #expect(registry.receive(frame(report(), sequence: 5, reply: request), from: worker) == .rejected(.eventRejected))
+        #expect(registry.receive(ControlFrame(requestID: UUID(), operation: .heartbeat(sequence: 1)), from: worker) == .contactOnly)
+        #expect(registry.readiness(of: machine).state != .ready)
+        #expect(registry.receive(frame(report(requirements: nil), sequence: 5, reply: next), from: worker) == .rejected(.eventRejected))
+        #expect(registry.awaitsSnapshot(from: machine))
+        #expect(registry.receive(frame(report(), sequence: 6, reply: next), from: worker) == .recorded)
+        #expect(registry.readiness(of: machine).state == .ready)
+        registry.setPreparedProduct(nil)
+        #expect(registry.readiness(of: machine).state != .ready)
+    }
+
     // MARK: Setup blockers
     @Test func aHealthyAdvisedWorkerWithMatchingRequirementsIsReady() {
         let row = card(report())
