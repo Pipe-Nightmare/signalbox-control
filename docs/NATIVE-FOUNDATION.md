@@ -1622,6 +1622,34 @@ leaves a picture and its JSON words in the folder for each step: the enrollment 
 trusted, the slot read by a fresh launch, the owner's revocation, and the refused read after it. S-85 owns recovery
 from transient failure and S-91 real signed identity storage.
 
+# A Mac viewer keeps the Studio reading through a lost connection — S-85
+
+The remote window's one refresh session recovers through `MonitorRecovery` (`Apps/Control/Monitoring/MonitorClient.swift`),
+on an injected monotonic clock. Every read takes a ticket, and a reply is taken only when no later ticket's reply has been,
+so a late reply never overwrites a newer one. A whole snapshot replaces what is held. Within one service life a lower
+revision is dropped, and a new service life retires the old one, whose replies are never taken again.
+
+A temporary failure (unreachable, or a reply it cannot read) keeps the held snapshot. The window shows it last known with
+its numbered pool's own age, counted from the Studio's age at receipt, and nothing in it free. With nothing held it is
+unavailable. The next read waits 4 s, then 8, 16 and at most 30, and the 2 s interval returns with the next snapshot. A
+refusal, a reply from another Studio identity or an incompatible protocol stops reading altogether and hides what was
+held. The window says that retrying has stopped until the Studio is trusted again, which builds a new session. Recovery
+has no endpoint of its own: the client's transport is all it reads, so nothing local is ever shown in its place.
+
+`--monitor-remote … --capture-frames <n>` draws `n` frames of one recovering session. It draws one frame per line read
+from standard input, each to the next inherited descriptor from 3, and writes each frame's words to standard output.
+
+```sh
+scripts/run-control.sh --monitor-recovery <abs>/Tests/Fixtures/pools-sim-waiting.json --capture-dir <abs folder>
+```
+
+Inside the UI gate and one lease, the launcher approves one viewer and serves its Studio over loopback. It writes four
+frames of the same Studio name and their words (`frames.jsonl`) to the folder. `1-current` reads the Studio. The
+launcher then stops the service, and `2-last-known` keeps that reading, last known with its age. It serves the same
+Studio again on the same port as a new service life, and `3-reconnected` shows the fresh whole snapshot. The owner then
+revokes the viewer, and `4-refused` shows the terminal refusal, with no reading retained and retrying stopped. S-86 owns
+the meter and S-89 the iPad's lifecycle.
+
 # The Studio owner starts one pilot gate through the running service — S-108
 
 `PilotRunner` (`Services/ControlService/PilotRun.swift`) is the running service's caller for the S-92 to S-98

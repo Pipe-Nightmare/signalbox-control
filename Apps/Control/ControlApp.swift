@@ -135,6 +135,11 @@ import SwiftUI
         do { trust = try MonitorTestTrust.read(remote.trust) }
         catch { fputs("Monitor trust file could not be read\n", stderr); exit(2) }
         let client = MonitorClient(trust: trust, transport: LoopbackMonitorTransport(port: remote.port))
+        if let count = remote.frames {
+            // S-85: the frames of one recovering session, each after the launcher's next line.
+            do { exit(try MonitorCapture.frames(client, count: count, appearance: remote.appearance) == count ? 0 : 1) }
+            catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        }
         guard let destination = remote.capture else { return MonitorModel(client: client) }
         let content = MonitorContent(MonitorCapture.readOnce(client), studio: trust.studio)
         do {
