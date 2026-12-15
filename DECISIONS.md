@@ -65,7 +65,7 @@ shared merge-queue runner. D-40 is open.
 - [D-17 · In S-42, which sentences are disclaimers, where does a triggered one sit, and what keeps a replay labelled? — unattended agent decision — RESOLVED](docs/decisions/D-17.md)
 
 <a name="d-18--in-s-47-which-label-shapes-are-read-where-do-the-parts-go-and-is-a-kind-translated--unattended-agent-decision"></a>
-- [D-18 · In S-47, which label shapes are read, where do the parts go, and is a kind translated? — unattended agent decision](docs/decisions/D-18.md)
+- [D-18 · In S-47, which label shapes are read, where do the parts go, and is a kind translated? — unattended agent decision — RESOLVED](docs/decisions/D-18.md)
 
 <a name="d-19--in-s-48-which-symbol-is-a-device-how-dim-is-dimmed-and-which-sentences-are-left-off-the-row--unattended-agent-decision"></a>
 - [D-19 · In S-48, which symbol is a device, how dim is dimmed, and which sentences are left off the row? — unattended agent decision](docs/decisions/D-19.md)
