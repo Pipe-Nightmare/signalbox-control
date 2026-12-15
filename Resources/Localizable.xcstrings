@@ -24835,6 +24835,74 @@
         }
       }
     },
+    "monitor.state.lastKnown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last known · reconnecting"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Última lectura conocida · reconectando"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuletzt bekannt · Verbindung wird wiederhergestellt"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dernière lecture connue · reconnexion"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最後の読み取り・再接続中"
+          }
+        }
+      }
+    },
+    "monitor.retry.stopped": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox has stopped retrying and shows nothing it read before. Trust this Studio again in setup to read it."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox ha dejado de reintentar y no muestra nada de lo que leyó antes. Vuelve a confiar en este Studio en la configuración para leerlo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox versucht es nicht mehr und zeigt nichts von dem, was es zuvor gelesen hat. Vertraue diesem Studio in der Einrichtung erneut, um es zu lesen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalbox a cessé de réessayer et n’affiche rien de ce qu’il a lu auparavant. Faites de nouveau confiance à ce Studio dans la configuration pour le lire."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signalboxは再試行を停止し、以前に読み取った内容を表示しません。読み取るには、設定でこのStudioを再度信頼してください。"
+          }
+        }
+      }
+    },
     "monitor.slots.unknown": {
       "localizations": {
         "en": {

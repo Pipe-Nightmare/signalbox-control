@@ -1,0 +1,308 @@
+import Foundation
+import SignalboxCore
+import Testing
+@testable import SignalboxControl
+
+// S-85: a Mac viewer keeps the Studio reading through a lost connection. Every time here is an injected monotonic
+// clock, and every reply comes from a scripted transport: no test sleeps, and nothing reads a real Studio. The two
+// readings are the existing invented pools fixtures, published as the Studio would publish them.
+
+private let second: UInt64 = 1_000_000_000
+private let t0: UInt64 = 5_000 * second
+private let languages = ["en", "es", "de", "fr", "ja"]
+private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+private let studio = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0085-4000-8000-000000000001")!, name: "Recovery Studio")
+private let trust = MonitorTestTrust(studio: studio, viewer: UUID(uuidString: "5A1D0C0E-0085-4000-8000-000000000002")!,
+                                     credential: "test-credential-0085-not-a-secret")
+private let lifeA = UUID(uuidString: "5A1D0C0E-0085-4000-8000-0000000000A1")!
+private let lifeB = UUID(uuidString: "5A1D0C0E-0085-4000-8000-0000000000B2")!
+
+private func pools(_ name: String) throws -> ResourceRowsContent {
+    ResourceRowsContent(try PoolReport.decode(try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name))),
+                        failure: nil, ageSeconds: nil)
+}
+/// One reading as the Studio publishes it: three free places and one held (`pools-sim-waiting.json`), or one held
+/// (`pools-one-slot.json`).
+private func reading(_ fixture: String, life: UUID, revision: UInt64) throws -> MonitorSnapshot {
+    MonitorPublisher.snapshot(PublishedReading(generation: life, revision: revision, resources: try pools(fixture)), studio: studio)
+}
+
+private final class StepClock: MonotonicClock, @unchecked Sendable {
+    private let lock = NSLock()
+    private var now = t0
+    func nowNanoseconds() -> UInt64 { lock.withLock { now } }
+    func advance(seconds: UInt64) { lock.withLock { now += seconds * second } }
+}
+/// Answers each exchange with the next scripted reply, a reply's bytes or a transport error, and counts them.
+private final class Scripted: MonitorTransport, @unchecked Sendable {
+    enum Step { case reply(Data), fail }
+    private let lock = NSLock()
+    private var steps: [Step]
+    private var count = 0
+    init(_ steps: [Step] = []) { self.steps = steps }
+    var calls: Int { lock.withLock { count } }
+    func then(_ more: Step...) { lock.withLock { steps += more } }
+    func exchange(_ request: Data) async throws -> Data {
+        let step = lock.withLock { () -> Step in count += 1; return steps.isEmpty ? .fail : steps.removeFirst() }
+        switch step {
+        case .reply(let data): return data
+        case .fail: throw MonitorTransportError.unreachable
+        }
+    }
+}
+private func reply(_ snapshot: MonitorSnapshot) throws -> Scripted.Step { .reply(try JSONEncoder().encode(MonitorReply(snapshot))) }
+private func reply(_ refusal: MonitorRefusal) throws -> Scripted.Step { .reply(try JSONEncoder().encode(MonitorReply(refusal))) }
+
+extension MonitorRecovery {
+    /// The next read's ticket, failing the test if retry had stopped.
+    mutating func ticket() throws -> UInt64 {
+        let ticket = begin()
+        return try #require(ticket)
+    }
+}
+
+@MainActor struct MonitorRecoveryTests {
+
+    // MARK: Last known
+
+    @Test func lossBeforeAFirstReadingIsUnavailableAndLossAfterOneMarksItLastKnownWithItsAge() async throws {
+        let first = try reading("pools-sim-waiting.json", life: lifeA, revision: 3)
+        let clock = StepClock()
+        let transport = Scripted([.fail, try reply(first), .fail])
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+
+        // Nothing has ever been read: the window says unavailable and draws no slot at all, free or otherwise.
+        await model.refresh()
+        #expect(model.connection == .unavailable(.unreachable) && model.content.slotsUnknown && !model.content.retryStopped)
+        #expect(model.content.stateKey == "monitor.state.unreachable" && model.content.poolState == nil)
+
+        clock.advance(seconds: 4)
+        await model.refresh()
+        #expect(model.connection == .connected(first) && model.content.poolState == "current")
+        let current = model.content
+        #expect(current.tiles.map(\.state).filter { $0 == .free }.count == 3)
+
+        // The connection drops. The reading stays, marked last known, aged from its own receipt, and nothing in it is free.
+        clock.advance(seconds: 6)
+        await model.refresh()
+        clock.advance(seconds: 24)
+        let shown = model.recovery.connection(at: clock.nowNanoseconds())
+        guard case .lastKnown(let kept, .unreachable) = shown else { Issue.record("not last known: \(shown)"); return }
+        #expect(kept.generation == lifeA && kept.revision == 3 && kept.numbered?.slots == first.numbered?.slots)
+        let lastKnown = MonitorContent(shown, studio: studio)
+        #expect(lastKnown.stateKey == "monitor.state.lastKnown" && !lastKnown.connected && !lastKnown.retryStopped)
+        #expect(lastKnown.studioName == current.studioName && lastKnown.studioID == current.studioID)
+        #expect(lastKnown.poolState == "lastKnown" && lastKnown.poolAgeSeconds == 30)
+        #expect(lastKnown.tiles.map(\.id) == current.tiles.map(\.id) && !lastKnown.tiles.contains { $0.state == .free })
+        #expect(lastKnown.tiles.filter { $0.state == .held }.map(\.title) == current.tiles.filter { $0.state == .held }.map(\.title))
+
+        // The age is the source's own: a pool the Studio already sent as last known carries its age forward, and a pool it
+        // could not read stays unknown with no age to give.
+        func pool(_ state: String, _ age: Int?) -> MonitorSnapshot {
+            MonitorSnapshot(version: MonitorWire.version, studio: studio, generation: lifeA, revision: 1,
+                            numbered: MonitorPool(id: "numbered", state: state, ageSeconds: age, capacity: 1,
+                                                  slots: [MonitorSlot(id: "slot-1", state: "free", label: nil, ageSeconds: nil)], truncated: false))
+        }
+        #expect(pool("lastKnown", 7).lastKnown(after: 30).numbered?.ageSeconds == 37)
+        #expect(pool("current", nil).lastKnown(after: 12).numbered.map { [$0.state, String($0.ageSeconds ?? -1)] } == ["lastKnown", "12"])
+        #expect(pool("unknown", nil).lastKnown(after: 30) == pool("unknown", nil))
+        let none = MonitorSnapshot(version: MonitorWire.version, studio: studio, generation: lifeA, revision: 1, numbered: nil)
+        #expect(none.lastKnown(after: 30) == none && MonitorContent(.lastKnown(none, .unreachable), studio: studio).slotsUnknown)
+        // A clock that reads earlier than the receipt never makes a negative age.
+        var early = MonitorRecovery()
+        let ticket1 = try early.ticket()
+        early.receive(.connected(pool("current", nil)), ticket: ticket1, at: t0)
+        let ticket2 = try early.ticket()
+        early.receive(.unavailable(.unreachable), ticket: ticket2, at: t0)
+        #expect(MonitorContent(early.connection(at: t0 - second), studio: studio).poolAgeSeconds == 0)
+    }
+
+    // MARK: Backoff, reconnect and late replies
+
+    @Test func aTemporaryFailureBacksOffAndReconnectWithANewGenerationReplacesTheReadingAndDropsALateReply() async throws {
+        var recovery = MonitorRecovery()
+        #expect(recovery.nextWait == .seconds(2) && recovery.connection(at: t0) == .connecting)
+        // Each temporary failure doubles the wait, up to thirty seconds; an unreadable reply is temporary too.
+        var waits: [Duration?] = []
+        for failure in [MonitorFailure.unreachable, .unreachable, .unreadable, .unreachable, .unreachable] {
+            let ticket3 = try recovery.ticket()
+            #expect(recovery.receive(.unavailable(failure), ticket: ticket3, at: t0) == .failed)
+            waits.append(recovery.nextWait)
+        }
+        #expect(waits == [.seconds(4), .seconds(8), .seconds(16), .seconds(30), .seconds(30)] && recovery.failures == 5)
+        let first = try reading("pools-sim-waiting.json", life: lifeA, revision: 3)
+        let ticket4 = try recovery.ticket()
+        #expect(recovery.receive(.connected(first), ticket: ticket4, at: t0) == .applied)
+        #expect(recovery.nextWait == .seconds(2) && recovery.failures == 0 && recovery.connection(at: t0 + second) == .connected(first))
+
+        // Lost again; two reads go out before either comes back.
+        let ticket5 = try recovery.ticket()
+        #expect(recovery.receive(.unavailable(.unreachable), ticket: ticket5, at: t0 + 2 * second) == .failed)
+        let ticket6 = try recovery.ticket()
+        let ticket7 = try recovery.ticket()
+        let older = ticket6, newer = ticket7
+        // The Studio came back as a new service life whose revisions count from the start again. Its whole snapshot
+        // replaces the reading, whole, although its revision is lower.
+        let restarted = try reading("pools-one-slot.json", life: lifeB, revision: 1)
+        #expect(recovery.receive(.connected(restarted), ticket: newer, at: t0 + 9 * second) == .applied)
+        #expect(recovery.connection(at: t0 + 9 * second) == .connected(restarted) && recovery.nextWait == .seconds(2))
+        // The earlier read's reply arrives late, from the old life with a higher revision: it is dropped.
+        let late = try reading("pools-sim-waiting.json", life: lifeA, revision: 9)
+        #expect(recovery.receive(.connected(late), ticket: older, at: t0 + 10 * second) == .ignored("late"))
+        #expect(recovery.receive(.unavailable(.unreachable), ticket: older, at: t0 + 10 * second) == .ignored("late"))
+        #expect(recovery.receive(.connected(late), ticket: newer + 5, at: t0 + 10 * second) == .ignored("late"))
+        // A later read that still reaches the old life is not heard either, and the new life never goes backwards.
+        let ticket8 = try recovery.ticket()
+        #expect(recovery.receive(.connected(late), ticket: ticket8, at: t0 + 11 * second) == .ignored("retiredGeneration"))
+        let newerB = try reading("pools-one-slot.json", life: lifeB, revision: 4)
+        let ticket9 = try recovery.ticket()
+        #expect(recovery.receive(.connected(newerB), ticket: ticket9, at: t0 + 12 * second) == .applied)
+        let ticket10 = try recovery.ticket()
+        #expect(recovery.receive(.connected(restarted), ticket: ticket10, at: t0 + 13 * second) == .ignored("outOfOrder"))
+        #expect(recovery.held == newerB && recovery.heldAt == t0 + 12 * second)
+        let ticket11 = try recovery.ticket()
+        #expect(recovery.receive(.connecting, ticket: ticket11, at: t0) == .ignored("noReply"))
+
+        // The window's session does the same through its transport, and waits as recovery says.
+        let clock = StepClock()
+        let transport = Scripted([try reply(first), .fail, .fail, try reply(restarted)])
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+        #expect(await model.refresh() == .seconds(2))
+        #expect(await model.refresh() == .seconds(4))
+        clock.advance(seconds: 4)
+        #expect(await model.refresh() == .seconds(8))
+        #expect(model.content.stateKey == "monitor.state.lastKnown" && model.content.poolAgeSeconds == 4)
+        clock.advance(seconds: 8)
+        #expect(await model.refresh() == .seconds(2))
+        let reconnected = model.content
+        #expect(model.connection == .connected(restarted) && reconnected.connected && reconnected.poolState == "current")
+        #expect(reconnected.tiles.map(\.id) == MonitorContent(.connected(restarted), studio: studio).tiles.map(\.id) && reconnected.tiles.count == 1)
+        #expect(transport.calls == 4)
+    }
+
+    // MARK: Failures retrying cannot mend
+
+    @Test func aRefusalProtocolMismatchOrIdentityChangeStopsRetriesAndHidesTheReadingUntilTrustedAgain() async throws {
+        let first = try reading("pools-sim-waiting.json", life: lifeA, revision: 3)
+        let otherStudio = MonitorPublisher.snapshot(PublishedReading(generation: lifeB, revision: 1, resources: try pools("pools-one-slot.json")),
+                                                    studio: MonitorStudio(id: UUID(), name: "Recovery Studio"))
+        var mismatch = try JSONSerialization.jsonObject(with: JSONEncoder().encode(MonitorReply(first))) as! [String: Any]
+        mismatch["version"] = MonitorWire.version + 1
+        let cases: [(Scripted.Step, MonitorFailure)] = [
+            (try reply(.unauthorized), .refused), (.reply(try JSONSerialization.data(withJSONObject: mismatch)), .incompatible),
+            (try reply(.unsupportedVersion), .incompatible), (try reply(otherStudio), .wrongStudio), (try reply(.wrongStudio), .wrongStudio)]
+        for (step, failure) in cases {
+            let clock = StepClock()
+            let transport = Scripted([try reply(first), step])
+            let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+            #expect(await model.refresh() == .seconds(2))
+            clock.advance(seconds: 2)
+            // The failure stops retrying, and the reading held before it is gone: unavailable, slots unknown, said so.
+            #expect(await model.refresh() == nil, "\(failure)")
+            #expect(model.connection == .unavailable(failure) && model.content.slotsUnknown && model.content.retryStopped, "\(failure)")
+            #expect(model.recovery.held == nil && model.recovery.stopped && model.content.stateKey == failure.key)
+            // Nothing more is read, however often the session refreshes or however long it waits.
+            transport.then(try reply(first))
+            clock.advance(seconds: 3_600)
+            let again = await model.refresh(), andAgain = await model.refresh()
+            #expect(again == nil && andAgain == nil && transport.calls == 2, "\(failure)")
+            #expect(model.connection == .unavailable(failure))
+            // Trusting the Studio again is a new session, which reads afresh.
+            let retrusted = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+            #expect(await retrusted.refresh() == .seconds(2) && retrusted.connection == .connected(first) && transport.calls == 3)
+        }
+        #expect(MonitorFailure.allCases.filter(\.stopsRetry) == [.refused, .wrongStudio, .incompatible])
+
+        // Once stopped, a reply still in flight is not taken and nothing is shown from before.
+        var recovery = MonitorRecovery()
+        let ticket12 = try recovery.ticket()
+        recovery.receive(.connected(first), ticket: ticket12, at: t0)
+        let ticket13 = try recovery.ticket()
+        let inFlight = ticket13
+        let ticket14 = try recovery.ticket()
+        #expect(recovery.receive(.unavailable(.refused), ticket: ticket14, at: t0) == .stopped)
+        #expect(recovery.receive(.connected(first), ticket: inFlight, at: t0) == .ignored("stopped") && recovery.begin() == nil)
+        #expect(recovery.connection(at: t0) == .unavailable(.refused) && recovery.nextWait == nil)
+
+        // The loop ends once retry stops.
+        let transport = Scripted([try reply(.unauthorized)])
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: StepClock())
+        model.start()
+        for _ in 0..<200 where model.connection == .connecting { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(model.connection == .unavailable(.refused))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.calls == 1)
+        model.stop()
+    }
+
+    // MARK: Route and words
+
+    @Test func remoteRecoveryNeverReadsALocalServiceAndItsStatesAreInEveryLanguage() async throws {
+        // Recovery holds no endpoint of its own: the session's client and its one transport are everything it reads.
+        let transport = Scripted()
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: StepClock())
+        let held = (Mirror(reflecting: model).children.map { "\(type(of: $0.value))" } + Mirror(reflecting: model.client).children.map { "\(type(of: $0.value))" })
+        #expect(!held.contains { $0.contains("ServiceConnection") || $0.contains("Endpoint") || $0.contains("XPC") || $0.contains("Observation") }, "\(held)")
+        for _ in 0..<5 { await model.refresh() }
+        #expect(transport.calls == 5 && model.connection == .unavailable(.unreachable) && model.content.slotsUnknown)
+
+        // The frames route is the remote mode's own, and is never taken beside a single capture or a local option.
+        let frames = try ControlLaunch.parse(["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture-frames", "4", "--appearance", "light"])
+        #expect(frames == .remote(MonitorRemote(trust: URL(fileURLWithPath: "/t.json"), port: 7, capture: nil, appearance: .light, frames: 4)))
+        for args in [["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture-frames", "0"],
+                     ["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture-frames", "9"],
+                     ["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture-frames", "two"],
+                     ["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture-frames", "2", "--capture", "/o.png"],
+                     ["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture-frames", "2", "--service", "live"]] {
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(args) }
+        }
+
+        // One recovering session drawn as frames: current, last known, reconnected, then a refusal with nothing retained.
+        let first = try reading("pools-sim-waiting.json", life: lifeA, revision: 3)
+        let restarted = try reading("pools-sim-waiting.json", life: lifeB, revision: 1)
+        let clock = StepClock()
+        let scripted = Scripted([try reply(first), .fail, try reply(restarted), try reply(.unauthorized)])
+        let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s85-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var names = ["current", "lastKnown", "reconnected", "refused", "stopped"]
+        var words: [[String: Any]] = []
+        let drawn = try MonitorCapture.frames(MonitorClient(trust: trust, transport: scripted), count: 5, clock: clock,
+                                              lines: { clock.advance(seconds: 5); return names.isEmpty ? nil : names.removeFirst() },
+                                              picture: { root.appendingPathComponent("\($0).png") },
+                                              words: { words.append(try #require(JSONSerialization.jsonObject(with: $0) as? [String: Any])) })
+        #expect(drawn == 5 && scripted.calls == 4)
+        #expect(words.map { $0["frame"] as? String } == ["current", "lastKnown", "reconnected", "refused", "stopped"])
+        #expect(words.map { $0["studio"] as? String } == Array(repeating: "Recovery Studio", count: 5))
+        #expect(words.map { $0["pool"] as? String } == ["current", "lastKnown", "current", nil, nil])
+        #expect(words.map { $0["poolAgeSeconds"] as? Int } == [nil, 5, nil, nil, nil])
+        #expect(words.map { $0["retrying"] as? Bool } == [true, true, true, false, false])
+        #expect(words.map { $0["slotsUnknown"] as? Bool } == [false, false, false, true, true])
+        let pictures = try (0..<5).map { try Data(contentsOf: root.appendingPathComponent("\($0).png")) }
+        #expect(pictures.allSatisfy { $0.count > 10_000 } && pictures[0] != pictures[1])
+        // Lines that run out end the frames early, which the launch reports as a failure.
+        #expect(try MonitorCapture.frames(MonitorClient(trust: trust, transport: Scripted()), count: 3, clock: clock, lines: { nil },
+                                          picture: { root.appendingPathComponent("x\($0).png") }, words: { _ in }) == 0)
+        // A single capture's words are as they were: no frame fields.
+        let single = try #require(JSONSerialization.jsonObject(with: MonitorCapture.summary(MonitorContent(.connected(first), studio: studio))) as? [String: Any])
+        #expect(single["frame"] == nil && single["retrying"] == nil && single["poolAgeSeconds"] == nil)
+
+        // Every new word is in all five languages, and each state draws and speaks in each.
+        let lastKnown = MonitorContent(.lastKnown(first.lastKnown(after: 90), .unreachable), studio: studio)
+        let stopped = MonitorContent(.unavailable(.refused), studio: studio)
+        for language in languages {
+            for key in ["monitor.state.lastKnown", "monitor.retry.stopped"] {
+                let text = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(text != "MISSING" && text != key, "\(language) \(key)")
+            }
+            #expect(PreviewStrings.text(lastKnown.stateKey, language: language) != PreviewStrings.text("monitor.state.connected", language: language))
+            let content = MonitorContent(.lastKnown(first.lastKnown(after: 90), .unreachable), studio: studio, language: language)
+            #expect(content.tiles.count == 4 && content.tiles.allSatisfy { !$0.spoken.isEmpty && $0.state != .free }, "\(language)")
+            let shownLastKnown = try MonitorCapture.png(lastKnown, language: language)
+            let shownStopped = try MonitorCapture.png(stopped, language: language)
+            let shownCurrent = try MonitorCapture.png(MonitorContent(.connected(first), studio: studio), language: language)
+            #expect(shownLastKnown.count > 10_000 && shownLastKnown != shownCurrent && shownStopped != shownLastKnown, "\(language)")
+        }
+    }
+}

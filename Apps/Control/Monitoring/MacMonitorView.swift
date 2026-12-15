@@ -1,4 +1,5 @@
 import AppKit
+import SignalboxCore
 import SwiftUI
 
 // The Mac's remote window (S-83). It names the Studio this viewer was configured to read, by its name and the
@@ -8,25 +9,36 @@ import SwiftUI
 // is dark first, as every window of this app is, and lays out as the local window does: the tiles wrap from
 // the window's minimum width, and a tile grows no wider than the local window lets one grow.
 //
-// The model has one refresh session, the remote client's; reconnect, last-known marking (S-85) and the menu bar
-// (S-86) come later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
+// The model has one refresh session, the remote client's, recovering through `MonitorRecovery` (S-85): after a lost
+// connection it shows the last reading last known with its age, backs off, and takes a fresh whole snapshot on reconnect;
+// a failure retrying cannot mend says that retrying has stopped and shows no reading. The menu bar (S-86) comes later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
 // that the Studio's owner has not approved this viewer or has removed its access.
 
-/// The remote mode's one refresh session.
+/// The remote mode's one refresh session. Its client, with that client's transport, is all it reads.
 @MainActor final class MonitorModel: ObservableObject {
     @Published private(set) var connection = MonitorConnection.connecting
     nonisolated let client: MonitorClient
+    private let clock: any MonotonicClock
+    private(set) var recovery = MonitorRecovery()
     private var loop: Task<Void, Never>?
-    init(client: MonitorClient) { self.client = client }
+    init(client: MonitorClient, clock: any MonotonicClock = SystemMonotonicClock()) { self.client = client; self.clock = clock }
     var content: MonitorContent { MonitorContent(connection, studio: client.trust.studio) }
-    func refresh() async { connection = await client.read() }
-    /// Starts the loop once; a second call leaves the first running.
-    func start(every interval: Duration = .seconds(2)) {
+    /// One read through recovery. Returns how long to wait before the next, or nil once retry has stopped, when it reads
+    /// nothing at all.
+    @discardableResult func refresh() async -> Duration? {
+        if let ticket = recovery.begin() {
+            let result = await client.read()
+            recovery.receive(result, ticket: ticket, at: clock.nowNanoseconds())
+        }
+        connection = recovery.connection(at: clock.nowNanoseconds())
+        return recovery.nextWait
+    }
+    /// Starts the loop once; a second call leaves the first running. It waits as recovery says and ends once retry stops.
+    func start() {
         guard loop == nil else { return }
         loop = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.refresh()
-                try? await Task.sleep(for: interval)
+            while !Task.isCancelled, let wait = await self?.refresh() {
+                try? await Task.sleep(for: wait)
             }
         }
     }
@@ -48,6 +60,10 @@ struct MacMonitorView: View {
             header
             if content.stateKey == MonitorFailure.refused.key {
                 Text(text("monitor.refused.detail")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if content.retryStopped {
+                Text(text("monitor.retry.stopped")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Divider().overlay(Palette.hairline.color)
@@ -77,7 +93,7 @@ struct MacMonitorView: View {
             Text(content.studioName).typeStyle(.title)
             Text(content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color)
             Spacer(minLength: 16)
-            Image(systemName: content.connected ? "checkmark.circle" : "exclamationmark.triangle")
+            Image(systemName: content.connected ? "checkmark.circle" : content.stateKey == "monitor.state.lastKnown" ? "clock.arrow.circlepath" : "exclamationmark.triangle")
                 .foregroundStyle(content.connected ? Palette.text.color : Palette.attention.color).accessibilityHidden(true)
             Text(text(content.stateKey)).typeStyle(.body)
             if onSetup != nil || offersSetup {
@@ -157,24 +173,46 @@ struct MacMonitorWindow: View {
     }
     private final class Box: @unchecked Sendable { var connection = MonitorConnection.connecting }
     /// What the picture shows, in words: the Studio as configured, the connection's state and each tile's own text, so a
-    /// capture can be compared with what the service was given.
-    static func summary(_ content: MonitorContent) throws -> Data {
+    /// capture can be compared with what the service was given. A frame of a sequence (S-85) also names itself, the
+    /// pool's age and whether the session is still retrying.
+    static func summary(_ content: MonitorContent, frame: String? = nil) throws -> Data {
         struct Tile: Encodable { let id: String; let state: String; let title: String?; let status: String?; let spoken: String }
         struct Drawn: Encodable {
             let studio: String; let studioID: String; let state: String; let pool: String?; let slotsUnknown: Bool; let tiles: [Tile]
+            let frame: String?; let poolAgeSeconds: Int?; let retrying: Bool?
         }
         let drawn = Drawn(studio: content.studioName, studioID: content.studioID, state: PreviewStrings.text(content.stateKey),
                           pool: content.poolState, slotsUnknown: content.slotsUnknown,
-                          tiles: content.tiles.map { Tile(id: $0.id, state: $0.state.rawValue, title: $0.title, status: $0.status, spoken: $0.spoken) })
+                          tiles: content.tiles.map { Tile(id: $0.id, state: $0.state.rawValue, title: $0.title, status: $0.status, spoken: $0.spoken) },
+                          frame: frame, poolAgeSeconds: frame == nil ? nil : content.poolAgeSeconds, retrying: frame == nil ? nil : !content.retryStopped)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(drawn)
     }
-    /// Writes the picture to the destination: standard output, the launcher's inherited descriptor, or a file.
+    /// Writes the picture to the destination: standard output, one of the launcher's inherited descriptors, or a file.
     static func write(_ data: Data, to destination: URL) throws {
         if destination.path == "/dev/stdout" { try FileHandle.standardOutput.write(contentsOf: data) }
-        else if destination.path == "/dev/fd/3" { try FileHandle(fileDescriptor: 3).write(contentsOf: data) }
+        else if destination.path.hasPrefix("/dev/fd/"), let descriptor = Int32(destination.lastPathComponent), descriptor >= 3 {
+            try FileHandle(fileDescriptor: descriptor).write(contentsOf: data)
+        }
         else { try data.write(to: destination, options: .atomic) }
+    }
+    /// `--capture-frames` (S-85): one recovering session drawn once per line read from `lines`, the line naming the frame.
+    /// Each frame takes one read through recovery, or none once retry has stopped, then goes to the next descriptor from 3,
+    /// and its words to standard output. Returns how many frames were drawn: fewer than asked when the lines ran out.
+    static func frames(_ client: MonitorClient, count: Int, appearance: CaptureAppearance = .unspecified,
+                       clock: any MonotonicClock = SystemMonotonicClock(), lines: () -> String? = { readLine() },
+                       picture: (Int) -> URL = { URL(fileURLWithPath: "/dev/fd/\(3 + $0)") },
+                       words: (Data) throws -> Void = { try FileHandle.standardOutput.write(contentsOf: $0) }) throws -> Int {
+        var recovery = MonitorRecovery()
+        for index in 0..<count {
+            guard let name = lines() else { return index }
+            if let ticket = recovery.begin() { recovery.receive(readOnce(client), ticket: ticket, at: clock.nowNanoseconds()) }
+            let content = MonitorContent(recovery.connection(at: clock.nowNanoseconds()), studio: client.trust.studio)
+            try write(try png(content, appearance: appearance), to: picture(index))
+            try words(try summary(content, frame: name) + Data("\n".utf8))
+        }
+        return count
     }
 }
 
@@ -196,7 +234,7 @@ struct MacMonitorWindow: View {
     /// Reads whatever setup now selects, and nothing while setup is not ready.
     func rebuild() {
         model?.stop()
-        model = client.map(MonitorModel.init)
+        model = client.map { MonitorModel(client: $0) }
         model?.start()
         showingSetup = model == nil
     }

@@ -9,11 +9,16 @@ import SignalboxCore
 // numbered pool from the published slots alone. Only a slot the Studio published as free in a pool read
 // now is free; an unrecognised state is unread, and a Studio that published no numbered pool shows its
 // slots as unknown, never as free or idle.
+//
+// After a lost connection (S-85) the window keeps the last reading it was sent, marked last known with its age, and
+// draws it so that nothing in it is free or current. A failure that recovery must not retry hides it.
 
 /// The remote mode's connection, as its one refresh session last left it.
 enum MonitorConnection: Equatable {
     case connecting
     case connected(MonitorSnapshot)
+    /// The last snapshot this viewer was sent, kept through a temporary failure and already aged to now (S-85).
+    case lastKnown(MonitorSnapshot, MonitorFailure)
     case unavailable(MonitorFailure)
 }
 
@@ -31,6 +36,10 @@ enum MonitorFailure: String, Equatable, CaseIterable {
     case unreadable
 
     var key: String { "monitor.state." + rawValue }
+
+    /// True when retrying cannot help and the viewer must be trusted again (S-85): a definitive refusal, a reply from
+    /// another Studio identity, or a protocol this app does not read. The reading kept from before is hidden too.
+    var stopsRetry: Bool { self == .refused || self == .wrongStudio || self == .incompatible }
 
     /// The failure a refusal is shown as.
     init(_ refusal: MonitorRefusal) {
@@ -58,6 +67,8 @@ struct MonitorContent: Equatable {
     /// One tile per published slot, in the Studio's order. Empty when the slots are unknown.
     let tiles: [SlotTile.Content]
     let truncated: Bool
+    /// True when the failure stops automatic retry, so nothing more is read until the Studio is trusted again (S-85).
+    let retryStopped: Bool
 
     /// Unknown: no reading, or a reading with no numbered pool.
     var slotsUnknown: Bool { tiles.isEmpty }
@@ -68,10 +79,17 @@ struct MonitorContent: Equatable {
         switch connection {
         case .connecting: stateKey = "monitor.state.connecting"; connected = false
         case .connected: stateKey = "monitor.state.connected"; connected = true
+        case .lastKnown: stateKey = "monitor.state.lastKnown"; connected = false
         case .unavailable(let failure): stateKey = failure.key; connected = false
         }
+        if case .unavailable(let failure) = connection { retryStopped = failure.stopsRetry } else { retryStopped = false }
+        let reading: MonitorSnapshot?
+        switch connection {
+        case .connected(let snapshot), .lastKnown(let snapshot, _): reading = snapshot
+        case .connecting, .unavailable: reading = nil
+        }
         // A snapshot for another Studio is never drawn, whoever built the connection.
-        guard case .connected(let snapshot) = connection, snapshot.studio.id == studio.id, let pool = snapshot.numbered else {
+        guard let snapshot = reading, snapshot.studio.id == studio.id, let pool = snapshot.numbered else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false
             return
         }

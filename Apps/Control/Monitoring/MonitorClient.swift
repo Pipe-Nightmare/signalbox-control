@@ -7,6 +7,8 @@ import Network
 // a transport and nothing else: it holds no local service endpoint, so a Studio it cannot read is shown
 // as unavailable and never replaced by this Mac's own readings.
 //
+// After a lost connection the session recovers through `MonitorRecovery` (S-85), with this client and its transport only.
+//
 // The transport is injected. The TCP transport dials the endpoint the viewer chose in setup (S-84); the loopback
 // transport dials this Mac's own loopback address only, which is where the isolated demonstration service listens.
 
@@ -107,14 +109,113 @@ final class MonitorClient: @unchecked Sendable {
     }
 }
 
-/// `--monitor-remote <trust file> --monitor-port <port> [--capture <abs>|- [--appearance light|dark]]`: the Mac's remote
-/// mode, reading the Studio the trust file names through the loopback port. It is its own route: no option of the local
-/// window is taken beside it, so no local service, observation or fixture is ever read in its place.
+/// How the viewer keeps reading through a lost connection (S-85). Every read takes a ticket; its reply is taken only if
+/// no later ticket's reply has been, so a late reply never overwrites a newer one. A whole snapshot replaces what is held;
+/// within one service life a lower revision is old news, and a new service life retires the old one, whose replies are
+/// never taken again. A temporary failure keeps the held snapshot, shown last known with its age on the injected
+/// monotonic clock, and backs off; with nothing held it is unavailable. A failure retrying cannot mend (a refusal, another
+/// Studio identity, an incompatible protocol) stops reading and hides what was held, until the viewer is trusted again,
+/// which is a new session and a new recovery. Nothing here reads anything: the session's transport is its only route.
+struct MonitorRecovery {
+    enum Outcome: Equatable {
+        case applied
+        /// A temporary failure; the next read waits longer.
+        case failed
+        /// A failure that stops retry. What was held is gone.
+        case stopped
+        /// Not taken: a late reply, old news, a retired service life, or anything after retry stopped.
+        case ignored(String)
+    }
+    /// The refresh interval while the Studio answers, and the longest wait between retries.
+    static let interval: Duration = .seconds(2)
+    static let longestWait: Duration = .seconds(30)
+
+    /// The last snapshot taken, and when on the monotonic clock.
+    private(set) var held: MonitorSnapshot?
+    private(set) var heldAt: UInt64?
+    /// The failure since the last snapshot taken, if any.
+    private(set) var failure: MonitorFailure?
+    /// Temporary failures since the last snapshot taken.
+    private(set) var failures = 0
+    private(set) var stopped = false
+    private var issued: UInt64 = 0
+    private var answered: UInt64 = 0
+    private var retired: Set<UUID> = []
+
+    /// The ticket for the next read, or nil once retry has stopped: then nothing is read at all.
+    mutating func begin() -> UInt64? {
+        guard !stopped else { return nil }
+        issued += 1
+        return issued
+    }
+
+    /// Takes the reply to the read `ticket` named, received at `now` on the monotonic clock.
+    @discardableResult mutating func receive(_ result: MonitorConnection, ticket: UInt64, at now: UInt64) -> Outcome {
+        guard !stopped else { return .ignored("stopped") }
+        guard ticket > answered, ticket <= issued else { return .ignored("late") }
+        switch result {
+        case .connected(let snapshot):
+            answered = ticket
+            if retired.contains(snapshot.generation) { return .ignored("retiredGeneration") }
+            if let held {
+                if held.generation != snapshot.generation { retired.insert(held.generation) }
+                else if snapshot.revision < held.revision { return .ignored("outOfOrder") }
+            }
+            held = snapshot; heldAt = now; failure = nil; failures = 0
+            return .applied
+        case .unavailable(let reason):
+            answered = ticket
+            failure = reason
+            guard !reason.stopsRetry else { stopped = true; held = nil; heldAt = nil; failures = 0; return .stopped }
+            failures += 1
+            return .failed
+        case .connecting, .lastKnown:
+            // A client reply is a snapshot or a failure; anything else carries nothing to take.
+            return .ignored("noReply")
+        }
+    }
+
+    /// What the window shows at `now`: the held snapshot while it is current, the same snapshot last known and aged
+    /// after a temporary failure, and the failure alone with nothing held or once retry has stopped.
+    func connection(at now: UInt64) -> MonitorConnection {
+        guard let failure else { return held.map(MonitorConnection.connected) ?? .connecting }
+        guard !stopped, let held, let heldAt else { return .unavailable(failure) }
+        let elapsed = now >= heldAt ? Int((now - heldAt) / 1_000_000_000) : 0
+        return .lastKnown(held.lastKnown(after: elapsed), failure)
+    }
+
+    /// How long to wait before the next read: the interval while the Studio answers, doubling from it with each temporary
+    /// failure up to the longest wait, and nil once retry has stopped.
+    var nextWait: Duration? {
+        guard !stopped else { return nil }
+        guard failures > 0 else { return Self.interval }
+        return min(Self.interval * (1 << min(failures, 5)), Self.longestWait)
+    }
+}
+
+extension MonitorSnapshot {
+    /// This snapshot as it stands `seconds` after it was received with no newer one: its numbered pool last known, aged
+    /// from what the Studio said of it then. A pool the Studio could not read stays unknown, with no age to give.
+    func lastKnown(after seconds: Int) -> MonitorSnapshot {
+        guard let pool = numbered, pool.state != "unknown" else { return self }
+        let aged = MonitorPool(id: pool.id, state: "lastKnown", ageSeconds: (pool.ageSeconds ?? 0) + max(0, seconds),
+                               capacity: pool.capacity, slots: pool.slots, truncated: pool.truncated)
+        return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged)
+    }
+}
+
+/// `--monitor-remote <trust file> --monitor-port <port> [--capture <abs>|- | --capture-frames <n>] [--appearance light|dark]`:
+/// the Mac's remote mode, reading the Studio the trust file names through the loopback port. It is its own route: no
+/// option of the local window is taken beside it, so no local service, observation or fixture is ever read in its place.
+/// `--capture-frames` (S-85) draws `n` frames from one recovering session, one per line on standard input, each to the
+/// next inherited descriptor from 3, so a launcher can change the service between frames.
 struct MonitorRemote: Equatable {
     let trust: URL
     let port: UInt16
     let capture: URL?
     let appearance: CaptureAppearance
+    var frames: Int? = nil
+    static let mostFrames = 8
 
     static func parse(_ arguments: [String]) throws -> MonitorRemote? {
         guard arguments.first == "--monitor-remote" else { return nil }
@@ -125,7 +226,7 @@ struct MonitorRemote: Equatable {
             values[arguments[index]] = arguments[index + 1]
             index += 2
         }
-        let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--appearance"]
+        let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--capture-frames", "--appearance"]
         guard Set(values.keys).isSubset(of: allowed), let trust = values["--monitor-remote"], trust.hasPrefix("/"),
               let portText = values["--monitor-port"], let port = UInt16(portText), port > 0 else {
             throw PreviewError.invalidArguments
@@ -134,13 +235,18 @@ struct MonitorRemote: Equatable {
             guard value == "-" || value.hasPrefix("/") else { throw PreviewError.invalidArguments }
             return URL(fileURLWithPath: value == "-" ? "/dev/stdout" : value)
         }
+        let frames = try values["--capture-frames"].map { value -> Int in
+            // Frames are their own capture: one picture per descriptor, never beside a single capture.
+            guard capture == nil, let count = Int(value), (1...mostFrames).contains(count) else { throw PreviewError.invalidArguments }
+            return count
+        }
         var appearance = CaptureAppearance.unspecified
         if let word = values["--appearance"] {
             // An appearance is how a capture is drawn: with no capture nothing would read it.
-            guard capture != nil, let parsed = CaptureAppearance(rawValue: word) else { throw PreviewError.invalidAppearance }
+            guard capture != nil || frames != nil, let parsed = CaptureAppearance(rawValue: word) else { throw PreviewError.invalidAppearance }
             appearance = parsed
         }
-        return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance)
+        return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance, frames: frames)
     }
 }
 
