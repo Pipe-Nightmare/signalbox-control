@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 // The overview's text in four named styles and no others (S-36): one large numeral, titles, body text, and
@@ -46,6 +50,7 @@ enum TypeStyle: String, CaseIterable {
 }
 
 enum TypeScale {
+    #if os(macOS)
     /// The AppKit text style a style's text style is, for the size the system gives it.
     static func systemStyle(_ style: Font.TextStyle) -> NSFont.TextStyle {
         switch style {
@@ -56,6 +61,20 @@ enum TypeScale {
     }
     /// The size the system gives a text style at the default text size.
     static func systemSize(_ style: Font.TextStyle) -> CGFloat { NSFont.preferredFont(forTextStyle: systemStyle(style)).pointSize }
+    #else
+    /// The UIKit text style a style's text style is, for the size the system gives it (S-89).
+    static func systemStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .headline: .headline
+        default: .body
+        }
+    }
+    /// The size the system gives a text style at the default text size, whatever size the iPad is set to now.
+    static func systemSize(_ style: Font.TextStyle) -> CGFloat {
+        UIFont.preferredFont(forTextStyle: systemStyle(style), compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
+    }
+    #endif
 
     /// The step a text size takes a text style to from the default, as the system's own table for that style does:
     /// the large title's steps for the large title, and the body's for everything else.

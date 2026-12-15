@@ -305,4 +305,16 @@ extension MonitorRecovery {
             #expect(shownLastKnown.count > 10_000 && shownLastKnown != shownCurrent && shownStopped != shownLastKnown, "\(language)")
         }
     }
+
+    /// The client frames its exchange itself so the iPad need not compile the Worker link (S-89); it must stay the
+    /// listener's framing byte for byte.
+    @Test func theClientFramesExactlyAsTheListenerDoes() {
+        for size in [0, 1, 255, 256, 65_537] {
+            let payload = Data((0..<size).map { UInt8($0 & 255) })
+            let framed = MonitorFrame.framed(payload)
+            #expect(framed == LinkWire.framed(payload))
+            #expect(MonitorFrame.count(header: framed.prefix(4)) == LinkWire.count(header: framed.prefix(4)))
+            #expect(MonitorFrame.count(header: framed.prefix(4)) == size)
+        }
+    }
 }

@@ -190,6 +190,8 @@ struct HistoryStripView: View {
     }
 }
 
+// A replay's card is the Mac's; the iPad (S-89) shares the strip only.
+#if os(macOS)
 extension CardContent {
     /// The card a history replay draws (S-52): the overview of the replay's last pools reading, each place with the day
     /// the replay's own readings made. Nothing else is read: the Studio's jobs are unknown and the card says it is a replay.
@@ -202,3 +204,4 @@ extension CardContent {
         return content.showing(.overview)
     }
 }
+#endif

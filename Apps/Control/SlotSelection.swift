@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 
 // Selecting a slot (S-66). Clicking a tile selects its place, and the inspector opens as a trailing sidebar on that place's
@@ -232,7 +234,9 @@ private struct SlotKeys: ViewModifier {
                             .onChange(of: laid) { _, new in grid = new }
                     }
                 }
+                #if os(macOS)
                 .background(KeyMonitor { key in press(key) })
+                #endif
                 .onChange(of: selection?.key) { _, new in if new != nil { ghost = nil } }
         }
     }
@@ -257,6 +261,7 @@ private struct SlotKeys: ViewModifier {
         return true
     }
 }
+#if os(macOS)
 /// A key-down monitor for the window that holds this view, removed with the view. It passes on every key it does not answer,
 /// any key held with Command, Option or Control, and every key while a text field is being edited.
 private struct KeyMonitor: NSViewRepresentable {
@@ -285,3 +290,4 @@ private struct KeyMonitor: NSViewRepresentable {
         }
     }
 }
+#endif

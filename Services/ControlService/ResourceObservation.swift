@@ -153,6 +153,9 @@ struct ResourceReading: Codable, Equatable {
 
 protocol ResourceObserving: Sendable { func observe() async -> ResourceReading }
 
+// The observation itself runs the Studio's own reports, so it is the Mac's alone; the iPad (S-89) shares only the
+// report and reading types above, which a published reading is built from.
+#if os(macOS)
 /// Owns the last good copy of each report. A failed read keeps it and says how old it is; it is
 /// then last known, never current, and offers no free place. The host calls this from one
 /// supervisor task, so it is never entered concurrently.
@@ -228,3 +231,4 @@ extension ObserveOptions {
         return ResourceObservationClient(config: config, pools: pools, runnerReplay: runnerReplay)
     }
 }
+#endif

@@ -202,7 +202,10 @@ struct HoldHistory: Codable, Equatable {
         }
         /// Whole milliseconds as seconds, so equal inputs always write the same text.
         static func seconds(_ nanoseconds: Int64) -> Double { Double(nanoseconds / 1_000_000) / 1000 }
+        #if os(macOS)
+        // The export's encoding is the pairing service's; the iPad (S-89) exports nothing.
         func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
+        #endif
     }
 }
 
@@ -445,7 +448,10 @@ struct HoldHistoryFile: Codable, Equatable {
     var writtenAt: Int64
     var places: [Place]
 
+    #if os(macOS)
+    // The export's encoding is the pairing service's; the iPad (S-89) exports nothing.
     func json() throws -> Data { try JSONEncoder.pairing.encode(self) }
+    #endif
 
     /// True when every time is in order and none is later than the last written time.
     var isConsistent: Bool {
@@ -524,6 +530,8 @@ extension HoldHistory {
 
 // MARK: - Replay
 
+// A replay is a Mac capture's; the iPad (S-89) keeps no history file.
+#if os(macOS)
 /// `--history-replay <absolute .jsonl>`: timed pools readings fed through the pools decoder and `HoldHistory` on the
 /// file's own monotonic clock, then the day as that clock finds it at the end. It reads that one file: no lease, no
 /// adapter, no process. One JSON object a line, times in seconds on the replay's clock:
@@ -637,3 +645,4 @@ enum HoldHistoryReplay {
         return (history.export(monotonic: exportAt), shown)
     }
 }
+#endif

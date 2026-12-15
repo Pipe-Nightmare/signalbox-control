@@ -7,17 +7,6 @@ import SignalboxCore
 // freezes another source. The native model takes changes in order and takes a whole snapshot when
 // anything was lost, so it never goes backwards and never counts a job twice.
 
-/// The limits this file applies, each as SPEC.md → Freshness states it. Core's
-/// `SourceSnapshotReducer.snapshot` uses the same two age limits by default.
-enum FreshnessContract {
-    /// "Mark stale after 30 seconds without a successful observation".
-    static let staleAfterNanoseconds: UInt64 = 30_000_000_000
-    /// "and unavailable after 60, using monotonic receipt age".
-    static let unavailableAfterNanoseconds: UInt64 = 60_000_000_000
-    /// "reconcile a snapshot every 15 seconds".
-    static let reconcileNanoseconds: UInt64 = 15_000_000_000
-}
-
 /// One source's own state and age, as a snapshot carries it and the window shows it.
 struct SourceAge: Codable, Equatable, Identifiable {
     static let studio = "studio", pools = "pools", queues = "queues", devices = "devices"

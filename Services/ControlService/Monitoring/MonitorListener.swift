@@ -19,32 +19,6 @@ import Network
 // viewer and its credential in a file the caller owns, remains the seam tests inject. Either way the service
 // keeps only a credential's digest and compares digests in constant time.
 
-/// Whether a viewer's credential is one this Studio accepts.
-protocol MonitorAuthorizing: Sendable {
-    func authorizes(viewer: UUID, credential: String) -> Bool
-}
-
-/// Explicitly supplied test trust: the Studio's identity and the one viewer allowed to read it. Both sides
-/// of the loopback demonstration read the same file. It is never a fixture: the launcher makes a fresh one.
-struct MonitorTestTrust: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
-    let studio: MonitorStudio
-    let viewer: UUID
-    let credential: String
-
-    /// What a log or a diagnostic may say about this trust: never the credential (S-84).
-    var description: String { "MonitorTestTrust(studio: \(studio.id.uuidString.lowercased()), viewer: \(viewer.uuidString.lowercased()))" }
-    var debugDescription: String { description }
-
-    /// Reads a trust file. A credential shorter than 16 characters is refused as no credential at all.
-    static func read(_ url: URL) throws -> MonitorTestTrust {
-        let data = try Data(contentsOf: url)
-        guard data.count <= MonitorWire.mostRequestBytes else { throw MonitorRefusal.oversized }
-        let trust = try JSONDecoder().decode(Self.self, from: data)
-        guard trust.credential.count >= 16, !trust.studio.name.isEmpty else { throw MonitorRefusal.malformed }
-        return trust
-    }
-}
-
 /// One viewer's grant, held as the digest of its credential.
 struct MonitorViewerGrant: MonitorAuthorizing {
     let viewer: UUID

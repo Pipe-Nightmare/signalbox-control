@@ -239,11 +239,12 @@ struct Capture {
     }
 
     @Test func theAppsAccentIsTheFreeOutlineRoleInBothAppearances() throws {
-        // H-05 (D-42, D-43): both configurations name `AccentColor` as the app's accent, so the catalogue holds a colour
+        // H-05 (D-42, D-43): both configurations of the Mac app and of the iPad app (S-89) name `AccentColor` as the
+        // app's accent, so the catalogue holds a colour
         // set by that name, and it carries the free-outline role's two values, so a selected control, a focus ring and a
         // default button are drawn in the palette's neutral grey and in no state's colour.
         let project = try String(contentsOf: repository.appendingPathComponent("SignalboxControl.xcodeproj/project.pbxproj"), encoding: .utf8)
-        #expect(project.components(separatedBy: "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;").count == 3)
+        #expect(project.components(separatedBy: "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;").count == 5)
         let catalogue = repository.appendingPathComponent("Resources/Assets.xcassets")
         let accent = try JSONSerialization.jsonObject(with: Data(contentsOf: catalogue.appendingPathComponent("AccentColor.colorset/Contents.json")))
         let role = try JSONSerialization.jsonObject(with: Data(contentsOf: catalogue.appendingPathComponent(Palette.freeOutline.assetName + ".colorset/Contents.json")))
@@ -558,7 +559,8 @@ struct Capture {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + key))
             }
         }
-        let card = try String(contentsOf: repository.appendingPathComponent("Apps/Control/StudioCard.swift"), encoding: .utf8)
+        // It lives with the palette since S-89, which shares it with the iPad.
+        let card = try String(contentsOf: repository.appendingPathComponent("Apps/Control/Palette.swift"), encoding: .utf8)
         let start = try #require(card.range(of: "struct Hairline: View {")), end = try #require(card[start.upperBound...].range(of: "\n}\n"))
         let hairline = card[start.lowerBound..<end.upperBound]
         #expect(hairline.contains(".accessibilityHidden(true)") && !hairline.contains("Text(") && !hairline.contains("PreviewStrings") && !hairline.contains("Label("))

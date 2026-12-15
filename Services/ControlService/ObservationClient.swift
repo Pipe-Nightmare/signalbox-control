@@ -274,10 +274,6 @@ struct SnapshotFileExecutor: PresentationExecutor {
 
 // MARK: - Client
 
-struct SystemMonotonicClock: MonotonicClock {
-    func nowNanoseconds() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
-}
-
 /// Owns one Core reducer. A failed or partial read keeps the last good values and their age;
 /// only a complete read with nothing held can produce `empty`.
 final class ObservationClient {

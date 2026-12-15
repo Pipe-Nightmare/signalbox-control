@@ -122,6 +122,37 @@
 		5A1D0C0E1B2C3D4E5F618552 /* MonitorRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618551 /* MonitorRecoveryTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61013C /* RemoteOptInPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61013B /* RemoteOptInPolicy.swift */; };
 		5A1D0C0E1B2C3D4E5F61013E /* PilotPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61013D /* PilotPolicyTests.swift */; };
+		5A1D0C0E1B2C3D4E5F618902 /* FreshnessContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618901 /* FreshnessContract.swift */; };
+		5A1D0C0E1B2C3D4E5F618920 /* MonitorClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610193 /* MonitorClient.swift */; };
+		5A1D0C0E1B2C3D4E5F618921 /* MonitorReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610191 /* MonitorReading.swift */; };
+		5A1D0C0E1B2C3D4E5F618922 /* MonitorCredentials.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618403 /* MonitorCredentials.swift */; };
+		5A1D0C0E1B2C3D4E5F618923 /* MonitorPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610199 /* MonitorPublisher.swift */; };
+		5A1D0C0E1B2C3D4E5F618924 /* MonitorAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618401 /* MonitorAuthorization.swift */; };
+		5A1D0C0E1B2C3D4E5F618925 /* FixturePresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4536CAAAA57A72B5AA6DF451 /* FixturePresentation.swift */; };
+		5A1D0C0E1B2C3D4E5F618926 /* ResourceRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610129 /* ResourceRows.swift */; };
+		5A1D0C0E1B2C3D4E5F618927 /* SlotTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */; };
+		5A1D0C0E1B2C3D4E5F618928 /* SlotSelection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610183 /* SlotSelection.swift */; };
+		5A1D0C0E1B2C3D4E5F618929 /* Palette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */; };
+		5A1D0C0E1B2C3D4E5F61892A /* TypeScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */; };
+		5A1D0C0E1B2C3D4E5F61892B /* QueuesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */; };
+		5A1D0C0E1B2C3D4E5F61892C /* WorkLabel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61016D /* WorkLabel.swift */; };
+		5A1D0C0E1B2C3D4E5F61892D /* PoolMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610147 /* PoolMotion.swift */; };
+		5A1D0C0E1B2C3D4E5F61892E /* RollingNumeral.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610165 /* RollingNumeral.swift */; };
+		5A1D0C0E1B2C3D4E5F61892F /* HistoryStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610175 /* HistoryStrip.swift */; };
+		5A1D0C0E1B2C3D4E5F618930 /* HoldHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61014F /* HoldHistory.swift */; };
+		5A1D0C0E1B2C3D4E5F618931 /* ResourceObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610127 /* ResourceObservation.swift */; };
+		5A1D0C0E1B2C3D4E5F618932 /* IdentityJoin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100A1 /* IdentityJoin.swift */; };
+		5A1D0C0E1B2C3D4E5F618933 /* FreshnessContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618901 /* FreshnessContract.swift */; };
+		5A1D0C0E1B2C3D4E5F618934 /* JobIdentityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100A3 /* JobIdentityView.swift */; };
+		5A1D0C0E1B2C3D4E5F618935 /* RunnerObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61018B /* RunnerObservation.swift */; };
+		5A1D0C0E1B2C3D4E5F618936 /* MonitorSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618405 /* MonitorSetupView.swift */; };
+		5A1D0C0E1B2C3D4E5F618937 /* PadDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618904 /* PadDashboard.swift */; };
+		5A1D0C0E1B2C3D4E5F618938 /* ControlPadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618903 /* ControlPadApp.swift */; };
+		5A1D0C0E1B2C3D4E5F61891C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA8531129D7BD7896F6278C4 /* Assets.xcassets */; };
+		5A1D0C0E1B2C3D4E5F61891D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
+		5A1D0C0E1B2C3D4E5F61891B /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61891A /* InfoPlist.xcstrings */; };
+		5A1D0C0E1B2C3D4E5F618919 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D0C0E1B2C3D4E5F618918 /* SignalboxCore */; };
+		5A1D0C0E1B2C3D4E5F61891E /* PadDashboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -131,6 +162,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = B310701327795EC733CB29D9;
 			remoteInfo = SignalboxControl;
+		};
+		5A1D0C0E1B2C3D4E5F618910 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E3CF4A5BB7B91B49893AC3B1 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5A1D0C0E1B2C3D4E5F618908;
+			remoteInfo = SignalboxControlPad;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -250,6 +288,13 @@
 		5A1D0C0E1B2C3D4E5F610139 /* FreshnessTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FreshnessTests.swift; path = Tests/SignalboxControlTests/FreshnessTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61013B /* RemoteOptInPolicy.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RemoteOptInPolicy.swift; path = Services/ControlService/RemoteOptInPolicy.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61013D /* PilotPolicyTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PilotPolicyTests.swift; path = Tests/ControlServiceTests/PilotPolicyTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F618901 /* FreshnessContract.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = FreshnessContract.swift; path = Services/ControlService/FreshnessContract.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F618903 /* ControlPadApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ControlPadApp.swift; path = Apps/Control/iPad/ControlPadApp.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F618904 /* PadDashboard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PadDashboard.swift; path = Apps/Control/iPad/PadDashboard.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PadDashboardTests.swift; path = Tests/SignalboxControlPadTests/PadDashboardTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61891A /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/InfoPlist.xcstrings; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F618906 /* SignalboxControlPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SignalboxControlPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A1D0C0E1B2C3D4E5F618907 /* SignalboxControlPadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxControlPadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -267,6 +312,21 @@
 			buildActionMask = 2147483647;
 			files = (
 				E20ACEBF1712B521A9A66F4A /* Cocoa.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A1D0C0E1B2C3D4E5F61890B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A1D0C0E1B2C3D4E5F618919 /* SignalboxCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A1D0C0E1B2C3D4E5F61890E /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -398,6 +458,11 @@
 				5A1D0C0E1B2C3D4E5F6100C3 /* PairingReplay.swift */,
 				5A1D0C0E1B2C3D4E5F6100C1 /* PairingEndpoint.swift */,
 				EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */,
+				5A1D0C0E1B2C3D4E5F61891A /* InfoPlist.xcstrings */,
+				5A1D0C0E1B2C3D4E5F618901 /* FreshnessContract.swift */,
+				5A1D0C0E1B2C3D4E5F618903 /* ControlPadApp.swift */,
+				5A1D0C0E1B2C3D4E5F618904 /* PadDashboard.swift */,
+				5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -406,6 +471,8 @@
 			children = (
 				9E8EB302318E06DDC189EC78 /* Signalbox Control.app */,
 				F89317A1414B0F2717DEA824 /* SignalboxControlTests.xctest */,
+				5A1D0C0E1B2C3D4E5F618906 /* SignalboxControlPad.app */,
+				5A1D0C0E1B2C3D4E5F618907 /* SignalboxControlPadTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -459,6 +526,44 @@
 			productReference = 9E8EB302318E06DDC189EC78 /* Signalbox Control.app */;
 			productType = "com.apple.product-type.application";
 		};
+		5A1D0C0E1B2C3D4E5F618908 /* SignalboxControlPad */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A1D0C0E1B2C3D4E5F618914 /* Build configuration list for PBXNativeTarget "SignalboxControlPad" */;
+			buildPhases = (
+				5A1D0C0E1B2C3D4E5F61890A /* Sources */,
+				5A1D0C0E1B2C3D4E5F61890B /* Frameworks */,
+				5A1D0C0E1B2C3D4E5F61890C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SignalboxControlPad;
+			packageProductDependencies = (
+				5A1D0C0E1B2C3D4E5F618918 /* SignalboxCore */,
+			);
+			productName = SignalboxControlPad;
+			productReference = 5A1D0C0E1B2C3D4E5F618906 /* SignalboxControlPad.app */;
+			productType = "com.apple.product-type.application";
+		};
+		5A1D0C0E1B2C3D4E5F618909 /* SignalboxControlPadTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5A1D0C0E1B2C3D4E5F618917 /* Build configuration list for PBXNativeTarget "SignalboxControlPadTests" */;
+			buildPhases = (
+				5A1D0C0E1B2C3D4E5F61890D /* Sources */,
+				5A1D0C0E1B2C3D4E5F61890E /* Frameworks */,
+				5A1D0C0E1B2C3D4E5F61890F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5A1D0C0E1B2C3D4E5F618911 /* PBXTargetDependency */,
+			);
+			name = SignalboxControlPadTests;
+			productName = SignalboxControlPadTests;
+			productReference = 5A1D0C0E1B2C3D4E5F618907 /* SignalboxControlPadTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -492,6 +597,8 @@
 			targets = (
 				B310701327795EC733CB29D9 /* SignalboxControl */,
 				A6F186F948124190681535D7 /* SignalboxControlTests */,
+				5A1D0C0E1B2C3D4E5F618908 /* SignalboxControlPad */,
+				5A1D0C0E1B2C3D4E5F618909 /* SignalboxControlPadTests */,
 			);
 		};
 /* End PBXProject section */
@@ -513,6 +620,23 @@
 				5A1D0C0E1B2C3D4E5F61011A /* link-test-controller.p12 in Resources */,
 				5A1D0C0E1B2C3D4E5F61011C /* link-test-worker.p12 in Resources */,
 				5A1D0C0E1B2C3D4E5F61011E /* link-test-worker-rekeyed.p12 in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A1D0C0E1B2C3D4E5F61890C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A1D0C0E1B2C3D4E5F61891C /* Assets.xcassets in Resources */,
+				5A1D0C0E1B2C3D4E5F61891D /* Localizable.xcstrings in Resources */,
+				5A1D0C0E1B2C3D4E5F61891B /* InfoPlist.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A1D0C0E1B2C3D4E5F61890F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -589,6 +713,7 @@
 				5A1D0C0E1B2C3D4E5F61017E /* AttentionNotices.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610182 /* InspectorView.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610184 /* SlotSelection.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618902 /* FreshnessContract.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -640,6 +765,46 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		5A1D0C0E1B2C3D4E5F61890A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A1D0C0E1B2C3D4E5F618920 /* MonitorClient.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618921 /* MonitorReading.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618922 /* MonitorCredentials.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618923 /* MonitorPublisher.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618924 /* MonitorAuthorization.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618925 /* FixturePresentation.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618926 /* ResourceRows.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618927 /* SlotTile.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618928 /* SlotSelection.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618929 /* Palette.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61892A /* TypeScale.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61892B /* QueuesView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61892C /* WorkLabel.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61892D /* PoolMotion.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61892E /* RollingNumeral.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61892F /* HistoryStrip.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618930 /* HoldHistory.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618931 /* ResourceObservation.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618932 /* IdentityJoin.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618933 /* FreshnessContract.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618934 /* JobIdentityView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618935 /* RunnerObservation.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618936 /* MonitorSetupView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618937 /* PadDashboard.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F618938 /* ControlPadApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5A1D0C0E1B2C3D4E5F61890D /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5A1D0C0E1B2C3D4E5F61891E /* PadDashboardTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -648,6 +813,12 @@
 			name = SignalboxControl;
 			target = B310701327795EC733CB29D9 /* SignalboxControl */;
 			targetProxy = 57C96E4B4D4D07EF04B171A1 /* PBXContainerItemProxy */;
+		};
+		5A1D0C0E1B2C3D4E5F618911 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = SignalboxControlPad;
+			target = 5A1D0C0E1B2C3D4E5F618908 /* SignalboxControlPad */;
+			targetProxy = 5A1D0C0E1B2C3D4E5F618910 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -861,6 +1032,118 @@
 			};
 			name = Release;
 		};
+		5A1D0C0E1B2C3D4E5F618912 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Signalbox Control";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Signalbox Control reads the Studio you trusted, at the address you chose on your network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.control;
+				PRODUCT_MODULE_NAME = SignalboxControlPad;
+				PRODUCT_NAME = SignalboxControlPad;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Debug;
+		};
+		5A1D0C0E1B2C3D4E5F618913 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Signalbox Control";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Signalbox Control reads the Studio you trusted, at the address you chose on your network.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.control;
+				PRODUCT_MODULE_NAME = SignalboxControlPad;
+				PRODUCT_NAME = SignalboxControlPad;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+			};
+			name = Release;
+		};
+		5A1D0C0E1B2C3D4E5F618915 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.control.pad.tests;
+				PRODUCT_NAME = SignalboxControlPadTests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SignalboxControlPad.app/SignalboxControlPad";
+			};
+			name = Debug;
+		};
+		5A1D0C0E1B2C3D4E5F618916 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9372WR2F3F;
+				ENABLE_TESTABILITY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = com.signalbox.control.pad.tests;
+				PRODUCT_NAME = SignalboxControlPadTests;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 2;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SignalboxControlPad.app/SignalboxControlPad";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCRemoteSwiftPackageReference section */
@@ -875,6 +1158,11 @@
 /* End XCRemoteSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
 		5A1D0C0E1B2C3D4E5F600008 /* SignalboxCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5A1D0C0E1B2C3D4E5F600007 /* XCRemoteSwiftPackageReference "signalbox-core" */;
+			productName = SignalboxCore;
+		};
+		5A1D0C0E1B2C3D4E5F618918 /* SignalboxCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 5A1D0C0E1B2C3D4E5F600007 /* XCRemoteSwiftPackageReference "signalbox-core" */;
 			productName = SignalboxCore;
@@ -904,6 +1192,24 @@
 			buildConfigurations = (
 				4DFEF6BE7BF3BE3EC34BF645 /* Release */,
 				6A8332C64F98E1ABDBBF91EA /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A1D0C0E1B2C3D4E5F618914 /* Build configuration list for PBXNativeTarget "SignalboxControlPad" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A1D0C0E1B2C3D4E5F618913 /* Release */,
+				5A1D0C0E1B2C3D4E5F618912 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5A1D0C0E1B2C3D4E5F618917 /* Build configuration list for PBXNativeTarget "SignalboxControlPadTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5A1D0C0E1B2C3D4E5F618916 /* Release */,
+				5A1D0C0E1B2C3D4E5F618915 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

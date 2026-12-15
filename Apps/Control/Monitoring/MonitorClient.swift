@@ -1,5 +1,7 @@
+import Combine
 import Foundation
 import Network
+import SignalboxCore
 
 // The Mac's remote client (S-83). It sends the one request the monitor protocol has, a `read` naming the
 // configured Studio, this viewer and its credential, and accepts a reply only if it is this protocol's
@@ -18,6 +20,28 @@ protocol MonitorTransport: Sendable {
 }
 
 enum MonitorTransportError: Error, Equatable { case unreachable, oversized, timedOut }
+
+/// The client's framing, byte for byte the link's own that the Studio's listener answers in (`LinkWire`): a 4-byte
+/// big-endian byte count, then that many bytes. It is here so the iPad (S-89), which has no link, frames the same way; a
+/// Mac test holds the two equal.
+enum MonitorFrame {
+    static func framed(_ payload: Data) -> Data {
+        let count = UInt32(payload.count)
+        return Data([UInt8(count >> 24), UInt8((count >> 16) & 255), UInt8((count >> 8) & 255), UInt8(count & 255)]) + payload
+    }
+    static func count(header: Data) -> Int { header.reduce(0) { ($0 << 8) | Int($1) } }
+}
+
+/// Resumes a continuation once, whichever callback gets there first.
+final class MonitorOnce<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<Value, Error>?
+    init(_ continuation: CheckedContinuation<Value, Error>) { self.continuation = continuation }
+    func finish(_ result: Result<Value, Error>) {
+        lock.lock(); let pending = continuation; continuation = nil; lock.unlock()
+        pending?.resume(with: result)
+    }
+}
 
 /// One framed request and one framed reply over TCP to this Mac's loopback address.
 struct LoopbackMonitorTransport: MonitorTransport {
@@ -42,14 +66,14 @@ struct MonitorTCPTransport: MonitorTransport {
         let queue = DispatchQueue(label: "signalbox.monitor.client")
         defer { connection.cancel() }
         return try await withCheckedThrowingContinuation { continuation in
-            let once = LinkOnce(continuation)
+            let once = MonitorOnce(continuation)
             queue.asyncAfter(deadline: .now() + .milliseconds(Int(timeout.components.seconds * 1000))) {
                 once.finish(.failure(MonitorTransportError.timedOut)); connection.cancel()
             }
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    connection.send(content: LinkWire.framed(request), completion: .contentProcessed { error in
+                    connection.send(content: MonitorFrame.framed(request), completion: .contentProcessed { error in
                         if error != nil { once.finish(.failure(MonitorTransportError.unreachable)) }
                     })
                     Self.receive(connection, once)
@@ -60,16 +84,38 @@ struct MonitorTCPTransport: MonitorTransport {
             connection.start(queue: queue)
         }
     }
-    private static func receive(_ connection: NWConnection, _ once: LinkOnce<Data>) {
+    private static func receive(_ connection: NWConnection, _ once: MonitorOnce<Data>) {
         connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { header, _, _, _ in
             guard let header, header.count == 4 else { once.finish(.failure(MonitorTransportError.unreachable)); return }
-            let count = LinkWire.count(header: header)
+            let count = MonitorFrame.count(header: header)
             guard count > 0, count <= MonitorWire.mostReplyBytes else { once.finish(.failure(MonitorTransportError.oversized)); return }
             connection.receive(minimumIncompleteLength: count, maximumLength: count) { payload, _, _, _ in
                 guard let payload, payload.count == count else { once.finish(.failure(MonitorTransportError.unreachable)); return }
                 once.finish(.success(payload))
             }
         }
+    }
+}
+
+/// Explicitly supplied test trust: the Studio's identity and the one viewer allowed to read it. Both sides
+/// of the loopback demonstration read the same file. It is never a fixture: the launcher makes a fresh one. It lives with the
+/// client (S-89) so that the iPad, which has no service, reads with the same type.
+struct MonitorTestTrust: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
+    let studio: MonitorStudio
+    let viewer: UUID
+    let credential: String
+
+    /// What a log or a diagnostic may say about this trust: never the credential (S-84).
+    var description: String { "MonitorTestTrust(studio: \(studio.id.uuidString.lowercased()), viewer: \(viewer.uuidString.lowercased()))" }
+    var debugDescription: String { description }
+
+    /// Reads a trust file. A credential shorter than 16 characters is refused as no credential at all.
+    static func read(_ url: URL) throws -> MonitorTestTrust {
+        let data = try Data(contentsOf: url)
+        guard data.count <= MonitorWire.mostRequestBytes else { throw MonitorRefusal.oversized }
+        let trust = try JSONDecoder().decode(Self.self, from: data)
+        guard trust.credential.count >= 16, !trust.studio.name.isEmpty else { throw MonitorRefusal.malformed }
+        return trust
     }
 }
 
@@ -202,6 +248,53 @@ extension MonitorSnapshot {
                                capacity: pool.capacity, slots: pool.slots, truncated: pool.truncated)
         return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged)
     }
+}
+
+/// The viewer's one refresh session. Its client, with that client's transport, is all it reads. The Mac's remote window
+/// (S-83) and the iPad's dashboard (S-89) both hold one.
+@MainActor final class MonitorModel: ObservableObject {
+    @Published private(set) var connection = MonitorConnection.connecting
+    nonisolated let client: MonitorClient
+    private let clock: any MonotonicClock
+    /// How the loop waits between reads: a sleep, which a test replaces.
+    private let pause: @Sendable (Duration) async -> Void
+    private(set) var recovery = MonitorRecovery()
+    private var loop: Task<Void, Never>?
+    /// How many loops this model has started. Never more than one runs at a time.
+    private(set) var started = 0
+    init(client: MonitorClient, clock: any MonotonicClock = SystemMonotonicClock(),
+         pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.client = client; self.clock = clock; self.pause = pause
+    }
+    var content: MonitorContent { MonitorContent(connection, studio: client.trust.studio) }
+    /// Whether the loop is running.
+    var isReading: Bool { loop != nil }
+    /// One read through recovery. Returns how long to wait before the next, or nil once retry has stopped, when it reads
+    /// nothing at all.
+    @discardableResult func refresh() async -> Duration? {
+        if let ticket = recovery.begin() {
+            let result = await client.read()
+            recovery.receive(result, ticket: ticket, at: clock.nowNanoseconds())
+        }
+        connection = recovery.connection(at: clock.nowNanoseconds())
+        return recovery.nextWait
+    }
+    /// Starts the loop once; a second call leaves the first running. It waits as recovery says and ends once retry stops.
+    func start() {
+        guard loop == nil else { return }
+        started += 1
+        let pause = pause
+        loop = Task { [weak self] in
+            while !Task.isCancelled, let wait = await self?.refresh() {
+                await pause(wait)
+            }
+        }
+    }
+    /// Ends the loop, as a viewer whose setup changed does before reading another Studio.
+    func stop() { loop?.cancel(); loop = nil }
+    /// A return to the foreground (S-89): the loop starts again with a read at once, and it is still the only loop. Once
+    /// retry has stopped it reads nothing, so a refused viewer stays refused.
+    func resume() { stop(); start() }
 }
 
 /// `--monitor-remote <trust file> --monitor-port <port> [--capture <abs>|- | --capture-frames <n>] [--appearance light|dark]`:
