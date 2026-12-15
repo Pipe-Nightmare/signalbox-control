@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import Darwin
 import SignalboxCore
 import SwiftUI
@@ -1175,9 +1179,14 @@ enum TileMenu {
 /// Only the Studio's project and worktree collections. The report supplies candidates, never roots.
 struct WorktreeLocations {
     let roots: [URL]
+    #if os(macOS)
     static let local = WorktreeLocations(roots: [
         "Projects", "Documents/ChatGPT", "BuildDrive/codex-worktrees", "BuildDrive/claude-worktrees"
     ].map { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent($0, isDirectory: true) })
+    #else
+    /// An iPad holds no Studio worktree (S-89): no path a reading names is ever one it can show.
+    static let local = WorktreeLocations(roots: [])
+    #endif
 
     func approvedURL(for path: String) -> URL? {
         let parts = path.split(separator: "/")
@@ -1212,16 +1221,25 @@ struct WorktreeLocations {
 }
 
 protocol WorktreeRevealer { func reveal(_ folder: URL) }
+/// The Finder on the Mac. An iPad has no Finder and no local worktree to show (S-89), so there it shows nothing.
 struct FinderWorktreeRevealer: WorktreeRevealer {
-    func reveal(_ folder: URL) { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+    func reveal(_ folder: URL) {
+        #if os(macOS)
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
+        #endif
+    }
 }
 
 /// Where a copy goes. The app's is the general pasteboard; a test injects its own, since other sessions share this Mac's.
 protocol TilePasteboard { func write(_ text: String) }
 struct GeneralTilePasteboard: TilePasteboard {
     func write(_ text: String) {
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        #else
+        UIPasteboard.general.string = text
+        #endif
     }
 }
 

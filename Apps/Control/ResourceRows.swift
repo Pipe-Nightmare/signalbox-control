@@ -683,9 +683,13 @@ struct ResourceRows: View {
             HStack(alignment: .firstTextBaseline) {
                 Label(text("pools.title"), systemImage: "square.grid.3x2").typeStyle(.title)
                 Spacer(minLength: 8)
+                // The section's state label is the Mac card's (StudioCard). The iPad (S-89) draws the Studio's slots in its
+                // own dashboard and never draws these rows.
+                #if os(macOS)
                 if let state = SourceState.pools(content, language: language) {
                     SourceStateLabel(state: state, sectionKey: "pools.title", language: language)
                 }
+                #endif
             }
             if let status = Self.statusLine(content, language: language) {
                 Label(status, systemImage: "questionmark.circle").typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)

@@ -9,42 +9,10 @@ import SwiftUI
 // is dark first, as every window of this app is, and lays out as the local window does: the tiles wrap from
 // the window's minimum width, and a tile grows no wider than the local window lets one grow.
 //
-// The model has one refresh session, the remote client's, recovering through `MonitorRecovery` (S-85): after a lost
+// The model (`MonitorModel`, with the client since S-89) has one refresh session, the remote client's, recovering through `MonitorRecovery` (S-85): after a lost
 // connection it shows the last reading last known with its age, backs off, and takes a fresh whole snapshot on reconnect;
 // a failure retrying cannot mend says that retrying has stopped and shows no reading. The menu bar (S-86) comes later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
 // that the Studio's owner has not approved this viewer or has removed its access.
-
-/// The remote mode's one refresh session. Its client, with that client's transport, is all it reads.
-@MainActor final class MonitorModel: ObservableObject {
-    @Published private(set) var connection = MonitorConnection.connecting
-    nonisolated let client: MonitorClient
-    private let clock: any MonotonicClock
-    private(set) var recovery = MonitorRecovery()
-    private var loop: Task<Void, Never>?
-    init(client: MonitorClient, clock: any MonotonicClock = SystemMonotonicClock()) { self.client = client; self.clock = clock }
-    var content: MonitorContent { MonitorContent(connection, studio: client.trust.studio) }
-    /// One read through recovery. Returns how long to wait before the next, or nil once retry has stopped, when it reads
-    /// nothing at all.
-    @discardableResult func refresh() async -> Duration? {
-        if let ticket = recovery.begin() {
-            let result = await client.read()
-            recovery.receive(result, ticket: ticket, at: clock.nowNanoseconds())
-        }
-        connection = recovery.connection(at: clock.nowNanoseconds())
-        return recovery.nextWait
-    }
-    /// Starts the loop once; a second call leaves the first running. It waits as recovery says and ends once retry stops.
-    func start() {
-        guard loop == nil else { return }
-        loop = Task { [weak self] in
-            while !Task.isCancelled, let wait = await self?.refresh() {
-                try? await Task.sleep(for: wait)
-            }
-        }
-    }
-    /// Ends the loop, as a viewer whose setup changed does before reading another Studio.
-    func stop() { loop?.cancel(); loop = nil }
-}
 
 struct MacMonitorView: View {
     let content: MonitorContent

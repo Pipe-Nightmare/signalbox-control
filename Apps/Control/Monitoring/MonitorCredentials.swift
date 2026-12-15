@@ -64,19 +64,26 @@ protocol MonitorCredentialKeychain: Sendable {
 }
 
 /// The platform Keychain. With no target it is the user's own; a target is one Keychain file, which is how an isolated
-/// store and a test keep every item out of the login Keychain.
+/// store and a test keep every item out of the login Keychain. An iPad has only its app's own Keychain items (S-89): the
+/// same item, with no target to name.
 struct SystemMonitorKeychain: MonitorCredentialKeychain, @unchecked Sendable {
     static let service = "com.signalbox.control.monitor.viewer"
+    #if os(macOS)
     var target: SecKeychain? = nil
+    #endif
 
     private func item(_ studio: UUID) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: Self.service, kSecAttrAccount: studio.uuidString.lowercased()]
     }
     private func searching(_ query: [CFString: Any]) -> [CFString: Any] {
+        #if os(macOS)
         guard let target else { return query }
         var query = query
         query[kSecMatchSearchList] = [target] as CFArray
         return query
+        #else
+        return query
+        #endif
     }
 
     func credential(studio: UUID) throws -> String? {
@@ -100,7 +107,9 @@ struct SystemMonitorKeychain: MonitorCredentialKeychain, @unchecked Sendable {
         var attributes = item(studio)
         attributes[kSecValueData] = Data(credential.utf8)
         attributes[kSecAttrLabel] = "Signalbox Control viewer"
+        #if os(macOS)
         if let target { attributes[kSecUseKeychain] = target }
+        #endif
         let added = SecItemAdd(attributes as CFDictionary, nil)
         guard added == errSecSuccess else { throw MonitorKeychainFailure.status(added) }
     }
@@ -110,7 +119,8 @@ struct SystemMonitorKeychain: MonitorCredentialKeychain, @unchecked Sendable {
     }
 }
 
-/// The file-Keychain calls an isolated store needs, deprecated and kept here.
+#if os(macOS)
+/// The file-Keychain calls an isolated store needs, deprecated and kept here. A Mac's only: an iPad has no file Keychain.
 private protocol IsolatedKeychainCalls {
     static func open(_ path: String) -> SecKeychain?
     static func delete(_ keychain: SecKeychain) -> OSStatus
@@ -145,6 +155,7 @@ enum MonitorIsolatedKeychain {
     }
     @discardableResult static func delete(_ keychain: SecKeychain) -> OSStatus { calls.delete(keychain) }
 }
+#endif
 
 // MARK: - Setup
 

@@ -90,6 +90,8 @@ struct JobIdentity: Equatable, Identifiable {
 }
 
 // MARK: - Pure join
+// The join reads the adapter's observation, which only the Mac runs; the iPad (S-89) shares the rows it makes.
+#if os(macOS)
 
 enum IdentityJoin {
     /// The Core correlation a held lease record carries into the snapshot.
@@ -233,3 +235,4 @@ final class IdentityJoiner {
          resource.identity?.pid.map(String.init) ?? "-", resource.identity?.processStart ?? "-"].joined(separator: "|")
     }
 }
+#endif

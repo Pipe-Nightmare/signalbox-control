@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -6,6 +8,7 @@ import UniformTypeIdentifiers
 // by its name and the start of its identifier at the endpoint the viewer chose, and trusts it only when asked. A changed
 // identity at a trusted endpoint is shown beside the one trusted before. The configured Studios are listed, the selected
 // one marked, and choosing one restores it. Public values only: a credential is never drawn, spoken or summarised.
+// The iPad (S-89) draws the same view over the same model; only the window size and the capture are the Mac's.
 
 /// What the setup view draws, from the setup state and the configured Studios alone.
 struct MonitorSetupContent: Equatable {
@@ -130,14 +133,22 @@ struct MonitorSetupView: View {
             Spacer(minLength: 0)
             Text(text("monitor.setup.footer")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
         }
+        #if os(macOS)
         .padding(CardLayout.margin)
+        #else
+        .padding()
+        #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Palette.surface.color)
         .foregroundStyle(Palette.text.color)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("monitor.setup.accessibility"))
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result { actions?.enrollment(url) }
+            // A file the iPad's picker hands over is readable only inside its security scope; the Mac's is already open.
+            guard case .success(let url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            actions?.enrollment(url)
         }
         .onAppear { endpoint = content.offered?.endpoint ?? "" }
         .onChange(of: content.offered?.id) { endpoint = content.offered?.endpoint ?? endpoint }
@@ -205,13 +216,16 @@ struct MonitorSetupWindow: View {
                                                       endpoint: { setup.choose(endpoint: $0) },
                                                       act: { setup.retry(); finish() },
                                                       done: done))
+            #if os(macOS)
             .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
+            #endif
     }
     private func finish() { if setup.selected != nil { ready() } }
 }
 
 /// A headless capture of the setup view, and what it shows in words.
 @MainActor enum MonitorSetupCapture {
+    #if os(macOS)
     static func png(_ content: MonitorSetupContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                     size: CaptureSize = .standard) throws -> Data {
         let scheme: ColorScheme = appearance == .dark ? .dark : .light
@@ -225,6 +239,7 @@ struct MonitorSetupWindow: View {
         drawing.performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
         return try encoded.get()
     }
+    #endif
     /// The state, the offered and previous Studios and the configured ones, as drawn. Public values only.
     static func summary(_ content: MonitorSetupContent) throws -> Data {
         struct Studio: Encodable { let name: String; let id: String; let endpoint: String?; let selected: Bool }

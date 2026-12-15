@@ -275,16 +275,6 @@ struct StudioCard: View {
     }
 }
 
-/// One line in the hairline role, the width it is given: what parts the overview's sections and rows, where each
-/// used to sit in a bordered box (S-37). One point thick, so a capture draws it as one row of pixels in that colour.
-struct Hairline: View {
-    static let thickness: CGFloat = 1
-    var body: some View {
-        Rectangle().fill(Palette.hairline.color).frame(maxWidth: .infinity, minHeight: Self.thickness, maxHeight: Self.thickness)
-            .accessibilityHidden(true)
-    }
-}
-
 /// The facts above the content (S-41): the mark and the name, the connection label, the view title and each source's
 /// age. The window's toolbar and a render's slim line are both drawn from this one value, so they cannot disagree.
 /// The connection label is also what says a fixture or a replay is one ("Fixture preview", "Freshness replay").

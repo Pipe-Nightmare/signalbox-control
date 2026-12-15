@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 // The named palette (S-26). Every colour a view draws in is a role, and every role is a colour set in the
@@ -27,6 +31,7 @@ enum Palette: String, CaseIterable {
     func value(in appearance: CaptureAppearance) -> Value? { Self.value(named: assetName, in: appearance) }
 
     static func value(named name: String, in appearance: CaptureAppearance) -> Value? {
+        #if os(macOS)
         guard let catalogued = NSColor(named: name, bundle: .main),
               let drawing = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua) else { return nil }
         var value: Value?
@@ -35,6 +40,14 @@ enum Palette: String, CaseIterable {
             value = catalogued.usingColorSpace(.sRGB).map { Value(red: Double($0.redComponent), green: Double($0.greenComponent), blue: Double($0.blueComponent)) }
         }
         return value
+        #else
+        // The iPad reads the same catalogue (S-89), resolved in the named interface style rather than the device's own.
+        let traits = UITraitCollection(userInterfaceStyle: appearance == .dark ? .dark : .light)
+        guard let catalogued = UIColor(named: name, in: .main, compatibleWith: traits) else { return nil }
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard catalogued.resolvedColor(with: traits).getRed(&red, green: &green, blue: &blue, alpha: &alpha) else { return nil }
+        return Value(red: Double(red), green: Double(green), blue: Double(blue))
+        #endif
     }
 
     /// One colour in sRGB, each part from 0 to 1, with the two measures the palette is held to.
@@ -70,5 +83,15 @@ enum Palette: String, CaseIterable {
             return ((one.lightness - two.lightness) * (one.lightness - two.lightness) + (one.a - two.a) * (one.a - two.a)
                     + (one.b - two.b) * (one.b - two.b)).squareRoot()
         }
+    }
+}
+
+/// One line in the hairline role, the width it is given: what parts the overview's sections and rows, where each
+/// used to sit in a bordered box (S-37). Shared with the iPad (S-89). One point thick, so a capture draws it as one row of pixels in that colour.
+struct Hairline: View {
+    static let thickness: CGFloat = 1
+    var body: some View {
+        Rectangle().fill(Palette.hairline.color).frame(maxWidth: .infinity, minHeight: Self.thickness, maxHeight: Self.thickness)
+            .accessibilityHidden(true)
     }
 }

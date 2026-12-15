@@ -32,10 +32,12 @@ enum Destination: String, Equatable, CaseIterable {
     }
     /// What a window shows before anyone picks: what the launch asked for, else the pools when they
     /// are observed. A window that runs the Worker link keeps its link panel in front, as before.
+    #if os(macOS)
     static func initial(_ content: CardContent, requested: Destination?) -> Destination {
         if let requested { return requested.windowed }
         return content.link == nil && content.resources != nil ? .overview : .automatic
     }
+    #endif
 }
 
 struct QueuesContent: Codable, Equatable {
@@ -278,7 +280,8 @@ struct QueuesContent: Codable, Equatable {
     }
 }
 
-struct QueuesView: View {
+// The queue reading's words are shared with the iPad (S-89); the window's view of them is the Mac's (below).
+struct QueuesView {
     let content: QueuesContent
     var language = "en"
     /// A window scrolls; a render has no scroll view, so it caps its rows.
@@ -369,7 +372,9 @@ struct QueuesView: View {
         guard let age = queue.ageSeconds else { return PreviewStrings.text("queues.stale.undated", language: language) }
         return ResourceText.named("queues.stale", ResourceText.age(age, language: language), language: language)
     }
+    #if os(macOS)
     static let staleSymbol = FreshnessStrip.symbol(SourceAge.stale)
+    #endif
     /// The line under a queue's name when its owner publishes no order for any branch it lists (S-45). A queue with no
     /// branches, or one that could not be read, has none: there it would claim what is not known.
     static func orderLine(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
@@ -488,7 +493,11 @@ struct QueuesView: View {
     static func stateRole(_ item: QueuesContent.MergeItem) -> Palette { item.needsAttention ? .attention : .text }
     /// A branch's state word as the view writes it: the runner's own word, whatever the language.
     static func stateWord(_ item: QueuesContent.MergeItem) -> String { item.state }
+}
 
+#if os(macOS)
+/// The queues as the Mac's window draws them, with the card's source states and hairlines.
+extension QueuesView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
             section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge",
@@ -931,3 +940,4 @@ extension CardContent {
         }
     }
 }
+#endif

@@ -11,6 +11,11 @@ import Security
 // a fingerprint, a test trust's credential) is ever compared as one. An unreadable store refuses everyone: it is
 // never taken as empty, and never replaced.
 
+/// Whether a viewer's credential is one this Studio accepts.
+protocol MonitorAuthorizing: Sendable {
+    func authorizes(viewer: UUID, credential: String) -> Bool
+}
+
 /// The text of a viewer credential: the role, then 32 random bytes.
 enum MonitorViewerCredential {
     static let prefix = "signalbox-viewer-v1."

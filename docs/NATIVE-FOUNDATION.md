@@ -1650,6 +1650,49 @@ Studio again on the same port as a new service life, and `3-reconnected` shows t
 revokes the viewer, and `4-refused` shows the terminal refusal, with no reading retained and retrying stopped. S-86 owns
 the meter and S-89 the iPad's lifecycle.
 
+# An iPad reads the Studio in a native dashboard — S-89
+
+`SignalboxControlPad` is the iPad app (scheme `SignalboxControlPad`, iPadOS 17, iPad only, bundle identifier
+`com.signalbox.control`, team-signed with the Mac app's team). It shares the Mac's identifier on purpose: local-network
+permission and the Keychain item belong to an app identity, and one stable, team-signed identity is what survives a
+reinstall. The two products never meet on one device. Its tests are `SignalboxControlPadTests`
+(`com.signalbox.control.pad.tests`), hosted in the iPad app.
+
+The iPad compiles only the platform-neutral part of Control: the monitor client, recovery and reading
+(`MonitorClient.swift`, `MonitorReading.swift`, `MonitorPublisher.swift`), the S-84 setup model and view
+(`MonitorCredentials.swift`, `MonitorSetupView.swift`, `MonitorAuthorization.swift`), and the tiles with their palette,
+type scale and pool words. The local service, observation, XPC, ServiceManagement, the Worker link and the Mac window
+stay out of its target. Where a shared file holds Mac code, that code sits behind `#if os(macOS)`: the AppKit
+pasteboard, Finder reveal and worktree roots in `SlotTile.swift`, the named colours and fonts in `Palette.swift` and
+`TypeScale.swift`, the file-based Keychain, the card's queue and pool views, the Mac capture and the key monitor. To keep
+the closure small, `MonitorModel` and `MonitorTestTrust` now live beside the client, `FreshnessContract` and
+`SystemMonotonicClock` in `FreshnessContract.swift`, and `Hairline` in `Palette.swift`. The client frames its exchange
+with its own `MonitorFrame`, which a Mac test holds byte for byte equal to `LinkWire`.
+
+The dashboard (`Apps/Control/iPad/PadDashboard.swift`) names the trusted Studio and the start of its identifier, says
+the connection's state, and draws the published numbered slots with the Mac's tiles. VoiceOver reads the header as one
+element, and each tile by its slot and holder. At 600 points and wider it is regular: the Studio and its state on one
+line, tiles at least two tile widths. Narrower (slide over, a narrow split) it stacks them. Text is the type scale, so
+it grows with the iPad's text size and wraps. One `MonitorModel` reads. A return to the foreground resumes it with a
+fresh read and is still the only loop. The background stops it, and an inactive moment leaves it running. A refused
+viewer stays refused because recovery has stopped and reads nothing. Setup is the shared setup view over the S-84
+model. Its configuration is in the app's Application Support, its credential in the iPad's Keychain, and an enrollment
+file comes through the document picker.
+
+Launch arguments: `--monitor-fixture current|lastKnown|refused` draws the dashboard over an in-process fixture Studio and
+says it is presentation data. `--enrollment <file> [--endpoint <host:port>] [--confirm]` offers an enrollment (a relative
+file is in the app's Documents), trusted only with `--confirm`. With neither, setup is restored.
+
+`PadDashboardTests` covers the authenticated Studio at regular and narrow widths with its spoken labels, foreground and
+background lifecycle with one loop, a refused viewer through every return, setup's select and trust through the
+credential seam and on relaunch, the launch routes, the largest text size, and every drawn key in en, es, de, fr and ja.
+With `TEST_RUNNER_SIGNALBOX_PAD_CAPTURES=<abs folder>` it writes the regular and narrow captures there.
+
+**iPad compile and link.** The pinned Core revision `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` builds unchanged for
+the iPad app and its hosted tests. Its manifest declares only `.macOS(.v14)`, and SwiftPM gives an undeclared platform
+its default minimum, below iPadOS 17. No Core change or handoff was needed. A Mac build proves nothing here, so the gate
+for this slice also builds and tests `SignalboxControlPad` on an iPad simulator. The physical iPad route is S-91.
+
 # The Studio owner starts one pilot gate through the running service — S-108
 
 `PilotRunner` (`Services/ControlService/PilotRun.swift`) is the running service's caller for the S-92 to S-98

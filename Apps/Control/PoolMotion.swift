@@ -164,11 +164,13 @@ enum PoolMotion {
     /// The reading before, from a pools report file. A file that is not a supported pools report is an error:
     /// a capture that was told what to compare with never quietly compares with nothing.
     static func reading(_ file: URL) throws -> ResourceRowsContent { try resourceReading(file).resources }
+    #if os(macOS)
     /// The devices of `--devices-before`, read as the overview shows them (S-62). One that cannot be read fails the capture.
     static func devices(_ file: URL) throws -> PhysicalDeviceContent {
         guard let data = try? Data(contentsOf: file), let report = try? DeviceReport.decode(data) else { throw PreviewError.motionReadingUnreadable }
         return PhysicalDeviceContent(report, failure: nil, ageSeconds: nil)
     }
+    #endif
 
     /// The points a strip's frames are drawn at: evenly from the start of the change to `point`. One frame is `point` itself.
     static func points(to point: MotionPoint, frames: Int) -> [MotionPoint] {
@@ -176,6 +178,7 @@ enum PoolMotion {
         return (0..<frames).map { MotionPoint(progress: point.progress * Double($0) / Double(frames - 1), elapsed: point.elapsed) }
     }
 
+    #if os(macOS)
     /// The service as it is found `seconds` after it was read, with nothing read since: every source's age is
     /// that much older and its state is what the freshness contract makes of the new age. A source with no
     /// age to add to stays as it was.
@@ -188,6 +191,7 @@ enum PoolMotion {
         }
         return .connected(snapshot)
     }
+    #endif
 
     /// What `--capture-format motion-json` writes: the changes with their admissions, the point the capture was
     /// asked for, and the point of each frame a picture of it would hold.
@@ -275,6 +279,8 @@ struct SymbolMotion: Codable, Equatable {
     static let antenna = "antenna"
     static let antennaSymbol = "antenna.radiowaves.left.and.right"
     static func device(_ id: String) -> String { "device:" + id }
+    // What moves is read from the Mac card's link and devices; the iPad (S-89) draws neither.
+    #if os(macOS)
     /// The live link's antenna moves while it listens, with a Worker linked or not; starting, stopped, stale and every setup
     /// failure (no identity, a port that would not open) leave it still.
     static func antennaMoves(_ link: LinkSnapshot) -> Bool { link.state == "listening" }
@@ -296,4 +302,5 @@ struct SymbolMotion: Codable, Equatable {
         let listening = content.link.map { antennaMoves($0.link) } ?? (antennaMoves(content.pairing?.link) || antennaMoves(content.workers?.link))
         return SymbolMotion(active: listening ? [antenna] : [], fired: connected(from: devicesBefore, to: content.devices).map(device).sorted())
     }
+    #endif
 }

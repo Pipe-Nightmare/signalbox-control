@@ -33,6 +33,8 @@ struct FixtureDependencies {
     let transport: any PresentationTransport
     let executor: any PresentationExecutor
 }
+// The Mac's fixture card and launch options below; the iPad (S-89) shares only the errors, appearance and strings.
+#if os(macOS)
 struct FixturePresentation: Equatable {
     let fixture: StudioFixture
     let observedAt: Date
@@ -50,6 +52,7 @@ struct FixturePresentation: Equatable {
                     accessibilityKey: "Studio fixture overview", symbol: fixture.symbol, jobCount: fixture.jobCount)
     }
 }
+#endif
 
 enum PreviewError: Error, Equatable {
     case invalidArguments, invalidDefaultsSuite, renderingFailed
@@ -73,6 +76,7 @@ enum CaptureAppearance: String, CaseIterable, Equatable {
     /// The launcher's answer to any other word. It is a diagnostic for the person at the terminal, not interface wording.
     static var usage: String { "--appearance takes " + allCases.map(\.rawValue).joined(separator: " or ") }
 }
+#if os(macOS)
 /// Where a live observation reads from. `snapshot` injects one adapter output file.
 struct ObserveOptions: Equatable {
     var snapshot: URL?
@@ -624,6 +628,7 @@ struct PreviewOptions: Equatable {
         return defaults
     }
 }
+#endif
 
 enum PreviewStrings {
     static func bundle(_ language: String) -> Bundle {
