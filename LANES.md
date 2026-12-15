@@ -6,14 +6,24 @@ Lanes assign ownership, not new scope or permission to skip a dependency. Every 
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
 Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. This file changes no brief, Done
-when, Depends on or issue. The features F-01 to F-32 and their slices are mapped in
+when, Depends on or issue. The features F-01 to F-34 and their slices are mapped in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md) ([coverage](#complete-feature-coverage)).
 
-The readiness below was read from `origin/master` at `2d482dd` (2026-12-11): 54 of the 74 slices have landed,
-20 are pending, and 14 issues are open; B-11 (D-44) and B-01 (D-47) have since closed. S-75 to S-82 were added after that
-reading, on 2026-12-11; S-75 is ready ([Lockkeeper stream](#lockkeeper-stream)).
-
 ## Running the lanes
+
+Work both open versions for this MVP. The tables below this section are historical
+unless confirmed by [live records](SLICES.md). Reserve paths first. Leave S-83
+with its current owner while active. Its ServiceMain changes serialize with S-108.
+
+| Outcome | Order | Handoff |
+|---|---|---|
+| Real Moon Cola gate | S-108 and S-109 → S-110 → S-111 → S-12 | Coordination owns S-109, Integration the rest. Agree the private request format first. Serialize project membership edits. Worker S-43…S-46 can proceed independently. |
+| First iPad dashboard | S-83 → S-84 → S-85 → S-89 | After the Mac connection, prove revocation and reconnect. Take iPad before menu refinements. |
+| Both installed viewers | S-86 and S-87 → S-88, then S-90 → S-91 | Serialize the shared projection. S-91 and S-12 both need the host window and acceptance file. |
+| One dispatched change | S-112 after S-12, S-91 and Croisquessein S-129 | Integration owns the single timeline. Reuse matching evidence, never combine different jobs. |
+
+Resolve a blocking defect with its owner ahead of unrelated chores. Reuse Worker
+S-46's live link evidence for B-10. Keep versioned observations and rollout parked.
 
 - One runner per lane, and each item in its own owned worktree and branch.
 - At most two workers at once. Two run together only when they are in different lanes and pass the test under
@@ -24,13 +34,13 @@ reading, on 2026-12-11; S-75 is ready ([Lockkeeper stream](#lockkeeper-stream)).
 - **Waits** means a pending item in this repository must land first. **Blocked** means something only a person,
   another repository or a real host can supply: an unattended runner skips the item and does not try to produce
   that evidence itself.
-- The queues are ordered by how much waits on each item, then by ID. The longest chain is S-65, then S-66, then
-  S-68 and S-69, with S-70, S-71 and S-72 also behind S-66, so S-65 and then S-66 go first wherever they are ready.
+- Give the pilot first use of shared integration paths after the active branch finishes.
+  A later item in the other stream can run when its dependencies and paths are free.
 
 ## Assignment and readiness
 
-Ready now: none (CONTROL-INTEGRATION); none (CONTROL-OBSERVATION); S-62
-(CONTROL-COORDINATION); S-70 (CONTROL-PRESENTATION).
+The following snapshot at `2d482dd` records earlier ownership. Use the order above
+and the current record dependencies for dispatch.
 
 ### CONTROL-INTEGRATION
 
@@ -376,7 +386,7 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-01 — Truthful native local overview | S-01, S-02, S-03 | none | pending |
 | F-02 — Every pool, queue and attached device | S-04, S-05 | none | pending |
 | F-03 — Persistent service and trusted workers | S-06, S-07, S-08, S-19, S-20, S-21, S-22, S-23, S-92 | none | pending |
-| F-04 — Exact products and unit partition dispatch | S-09, S-10, S-12, S-93, S-94, S-98 | none | pending |
+| F-04 — Exact products and unit partition dispatch | S-09, S-10, S-12, S-93, S-94, S-98, S-108 | none | pending |
 | F-05 — Studio-only whole-gate authority | S-11, S-12, S-95, S-96 | none | pending |
 | F-06 — Fenced recovery and safe draining | S-13, S-97 | none | pending |
 | F-07 — Simulator UI after accepted unit execution | S-14 | none | pending |
@@ -399,6 +409,8 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-24 — Authenticated Studio connection | S-83, S-84, S-85 | none | not-required |
 | F-25 — MacBook dashboard and menu-bar meter | S-86, S-87, S-88 | none | not-required |
 | F-26 — Native iPad dashboard and inspection | S-89, S-90 | none | not-required |
+| F-33 — One owner prepares a real two-host gate | S-109, S-110, S-111 | Worker S-46 and queue route | not-required |
+| F-34 — One dispatched change reaches both Macs and lands | S-112 | Croisquessein S-129 | not-required |
 | F-27 — Live Studio monitoring from both devices | S-91 | none; requires real signed setup and hardware | not-required |
 | F-28 — Capacity by resource and source | S-99 | none | not-required |
 | F-29 — Verification progress and blockers | S-100, S-101 | none | not-required |

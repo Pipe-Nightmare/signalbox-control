@@ -2,36 +2,22 @@
 
 The version directories below hold the live queue. Links under **Moved briefs** preserve existing references.
 
-These eighteen planned slices build v1.0.0 — Studio verification control. [SPEC.md](SPEC.md) wins.
-S-01 implements the native app and permanent fixture/test seams; later paths remain proposed. S-01 provides native
-fixture/test seams; S-02 makes observation live. Local endpoint construction precedes paired
-acceptance, avoiding circular consumer dependencies. Product acceptance remains pending in
-[ROADMAP-LINKS.md](ROADMAP-LINKS.md). No cost report/whole-scene benchmark exists and no
-ordinary slice asks for timings. No install, release or upload is part of this planning cut.
+<!-- queue: every-open-version -->
 
-Five first-link slices, S-19 to S-23, were added on 2026-12-08. They build the listener, pairing approval and
-readiness transport that S-12 and S-18 assumed and no slice named. Greg's ruling the same day, in the run's
-tracking session, brought the MacBook link forward: they are taken ahead of the other open slices, in ID order.
+The [MVP](ROADMAP.md#first-usable-journey) spans v1.0.0 and v1.1.0.
+Work the pilot and viewer streams together within [lane limits](LANES.md#running-the-lanes).
+Only open records in those directories are scheduled. A feature already mapped to
+slices is not a separate job. Do not pick parked slices or repeat an active agent's work.
 
-Fifty interface slices, S-24 to S-73, were added on 2026-12-08. They build the ten interface features F-12 to F-21,
-which record the list of 38 interface improvements Greg accepted that day ([D-07](DECISIONS.md),
-[D-08](DECISIONS.md)); a brief cites the list as "item N". They sit under v1.0.0 because that milestone is still in
-progress and these features were added to it: the gap case `/cut-slices` allows, as S-19 to S-23 used it. No earlier
-row is reworded. S-34, S-61, S-67 and S-71 each wait on an open decision (D-09, D-10, D-11). Their order, lanes and
-the pairs that can run side by side are in [LANES.md](LANES.md#interface-stream). No brief asks for a timing, and none
-handles the Reduce Motion setting.
-
-On 2026-12-09 Greg ruled D-09 to D-12 ([DECISIONS.md](DECISIONS.md)): S-61 and S-71 are cleared to be built as
-written; S-34 and S-67 no longer wait on a decision but on two shared-tooling changes named in
-[docs/INTEGRATION.md](docs/INTEGRATION.md#claimed-external-contracts-not-existing-implementation); and S-74 was added
-under F-13 so the slot history survives a restart, making fifty-one interface slices.
-
-Eight Lockkeeper slices, S-75 to S-82, were added on 2026-12-11. Lockkeeper is the one merge-queue runner every queue
-is moving to, and Greg ruled that day that Control reads only its status file, with no backwards compatibility
-([D-38](DECISIONS.md)), and shows the runners while Croisquessein shows each item's journey ([D-39](DECISIONS.md)).
-They build F-22 and F-23 under v1.0.0, as the gap case above. Lockkeeper S-12 has landed and its
-[schema and example fixtures](Tests/Fixtures/lockkeeper/SOURCE.md) are available here. S-75 is ready.
-S-76, the live reading, follows S-75 (D-40 ruled 2026-12-11).
+- **Pilot.** S-108 consumes the prepared request. S-109 creates it. S-110 joins them
+  using Moon Cola's actual queue entry. S-111 verifies installed pins and readiness.
+  S-12 owns the exclusive two-host test. External readiness belongs to Worker S-43…S-46.
+- **Viewers.** Finish S-83, S-84, S-85 and S-89 first. Then complete S-86, S-87,
+  S-88 and S-90 before the installed checks in S-91. S-112 joins both streams
+  with Croisquessein. Each real demonstration requires its own evidence.
+- **Boundaries.** [SPEC.md](SPEC.md) governs. Keep full test and queue authority
+  with the Studio and each project's chosen runner. Signalbox reads Lockkeeper
+  observations for configured runners only. Monitor Moon Cola by its Studio job.
 
 **The overview replay** is
 `scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs pools fixture> --runner-snapshot <abs>/Tests/Fixtures/lockkeeper/mixed.json --devices-snapshot <abs>/Tests/Fixtures/devices-mixed.json --destination overview --capture <abs out>`,

@@ -32,27 +32,18 @@ record does not count for these.
 | Whole-gate completeness report | `verifier-gate-aggregate-v1`, receipt `verifier-gate-candidate-receipt-v1` |
 | Selected queue | `moon-cola` (Moon Cola, shared verifier), resolved by [D-06](../DECISIONS.md) on 2026-12-08 and set in `RemoteOptInInputs.selectedPilotQueue`. Custom gates (`yield`) stay local. |
 
-### Not in place yet
+### Before the pilot
 
-Each of these has to exist before the first item below can be run. Refreshed on 2026-12-15; the
-first two items it named on 2026-12-08 have since been built (Core S-09 to S-12, Control S-92 to S-98,
-claude-config S-106 and S-108). Greg approved the run itself on 2026-12-15.
+The table above records policy pins, not evidence that those versions are running.
+Replace it together with the policy under S-111. Record installed commits and
+script digests after the service restarts, never copy historical suggested values.
 
-- Nothing in the shipping service calls the dispatch and return paths those slices built, so no
-  Control run owns a dispatcher and a collector for a real job. [S-108](slices/v1.0.0/S-108.md) is that caller.
-- The Studio's running Control service predates S-92 to S-98 (started 2026-12-11 from `2d482dd`) and
-  must be rebuilt and restarted from a build that includes S-108.
-- The MacBook's Worker must be updated to a build carrying signalbox-worker B-14 (its silence on the
-  link), and must write its owner descriptor and enrol so the unit-execution front can run there.
-- The pins above are older than what is installed. Both hosts' tooling was activated at
-  claude-config `98ea79b6b6ea7527ffcbc37e11a21078f833edca` on 2026-12-15, where the unit-execution
-  front and lease script hashes differ from the pinned ones. The pins are refreshed together, to
-  the revisions the run uses, once the Worker revision is known.
-- Moon Cola's queue runs its gate in parts, and the verifier's intake accepts only an unsharded
-  whole unit gate, so the queue needs an intake route from its owner.
-- [S-98](NATIVE-FOUNDATION.md#service-decisions-from-studio-records--s-98) reads the protected owner
-  records. No pilot grant has been written. Its synthetic fixtures supply no pilot authority or
-  acceptance for a real run.
+- [S-108](slices/v1.0.0/S-108.md) and S-109 supply the service caller and protected input.
+- S-110 proves Moon Cola requests an export and an intake in the same run.
+- Worker S-46 proves the enrolled signed owner and link. S-111 confirms the
+  compatible environment, exact verifier revision and installed services.
+- S-12 uses the protected S-98 grant for one Worker and candidate. Keep the
+  underlying gate, real failure proof and one-place checks below intact.
 
 ### Real unit partition
 
@@ -124,3 +115,10 @@ Pending:
 Accepted evidence here is the prerequisite for simulator UI work on a Worker (S-14). The
 signed two-host lifecycle, the visual first look and the separate quiet comparison are
 recorded by their own slices.
+
+## Joint proof with Croisquessein
+
+Pending [S-112](slices/v1.1.0/S-112.md). Record each installed app version,
+one dispatched item, submitted revision, run and product, both hosts' test counts,
+combined verdict and confirmed remote commit. Keep a sanitized reference to the
+device observations from S-91. No viewer action can authorize execution.
