@@ -169,17 +169,54 @@ repository, Worker and tree.
   description line, not of a file. The report printed names no path,
   identity, credential or grant.
 
-After S-108 lands, the authorized Studio owner updates the idle service with
-rollback available. Exercise S-92 with a known prepared manifest so Worker
-S-46 can receive real requirements before S-111 checks the final pair.
-Neither the pilot grant nor the live gate is a prerequisite for that check.
+### The queue's handoff (S-110)
 
-Use Worker S-43 through S-46 for admission compatibility, owner setup, run
-permission and proof of the installed service. Do not wait for a completed
-pilot to supply requirements. S-111 verifies the pins on both Macs, including
-the reviewed lease digest and actual unit-execution contract. The paired
-response must distinguish missing requirements, unknown lease and occupied slot.
-Keep the one-candidate grant separate from general opt-in.
+Moon Cola's merge queue starts the pilot's one verifier run. Its opt-in route
+landed as Moon Cola H-25 (`ccecf3f`; H-24 was never written) and is described in
+that repo's `docs/MERGE_QUEUE.md`. The owner turns it on for one candidate by
+adding `signalbox_intake` to the queue's `config.json`: the candidate's full
+`commit`, the staged `metadata` and `declaration` paths, and the plan's one
+`configuration` (`Default` for `MoonCola.xctestplan`). Remove the key after the
+run. For a batch whose HEAD is exactly that commit, the gate makes one call:
+`VERIFY_SIGNALBOX_INTAKE=1 VERIFY_RUN_METADATA=<run-metadata.json>
+VERIFY_PREPARED_DECLARATION=<export-declaration.json> verify-app.sh --repo
+<top> --no-coverage --test-configuration <configuration>`. That one process is
+both the intake and the export, so both carry the run named in the metadata. A
+pass is followed by the queue's ordinary gate, which decides the landing. A
+non-zero exit is the gate's. The intake runs at most once per candidate and
+metadata, and any other batch takes the ordinary gate.
+
+- Enqueue the candidate alone, cut from the current `origin/master`, so the
+  queue's rebase is a no-op. Stage from the queue's own checkout of that commit:
+  a rebased candidate is a new commit and tree and needs a new run.
+- Name that checkout in `candidate.json` by its physical path. A path through a
+  link, such as `~/BuildDrive`, is refused as `candidateInvalid`.
+- Allow `gate_timeout` for the whole suite in one process, plus the
+  hand-back wait, plus the ordinary gate.
+- `publish` takes the `--logs` directory of that one call. A log directory from
+  any other call holds no export bound to the staged run, and `publish` refuses it.
+
+The S-110 rehearsal on 2026-12-15 used a disposable Moon Cola candidate: an
+empty commit on `ccecf3f` in a linked worktree with no remote. It ran the built
+app's `--pilot stage` and `publish` against an isolated home, the queue
+runner's own `Queue.gate` and `Tools/verify-queue.sh`, and claude-config
+`ec2cb5f`'s registration, challenge and export-scope code in a stand-in verifier
+that built and tested nothing.
+
+- The gate made exactly one intake call carrying both staged files and
+  `--test-configuration Default`, then one ordinary call.
+- The verifier registered the staged run for the physical checkout (claude-config
+  B-103), and the same call selected the carve as its export.
+- `publish` accepted that run's registration and challenge and stopped only at
+  the product, which was never built. Another staged run was refused as
+  `registrationMismatch`.
+- A failing intake (exit 1) and one that cannot verify (exit 2) ended the gate,
+  with no ordinary call after them.
+- A second gate of the same metadata and a batch that is not the candidate took
+  the ordinary gate only. A configuration the run is not scoped to exited 2.
+
+`PilotHandoffTests` keeps that call shape and checks what Control publishes.
+The live run, with a real build, export and Worker, belongs to S-111 and S-12.
 
 ### Paired package wire format
 
