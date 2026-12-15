@@ -128,21 +128,17 @@ cover this stream while v1.0.0 remains current.
 
 <!-- tracker-records: docs/slices/v1.1.0/S-*.md bodies -->
 
-## v1.2.0 — Verification observations for agents
+## Parked
 
-[Slice records](docs/slices/v1.2.0/) and [lane order](LANES.md#agent-observations).
-Start with S-99 or S-102 against landed seams. Check [external requirements](docs/INTEGRATION.md#agent-observation-handoff)
-before S-105 and S-107. A fixture result proves no real pairing or verifier outcome.
+Release, submission and upload are outside this construction stream.
+
+[Parked records](docs/slices/parked/). Parked 2026-12-15 by Greg's MVP ruling ([D-48](DECISIONS.md)): S-14 (simulator UI), S-16 (queue-to-proof inspector), S-17 (first-look review), S-18 (two-host rollout) and S-99 to S-107, the whole of v1.2.0 (verification observations for agents). Each keeps its ID, brief and dependencies; move its record back into a version folder to schedule it again. S-12 and v1.1.0 stay scheduled.
 
 | ID | Slice | Done when | Depends on | Landed | Lane |
 |---|---|---|---|---|---|
-<!-- tracker-records: docs/slices/v1.2.0/S-*.md rows -->
+<!-- tracker-records: docs/slices/parked/S-*.md rows -->
 
-<!-- tracker-records: docs/slices/v1.2.0/S-*.md bodies -->
-
-## Parked
-
-None. Release, submission and upload are outside this construction stream.
+<!-- tracker-records: docs/slices/parked/S-*.md bodies -->
 
 ## Moved briefs
 
@@ -183,19 +179,19 @@ None. Release, submission and upload are outside this construction stream.
 - [S-13 — Lost authority stays fenced across restart](docs/slices/v1.0.0/S-13.md)
 
 <a name="s-14--simulator-ui-waits-behind-the-worker-gate"></a>
-- [S-14 — Simulator UI waits behind the Worker gate](docs/slices/v1.0.0/S-14.md)
+- [S-14 — Simulator UI waits behind the Worker gate](docs/slices/parked/S-14.md)
 
 <a name="s-15--each-source-retains-its-own-live-age"></a>
 - [S-15 — Each source retains its own live age](docs/slices/v1.0.0/S-15.md)
 
 <a name="s-16--one-inspector-follows-queue-to-proof"></a>
-- [S-16 — One inspector follows queue to proof](docs/slices/v1.0.0/S-16.md)
+- [S-16 — One inspector follows queue to proof](docs/slices/parked/S-16.md)
 
 <a name="s-17--the-native-hierarchy-earns-a-first-look"></a>
-- [S-17 — The native hierarchy earns a first look](docs/slices/v1.0.0/S-17.md)
+- [S-17 — The native hierarchy earns a first look](docs/slices/parked/S-17.md)
 
 <a name="s-18--two-hosts-install-drain-and-fall-back-safely"></a>
-- [S-18 — Two hosts install, drain and fall back safely](docs/slices/v1.0.0/S-18.md)
+- [S-18 — Two hosts install, drain and fall back safely](docs/slices/parked/S-18.md)
 
 <a name="s-19--the-studio-holds-its-own-link-identity"></a>
 - [S-19 — The Studio holds its own link identity](docs/slices/v1.0.0/S-19.md)
