@@ -19,6 +19,8 @@ import SwiftUI
     private let partition: PartitionContent?
     private let gate: GateContent?
     private let freshness: FreshnessReplay.Result?
+    /// The remote mode's one refresh session (S-83). Nil on every local route: the two never run together.
+    private let monitor: MonitorModel?
     /// Whether the menu-bar meter is in the menu bar (S-54): only for a live source in a run that is not a capture or a test.
     private let showsMeter: Bool
     /// The notices (S-73), from the same model. Only a live run that is not a capture or a test has a notification centre.
@@ -29,7 +31,8 @@ import SwiftUI
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
             ? Array(CommandLine.arguments.dropFirst()) : []
-        do { options = try PreviewOptions.parse(args) }
+        let launch: ControlLaunch
+        do { launch = try ControlLaunch.parse(args) }
         catch {
             fputs("Invalid preview arguments\n", stderr)
             if case PreviewError.invalidPairingCommand = error { fputs(PreviewStrings.text("pairing.command.help") + "\n", stderr) }
@@ -38,6 +41,16 @@ import SwiftUI
             if case PreviewError.invalidSelection = error { fputs(SlotSelection.usage + "\n", stderr) }
             if case PreviewError.retiredOption(let usage) = error { fputs(usage + "\n", stderr) }
             exit(2)
+        }
+        switch launch {
+        case .serve(let serve): MonitorServe.run(serve)
+        case .remote(let remote):
+            // The remote mode reads the Studio and nothing else: no local option is parsed, so no local route is built.
+            options = PreviewOptions.local
+            monitor = Self.remote(remote)
+        case .local(let parsed):
+            options = parsed
+            monitor = nil
         }
         _ = options.isolatedDefaults()
         let store = AppearanceStore(defaults: Self.appDefaults(for: options))
@@ -103,6 +116,23 @@ import SwiftUI
             Task { await attention.start() }
         }
         model?.start()
+    }
+    /// `--monitor-remote`: the remote mode's session over the loopback port (S-83). With `--capture` it reads once, writes the
+    /// remote window's picture, prints what it drew and exits.
+    private static func remote(_ remote: MonitorRemote) -> MonitorModel? {
+        let trust: MonitorTestTrust
+        do { trust = try MonitorTestTrust.read(remote.trust) }
+        catch { fputs("Monitor trust file could not be read\n", stderr); exit(2) }
+        let client = MonitorClient(trust: trust, transport: LoopbackMonitorTransport(port: remote.port))
+        guard let destination = remote.capture else { return MonitorModel(client: client) }
+        let content = MonitorContent(MonitorCapture.readOnce(client), studio: trust.studio)
+        do {
+            try MonitorCapture.write(try MonitorCapture.png(content, appearance: remote.appearance), to: destination)
+            // What was drawn, in words, for comparison with the service's input. A capture on standard output owns it.
+            let drawn = try MonitorCapture.summary(content)
+            try (destination.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: drawn + Data("\n".utf8))
+        } catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        exit(0)
     }
     /// Whether this run may post notifications (S-73): the same runs that install the menu-bar item. A capture, a launcher
     /// command and the app-hosted test run never make a notification centre, so none of them can ask or post.
@@ -313,7 +343,8 @@ import SwiftUI
             // minimum up, with no maximum, and what does not fit its height scrolls. A service window can be made compact (S-69).
             CompactWindow { size, compact in
                 Group {
-                    if let pairing { StudioCard(content: CardContent.pairing(pairing), layout: CardLayout(size: size)) }
+                    if let monitor { MacMonitorWindow(model: monitor) }
+                    else if let pairing { StudioCard(content: CardContent.pairing(pairing), layout: CardLayout(size: size)) }
                     else if let workers { StudioCard(content: CardContent.workers(workers), layout: CardLayout(size: size)) }
                     else if let transfer { StudioCard(content: CardContent.transfer(transfer), layout: CardLayout(size: size)) }
                     else if let partition { StudioCard(content: CardContent.partition(partition), layout: CardLayout(size: size)) }
@@ -452,6 +483,23 @@ struct ServiceStudioView: View {
     static func opened(_ model: ServiceModel) { model.start() }
     /// Closing a window stops nothing and detaches nothing (S-54): the menu-bar meter still reads the same model and session.
     static func closed(_ model: ServiceModel) {}
+}
+/// How this launch runs (S-83): the local window and its routes, the Mac's remote mode, or the isolated monitor service
+/// the launcher starts. The remote mode and the service each take only their own options, so neither can be combined with
+/// a local route, and a remote Studio that cannot be read never falls back to this Mac's own service.
+enum ControlLaunch: Equatable {
+    case local(PreviewOptions)
+    case remote(MonitorRemote)
+    case serve(MonitorServe.Options)
+    static func parse(_ arguments: [String]) throws -> ControlLaunch {
+        if let serve = try MonitorServe.parse(arguments) { return .serve(serve) }
+        if let remote = try MonitorRemote.parse(arguments) { return .remote(remote) }
+        return .local(try PreviewOptions.parse(arguments))
+    }
+}
+extension PreviewOptions {
+    /// The options of a launch that names none: no service, observation, replay or capture.
+    static var local: PreviewOptions { try! PreviewOptions.parse([]) }
 }
 extension View {
     /// The card's header in the window's toolbar (S-41): the mark and the name leading, the connection label beside them,

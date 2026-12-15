@@ -1559,3 +1559,35 @@ their raw IDs in `heldPlaces`. The place's hover, sidebar and resource export
 also keep the raw ID. Replay `pools-lockkeeper.json` with
 `lockkeeper/gating.json` on the dark overview to see Build slots · 3 and
 Gate · example beside batch-1.
+
+# An authenticated Mac window shows one Studio slot — S-83
+
+`--monitor-remote <absolute trust file> --monitor-port <port>` opens the Mac's remote mode. It is
+its own launch (`ControlLaunch`): no local option is taken beside it, so it builds no XPC
+connection or isolated service, and a Studio it cannot read shows as unreachable, refused, not
+the configured Studio, incompatible or unreadable, with its slots unknown. It never falls back to
+this Mac's readings. The window names the configured Studio and the start of its identifier, and
+draws the published numbered slots with the local `SlotTile`. No published pool reads as unknown,
+and a pool that is not current offers no free place.
+
+The service side is `MonitorPublisher` and `MonitorListener`. A viewer sends one framed `read`
+naming the protocol version, the Studio, the viewer and its credential. The responder checks
+version, request, authorization and then Studio. It reads only `ControlServiceHost.publishedReading()`,
+which attaches no client and starts or refreshes nothing. The reply carries the Studio's identity,
+generation, revision and the numbered pool's places with state, holder label and age. At most 32
+places are sent. A label naming a path is withheld, and nothing else of the pool report crosses.
+The listener is disabled unless configured and binds loopback only. Real enrollment and the
+private route are S-84's, and reconnect and last-known marking are S-85's.
+
+Test trust is a file the caller supplies: `{"studio":{"id","name"},"viewer","credential"}`. The
+service keeps only the credential's SHA-256. No fixture holds one. To capture the remote window:
+
+```sh
+scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-one-slot.json --capture <abs out.png>
+```
+
+The launcher writes fresh trust into a private temporary folder. It starts this build as
+`--monitor-serve` over `studio-full.json` and the named pools report, waits for its port, and
+captures the viewer through loopback inside the UI gate and one lease. It prints the trust's Studio
+name and identifier prefix, then a JSON summary of each drawn tile, for comparison with the pools
+report. `--appearance light` draws light; dark is the default.

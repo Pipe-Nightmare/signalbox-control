@@ -1,0 +1,218 @@
+import CryptoKit
+import Foundation
+import Network
+
+// Who may read the monitor projection, and the listener that answers them (S-83).
+//
+// The listener is off unless it is explicitly configured, and in this slice it listens on this Mac's
+// loopback address only: the private route to another Mac and real viewer enrollment are S-84's. Being
+// able to reach the port grants nothing. Every request names the protocol version, the Studio it
+// means to read, the viewer and that viewer's credential; the service answers only a `read` from a
+// viewer its authorization accepts, for the Studio it is. Each connection carries one framed request
+// and one framed reply and is then closed.
+//
+// The responder reads the published reading and nothing else. It holds no `ServiceEndpoint`, so no
+// request can attach, drain, dispatch, take a lease or run a report, whatever it says.
+//
+// The trust used here is test trust: one viewer and its credential, supplied explicitly in a file the
+// caller owns. The service keeps only the credential's digest and compares digests in constant time.
+
+/// Whether a viewer's credential is one this Studio accepts.
+protocol MonitorAuthorizing: Sendable {
+    func authorizes(viewer: UUID, credential: String) -> Bool
+}
+
+/// Explicitly supplied test trust: the Studio's identity and the one viewer allowed to read it. Both sides
+/// of the loopback demonstration read the same file. It is never a fixture: the launcher makes a fresh one.
+struct MonitorTestTrust: Codable, Equatable, Sendable {
+    let studio: MonitorStudio
+    let viewer: UUID
+    let credential: String
+
+    /// Reads a trust file. A credential shorter than 16 characters is refused as no credential at all.
+    static func read(_ url: URL) throws -> MonitorTestTrust {
+        let data = try Data(contentsOf: url)
+        guard data.count <= MonitorWire.mostRequestBytes else { throw MonitorRefusal.oversized }
+        let trust = try JSONDecoder().decode(Self.self, from: data)
+        guard trust.credential.count >= 16, !trust.studio.name.isEmpty else { throw MonitorRefusal.malformed }
+        return trust
+    }
+}
+
+/// One viewer's grant, held as the digest of its credential.
+struct MonitorViewerGrant: MonitorAuthorizing {
+    let viewer: UUID
+    private let digest: Data
+    init(viewer: UUID, credential: String) {
+        self.viewer = viewer; digest = Self.digest(credential)
+    }
+    init(_ trust: MonitorTestTrust) { self.init(viewer: trust.viewer, credential: trust.credential) }
+    static func digest(_ credential: String) -> Data { Data(SHA256.hash(data: Data(credential.utf8))) }
+    func authorizes(viewer: UUID, credential: String) -> Bool {
+        let presented = Self.digest(credential)
+        // Every byte is compared whatever the first difference, and the viewer is checked after.
+        let same = zip(presented, digest).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0 && presented.count == digest.count
+        return same && viewer == self.viewer
+    }
+}
+
+/// Answers one request from its bytes. It is the whole of what a viewer can ask.
+final class MonitorResponder: @unchecked Sendable {
+    private let studio: MonitorStudio
+    private let authorization: any MonitorAuthorizing
+    private let source: any MonitorReadingSource
+    init(studio: MonitorStudio, authorization: any MonitorAuthorizing, source: any MonitorReadingSource) {
+        self.studio = studio; self.authorization = authorization; self.source = source
+    }
+
+    /// The reply to one request. The version is judged first, so a later version's different shape is
+    /// refused as its version and not as damage; the published reading is read only for an accepted read.
+    func reply(_ request: Data) async -> MonitorReply {
+        guard request.count <= MonitorWire.mostRequestBytes else { return MonitorReply(.oversized) }
+        struct Versioned: Decodable { let version: Int }
+        guard let versioned = try? JSONDecoder().decode(Versioned.self, from: request) else { return MonitorReply(.malformed) }
+        guard versioned.version == MonitorWire.version else { return MonitorReply(.unsupportedVersion) }
+        guard let decoded = try? JSONDecoder().decode(MonitorRequest.self, from: request) else { return MonitorReply(.malformed) }
+        guard decoded.request == MonitorWire.read else { return MonitorReply(.unsupportedRequest) }
+        // Route access grants nothing: an unknown viewer learns only that it is not authorized.
+        guard authorization.authorizes(viewer: decoded.viewer, credential: decoded.credential) else { return MonitorReply(.unauthorized) }
+        guard decoded.studio == studio.id else { return MonitorReply(.wrongStudio) }
+        return MonitorReply(MonitorPublisher.snapshot(await source.publishedReading(), studio: studio))
+    }
+
+    /// The reply as sent.
+    func answer(_ request: Data) async -> Data {
+        (try? JSONEncoder().encode(await reply(request))) ?? Data()
+    }
+}
+
+/// The monitor's listener. Disabled by default; loopback only.
+final class MonitorListener: @unchecked Sendable {
+    struct Configuration: Equatable, Sendable {
+        /// Nothing listens unless this is true.
+        var enabled = false
+        /// Zero asks the system for a free port.
+        var port: UInt16 = 0
+        static let disabled = Configuration()
+    }
+    enum StartFailure: Error, Equatable { case disabled, notListening }
+
+    private let configuration: Configuration
+    private let responder: MonitorResponder
+    private let queue = DispatchQueue(label: "signalbox.monitor.listener")
+    private var listener: NWListener?
+
+    init(configuration: Configuration = .disabled, responder: MonitorResponder) {
+        self.configuration = configuration; self.responder = responder
+    }
+    deinit { listener?.cancel() }
+
+    /// Opens the loopback port and returns it, or says why not.
+    func start() async throws -> UInt16 {
+        guard configuration.enabled else { throw StartFailure.disabled }
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: configuration.port) ?? .any)
+        guard let listener = try? NWListener(using: parameters) else { throw StartFailure.notListening }
+        let queue = self.queue
+        return try await withCheckedThrowingContinuation { continuation in
+            let once = LinkOnce(continuation)
+            listener.stateUpdateHandler = { state in
+                switch state {
+                case .ready: once.finish(.success(listener.port?.rawValue ?? 0))
+                case .failed, .waiting: listener.cancel(); once.finish(.failure(StartFailure.notListening))
+                case .cancelled: once.finish(.failure(StartFailure.notListening))
+                default: break
+                }
+            }
+            listener.newConnectionHandler = { [weak self] connection in
+                guard let self else { connection.cancel(); return }
+                self.serve(connection)
+            }
+            queue.async { self.listener = listener }
+            listener.start(queue: queue)
+        }
+    }
+    func stop() { queue.async { self.listener?.cancel(); self.listener = nil } }
+
+    /// One framed request, one framed reply, then the connection is closed.
+    private func serve(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { [responder] header, _, _, _ in
+            guard let header, header.count == 4 else { connection.cancel(); return }
+            let count = LinkWire.count(header: header)
+            guard count > 0, count <= MonitorWire.mostRequestBytes else {
+                Self.send(MonitorReply(.oversized), on: connection); return
+            }
+            connection.receive(minimumIncompleteLength: count, maximumLength: count) { payload, _, _, _ in
+                guard let payload, payload.count == count else { connection.cancel(); return }
+                Task {
+                    let reply = await responder.answer(payload)
+                    connection.send(content: LinkWire.framed(reply), completion: .contentProcessed { _ in connection.cancel() })
+                }
+            }
+        }
+    }
+    private static func send(_ reply: MonitorReply, on connection: NWConnection) {
+        let data = (try? JSONEncoder().encode(reply)) ?? Data()
+        connection.send(content: LinkWire.framed(data), completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+/// `--monitor-serve <trust file> --observe-snapshot <abs> --pools-snapshot <abs>`: an isolated service over those
+/// two replay files, with the monitor listener enabled on loopback, until the process is ended. It prints one JSON
+/// line naming its port and nothing else. Nothing live is read: both sources are files the caller names.
+enum MonitorServe {
+    struct Options: Equatable {
+        let trust: URL
+        let studioSnapshot: URL
+        let poolsSnapshot: URL
+        let port: UInt16
+    }
+    static func parse(_ arguments: [String]) throws -> Options? {
+        guard arguments.first == "--monitor-serve" else { return nil }
+        var values: [String: String] = [:]
+        var index = 0
+        while index < arguments.count {
+            guard index + 1 < arguments.count, values[arguments[index]] == nil else { throw PreviewError.invalidArguments }
+            values[arguments[index]] = arguments[index + 1]
+            index += 2
+        }
+        let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port"]
+        guard Set(values.keys).isSubset(of: allowed), let trust = values["--monitor-serve"], let studio = values["--observe-snapshot"],
+              let pools = values["--pools-snapshot"], [trust, studio, pools].allSatisfy({ $0.hasPrefix("/") }) else {
+            throw PreviewError.invalidArguments
+        }
+        var port: UInt16 = 0
+        if let given = values["--monitor-port"] {
+            guard let parsed = UInt16(given) else { throw PreviewError.invalidArguments }
+            port = parsed
+        }
+        return Options(trust: URL(fileURLWithPath: trust), studioSnapshot: URL(fileURLWithPath: studio),
+                       poolsSnapshot: URL(fileURLWithPath: pools), port: port)
+    }
+    /// The service host, its responder and its listener for these options. The host is not started here.
+    static func compose(_ options: Options, trust: MonitorTestTrust) -> (host: ControlServiceHost, listener: MonitorListener) {
+        var observe = ObserveOptions()
+        observe.snapshot = options.studioSnapshot
+        observe.poolsSnapshot = options.poolsSnapshot
+        let host = observe.isolatedService()
+        let responder = MonitorResponder(studio: trust.studio, authorization: MonitorViewerGrant(trust), source: host)
+        return (host, MonitorListener(configuration: .init(enabled: true, port: options.port), responder: responder))
+    }
+    static func run(_ options: Options) -> Never {
+        let trust: MonitorTestTrust
+        do { trust = try MonitorTestTrust.read(options.trust) }
+        catch { fputs("Monitor trust file could not be read\n", stderr); exit(2) }
+        let (host, listener) = compose(options, trust: trust)
+        Task.detached {
+            // The port is announced only once the first whole reading is in, so no viewer reads an empty service.
+            await host.startObserving()
+            do {
+                let port = try await listener.start()
+                FileHandle.standardOutput.write(Data("{\"port\":\(port)}\n".utf8))
+            } catch { fputs("Monitor listener did not start\n", stderr); exit(1) }
+        }
+        // The listener lives as long as this process; the launcher ends it.
+        withExtendedLifetime((host, listener)) { dispatchMain() }
+    }
+}

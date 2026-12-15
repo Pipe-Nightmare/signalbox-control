@@ -309,6 +309,16 @@ actor ControlServiceHost: ServiceEndpoint {
     }
     /// Attached UI count; a refused peer never adds to it.
     func snapshotClientCount() -> Int { clients.count }
+    /// Starts observation if nothing has, and returns once the first whole reading is in. It attaches no client.
+    func startObserving() async {
+        start()
+        await firstRead?.value
+    }
+    /// What this service has published, for the viewer monitor (S-83): read as it stands, without attaching a client,
+    /// starting or refreshing observation, reading the link or changing the admission or the revision.
+    func publishedReading() -> PublishedReading {
+        PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources)
+    }
     func attach() async throws -> ServiceAttachment {
         start()
         await firstRead?.value
@@ -477,6 +487,9 @@ enum ServiceMain {
         return RunningService(host: host, listener: listener, delegate: delegate, lock: lock)
     }
 }
+
+/// The viewer monitor reads only what the host has published (S-83).
+extension ControlServiceHost: MonitorReadingSource {}
 
 extension ObserveOptions {
     /// An isolated in-process service over the configured source, for fixtures and captures.
