@@ -98,7 +98,7 @@ shared merge-queue runner. D-40 is open.
 - [D-28 · In S-65, where does the queue column stand, what is the picker's first entry called, and what does a render too short for it draw? — unattended agent decision — RESOLVED](docs/decisions/D-28.md)
 
 <a name="d-29--in-b-08-are-renders-made-to-repeat-themselves-or-are-they-compared-to-within-one-step--unattended-agent-decision"></a>
-- [D-29 · In B-08, are renders made to repeat themselves, or are they compared to within one step? — unattended agent decision](docs/decisions/D-29.md)
+- [D-29 · In B-08, are renders made to repeat themselves, or are they compared to within one step? — unattended agent decision — RESOLVED](docs/decisions/D-29.md)
 
 <a name="d-30--in-s-60-which-parts-of-a-section-fade-how-is-the-fade-drawn-and-do-the-merge-queues-fade--unattended-agent-decision"></a>
 - [D-30 · In S-60, which parts of a section fade, how is the fade drawn, and do the merge queues fade? — unattended agent decision](docs/decisions/D-30.md)
