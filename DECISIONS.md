@@ -68,7 +68,7 @@ shared merge-queue runner. D-40 is open.
 - [D-18 · In S-47, which label shapes are read, where do the parts go, and is a kind translated? — unattended agent decision — RESOLVED](docs/decisions/D-18.md)
 
 <a name="d-19--in-s-48-which-symbol-is-a-device-how-dim-is-dimmed-and-which-sentences-are-left-off-the-row--unattended-agent-decision"></a>
-- [D-19 · In S-48, which symbol is a device, how dim is dimmed, and which sentences are left off the row? — unattended agent decision](docs/decisions/D-19.md)
+- [D-19 · In S-48, which symbol is a device, how dim is dimmed, and which sentences are left off the row? — unattended agent decision — RESOLVED](docs/decisions/D-19.md)
 
 <a name="d-20--in-s-49-what-order-do-the-blocks-stand-in-what-is-the-track-drawn-as-and-where-do-the-devices-go-at-every-width--unattended-agent-decision"></a>
 - [D-20 · In S-49, what order do the blocks stand in, what is the track drawn as, and where do the devices go at every width? — unattended agent decision](docs/decisions/D-20.md)
