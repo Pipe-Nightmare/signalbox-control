@@ -100,6 +100,12 @@
 		5A1D0C0E1B2C3D4E5F610156 /* TypeScaleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610155 /* TypeScaleTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61018E /* RunnerObservationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61018D /* RunnerObservationTests.swift */; };
+		5A1D0C0E1B2C3D4E5F610192 /* MonitorReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610191 /* MonitorReading.swift */; };
+		5A1D0C0E1B2C3D4E5F610194 /* MonitorClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610193 /* MonitorClient.swift */; };
+		5A1D0C0E1B2C3D4E5F610196 /* MacMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610195 /* MacMonitorView.swift */; };
+		5A1D0C0E1B2C3D4E5F610198 /* MonitorListener.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610197 /* MonitorListener.swift */; };
+		5A1D0C0E1B2C3D4E5F61019A /* MonitorPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610199 /* MonitorPublisher.swift */; };
+		5A1D0C0E1B2C3D4E5F61019C /* MonitorConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61019B /* MonitorConnectionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610133 /* PhysicalDeviceTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610136 /* EventJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610135 /* EventJournal.swift */; };
 		5A1D0C0E1B2C3D4E5F610138 /* Reconciliation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610137 /* Reconciliation.swift */; };
@@ -181,6 +187,12 @@
 		5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueuesView.swift; path = Apps/Control/QueuesView.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = QueueProjectionTests.swift; path = Tests/SignalboxControlTests/QueueProjectionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61018D /* RunnerObservationTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = RunnerObservationTests.swift; path = Tests/SignalboxControlTests/RunnerObservationTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610191 /* MonitorReading.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MonitorReading.swift; path = Apps/Control/Monitoring/MonitorReading.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610193 /* MonitorClient.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MonitorClient.swift; path = Apps/Control/Monitoring/MonitorClient.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610195 /* MacMonitorView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MacMonitorView.swift; path = Apps/Control/Monitoring/MacMonitorView.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610197 /* MonitorListener.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MonitorListener.swift; path = Services/ControlService/Monitoring/MonitorListener.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F610199 /* MonitorPublisher.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MonitorPublisher.swift; path = Services/ControlService/Monitoring/MonitorPublisher.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F61019B /* MonitorConnectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MonitorConnectionTests.swift; path = Tests/ControlServiceTests/MonitorConnectionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = Palette.swift; path = Apps/Control/Palette.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PaletteTests.swift; path = Tests/SignalboxControlTests/PaletteTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = SlotTile.swift; path = Apps/Control/SlotTile.swift; sourceTree = "<group>"; };
@@ -309,6 +321,12 @@
 				5A1D0C0E1B2C3D4E5F61012B /* QueuesView.swift */,
 				5A1D0C0E1B2C3D4E5F61012D /* QueueProjectionTests.swift */,
 				5A1D0C0E1B2C3D4E5F61018D /* RunnerObservationTests.swift */,
+				5A1D0C0E1B2C3D4E5F610191 /* MonitorReading.swift */,
+				5A1D0C0E1B2C3D4E5F610193 /* MonitorClient.swift */,
+				5A1D0C0E1B2C3D4E5F610195 /* MacMonitorView.swift */,
+				5A1D0C0E1B2C3D4E5F610197 /* MonitorListener.swift */,
+				5A1D0C0E1B2C3D4E5F610199 /* MonitorPublisher.swift */,
+				5A1D0C0E1B2C3D4E5F61019B /* MonitorConnectionTests.swift */,
 				5A1D0C0E1B2C3D4E5F61013F /* Palette.swift */,
 				5A1D0C0E1B2C3D4E5F610141 /* PaletteTests.swift */,
 				5A1D0C0E1B2C3D4E5F610143 /* SlotTile.swift */,
@@ -508,6 +526,11 @@
 				5A1D0C0E1B2C3D4E5F610106 /* GateDetail.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610128 /* ResourceObservation.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61018C /* RunnerObservation.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610192 /* MonitorReading.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610194 /* MonitorClient.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610196 /* MacMonitorView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F610198 /* MonitorListener.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61019A /* MonitorPublisher.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012A /* ResourceRows.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610130 /* DeviceInventory.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610132 /* PhysicalDeviceRows.swift in Sources */,
@@ -563,6 +586,7 @@
 				5A1D0C0E1B2C3D4E5F610126 /* LinkCompositionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61012E /* QueueProjectionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61018E /* RunnerObservationTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61019C /* MonitorConnectionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610134 /* PhysicalDeviceTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61013A /* FreshnessTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61013E /* PilotPolicyTests.swift in Sources */,

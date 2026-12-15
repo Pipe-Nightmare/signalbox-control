@@ -78,7 +78,7 @@ With S-12 this is the MVP ([D-48](DECISIONS.md)): the Studio sends unit tests to
 
 | Feature | Notes | Progress |
 | --- | --- | --- |
-| Authenticated Studio connection | F-24. One shared read-only connection with explicit Studio identity, viewer authorization, freshness and recovery. | F-24: 0/3 slices; open: S-83, S-84, S-85; acceptance: not-required |
+| Authenticated Studio connection | F-24. One shared read-only connection with explicit Studio identity, viewer authorization, freshness and recovery. | F-24: 1/3 slices; open: S-84, S-85; acceptance: not-required |
 | MacBook dashboard and menu-bar meter | F-25. The native window and existing menu-bar meter follow the selected Studio, including when the window closes. The window shows Studio jobs, results and runner queues. | F-25: 0/3 slices; open: S-86, S-87, S-88; acceptance: not-required |
 | Native iPad dashboard and inspection | F-26. The same app adapts to wide and narrow iPad windows, with touch and VoiceOver navigation to Studio work and results. | F-26: 0/2 slices; open: S-89, S-90; acceptance: not-required |
 | Live Studio monitoring from both devices | F-27. Record the real authenticated route from the MacBook and physical iPad to the Studio with live observations and no changes to running work. | F-27: 0/1 slices; open: S-91; acceptance: not-required |
