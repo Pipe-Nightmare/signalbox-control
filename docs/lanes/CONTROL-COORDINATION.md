@@ -2,6 +2,8 @@
 
 Pending and landed lists below record the state at the layout change. Consult the live slice and issue records for current status.
 
+Own S-109 and agree its protected request format with S-108. Hold the shared project file for membership changes. Keep S-84 separate.
+
 ## Native Studio monitoring stream
 
 | Lane | Queue in order | Initial readiness |

@@ -2,7 +2,7 @@
 
 The [canonical architecture](https://github.com/Pipe-Nightmare/signalbox-core/blob/master/docs/ARCHITECTURE.md) in Core is the full system contract. Control's local
 S-01..S-18 are a new ID space, not replacements or completion records for the unpublished
-`claude-config` umbrella draft S-68..S-83. S-01 supplies the native fixture foundation; later implementation and all product acceptance remain pending.
+`claude-config` umbrella draft S-68..S-83. The [live tracker](../SLICES.md) records construction. See [acceptance](ACCEPTANCE.md) for real host proof.
 
 ## Acyclic implementation order
 
@@ -122,6 +122,28 @@ Do not start the real pilot until all are in place.
    a pilot grant bound to this Worker and candidate. Only S-12 uses that grant for
    the exclusive real unit and whole-gate run. Keep ordinary dispatch off until the
    [evidence](ACCEPTANCE.md) is actually accepted. S-14 and Worker S-11 follow it.
+
+### Pilot inputs and installation
+
+The operator stages one immutable candidate through S-109. The Studio verifier
+owns export, local tests and the final verdict (D-49, claude-config S-110,
+`0fd79ba`). Control S-108 owns dispatch, recovery and hand-back. Worker S-45
+requires independent local authority for that same product. Check both sides
+with S-110 before installing. A metadata-only invocation cannot export a build.
+Keep the Moon Cola gate changes with its own queue owner. If a rebase changes
+the commit or tree, expire the request and reconcile it before running.
+
+After S-108 lands, the authorized Studio owner updates the idle service with
+rollback available. Exercise S-92 with a known prepared manifest so Worker
+S-46 can receive real requirements before S-111 checks the final pair.
+Neither the pilot grant nor the live gate is a prerequisite for that check.
+
+Use Worker S-43 through S-46 for admission compatibility, owner setup, run
+permission and proof of the installed service. Do not wait for a completed
+pilot to supply requirements. S-111 verifies the pins on both Macs, including
+the reviewed lease digest and actual unit-execution contract. The paired
+response must distinguish missing requirements, unknown lease and occupied slot.
+Keep the one-candidate grant separate from general opt-in.
 
 ### Paired package wire format
 

@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-13
+  updated: 2026-12-15
   milestone: "v1.0.0 — Studio verification control"
   state: in-progress
   target: null
@@ -9,10 +9,26 @@ roadmap:
 
 # Signalbox Control — Roadmap
 
-Progress below records the state at the tracker layout change. Run the canonical roadmap check with `--render` for current progress.
+## First usable journey
 
-[SPEC.md](SPEC.md) wins. The native fixture foundation is implemented; no complete feature,
-visual approval or real-host acceptance is complete. There is no committed delivery date.
+A change started in Croisquessein on iPad should run tests on the Studio and
+MacBook, show both results in Signalbox and land through the project's own queue.
+Use Moon Cola for the test pilot. Only Glass Darkly is moving to Lockkeeper.
+A viewer never dispatches work or authorizes a result.
+
+1. **Run one gate.** The [Worker plan](https://github.com/Pipe-Nightmare/signalbox-worker/blob/master/SLICES.md#pilot-order)
+   gets the MacBook ready. In Control, build the service caller and the owner
+   preparation path, rehearse the queue handoff and verify the installed pair.
+   S-12 proves one real build, two nonempty test shares and one full verdict.
+2. **Watch from both clients.** In parallel finish authenticated viewing and
+   reconnect, then the iPad dashboard before secondary detail. S-91 proves
+   the same live Studio in both native clients on real hardware.
+3. **Trace the change.** S-112 ties the dispatched item to the real run,
+   the Studio verdict and fetched landing. Keep it open if those identities differ.
+
+Follow [current ordering](LANES.md#running-the-lanes) and [the specification](SPEC.md).
+Use the canonical roadmap check with `--render` for live record progress.
+Later versions are parked. No release or general remote execution is scheduled.
 
 ## v1.0.0 — Studio verification control
 
@@ -21,7 +37,8 @@ visual approval or real-host acceptance is complete. There is no committed deliv
 | ~~Truthful native local overview~~ | F-01; Real Studio source records correlate to native rows without writes or fabricated identity. | F-01: 3/3 slices; acceptance: not-required |
 | ~~Every pool, queue and attached device~~ | F-02; Actual numbered/reserved pools, separate merge/resource queues and Studio iPad claims match their authoritative sources. | F-02: 2/2 slices; acceptance: not-required |
 | Persistent service and trusted workers | F-03; Signed close/reopen and service permission lifecycle; real pinned pairing/revocation and truthful worker readiness. | F-03: 8/8 slices; remaining: Send the Studio's readiness requirements to a paired Worker so its card can read ready; needs a real product's environment, first available at the S-12 pilot; acceptance: not-required |
-| Exact products and unit partition dispatch | F-04; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. | F-04: 2/3 slices; open: S-12; acceptance: not-required |
+| One owner prepares a real two-host gate | F-33. Stage the correct product and authority, check the queue invocation and verify installed identities. | F-33: 0/3 slices; open: S-109, S-110, S-111; acceptance: not-required |
+| Exact products and unit partition dispatch | F-04; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. | F-04: 5/7 slices; open: S-12, S-108; acceptance: not-required |
 | Studio-only whole-gate authority | F-05; Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof. | F-05: 1/2 slices; open: S-12; acceptance: not-required |
 | ~~Fenced recovery and safe draining~~ | F-06; Real disconnect/sleep/restarts and duplicate/late messages reject old authority; uncertain cleanup retains unavailable claims. | F-06: 1/1 slices; acceptance: not-required |
 | ~~Fresh live state across machines~~ | F-08; Real source changes reach native render normally within 15 seconds and within 60; stale at 30/unavailable at 60 retain last data. | F-08: 1/1 slices; acceptance: not-required |
@@ -65,6 +82,7 @@ With S-12 this is the MVP ([D-48](DECISIONS.md)): the Studio sends unit tests to
 | MacBook dashboard and menu-bar meter | F-25. The native window and existing menu-bar meter follow the selected Studio, including when the window closes. The window shows Studio jobs, results and runner queues. | F-25: 0/3 slices; open: S-86, S-87, S-88; acceptance: not-required |
 | Native iPad dashboard and inspection | F-26. The same app adapts to wide and narrow iPad windows, with touch and VoiceOver navigation to Studio work and results. | F-26: 0/2 slices; open: S-89, S-90; acceptance: not-required |
 | Live Studio monitoring from both devices | F-27. Record the real authenticated route from the MacBook and physical iPad to the Studio with live observations and no changes to running work. | F-27: 0/1 slices; open: S-91; acceptance: not-required |
+| One dispatched change reaches both Macs and lands | F-34. Correlate the real Croisquessein job, both test shares and the final commit. | F-34: 0/1 slices; open: S-112; acceptance: not-required |
 
 ## v1.2.0 — Verification observations for agents
 
