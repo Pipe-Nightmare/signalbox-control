@@ -156,3 +156,6 @@ shared merge-queue runner. D-40 is open.
 
 <a name="d-48--what-is-the-smallest-signalbox-worth-using-and-what-waits--resolved"></a>
 - [D-48 · What is the smallest Signalbox worth using, and what waits? — RESOLVED](docs/decisions/D-48.md)
+
+<a name="d-49--who-runs-the-studios-share-of-the-pilots-tests-and-how-does-the-verifier-wait-for-the-combined-result"></a>
+- [D-49 · Who runs the Studio's share of the pilot's tests, and how does the verifier wait for the combined result?](docs/decisions/D-49.md)
