@@ -31,6 +31,8 @@ import SwiftUI
         // The app-hosted test runner owns launch arguments during testing.
         let args = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil
             ? Array(CommandLine.arguments.dropFirst()) : []
+        // The owner's pilot preparation (S-109) runs on its own and exits; no window, service or link starts.
+        if args.first == "--pilot" { PilotPreparationCommand.main(Array(args.dropFirst())) }
         let launch: ControlLaunch
         do { launch = try ControlLaunch.parse(args) }
         catch {

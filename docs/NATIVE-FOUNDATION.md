@@ -1660,3 +1660,34 @@ null, which is what the verifier's `finish` requires; the plan's own bytes never
 `PilotRunTests` adds a plan naming the carve's digest, an unscoped run, an absent and a mismatched binding (none
 reaches a Worker), each binding field, a boolean generation, an extra key, a binding mid-link and one over 64 KiB,
 and a valid binding whose bound plan differs from the plan only by the exported digest.
+
+# One owner prepares the pilot candidate for both Macs — S-109
+
+`PilotPreparation` is the Studio owner's two-step entry point, `--pilot stage --metadata <dir>` and
+`--pilot publish --metadata <dir> --logs <dir>` on the app binary, which exits before any window, service or
+link starts. It works only in private, owner-only directories named without a link (Foundation's `/var` aside)
+and prints a JSON report with the outcome and counts, never a path, identity, credential or grant.
+
+`stage` reads the owner's `candidate.json` (`signalbox-pilot-candidate-v1`) and refuses a candidate that is not
+exactly one plan: duplicate or doubly owned tests, a carved suite or bundle with no test, every test carved, a
+bundle carved whole (the verifier's residual must cover every bundle), other than one configuration, an unsafe
+selector, a lifetime outside 60 seconds to 24 hours, a grant that does not name the repository, Worker and tree,
+or a checkout that is not clean at the named commit and tree. It derives the run, the carve
+(`unit-remote`), the Studio's residual, the controller identity from the service's identifier record and the
+deadline, then writes each file once: `intake-plan.json` built by `ResultCollector` exactly as the return will
+build it, less results and with the carve's digest `null`; `run-metadata.json` locking that plan's SHA-256 and
+scoping the run to the configuration and the carve; `export-declaration.json` with `"signatures": {}`; and
+`pilot-staging.json`.
+
+`publish` rechecks the staged files, deadline, grant, checkout and controller, then builds the request and reads
+the verifier's run with `PilotVerifierRun.read`, the service's own reader. Only then it writes
+`worker-permission.json` (Worker S-45, the bound digest, attempt 1) and `request.json`. A waiting request for the
+same tree is `live` and stays; one for another tree or past its deadline gets a `revoked` outcome unless the
+service has journaled it (`carrying`); every earlier request and outcome is kept under `retained/`.
+`PilotRunner.grant(_:policy:)` is the runner's grant check, now callable without a running service.
+
+`PilotPreparationTests` covers the matching files, request and permission, the bounded deadline, each candidate
+refusal, each publish refusal (unbound, rebased, edited plan or metadata, published twice, restarted service,
+unstaged, restaged, absent logs), live, staged-before-published, rebase, carrying, expired, finished and
+unreadable earlier requests, the viewer's routes and unsafe directories, the printed report, a malformed command,
+and Git on a scratch checkout. Nothing here runs a live verifier, a Moon Cola candidate or the MacBook.

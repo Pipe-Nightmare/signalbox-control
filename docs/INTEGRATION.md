@@ -133,6 +133,42 @@ with S-110 before installing. A metadata-only invocation cannot export a build.
 Keep the Moon Cola gate changes with its own queue owner. If a rebase changes
 the commit or tree, expire the request and reconcile it before running.
 
+S-109 is the owner's entry point, run on the Studio from the signed app as
+`"<app>" --pilot stage --metadata <dir>` and, after the verifier's export,
+`"<app>" --pilot publish --metadata <dir> --logs <verifier logs>`. Both read and
+write only private, owner-only directories. The metadata directory is new per run
+and holds the owner's `candidate.json` (`signalbox-pilot-candidate-v1`): the
+queue's clean checkout with its commit and tree, the plan, exactly one
+configuration, every expected test, the carved `Bundle/Class` suites, the
+Worker's identities as recorded at pairing, the export layout and environment,
+the evidence and authority roots, the hand-back wait and a lifetime of at most
+24 hours. Everything else is derived. The S-98 grant must name the same
+repository, Worker and tree.
+
+- `stage`, before the build, writes once each: `intake-plan.json` (the aggregate
+  request Control builds, without results, the carved digest `null`),
+  `run-metadata.json` (`VERIFY_RUN_METADATA`: the plan's `intake_sha256`, the
+  service's current controller identity, the run scoped to the configuration
+  and the carve), `export-declaration.json` (`VERIFY_PREPARED_DECLARATION`,
+  `"signatures": {}`) and `pilot-staging.json`. Run the leased verifier with
+  `VERIFY_SIGNALBOX_INTAKE=1`, those two variables and `--test-configuration`.
+- `publish`, once `intake-binding.json` exists, rechecks the staged files, grant,
+  checkout and deadline, then reads the run with `PilotVerifierRun.read`. Only
+  then it writes `worker-permission.json` beside the staged files (Worker S-45's
+  `signalbox-worker-unit-permission-v1` for the bound digest, attempt 1, expiring
+  with the request; the owner installs it with the Worker's `--service permit`)
+  and `request.json` into the pilot directory.
+- A waiting request for the same candidate is live and is never replaced. A
+  waiting request for another tree (a rebase) or past its deadline gets a
+  `revoked` outcome so the service never carries it, unless the service already
+  journaled it; then revoke the S-98 grant instead. Every earlier request and
+  outcome is kept under `retained/`. A service restart raises the controller
+  epoch, so a run staged before it is refused at publish.
+- The Studio share's manifest is a description: the verifier runs it in place
+  and nothing inventories it. Its declared xctestrun digest is the SHA-256 of a
+  description line, not of a file. The report printed names no path,
+  identity, credential or grant.
+
 After S-108 lands, the authorized Studio owner updates the idle service with
 rollback available. Exercise S-92 with a known prepared manifest so Worker
 S-46 can receive real requirements before S-111 checks the final pair.

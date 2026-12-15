@@ -121,7 +121,8 @@ enum OwnerOnlyFiles {
         guard errno == ENOENT else { throw PilotRefusal.requestUnreadable }
         return info
     }
-    private static func directory(_ url: URL) throws -> Int32? {
+    /// An open descriptor on the private directory, nil when it is absent. The caller closes it.
+    static func directory(_ url: URL) throws -> Int32? {
         let root = open(url.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
         if root < 0 && errno == ENOENT { return nil }
         guard root >= 0 else { throw PilotRefusal.requestUnreadable }
@@ -560,7 +561,8 @@ final class PilotRunner: @unchecked Sendable {
     }
 
     /// The grant read again now: it must name exactly this repository, Worker and candidate.
-    func grant(_ request: PilotRequest) -> PilotRefusal? {
+    func grant(_ request: PilotRequest) -> PilotRefusal? { Self.grant(request, policy: policy) }
+    static func grant(_ request: PilotRequest, policy: any RemoteOptInSource) -> PilotRefusal? {
         guard let inputs = try? policy.inputs(), let pilot = inputs.pilot, pilot.repositoryKey == request.repositoryKey else { return .notGranted }
         guard pilot.worker == request.worker else { return .otherWorker }
         guard pilot.candidateTree == request.candidateTree else { return .otherCandidate }
