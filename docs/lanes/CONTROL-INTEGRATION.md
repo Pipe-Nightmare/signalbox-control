@@ -2,7 +2,7 @@
 
 Pending and landed lists below record the state at the layout change. Consult the live slice and issue records for current status.
 
-Own S-108, S-110, S-111, S-12 and S-112. Serialize installation, pilot and viewer evidence. S-83 retains its active service changes until landed.
+Own S-108, S-113, S-110, S-111, S-12 and S-112. Serialize installation, pilot and viewer evidence. S-83 retains its active service changes until landed.
 
 ## Native Studio monitoring stream
 

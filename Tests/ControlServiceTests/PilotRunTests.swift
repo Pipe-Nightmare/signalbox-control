@@ -172,9 +172,12 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
     }
     func revoke() throws { try fixture.store(PilotRecords(worker: worker.installationID, observed: .resolved)) }
 
-    /// What the verifier publishes at the start of its intake run, and the owner's request for it.
+    /// What the verifier publishes in its intake run, up to the binding it links after its export, and the owner's
+    /// request for it.
     func publish(scope partition: String? = "unit-a", challenge: ((inout [String: Any]) -> Void)? = nil,
-                 reference: ((inout [String: Any]) -> Void)? = nil, request change: ((inout PilotRequest) -> Void)? = nil) throws {
+                 reference: ((inout [String: Any]) -> Void)? = nil, planned amendPlan: ((inout [String: Any]) -> Void)? = nil,
+                 bound: Bool = true, binding amendBinding: ((inout [String: Any]) -> Void)? = nil,
+                 request change: ((inout PilotRequest) -> Void)? = nil) throws {
         let manager = FileManager.default
         for url in [logs, metadata, evidence, authority] where !manager.fileExists(atPath: url.path) {
             try manager.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
@@ -215,7 +218,8 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
         try write(try object(ArtifactRemoteEvidence(manifestDigest: product.product.manifestDigest, relocationVerified: true)),
                   logs.appendingPathComponent("prepared-remote-evidence.json"))
 
-        // The intake plan is the aggregate request Control will build, without its results.
+        // The intake plan is the aggregate request Control will build, without its results, and without the
+        // exported partition's digest: the plan is fixed before the build (D-50, claude-config S-116).
         let gate = GateDescription(run: gateRun, repositoryKey: key, candidateCommit: commit, candidateTree: tree, plan: "Unit",
             configurations: ["Debug"], bundlePathsByName: ["FixtureTests": "Fixture.app"], verifier: studio, evidenceRoot: evidence)
         let residualDigest = try residual.digest()
@@ -231,11 +235,31 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
         let built = try #require(collector.request().data)
         var body = try #require(try JSONSerialization.jsonObject(with: built) as? [String: Any])
         body.removeValue(forKey: "results")
-        let plan: [String: Any] = ["api": StudioIntake.api, "request": body, "authority_root": authority.path,
+        body["required"] = try #require(body["required"] as? [[String: Any]]).map { item in
+            var item = item
+            if item["partition_id"] as? String == carve.identifier { item["manifest_sha256"] = NSNull() }
+            return item
+        }
+        var plan: [String: Any] = ["api": StudioIntake.api, "request": body, "authority_root": authority.path,
             "executors": [carve.identifier: worker.installationID.uuidString.lowercased(),
                           PartitionPlanner.residualIdentifier: studio.installationID.uuidString.lowercased()],
             "carved": ["FixtureTests/CarvedTests"], "wait_seconds": 60]
+        amendPlan?(&plan)
         try write(plan, metadata.appendingPathComponent("intake-plan.json"))
+
+        // After the export, the verifier links its binding (`verifier-intake.py bind`), once, after the reference.
+        let bindingURL = logs.appendingPathComponent(PilotVerifierRun.bindingFile)
+        try? manager.removeItem(at: bindingURL)
+        if bound {
+            var document: [String: Any] = ["api": StudioIntake.api, "kind": "export-binding", "nonce": intake["nonce"] ?? "",
+                "registration_sha256": registered, "run_id": run.uuidString.lowercased(),
+                "plan_sha256": ResultCollector.sha256(try Data(contentsOf: metadata.appendingPathComponent("intake-plan.json"))),
+                "partition_id": carve.identifier, "generation": 1, "manifest_sha256": product.product.manifestDigest.sha256,
+                "reference": "prepared-product-reference.json",
+                "reference_sha256": ResultCollector.sha256(try Data(contentsOf: logs.appendingPathComponent("prepared-product-reference.json")))]
+            amendBinding?(&document)
+            try write(document, bindingURL)
+        }
 
         var request = PilotRequest(api: PilotRequest.api, run: run, repositoryKey: key, candidateCommit: commit, candidateTree: tree,
             worker: worker.installationID, plan: "Unit", configuration: "Debug", bundlePathsByName: ["FixtureTests": "Fixture.app"],
@@ -383,7 +407,9 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
 
 @Suite(.serialized) @MainActor struct PilotRunTests {
     /// Each refusal happens before anything is prepared for, offered to or journaled for a Worker.
-    @Test(arguments: ["otherTree", "noGrant", "otherWorker", "shared", "linked", "challenge", "registration", "reference", "plan", "expired", "invalid", "place"])
+    /// A request that got past the reads would wait for a Worker no test links: the limit turns that into a failure.
+    @Test(.timeLimit(.minutes(1)), arguments: ["otherTree", "noGrant", "otherWorker", "shared", "linked", "challenge", "registration", "unscoped", "reference", "plan",
+                      "named", "unbound", "binding", "expired", "invalid", "place"])
     func aRequestThatIsNotGrantedPrivateOrBoundToItsRunReachesNoWorker(_ scenario: String) async throws {
         guard let bench = try await Bench.make() else { return }
         defer { bench.remove() }
@@ -403,12 +429,29 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
             expected = .requestUnreadable
         case "challenge": try bench.publish(challenge: { $0["registration_sha256"] = sha("another run") }); expected = .challengeMismatch
         case "registration": try bench.publish(scope: PartitionPlanner.residualIdentifier); expected = .registrationMismatch
+        // An unscoped run exports nothing, so it has no product of its own to carry (D-50).
+        case "unscoped": try bench.publish(scope: nil); expected = .registrationMismatch
         case "reference":
             try bench.publish(reference: { $0["manifestDigest"] = ["sha256": sha("another product")] }); expected = .productMismatch
         case "plan":
             try bench.publish()
             try Data(#"{"api":"verifier-intake-v1"}"#.utf8).write(to: bench.metadata.appendingPathComponent("intake-plan.json"))
             expected = .planMismatch
+        case "named":
+            // The pre-D-50 plan named the carve's digest before the build; the verifier refuses such a plan.
+            let exported = bench.product.product.manifestDigest.sha256
+            try bench.publish(planned: { plan in
+                var body = plan["request"] as? [String: Any] ?? [:]
+                body["required"] = (body["required"] as? [[String: Any]] ?? []).map { item in
+                    var item = item
+                    if item["partition_id"] as? String == carve.identifier { item["manifest_sha256"] = exported }
+                    return item
+                }
+                plan["request"] = body
+            })
+            expected = .planMismatch
+        case "unbound": try bench.publish(bound: false); expected = .verifierUnreadable
+        case "binding": try bench.publish(binding: { $0["manifest_sha256"] = sha("another product") }); expected = .bindingMismatch
         case "expired": try bench.publish(request: { $0 = PilotRequest(copying: $0, deadline: 1) }); expected = .expired
         case "invalid": try bench.publish(request: { $0 = PilotRequest(copying: $0, tree: "not-a-tree") }); expected = .requestInvalid
         case "place":
@@ -426,6 +469,71 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
         // Said once: the same request is not read into a second outcome.
         #expect(await runner.poll() == nil)
         print("S108 refused", scenario, outcome.reason?.rawValue ?? "-", "prepared", bench.live.isPrepared(bench.product.product.manifestDigest))
+    }
+
+    /// The export binding is read only once linked into place, within its bound, and only when every field it lists
+    /// names this run's challenge, registration, plan, carve and product, and nothing else (D-50, claude-config S-116).
+    @Test(arguments: ["valid", "api", "kind", "nonce", "registration", "run", "plan", "partition", "generation", "flag",
+                      "manifest", "reference", "referenceDigest", "extra", "linking", "oversized"])
+    func theExportBindingMustNameThisRunsPlanAndProduct(_ scenario: String) async throws {
+        guard let bench = try await Bench.make() else { return }
+        defer { bench.remove() }
+        let binding = bench.logs.appendingPathComponent(PilotVerifierRun.bindingFile)
+        var expected = PilotRefusal.bindingMismatch
+        switch scenario {
+        case "valid": break
+        case "api": try bench.publish(binding: { $0["api"] = "verifier-intake-v0" })
+        case "kind": try bench.publish(binding: { $0["kind"] = "studio-residual" })
+        case "nonce": try bench.publish(binding: { $0["nonce"] = sha("replaced") })
+        case "registration": try bench.publish(binding: { $0["registration_sha256"] = sha("another run") })
+        case "run": try bench.publish(binding: { [run = bench.run] in $0["run_id"] = run.uuidString })
+        case "plan": try bench.publish(binding: { $0["plan_sha256"] = sha("another plan") })
+        case "partition": try bench.publish(binding: { $0["partition_id"] = PartitionPlanner.residualIdentifier })
+        case "generation": try bench.publish(binding: { $0["generation"] = 2 })
+        case "flag": try bench.publish(binding: { $0["generation"] = true })
+        case "manifest": try bench.publish(binding: { $0["manifest_sha256"] = sha("another product") })
+        case "reference": try bench.publish(binding: { $0["reference"] = "prepared-v1/manifest.json" })
+        case "referenceDigest": try bench.publish(binding: { $0["reference_sha256"] = sha("another reference") })
+        case "extra": try bench.publish(binding: { $0["note"] = "unbound" })
+        case "linking":
+            // Mid-link: the binding is linked once and never over an earlier one, so two names read as absent.
+            try FileManager.default.linkItem(at: binding, to: bench.logs.appendingPathComponent(PilotVerifierRun.bindingFile + ".tmp"))
+            expected = .verifierUnreadable
+        case "oversized":
+            // A well-formed binding padded past 64 KiB is still refused unread.
+            var bytes = try Data(contentsOf: binding)
+            bytes.append(Data(repeating: 0x20, count: 65_536))
+            try FileManager.default.removeItem(at: binding)
+            try bytes.write(to: binding)
+            expected = .verifierUnreadable
+        default: Issue.record("Unknown scenario"); return
+        }
+        let request = try bench.request
+        guard scenario == "valid" else {
+            #expect(throws: expected) { try PilotVerifierRun.read(request, studio: bench.studio, controller: bench.started.controller) }
+            return
+        }
+        let verifier = try PilotVerifierRun.read(request, studio: bench.studio, controller: bench.started.controller)
+        // The plan's own bytes are what the binding hashes; the bound copy differs only by the exported digest.
+        #expect(verifier.plan == (try Data(contentsOf: bench.metadata.appendingPathComponent("intake-plan.json"))))
+        func required(_ data: Data) throws -> [String: String?] {
+            let contract = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let items = try #require((contract["request"] as? [String: Any])?["required"] as? [[String: Any]])
+            return Dictionary(uniqueKeysWithValues: items.map { ($0["partition_id"] as? String ?? "", $0["manifest_sha256"] as? String) })
+        }
+        let planned = try required(verifier.plan), boundDigests = try required(verifier.boundPlan)
+        #expect(planned[carve.identifier] == .some(nil) && boundDigests[carve.identifier] == bench.product.product.manifestDigest.sha256)
+        #expect(planned[PartitionPlanner.residualIdentifier] == boundDigests[PartitionPlanner.residualIdentifier])
+        var restored = try #require(try JSONSerialization.jsonObject(with: verifier.boundPlan) as? [String: Any])
+        var body = try #require(restored["request"] as? [String: Any])
+        body["required"] = try #require(body["required"] as? [[String: Any]]).map { item in
+            var item = item
+            if item["partition_id"] as? String == carve.identifier { item["manifest_sha256"] = NSNull() }
+            return item
+        }
+        restored["request"] = body
+        #expect((restored as NSDictionary).isEqual(to: try #require(try JSONSerialization.jsonObject(with: verifier.plan) as? [String: Any])))
+        print("S113 bound", carve.identifier, "null ->", verifier.productRequest.manifestDigest.sha256.prefix(12))
     }
 
     /// The hand-back is read only once the verifier linked it into place, and only for this run.
@@ -462,7 +570,7 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
 
     /// The whole caller: one granted request reaches one assignment and one return, and every way short of that
     /// stays short of it.
-    @Test(arguments: ["passed", "failed", "residual", "revoked", "expired", "restart"])
+    @Test(.timeLimit(.minutes(1)), arguments: ["passed", "failed", "residual", "revoked", "expired", "restart"])
     func oneGrantedRequestIsCarriedToTheWorkerAndBackToTheVerifier(_ scenario: String) async throws {
         guard let bench = try await Bench.make() else { return }
         defer { bench.remove() }
