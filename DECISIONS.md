@@ -149,7 +149,7 @@ shared merge-queue runner. D-40 is open.
 - [D-45 · B-09: does a capture grow to fit its pools, or does the default size change? — Greg's decision — RESOLVED](docs/decisions/D-45.md)
 
 <a name="d-46--b-09-which-captures-grow-in-which-direction-and-what-of-the-devices--unattended-agent-decision"></a>
-- [D-46 · B-09: which captures grow, in which direction, and what of the devices? — unattended agent decision](docs/decisions/D-46.md)
+- [D-46 · B-09: which captures grow, in which direction, and what of the devices? — unattended agent decision — RESOLVED](docs/decisions/D-46.md)
 
 <a name="d-47--b-01-which-core-does-control-link-and-which-controller-does-a-restart-present--unattended-agent-decision"></a>
 - [D-47 · B-01: which Core does Control link, and which controller does a restart present? — unattended agent decision](docs/decisions/D-47.md)
