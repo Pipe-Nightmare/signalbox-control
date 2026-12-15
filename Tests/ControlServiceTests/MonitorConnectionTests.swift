@@ -266,7 +266,7 @@ private final class CountingPools: ResourceObserving, @unchecked Sendable {
         #expect(captured == .remote(MonitorRemote(trust: URL(fileURLWithPath: "/t.json"), port: 1, capture: URL(fileURLWithPath: "/dev/stdout"),
                                                   appearance: .light)))
         let serve = try ControlLaunch.parse(["--monitor-serve", "/t.json", "--observe-snapshot", "/s.json", "--pools-snapshot", "/p.json"])
-        #expect(serve == .serve(MonitorServe.Options(trust: URL(fileURLWithPath: "/t.json"), studioSnapshot: URL(fileURLWithPath: "/s.json"),
+        #expect(serve == .serve(MonitorServe.Options(viewers: URL(fileURLWithPath: "/t.json"), studioSnapshot: URL(fileURLWithPath: "/s.json"),
                                                      poolsSnapshot: URL(fileURLWithPath: "/p.json"), port: 0)))
         // A Studio that cannot be reached is shown as unreachable with its slots unknown; only the monitor transport was tried.
         let transport = Unreachable()
