@@ -72,7 +72,7 @@ until S-16. Landed: S-07 to S-11, S-13, S-19 to S-22, S-39, S-50, S-62.
 
 | # | Item | State | Waits on or blocked by |
 |---|---|---|---|
-| 7 | B-10 — The first real Worker is dropped every few minutes | blocked | two real Macs (human-only); the fix may land in signalbox-worker |
+| 7 | B-10 — The first real Worker is dropped every few minutes | blocked | signalbox-worker B-14 (the Worker sends nothing while it observes), then a live check on the pair |
 | 9 | S-14 — Simulator UI waits behind the Worker gate | blocked | S-12's accepted real unit and full-gate evidence (human-only); claude-config UI adapter contract |
 
 ### CONTROL-PRESENTATION
@@ -107,7 +107,7 @@ text and the condition that makes it runnable are there.
 | B-04 | CONTROL-OBSERVATION | `JobIdentityTests.swift` | blocked: "the maintainer's private observation script" | needs claude-config's `verification-fleet.py`, present only on the maintainer's Mac |
 | B-05 | CONTROL-INTEGRATION | `scripts/run-link.sh` and the live link's launch options | blocked: "the macOS UI gate and a person's desktop" | — |
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
-| B-10 | CONTROL-COORDINATION | `LinkSession.swift` (the silence rule), if the fix is the Studio's | blocked: "two real Macs" | the fix may land in signalbox-worker (`HeartbeatPublisher.swift`); no signalbox-worker row records it yet |
+| B-10 | CONTROL-COORDINATION | none; the fix is the Worker's, and this row closes on a live check of the pair | blocked: "signalbox-worker B-14" | the fix lands in signalbox-worker B-14 (W1, `HeartbeatPublisher.swift`) |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
 
@@ -355,8 +355,8 @@ These items wait on, or land with, work in another repository. Each is consisten
   for the complete prerequisites including S-92 through S-98. Its accepted evidence gates
   Control S-14 and Worker S-11.
 - **S-18**: shares the real signed lifecycle with Worker S-13, after `signalbox-worker:S-11`.
-- **B-10**: the fix may be the Worker's (its service ignores the Studio's heartbeats) or the Studio's silence rule.
-  The frame log on a real pair decides; a signalbox-worker item is filed if the fix is the Worker's.
+- **B-10**: the fix is the Worker's, filed as signalbox-worker B-14 on 2026-12-15 from frame timing on both Macs;
+  the Studio's silence rule stands. B-10 closes on a live check of the pair after B-14 lands.
 - **B-04, B-06**: run only where claude-config's private `verification-fleet.py` is installed.
 - **S-75**: uses the [copied observation v2 fixtures](Tests/Fixtures/lockkeeper/SOURCE.md).
   For S-77 and S-81, the maintainer checks Control's derived fixtures with `bin/lockkeeper validate` from
