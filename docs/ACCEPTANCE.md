@@ -34,25 +34,25 @@ record does not count for these.
 
 ### Not in place yet
 
-Each of these has to exist before the first item below can be run. None is Control
-construction owed by S-12.
+Each of these has to exist before the first item below can be run. Refreshed on 2026-12-15; the
+first two items it named on 2026-12-08 have since been built (Core S-09 to S-12, Control S-92 to S-98,
+claude-config S-106 and S-108). Greg approved the run itself on 2026-12-15.
 
-- Core has no committed contract for handing a Worker an order, offering it a product or
-  returning its receipt, so Control cannot give a partition to a Worker.
-- No MacBook is paired with the Studio (no `ControlService` launchd job or pairing store
-  exists on the Studio, and the Worker on the MacBook Pro is not started/paired).
-- The shared tooling at the pinned revision above (`5fd2ca133acfbc5854bb5f401dbd68424ea11bfd`)
-  differs from the active Studio checkout (`f2795d7c318d5d29677773de3479588a36bb6edc`,
-  though `worker-unit-executor.py` and `simulator-lease.py` SHA-256s match), `signalbox-worker`
-  is at `d66c11cdf53ab2b48f3db5374a32e77f2946a224` rather than the pinned `735fe2c26477784a58a7a8b067d9aa635704fdee`,
-  and no host has prepared the unit-execution front.
-- The product producer supplies no relocation evidence, so no product is eligible to run
-  on another Mac.
-- The Studio verifier (`verify-app.sh`) has no intake for the candidate receipt Control
-  returns, so it cannot finish a gate from local-plus-remote evidence.
-- No Control service run owns a dispatcher and a collector for a real job. S-98 reads
-  [protected owner records](NATIVE-FOUNDATION.md#service-decisions-from-studio-records--s-98).
-  Its synthetic fixtures supply no pilot authority or acceptance for a real run.
+- Nothing in the shipping service calls the dispatch and return paths those slices built, so no
+  Control run owns a dispatcher and a collector for a real job. [S-108](slices/v1.0.0/S-108.md) is that caller.
+- The Studio's running Control service predates S-92 to S-98 (started 2026-12-11 from `2d482dd`) and
+  must be rebuilt and restarted from a build that includes S-108.
+- The MacBook's Worker must be updated to a build carrying signalbox-worker B-14 (its silence on the
+  link), and must write its owner descriptor and enrol so the unit-execution front can run there.
+- The pins above are older than what is installed. Both hosts' tooling was activated at
+  claude-config `98ea79b6b6ea7527ffcbc37e11a21078f833edca` on 2026-12-15, where the unit-execution
+  front and lease script hashes differ from the pinned ones. The pins are refreshed together, to
+  the revisions the run uses, once the Worker revision is known.
+- Moon Cola's queue runs its gate in parts, and the verifier's intake accepts only an unsharded
+  whole unit gate, so the queue needs an intake route from its owner.
+- [S-98](NATIVE-FOUNDATION.md#service-decisions-from-studio-records--s-98) reads the protected owner
+  records. No pilot grant has been written. Its synthetic fixtures supply no pilot authority or
+  acceptance for a real run.
 
 ### Real unit partition
 

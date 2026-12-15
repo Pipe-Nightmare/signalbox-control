@@ -108,6 +108,8 @@ Do not start the real pilot until all are in place.
 2. Control S-98 reads the policy inputs independently. S-92 uses the environment from
    a prepared product, then S-93 transfers it. The service joins those paths at S-94,
    receives evidence at S-95 and must have both S-96 and S-97 before the real run.
+   S-108 (added 2026-12-15) is the running service's caller for those paths: it takes one
+   owner-only pilot request and drives it from the verifier's exported product to its intake.
 3. Worker S-28 and S-31 through S-39 must land alongside the existing S-07/S-08
    execution prerequisites, through owner controls for draining and stopping work.
 4. The shared tooling owner supplies proof that the exact Studio product can move,
