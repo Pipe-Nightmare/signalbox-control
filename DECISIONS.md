@@ -152,7 +152,7 @@ shared merge-queue runner. D-40 is open.
 - [D-46 · B-09: which captures grow, in which direction, and what of the devices? — unattended agent decision — RESOLVED](docs/decisions/D-46.md)
 
 <a name="d-47--b-01-which-core-does-control-link-and-which-controller-does-a-restart-present--unattended-agent-decision"></a>
-- [D-47 · B-01: which Core does Control link, and which controller does a restart present? — unattended agent decision](docs/decisions/D-47.md)
+- [D-47 · B-01: which Core does Control link, and which controller does a restart present? — unattended agent decision — RESOLVED](docs/decisions/D-47.md)
 
 <a name="d-48--what-is-the-smallest-signalbox-worth-using-and-what-waits--resolved"></a>
 - [D-48 · What is the smallest Signalbox worth using, and what waits? — RESOLVED](docs/decisions/D-48.md)
