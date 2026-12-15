@@ -74,7 +74,7 @@ shared merge-queue runner. D-40 is open.
 - [D-20 · In S-49, what order do the blocks stand in, what is the track drawn as, and where do the devices go at every width? — unattended agent decision — RESOLVED](docs/decisions/D-20.md)
 
 <a name="d-21--in-s-50-what-is-a-workers-block-drawn-as-which-workers-get-a-track-and-where-does-the-readiness-replay-draw-them--unattended-agent-decision"></a>
-- [D-21 · In S-50, what is a Worker's block drawn as, which Workers get a track, and where does the readiness replay draw them? — unattended agent decision](docs/decisions/D-21.md)
+- [D-21 · In S-50, what is a Worker's block drawn as, which Workers get a track, and where does the readiness replay draw them? — unattended agent decision — RESOLVED](docs/decisions/D-21.md)
 
 <a name="d-22--in-s-52-how-are-idle-and-unknown-drawn-which-pools-get-strips-and-how-does-the-replay-become-a-picture--unattended-agent-decision"></a>
 - [D-22 · In S-52, how are idle and unknown drawn, which pools get strips, and how does the replay become a picture? — unattended agent decision](docs/decisions/D-22.md)
