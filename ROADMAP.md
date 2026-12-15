@@ -24,11 +24,7 @@ visual approval or real-host acceptance is complete. There is no committed deliv
 | Exact products and unit partition dispatch | F-04; Matching artifact/environment on Studio and MacBook, no remote build, one real unit partition and competing one-slot requests. | F-04: 2/3 slices; open: S-12; acceptance: not-required |
 | Studio-only whole-gate authority | F-05; Complete actual local+remote gate, deliberate test failure retained, exact candidate proof and normal queue remote landing proof. | F-05: 1/2 slices; open: S-12; acceptance: not-required |
 | ~~Fenced recovery and safe draining~~ | F-06; Real disconnect/sleep/restarts and duplicate/late messages reject old authority; uncertain cleanup retains unavailable claims. | F-06: 1/1 slices; acceptance: not-required |
-| Simulator UI after accepted unit execution | F-07; Accepted real unit and full gate precede UI opt-in; real Worker-local UI admission preserves pointer/device ownership. | F-07: 0/1 slices; open: S-14; acceptance: not-required |
 | ~~Fresh live state across machines~~ | F-08; Real source changes reach native render normally within 15 seconds and within 60; stale at 30/unavailable at 60 retain last data. | F-08: 1/1 slices; acceptance: not-required |
-| Queue-to-proof inspection | F-09; Actual candidate journey preserves every batch member, stage, attempt and safe evidence link without double counting. | F-09: 0/1 slices; open: S-16; acceptance: not-required |
-| Reviewed native interface | F-10; Labelled native state/size/light-dark captures inspected/refined; keyboard, VoiceOver, text size, contrast, Reduce Motion and five locales checked; Greg explicitly approves first look. | F-10: 0/1 slices; open: S-17; acceptance: not-required |
-| Signed real-host rollout and local fallback | F-11; Two-host signed lifecycle, permission revocation, drain/disable, accepted unit/UI gate and all adapter landing proof; separate quiet comparison evidence without a prior speedup claim. | F-11: 0/1 slices; open: S-18; acceptance: not-required |
 | Utilisation as the picture | F-12; D-07 items 1, 2, 3, 5, 6, 7 and 20. Pools drawn as rows of slot tiles in slot order, one headline figure, waiting work behind its pool, waste marked and a full pool closed. | F-12: 6/7 slices; open: S-34; acceptance: not-required |
 | ~~Utilisation history~~ | F-13; D-07 item 4. A 24-hour strip per slot with hours at full, peak and idle slot-minutes, from hold intervals the service retains and keeps across a restart (D-12). | F-13: 4/4 slices; acceptance: accepted; 2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-51, S-52, S-53 and S-74 landed and verified by unit tests, history replays, restart persistence and headless captures. |
 | ~~Machines and devices as tracks~~ | F-14; D-07 items 8 and 19. The Studio, each linked Worker and the devices under their host as tracks with block sections; a device is a glyph that is lit, locked or dimmed. | F-14: 3/3 slices; acceptance: accepted; 2026-12-11 agent sign-off (per Greg's ruling waiving human visual sign-off): S-48, S-49 and S-50 landed and verified by unit tests and dark/light headless captures across Studio, Worker and device tracks. |
@@ -61,6 +57,8 @@ Studio while it continues running the service and doing the work. Prove the shar
 authenticated connection on macOS first, then use it from the iPad. The current
 milestone remains Studio verification control.
 
+With S-12 this is the MVP ([D-48](DECISIONS.md)): the Studio sends unit tests to the MacBook, and the MacBook and iPad watch the Studio.
+
 | Feature | Notes | Progress |
 | --- | --- | --- |
 | Authenticated Studio connection | F-24. One shared read-only connection with explicit Studio identity, viewer authorization, freshness and recovery. | F-24: 0/3 slices; open: S-83, S-84, S-85; acceptance: not-required |
@@ -70,6 +68,8 @@ milestone remains Studio verification control.
 
 ## v1.2.0 — Verification observations for agents
 
+Parked 2026-12-15 ([D-48](DECISIONS.md)): not scheduled.
+
 An agent can inspect what the Studio has seen, explain a wait and compare completed
 checks without taking a slot. The Studio verifier still decides the gate. Start with
 local examples while the [paired handoff](docs/INTEGRATION.md#agent-observation-handoff)
@@ -77,11 +77,22 @@ and native monitoring proceed. Keep v1.0.0 current.
 
 | Feature | Notes | Progress |
 | --- | --- | --- |
-| Capacity by resource and source | F-28. Identify busy, available, unavailable and unknown resources separately from environment eligibility. | F-28: 0/1 slices; open: S-99; acceptance: not-required |
-| Verification progress and blockers | F-29. Distinguish admission waits, actual advances, evidenced stalls and gaps. | F-29: 0/2 slices; open: S-100, S-101; acceptance: not-required |
-| Whole-gate evidence | F-30. Compare the exact requested work with observed stages and the Studio verifier’s own result. | F-30: 0/1 slices; open: S-102; acceptance: not-required |
-| Wait breakdown and repeated work | F-31. Explain recorded wait and execution costs and identify possible duplicate gates without changing verification. | F-31: 0/2 slices; open: S-103, S-104; acceptance: not-required |
-| Read-only agent observations | F-32. Read bounded, redacted snapshots through the existing service and verify recovery with a paired Worker. | F-32: 0/3 slices; open: S-105, S-106, S-107; acceptance: not-required |
+| Capacity by resource and source | F-28. Identify busy, available, unavailable and unknown resources separately from environment eligibility. | F-28: 0/1 slices; parked: S-99; acceptance: not-required |
+| Verification progress and blockers | F-29. Distinguish admission waits, actual advances, evidenced stalls and gaps. | F-29: 0/2 slices; parked: S-100, S-101; acceptance: not-required |
+| Whole-gate evidence | F-30. Compare the exact requested work with observed stages and the Studio verifier’s own result. | F-30: 0/1 slices; parked: S-102; acceptance: not-required |
+| Wait breakdown and repeated work | F-31. Explain recorded wait and execution costs and identify possible duplicate gates without changing verification. | F-31: 0/2 slices; parked: S-103, S-104; acceptance: not-required |
+| Read-only agent observations | F-32. Read bounded, redacted snapshots through the existing service and verify recovery with a paired Worker. | F-32: 0/3 slices; parked: S-105, S-106, S-107; acceptance: not-required |
+## v1.3.0 — After the first real remote gate
+
+Parked 2026-12-15 from v1.0.0 ([D-48](DECISIONS.md)): not scheduled. Their slices are in [SLICES.md](SLICES.md#parked).
+
+| Feature | Notes | Progress |
+| --- | --- | --- |
+| Simulator UI after accepted unit execution | F-07; Accepted real unit and full gate precede UI opt-in; real Worker-local UI admission preserves pointer/device ownership. | F-07: 0/1 slices; parked: S-14; acceptance: not-required |
+| Queue-to-proof inspection | F-09; Actual candidate journey preserves every batch member, stage, attempt and safe evidence link without double counting. | F-09: 0/1 slices; parked: S-16; acceptance: not-required |
+| Reviewed native interface | F-10; Labelled native state/size/light-dark captures inspected/refined; keyboard, VoiceOver, text size, contrast, Reduce Motion and five locales checked; Greg explicitly approves first look. | F-10: 0/1 slices; parked: S-17; acceptance: not-required |
+| Signed real-host rollout and local fallback | F-11; Two-host signed lifecycle, permission revocation, drain/disable, accepted unit/UI gate and all adapter landing proof; separate quiet comparison evidence without a prior speedup claim. | F-11: 0/1 slices; parked: S-18; acceptance: not-required |
+
 ## Deliberately not doing
 
 No release, submission, upload, queue migration, cloud scheduler, remote compilation,
