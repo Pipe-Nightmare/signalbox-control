@@ -71,7 +71,7 @@ shared merge-queue runner. D-40 is open.
 - [D-19 · In S-48, which symbol is a device, how dim is dimmed, and which sentences are left off the row? — unattended agent decision — RESOLVED](docs/decisions/D-19.md)
 
 <a name="d-20--in-s-49-what-order-do-the-blocks-stand-in-what-is-the-track-drawn-as-and-where-do-the-devices-go-at-every-width--unattended-agent-decision"></a>
-- [D-20 · In S-49, what order do the blocks stand in, what is the track drawn as, and where do the devices go at every width? — unattended agent decision](docs/decisions/D-20.md)
+- [D-20 · In S-49, what order do the blocks stand in, what is the track drawn as, and where do the devices go at every width? — unattended agent decision — RESOLVED](docs/decisions/D-20.md)
 
 <a name="d-21--in-s-50-what-is-a-workers-block-drawn-as-which-workers-get-a-track-and-where-does-the-readiness-replay-draw-them--unattended-agent-decision"></a>
 - [D-21 · In S-50, what is a Worker's block drawn as, which Workers get a track, and where does the readiness replay draw them? — unattended agent decision](docs/decisions/D-21.md)
