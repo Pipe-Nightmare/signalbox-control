@@ -86,7 +86,7 @@ shared merge-queue runner. D-40 is open.
 - [D-24 · In S-54, what does the meter draw for a kept or partial read, what owns the loop, and what is the capture? — unattended agent decision — RESOLVED](docs/decisions/D-24.md)
 
 <a name="d-25--in-s-57-where-does-a-stopped-time-stop-what-marks-it-and-what-does-the-window-count-from--unattended-agent-decision"></a>
-- [D-25 · In S-57, where does a stopped time stop, what marks it, and what does the window count from? — unattended agent decision](docs/decisions/D-25.md)
+- [D-25 · In S-57, where does a stopped time stop, what marks it, and what does the window count from? — unattended agent decision — RESOLVED](docs/decisions/D-25.md)
 
 <a name="d-26--in-s-55-which-files-carry-the-identity-when-does-a-join-fail-and-where-does-the-export-find-the-waits--unattended-agent-decision"></a>
 - [D-26 · In S-55, which files carry the identity, when does a join fail, and where does the export find the waits? — unattended agent decision](docs/decisions/D-26.md)
