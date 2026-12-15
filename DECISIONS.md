@@ -134,7 +134,7 @@ shared merge-queue runner. D-40 is open.
 - [D-40 · How does Control find each Lockkeeper runner's status file? — RESOLVED](docs/decisions/D-40.md)
 
 <a name="d-41--in-s-62-how-is-a-devices-pair-exported-which-sources-export-the-antenna-and-how-is-the-glyph-drawn--unattended-agent-decision"></a>
-- [D-41 · In S-62, how is a devices pair exported, which sources export the antenna, and how is the glyph drawn? — unattended agent decision](docs/decisions/D-41.md)
+- [D-41 · In S-62, how is a devices pair exported, which sources export the antenna, and how is the glyph drawn? — unattended agent decision — RESOLVED](docs/decisions/D-41.md)
 
 <a name="d-42--h-05-does-the-app-get-an-accent-from-the-palette-or-keep-the-systems-blue--gregs-decision"></a>
 - [D-42 · H-05: does the app get an accent from the palette, or keep the system's blue? — Greg's decision](docs/decisions/D-42.md)
