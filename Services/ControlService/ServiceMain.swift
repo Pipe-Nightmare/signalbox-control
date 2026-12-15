@@ -368,8 +368,11 @@ actor ControlServiceHost: ServiceEndpoint {
 
     /// Like dispatchUnit, this is a trusted Studio call, never an XPC viewer
     /// command. Raw decoding and aggregation must not block listener heartbeats.
+    /// `aggregator` and `unpack` stand in for the pinned verifier scripts in tests; production passes neither.
     func returnUnit(_ run: UnitRun, job: UnitJob, residual: StudioResidual, to intake: StudioIntake,
-                    scripts: URL = ObservationConfig.defaultAdapter.deletingLastPathComponent()) async -> GateEvidence {
+                    scripts: URL = ObservationConfig.defaultAdapter.deletingLastPathComponent(),
+                    aggregator: (any GateAggregating)? = nil,
+                    unpack: (@Sendable (URL, URL, String) throws -> Void)? = nil) async -> GateEvidence {
         let id = job.gate.run.runID
         guard unitDispatchers[id]?.dispatcher === run.dispatcher, !transferring.contains(id) else {
             return run.refusal()
@@ -381,8 +384,8 @@ actor ControlServiceHost: ServiceEndpoint {
                 do {
                     let adapter = NativeResultAdapter(scripts: scripts)
                     let evidence = try run.combined(job: job, local: residual, intake: intake,
-                        aggregator: adapter.aggregator(),
-                        unpack: adapter.unpack)
+                        aggregator: aggregator ?? adapter.aggregator(),
+                        unpack: unpack ?? adapter.unpack)
                     continuation.resume(returning: evidence)
                 } catch {
                     continuation.resume(returning: run.refusal())
@@ -628,6 +631,14 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     func setPreparedProduct(_ product: ProductPlan?) {
         registry.setPreparedProduct(product)
     }
+
+    /// The pilot caller's reads (S-108), service-side only: this listener's controller while it runs, what one
+    /// paired Worker last reported, and whether the product it was asked to check is still the prepared one.
+    var currentController: ControllerIdentity? { controller }
+    func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?) {
+        registry.readiness(of: machine)
+    }
+    func isPrepared(_ digest: ArtifactDigest) -> Bool { registry.prepared(digest) }
 
     /// Opens the port once, or records why not: without S-19's identity and its key nothing is
     /// opened, and a port already in use is a state to show, never a crash. A second call changes nothing.

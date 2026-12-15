@@ -740,7 +740,6 @@ struct StudioIntake: Sendable {
               challenge.registration_sha256 == registrationSHA256, challenge.nonce == nonce,
               (try? ArtifactDigest(sha256: nonce)) != nil,
               run.identity == gate.run, run.repository.key == gate.repositoryKey, run.plan == gate.plan,
-              run.partitionID == nil, run.configuration == nil, run.attemptGeneration == nil,
               let commit = gate.candidateCommit, !commit.isEmpty, commit == run.candidateCommit,
               run.candidateTree == gate.candidateTree, gate.isWholePlan,
               gate.evidenceRoot.resolvingSymlinksInPath().path == root,
@@ -753,17 +752,29 @@ struct StudioIntake: Sendable {
               contract["api"] as? String == Self.api, contract["authority_root"] as? String == authority.path,
               let executors = contract["executors"] as? [String: String],
               let results = actual.removeValue(forKey: "results") as? [[String: Any]], results.count == 2,
-              executors.count == 2, (actual as NSDictionary).isEqual(contract["request"]),
+              executors.count == 2, Self.scope(run, gate: gate, executors: executors),
+              (actual as NSDictionary).isEqual(contract["request"]),
               isCurrent(run.identity, commit, gate.candidateTree, worker) else { throw EvidenceRejection.fenced }
         for result in results {
             guard let id = result["partition_id"] as? String,
                   let executor = result["executor"] as? [String: Any],
                   let machine = executor["machine"] as? String, executors[id] == machine,
-                  machine == (id == PartitionPlanner.residualIdentifier ? owner.machine_id : worker.installationID).uuidString.lowercased()
+                  machine == (id == PartitionPlanner.residualIdentifier ? owner.machine_id : worker.installationID).uuidString.lowercased(),
+                  run.attemptGeneration == nil || id != run.partitionID
+                    || (result["generation"] as? NSNumber)?.uint64Value == run.attemptGeneration
             else { throw EvidenceRejection.mismatch }
         }
         // Preserve the registration's exact UUID casing for the verifier.
         return identity
+    }
+
+    /// Unscoped, or the one intake run that also exported the carved product (claude-config S-110): its envelope
+    /// names the plan's one configuration and an explicit partition, never the residual.
+    private static func scope(_ run: RunEnvelope, gate: GateDescription, executors: [String: String]) -> Bool {
+        if run.configuration == nil && run.partitionID == nil && run.attemptGeneration == nil { return true }
+        guard let partition = run.partitionID, partition != PartitionPlanner.residualIdentifier, executors[partition] != nil,
+              let configuration = run.configuration, gate.configurations == [configuration] else { return false }
+        return true
     }
 
     /// The authority owner calls this on revocation, including after a return.

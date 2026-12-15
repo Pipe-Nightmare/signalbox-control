@@ -1591,3 +1591,50 @@ The launcher writes fresh trust into a private temporary folder. It starts this 
 captures the viewer through loopback inside the UI gate and one lease. It prints the trust's Studio
 name and identifier prefix, then a JSON summary of each drawn tile, for comparison with the pools
 report. `--appearance light` draws light; dark is the default.
+
+# The Studio owner starts one pilot gate through the running service — S-108
+
+`PilotRunner` (`Services/ControlService/PilotRun.swift`) is the running service's caller for the S-92 to S-98
+paths. `--link live` starts it beside the live link and it looks every five seconds for one request:
+`request.json` in the same private `pilot/` directory as the S-98 `authority.json`, read under the same rules
+(this user's, no group or other access, no ACL, no link, one hard link, at most 4 MiB). S-109 writes it. Its
+version is `api: signalbox-pilot-request-v1`; it names the verifier run, repository, candidate commit and tree,
+Worker installation, plan and its one configuration, bundle names, the whole expected test list, the carve, the
+Studio share's manifest, the Worker's execution owner, simulator place (an uppercase UUID, as an admission binding takes it) and admission source and generation, the
+verifier's log and metadata directories, the evidence root and a Unix-second `deadline`. Every path is absolute,
+canonical and reached without a link. A viewer, peer or Worker supplies none of it; dispatch and return stay
+in-process calls, never XPC commands.
+
+Before anything leaves this Mac the runner refuses unless the S-98 pilot names exactly this repository, Worker and
+tree, and the verifier's own files match the request: `run-envelope.json` (this listener's controller and the run,
+candidate and plan, either unscoped or scoped to the plan's one configuration and the carve, as claude-config
+S-110's exporting intake run is), `intake.json` (its registration digest and owner), `prepared-product-reference.json`
+(`verifier-prepared-product-v1`, the carve's manifest and digests, `fullGateProof: false`),
+`prepared-remote-evidence.json` and the owner's `intake-plan.json` (same run, evidence root, carved suites, both
+manifest digests, both executors and a private authority root). Then it waits for the Worker's report, checks the
+exported `prepared-v1/` against it, sets it as the prepared product, waits for readiness, and calls `dispatchUnit`.
+
+It waits for the Worker's raw evidence, then for `intake-residual.json`, read only once it is linked into place
+(one hard link). Its nonce, registration, run, residual partition, generation, manifest digest, plan,
+configuration, candidate, skipped suites, executor (the verifier's machine and process) and both digests are
+checked against the request, the registration and the bytes of `intake-residual.sbxr` and `intake-residual.log`;
+a missing file is a partial hand-back. The Studio's share is entered as a local attempt that is already over: the
+verifier ran it, nothing runs here, and its stage verdict is applied to the expected tests (claimed counts the
+verifier echoes and never uses). `returnUnit` then publishes to the run's intake challenge. The grant, the
+verifier process and the deadline are rechecked on every wait and again at publication. A revoked grant drains
+the run and publishes `{"current":false}` so the verifier stops waiting; an expiry, a Worker that ends without
+evidence or a mismatched hand-back returns nothing. `StudioIntake` now accepts the exporting run's scoped envelope.
+
+The outcome is `result.json` beside the request, replaced atomically and private: `refused`, `returned`, `failed`,
+`incomplete` or `recovered`, with the reason, the request's SHA-256, the run, the verdict and hand-off words and
+issue codes. It is written once per exact request, so the same file is never carried twice. The attempt journal
+is `attempts-<run>.jsonl` there too: a restart that finds it takes the request to `recoverUnit` and reports the
+held attempts as `recovered`; it never dispatches the request again. Nothing here installs, restarts or pairs a
+service, writes S-12's evidence or an acceptance, takes a lease or runs a test.
+
+`PilotRunTests` proves it with isolated directories, the loopback Worker and verifier files in the intake's
+shapes: refusals for another tree, no grant, another Worker, a shared or linked request, a mismatched challenge,
+registration, product reference or plan, an expired deadline and an invalid request, none of which prepares or
+journals anything; the hand-back read only when complete and bound; and one granted request carried to a return,
+a Worker failure returned as a failure, a mismatched hand-back, a revoked grant and an expiry that return nothing,
+and a restart that recovers without a second dispatch.
