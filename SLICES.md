@@ -9,7 +9,7 @@ Work the pilot and viewer streams together within [lane limits](LANES.md#running
 Only open records in those directories are scheduled. A feature already mapped to
 slices is not a separate job. Do not pick parked slices or repeat an active agent's work.
 
-- **Pilot.** S-108 consumes the prepared request. S-109 creates it. S-110 joins them
+- **Pilot.** S-108 consumes the prepared request and S-113 binds it to the verifier's export (D-50). S-109 creates it. S-110 joins them
   using Moon Cola's actual queue entry. S-111 verifies installed pins and readiness.
   S-12 owns the exclusive two-host test. External readiness belongs to Worker S-43…S-46.
 - **Viewers.** Finish S-83, S-84, S-85 and S-89 first. Then complete S-86, S-87,

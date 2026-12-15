@@ -1638,3 +1638,25 @@ registration, product reference or plan, an expired deadline and an invalid requ
 journals anything; the hand-back read only when complete and bound; and one granted request carried to a return,
 a Worker failure returned as a failure, a mismatched hand-back, a revoked grant and an expiry that return nothing,
 and a restart that recovers without a second dispatch.
+
+# The pilot carries only a product its verifier bound after export — S-113
+
+D-50 changed what the verifier's files say, and `PilotVerifierRun.read` now reads the claude-config S-116 contract
+(`55a2393`). The intake plan is fixed before the build, so the carve's `request.required[].manifest_sha256` must be
+JSON `null` and the Studio share's must be named; a plan naming the carve's digest is `planMismatch`, as the
+verifier itself refuses it. Only the run scoped to the plan's one configuration and the carve exports, so an
+unscoped `run-envelope.json` is now `registrationMismatch`.
+
+After the reference, the runner reads `logs/intake-binding.json` (at most 64 KiB, one hard link; absent or still
+being linked means the export is not finished, `verifierUnreadable`). It holds exactly `api`
+(`verifier-intake-v1`), `kind` (`export-binding`), `nonce` (the challenge's), `registration_sha256` (of
+`run-envelope.json`), `run_id` (lowercase), `plan_sha256` (of the plan bytes read), `partition_id` (the carve),
+`generation` (the plan's carved item, a whole number), `manifest_sha256` (the reference's, recomputed),
+`reference` (`prepared-product-reference.json`) and `reference_sha256` (of the reference bytes read). Any
+difference or extra key is `bindingMismatch`, before anything is prepared for or offered to a Worker.
+`StudioIntake` then compares the returned request with the plan bound with exactly that digest in place of its
+null, which is what the verifier's `finish` requires; the plan's own bytes never change.
+
+`PilotRunTests` adds a plan naming the carve's digest, an unscoped run, an absent and a mismatched binding (none
+reaches a Worker), each binding field, a boolean generation, an extra key, a binding mid-link and one over 64 KiB,
+and a valid binding whose bound plan differs from the plan only by the exported digest.

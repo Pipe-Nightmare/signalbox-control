@@ -64,7 +64,7 @@ struct PilotRequest: Codable, Equatable, Sendable {
 enum PilotRefusal: String, Error, Codable, Equatable, Sendable {
     case requestUnreadable, requestInvalid
     case notGranted, otherCandidate, otherWorker
-    case verifierUnreadable, challengeMismatch, registrationMismatch, productMismatch, planMismatch
+    case verifierUnreadable, challengeMismatch, registrationMismatch, productMismatch, planMismatch, bindingMismatch
     case linkNotListening, workerNotLinked, workerNotReady, productRefused, dispatchRefused
     case evidenceAbsent, residualMismatch, recoveryRefused
     case expired, revoked
@@ -214,6 +214,10 @@ struct PilotVerifierRun {
     }
     static let referenceAPI = "verifier-prepared-product-v1"
     static let metadataLimit = 16 * 1_048_576
+    /// The verifier's post-export binding (D-50, claude-config S-116), linked once beside `intake.json`.
+    static let bindingFile = "intake-binding.json"
+    static let bindingKeys: Set<String> = ["api", "kind", "nonce", "registration_sha256", "run_id", "plan_sha256", "partition_id",
+                                           "generation", "manifest_sha256", "reference", "reference_sha256"]
 
     let logs: URL
     let metadata: URL
@@ -222,7 +226,11 @@ struct PilotVerifierRun {
     let registration: Registration
     let registrationSHA256: String
     let challenge: Challenge
+    /// `intake-plan.json` exactly as read: the plan the verifier locked before its build.
     let plan: Data
+    /// The same plan with the exported digest bound in place of its null: what the verifier compares the returned
+    /// request with (claude-config S-116 `requirement`).
+    let boundPlan: Data
     let product: TrustedProduct
     let productRequest: ProductRequest
     let remoteEvidence: ArtifactRemoteEvidence
@@ -241,6 +249,12 @@ struct PilotVerifierRun {
             found.insert(bundle + "/" + parts[parts.count - 2])
         }
         return found.sorted()
+    }
+
+    /// A JSON whole number. `JSONSerialization` gives booleans as `NSNumber` too; they are not generations.
+    static func whole(_ value: Any?) -> UInt64? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return UInt64(exactly: number)
     }
 
     /// Reads and checks every file the run's verifier published before transfer. `controller` is this service's
@@ -266,8 +280,8 @@ struct PilotVerifierRun {
         guard challenge.api == StudioIntake.api, challenge.registration_sha256 == registered, challenge.owner == registration.owner,
               (try? ArtifactDigest(sha256: challenge.nonce)) != nil else { throw PilotRefusal.challengeMismatch }
         let run = registration.envelope
-        let exportScope = (run.configuration == nil && run.partitionID == nil)
-            || (run.configuration == request.configuration && run.partitionID == request.carve.identifier)
+        // Only the run scoped to the plan's one configuration and the carve exports, and so binds, a product (D-50).
+        let exportScope = run.configuration == request.configuration && run.partitionID == request.carve.identifier
         guard registration.status == "available", registration.registration_path == logs.path,
               registration.owner.machine_id == studio.installationID, registration.owner.pid > 0,
               run.identity.runID == request.run, run.identity.controller.machine == studio,
@@ -288,7 +302,8 @@ struct PilotVerifierRun {
         else { throw PilotRefusal.productMismatch }
         let package = logs.appendingPathComponent("prepared-v1")
 
-        // The owner's intake plan: the same run, both partitions, both executors and a private authority root.
+        // The owner's intake plan: the same run, both partitions, both executors and a private authority root. It is
+        // fixed before the build, so it names the Studio share's digest and leaves the carve's null (D-50).
         let plan = try VerifierFiles.require(metadata.appendingPathComponent("intake-plan.json"), limit: metadataLimit)
         guard let contract = try? JSONSerialization.jsonObject(with: plan) as? [String: Any],
               contract["api"] as? String == StudioIntake.api,
@@ -303,14 +318,37 @@ struct PilotVerifierRun {
               let candidate = body["candidate"] as? [String: Any], candidate["tree"] as? String == request.candidateTree,
               let required = body["required"] as? [[String: Any]], required.count == 2,
               let residualDigest = try? request.residual.digest(),
-              required.contains(where: { $0["partition_id"] as? String == request.carve.identifier && $0["manifest_sha256"] as? String == digest.sha256 }),
+              let carvedIndex = required.firstIndex(where: { $0["partition_id"] as? String == request.carve.identifier }),
+              required[carvedIndex]["manifest_sha256"] is NSNull,
+              let carvedGeneration = whole(required[carvedIndex]["generation"]),
               required.contains(where: { $0["partition_id"] as? String == PartitionPlanner.residualIdentifier
                   && $0["manifest_sha256"] as? String == residualDigest.sha256 })
         else { throw PilotRefusal.planMismatch }
 
+        // The verifier's binding of its export to that plan, written after the reference: absent means the export is
+        // not finished. Every field it lists is checked against the files read above, and nothing else may be in it.
+        let bindingBytes = try VerifierFiles.require(logs.appendingPathComponent(bindingFile), limit: 65_536)
+        guard let binding = try? JSONSerialization.jsonObject(with: bindingBytes) as? [String: Any],
+              Set(binding.keys) == bindingKeys,
+              binding["api"] as? String == StudioIntake.api, binding["kind"] as? String == "export-binding",
+              binding["nonce"] as? String == challenge.nonce, binding["registration_sha256"] as? String == registered,
+              binding["run_id"] as? String == request.run.uuidString.lowercased(),
+              binding["plan_sha256"] as? String == ResultCollector.sha256(plan),
+              binding["partition_id"] as? String == request.carve.identifier,
+              whole(binding["generation"]) == carvedGeneration,
+              binding["manifest_sha256"] as? String == digest.sha256,
+              binding["reference"] as? String == "prepared-product-reference.json",
+              binding["reference_sha256"] as? String == ResultCollector.sha256(referenceBytes)
+        else { throw PilotRefusal.bindingMismatch }
+        var filled = required, bound = body, boundContract = contract
+        filled[carvedIndex]["manifest_sha256"] = digest.sha256
+        bound["required"] = filled
+        boundContract["request"] = bound
+        guard let boundPlan = try? JSONSerialization.data(withJSONObject: boundContract) else { throw PilotRefusal.planMismatch }
+
         let manifest = reference.manifest
         return PilotVerifierRun(logs: logs, metadata: metadata, evidenceRoot: evidence, authority: authority,
-            registration: registration, registrationSHA256: registered, challenge: challenge, plan: plan,
+            registration: registration, registrationSHA256: registered, challenge: challenge, plan: plan, boundPlan: boundPlan,
             product: TrustedProduct(root: package, manifestDigest: digest, provenanceDigest: reference.provenanceDigest),
             productRequest: ProductRequest(manifestDigest: digest, candidateTree: manifest.candidateTree, plan: manifest.plan,
                 configuration: manifest.configuration, partition: manifest.partition, environment: manifest.environment),
@@ -663,7 +701,7 @@ final class PilotRunner: @unchecked Sendable {
             return pilot.repositoryKey == request.repositoryKey && pilot.worker == request.worker && pilot.candidateTree == request.candidateTree
         }
         return StudioIntake(logs: verifier.logs, authority: verifier.authority, owner: verifier.registration.owner,
-            registrationSHA256: verifier.registrationSHA256, nonce: verifier.challenge.nonce, plan: verifier.plan,
+            registrationSHA256: verifier.registrationSHA256, nonce: verifier.challenge.nonce, plan: verifier.boundPlan,
             isCurrent: { identity, commit, tree, worker in
                 identity.runID == request.run && commit == request.candidateCommit && tree == request.candidateTree
                     && worker.installationID == request.worker && stillGranted() && alive(pid)
