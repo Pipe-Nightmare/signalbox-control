@@ -80,7 +80,7 @@ shared merge-queue runner. D-40 is open.
 - [D-22 · In S-52, how are idle and unknown drawn, which pools get strips, and how does the replay become a picture? — unattended agent decision — RESOLVED](docs/decisions/D-22.md)
 
 <a name="d-23--in-s-53-which-time-do-the-three-figures-count-what-is-the-peak-stated-with-and-what-does-a-snapshot-with-no-history-say--unattended-agent-decision"></a>
-- [D-23 · In S-53, which time do the three figures count, what is the peak stated with, and what does a snapshot with no history say? — unattended agent decision](docs/decisions/D-23.md)
+- [D-23 · In S-53, which time do the three figures count, what is the peak stated with, and what does a snapshot with no history say? — unattended agent decision — RESOLVED](docs/decisions/D-23.md)
 
 <a name="d-24--in-s-54-what-does-the-meter-draw-for-a-kept-or-partial-read-what-owns-the-loop-and-what-is-the-capture--unattended-agent-decision"></a>
 - [D-24 · In S-54, what does the meter draw for a kept or partial read, what owns the loop, and what is the capture? — unattended agent decision](docs/decisions/D-24.md)
