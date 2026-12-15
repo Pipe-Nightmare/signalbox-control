@@ -192,9 +192,19 @@ func fixtureIntake(gate: GateDescription, request: Data, authority: URL, worker:
     let owner = StudioIntake.Owner(machine_id: gate.verifier.installationID, boot_session_id: "fixture",
                                    pid: 42, process_start: "fixture-start")
     let ownerJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(owner))
+    // The exporting intake run (claude-config S-110) is scoped to the plan's one configuration and the carve (S-108).
+    let carved = try #require((try object(request)["required"] as? [[String: Any]])?
+        .first { $0["residual"] as? Bool != true }?["partition_id"] as? String)
+    let scope: (configuration: String?, partition: String?, generation: UInt64?) = switch scenario {
+    case "scoped": (gate.configurations.first, carved, nil)
+    case "scopedResidual": (gate.configurations.first, PartitionPlanner.residualIdentifier, nil)
+    case "scopedConfiguration": ("Other", carved, nil)
+    case "scopedGeneration": (gate.configurations.first, carved, 99)
+    default: (nil, nil, nil)
+    }
     let run = RunEnvelope(identity: gate.run, repository: RepositoryIdentity(key: gate.repositoryKey),
         candidateCommit: gate.candidateCommit, candidateTree: scenario == "changed" ? GateReplay.otherTree : gate.candidateTree,
-        plan: gate.plan)
+        plan: gate.plan, configuration: scope.configuration, partitionID: scope.partition, attemptGeneration: scope.generation)
     let registration = try JSONSerialization.data(withJSONObject: [
         "registration_path": logs.path, "status": "available", "owner": ownerJSON,
         "envelope": try JSONSerialization.jsonObject(with: JSONEncoder().encode(run))
@@ -222,7 +232,8 @@ func fixtureIntake(gate: GateDescription, request: Data, authority: URL, worker:
 }
 
 @Suite(.serialized) @MainActor struct GateEvidenceTests {
-    @Test(arguments: ["valid", "foreign", "changed", "replaced", "plan", "inactive", "revoked"])
+    @Test(arguments: ["valid", "foreign", "changed", "replaced", "plan", "inactive", "revoked",
+                      "scoped", "scopedResidual", "scopedConfiguration", "scopedGeneration"])
     func onlyTheRegisteredVerifierCanReceiveTheExactRequestAndReport(_ scenario: String) throws {
         let bench = try Bench().finishAll()
         let gate = bench.rig.gate
@@ -258,7 +269,7 @@ func fixtureIntake(gate: GateDescription, request: Data, authority: URL, worker:
                                        bindings: bindings, checkJournal: {})
         let current = intake.authority.appendingPathComponent("current.json")
         let returned = bench.evidence.appendingPathComponent("report.json")
-        if scenario == "valid" {
+        if scenario == "valid" || scenario == "scoped" {
             try destination.publish(digest: digest, report: report)
             #expect(try Data(contentsOf: returned) == report)
             #expect(try Data(contentsOf: bench.evidence.appendingPathComponent("request.json")) == request)

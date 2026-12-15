@@ -238,6 +238,7 @@ import SwiftUI
     /// identity's key is used in place, so a Keychain window is refused rather than shown: a withheld
     /// key is a setup state on the card, never a prompt. `--link-standin loopback` adds this Mac's own
     /// stand-in Worker, which prints what a Worker's screen would show and then waits to be approved.
+    /// An owner-only pilot request beside the S-98 authority records is carried to the paired Worker (S-108).
     private static func liveLink(_ options: PreviewOptions) -> ServiceConnection {
         SystemLinkKeychain.refusePrompts()
         let records = options.pairingStore ?? LiveLink.records
@@ -252,6 +253,8 @@ import SwiftUI
             // The port is opened, or refused, before the first reading is written, so the file never says "starting" for long.
             let started = await live.start()
             await host.start()
+            // The owner's pilot request, if there is one, is carried by this service (S-108). Nothing else submits work.
+            Task.detached { await PilotRunner(host: host, live: live).watch() }
             guard standIn, let started else { return }
             await LiveStandIn.run(port: started.port, credential: started.credential, pin: started.fingerprint) { line in
                 FileHandle.standardOutput.write(line + Data("\n".utf8))
