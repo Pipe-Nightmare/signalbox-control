@@ -104,7 +104,7 @@ shared merge-queue runner. D-40 is open.
 - [D-30 · In S-60, which parts of a section fade, how is the fade drawn, and do the merge queues fade? — unattended agent decision — RESOLVED](docs/decisions/D-30.md)
 
 <a name="d-31--in-s-61-what-fades-during-a-change-of-view-what-does-the-window-do-and-what-of-s-66s-selection--unattended-agent-decision"></a>
-- [D-31 · In S-61, what fades during a change of view, what does the window do, and what of S-66's selection? — unattended agent decision](docs/decisions/D-31.md)
+- [D-31 · In S-61, what fades during a change of view, what does the window do, and what of S-66's selection? — unattended agent decision — RESOLVED](docs/decisions/D-31.md)
 
 <a name="d-32--in-s-66-how-is-a-place-ringed-where-does-the-sidebar-stand-what-counts-as-a-changed-holder-and-which-other-files-does-it-touch--unattended-agent-decision"></a>
 - [D-32 · In S-66, how is a place ringed, where does the sidebar stand, what counts as a changed holder, and which other files does it touch? — unattended agent decision](docs/decisions/D-32.md)
