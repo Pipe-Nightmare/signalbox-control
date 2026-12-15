@@ -159,3 +159,6 @@ shared merge-queue runner. D-40 is open.
 
 <a name="d-49--who-runs-the-studios-share-of-the-pilots-tests-and-how-does-the-verifier-wait-for-the-combined-result"></a>
 - [D-49 · Who runs the Studio's share of the pilot's tests, and how does the verifier wait for the combined result?](docs/decisions/D-49.md)
+
+<a name="d-50--how-does-the-pilots-one-verifier-run-learn-the-fingerprint-of-the-product-it-has-not-built-yet"></a>
+- [D-50 · How does the pilot's one verifier run learn the fingerprint of the product it has not built yet?](docs/decisions/D-50.md)
