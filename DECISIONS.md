@@ -137,7 +137,7 @@ shared merge-queue runner. D-40 is open.
 - [D-41 · In S-62, how is a devices pair exported, which sources export the antenna, and how is the glyph drawn? — unattended agent decision — RESOLVED](docs/decisions/D-41.md)
 
 <a name="d-42--h-05-does-the-app-get-an-accent-from-the-palette-or-keep-the-systems-blue--gregs-decision"></a>
-- [D-42 · H-05: does the app get an accent from the palette, or keep the system's blue? — Greg's decision](docs/decisions/D-42.md)
+- [D-42 · H-05: does the app get an accent from the palette, or keep the system's blue? — Greg's decision — RESOLVED](docs/decisions/D-42.md)
 
 <a name="d-43--h-05-which-palette-role-is-the-apps-accent--unattended-agent-decision"></a>
 - [D-43 · H-05: which palette role is the app's accent? — unattended agent decision](docs/decisions/D-43.md)
