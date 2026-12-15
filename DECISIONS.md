@@ -89,7 +89,7 @@ shared merge-queue runner. D-40 is open.
 - [D-25 · In S-57, where does a stopped time stop, what marks it, and what does the window count from? — unattended agent decision — RESOLVED](docs/decisions/D-25.md)
 
 <a name="d-26--in-s-55-which-files-carry-the-identity-when-does-a-join-fail-and-where-does-the-export-find-the-waits--unattended-agent-decision"></a>
-- [D-26 · In S-55, which files carry the identity, when does a join fail, and where does the export find the waits? — unattended agent decision](docs/decisions/D-26.md)
+- [D-26 · In S-55, which files carry the identity, when does a join fail, and where does the export find the waits? — unattended agent decision — RESOLVED](docs/decisions/D-26.md)
 
 <a name="d-27--in-s-56-where-does-a-ghost-leave-from-what-else-moves-behind-the-pool-and-does-the-window-travel-too--unattended-agent-decision"></a>
 - [D-27 · In S-56, where does a ghost leave from, what else moves behind the pool, and does the window travel too? — unattended agent decision](docs/decisions/D-27.md)
