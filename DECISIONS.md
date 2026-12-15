@@ -77,7 +77,7 @@ shared merge-queue runner. D-40 is open.
 - [D-21 · In S-50, what is a Worker's block drawn as, which Workers get a track, and where does the readiness replay draw them? — unattended agent decision — RESOLVED](docs/decisions/D-21.md)
 
 <a name="d-22--in-s-52-how-are-idle-and-unknown-drawn-which-pools-get-strips-and-how-does-the-replay-become-a-picture--unattended-agent-decision"></a>
-- [D-22 · In S-52, how are idle and unknown drawn, which pools get strips, and how does the replay become a picture? — unattended agent decision](docs/decisions/D-22.md)
+- [D-22 · In S-52, how are idle and unknown drawn, which pools get strips, and how does the replay become a picture? — unattended agent decision — RESOLVED](docs/decisions/D-22.md)
 
 <a name="d-23--in-s-53-which-time-do-the-three-figures-count-what-is-the-peak-stated-with-and-what-does-a-snapshot-with-no-history-say--unattended-agent-decision"></a>
 - [D-23 · In S-53, which time do the three figures count, what is the peak stated with, and what does a snapshot with no history say? — unattended agent decision](docs/decisions/D-23.md)
