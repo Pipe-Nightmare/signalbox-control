@@ -122,7 +122,7 @@ shared merge-queue runner. D-40 is open.
 - [D-36 · In S-70, where do the window's arrow keys come from, what of ghosts and devices, and which other files does it touch? — unattended agent decision — RESOLVED](docs/decisions/D-36.md)
 
 <a name="d-37--in-s-69-how-small-is-the-meter-what-does-it-draw-and-which-other-files-does-it-touch--unattended-agent-decision"></a>
-- [D-37 · In S-69, how small is the meter, what does it draw, and which other files does it touch? — unattended agent decision](docs/decisions/D-37.md)
+- [D-37 · In S-69, how small is the meter, what does it draw, and which other files does it touch? — unattended agent decision — RESOLVED](docs/decisions/D-37.md)
 
 <a name="d-38--which-merge-queue-publications-does-control-read--resolved"></a>
 - [D-38 · Which merge-queue publications does Control read? — RESOLVED](docs/decisions/D-38.md)
