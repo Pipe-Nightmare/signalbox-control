@@ -148,7 +148,22 @@ protocol CandidateCheckout: Sendable {
 }
 /// Git, read-only: no fetch, no index refresh written back.
 struct GitCheckout: CandidateCheckout {
-    var git = URL(fileURLWithPath: "/usr/bin/git")
+    var git = GitCheckout.locate()
+
+    /// The developer directory's own git. `/usr/bin/git` is the xcrun shim: with a cold lookup cache it asks
+    /// xcodebuild to find git, which failed inside the CI runner's test host (exit 72, "unable to find utility").
+    /// Order: `DEVELOPER_DIR`, the `xcode-select` choice, the default Xcode, the command line tools, then the shim.
+    static func locate(environment: [String: String] = ProcessInfo.processInfo.environment,
+                       selected: String? = try? FileManager.default.destinationOfSymbolicLink(atPath: "/var/db/xcode_select_link"),
+                       isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> URL {
+        let roots = [environment["DEVELOPER_DIR"], selected, "/Applications/Xcode.app/Contents/Developer",
+                     "/Library/Developer/CommandLineTools"].compactMap { $0 }.filter { !$0.isEmpty }
+        for root in roots {
+            let candidate = URL(fileURLWithPath: root).appendingPathComponent("usr/bin/git").path
+            if isExecutable(candidate) { return URL(fileURLWithPath: candidate) }
+        }
+        return URL(fileURLWithPath: "/usr/bin/git")
+    }
     func state(of repository: String) throws -> CheckoutState {
         func run(_ arguments: String...) throws -> String {
             let process = Process()

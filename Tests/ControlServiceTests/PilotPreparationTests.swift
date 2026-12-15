@@ -553,14 +553,15 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         let repo = owner.repository.path
         func git(_ arguments: String...) throws -> String {
             let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.executableURL = GitCheckout().git
             process.arguments = ["-C", repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"] + arguments
-            let pipe = Pipe()
-            process.standardOutput = pipe; process.standardError = FileHandle.nullDevice
+            let pipe = Pipe(), errors = Pipe()
+            process.standardOutput = pipe; process.standardError = errors
             try process.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let failure = errors.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            #expect(process.terminationStatus == 0)
+            #expect(process.terminationStatus == 0, "\(process.executableURL?.path ?? "") \(arguments): \(String(decoding: failure, as: UTF8.self))")
             return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         #expect(throws: PilotPreparationRefusal.changedTree) { try GitCheckout().state(of: repo) }
@@ -574,6 +575,19 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         #expect(try GitCheckout().state(of: repo).clean == false)
         let boot = try #require(PilotPreparation.bootSession())
         #expect(UUID(uuidString: boot) != nil)
+    }
+
+    @Test func gitRunsTheDeveloperDirectorysOwnBinaryBeforeTheShim() {
+        let present: Set<String> = ["/dev/env/usr/bin/git", "/selected/usr/bin/git", "/Applications/Xcode.app/Contents/Developer/usr/bin/git"]
+        let has = { (path: String) in present.contains(path) }
+        #expect(GitCheckout.locate(environment: ["DEVELOPER_DIR": "/dev/env"], selected: "/selected", isExecutable: has).path == "/dev/env/usr/bin/git")
+        #expect(GitCheckout.locate(environment: ["DEVELOPER_DIR": ""], selected: "/selected", isExecutable: has).path == "/selected/usr/bin/git")
+        #expect(GitCheckout.locate(environment: ["DEVELOPER_DIR": "/missing"], selected: nil, isExecutable: has).path
+                == "/Applications/Xcode.app/Contents/Developer/usr/bin/git")
+        #expect(GitCheckout.locate(environment: [:], selected: nil, isExecutable: { $0 == "/Library/Developer/CommandLineTools/usr/bin/git" }).path
+                == "/Library/Developer/CommandLineTools/usr/bin/git")
+        #expect(GitCheckout.locate(environment: [:], selected: nil, isExecutable: { _ in false }).path == "/usr/bin/git")
+        #expect(FileManager.default.isExecutableFile(atPath: GitCheckout().git.path))
     }
 
     /// The demonstration: one request from an isolated candidate through the owner entry point, read back by the
