@@ -110,7 +110,7 @@ shared merge-queue runner. D-40 is open.
 - [D-32 · In S-66, how is a place ringed, where does the sidebar stand, what counts as a changed holder, and which other files does it touch? — unattended agent decision — RESOLVED](docs/decisions/D-32.md)
 
 <a name="d-33--in-s-68-what-is-the-windows-minimum-how-wide-may-a-tile-grow-and-what-of-the-line-count-at-the-compact-threshold--unattended-agent-decision"></a>
-- [D-33 · In S-68, what is the window's minimum, how wide may a tile grow, and what of the line count at the compact threshold? — unattended agent decision](docs/decisions/D-33.md)
+- [D-33 · In S-68, what is the window's minimum, how wide may a tile grow, and what of the line count at the compact threshold? — unattended agent decision — RESOLVED](docs/decisions/D-33.md)
 
 <a name="d-34--in-s-72-how-does-a-tile-learn-the-queue-runners-where-is-a-readable-name-shown-and-which-other-files-does-it-touch--unattended-agent-decision"></a>
 - [D-34 · In S-72, how does a tile learn the queue runners, where is a readable name shown, and which other files does it touch? — unattended agent decision](docs/decisions/D-34.md)
