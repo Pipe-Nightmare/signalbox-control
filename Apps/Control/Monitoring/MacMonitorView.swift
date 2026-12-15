@@ -9,7 +9,8 @@ import SwiftUI
 // the window's minimum width, and a tile grows no wider than the local window lets one grow.
 //
 // The model has one refresh session, the remote client's; reconnect, last-known marking (S-85) and the menu bar
-// (S-86) come later.
+// (S-86) come later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
+// that the Studio's owner has not approved this viewer or has removed its access.
 
 /// The remote mode's one refresh session.
 @MainActor final class MonitorModel: ObservableObject {
@@ -29,16 +30,26 @@ import SwiftUI
             }
         }
     }
+    /// Ends the loop, as a viewer whose setup changed does before reading another Studio.
+    func stop() { loop?.cancel(); loop = nil }
 }
 
 struct MacMonitorView: View {
     let content: MonitorContent
     var language = "en"
+    /// Opens the viewer's setup (S-84). Nil on the test-trust route, which has no setup to open.
+    var onSetup: (() -> Void)? = nil
+    /// Whether the header offers setup. A capture of a viewer with setup draws the control without an action.
+    var offersSetup = false
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             header
+            if content.stateKey == MonitorFailure.refused.key {
+                Text(text("monitor.refused.detail")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Divider().overlay(Palette.hairline.color)
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -69,8 +80,14 @@ struct MacMonitorView: View {
             Image(systemName: content.connected ? "checkmark.circle" : "exclamationmark.triangle")
                 .foregroundStyle(content.connected ? Palette.text.color : Palette.attention.color).accessibilityHidden(true)
             Text(text(content.stateKey)).typeStyle(.body)
+            if onSetup != nil || offersSetup {
+                Button { onSetup?() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.plain)
+                    .help(text("monitor.setup.open"))
+                    .accessibilityLabel(text("monitor.setup.open"))
+            }
         }
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: onSetup != nil || offersSetup ? .contain : .combine)
     }
 
     /// What the pool's line says beside its name when its slots are not current.
@@ -106,8 +123,9 @@ struct MacMonitorView: View {
 /// The remote window, refreshed by the app's one session.
 struct MacMonitorWindow: View {
     @ObservedObject var model: MonitorModel
+    var onSetup: (() -> Void)? = nil
     var body: some View {
-        MacMonitorView(content: model.content)
+        MacMonitorView(content: model.content, onSetup: onSetup)
             .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
             .navigationTitle(PreviewStrings.text("monitor.title"))
             .onAppear { model.start() }
@@ -117,10 +135,10 @@ struct MacMonitorWindow: View {
 /// A headless capture of the remote window: one read, one still, written where the launcher points it.
 @MainActor enum MonitorCapture {
     static func png(_ content: MonitorContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                    size: CaptureSize = .standard) throws -> Data {
+                    size: CaptureSize = .standard, offersSetup: Bool = false) throws -> Data {
         let scheme: ColorScheme = appearance == .dark ? .dark : .light
         let drawing = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)!
-        let view = MacMonitorView(content: content, language: language)
+        let view = MacMonitorView(content: content, language: language, offersSetup: offersSetup)
             .frame(width: size.size.width, height: size.size.height)
             .environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: view)
@@ -157,5 +175,82 @@ struct MacMonitorWindow: View {
         if destination.path == "/dev/stdout" { try FileHandle.standardOutput.write(contentsOf: data) }
         else if destination.path == "/dev/fd/3" { try FileHandle(fileDescriptor: 3).write(contentsOf: data) }
         else { try data.write(to: destination, options: .atomic) }
+    }
+}
+
+/// A viewer with its own trust storage (S-84): its setup and, while the selected Studio is ready, one refresh session reading
+/// that Studio at the endpoint the viewer chose. A change of Studio ends the old session before the new one reads.
+@MainActor final class MonitorViewerSession: ObservableObject {
+    let setup: MonitorSetupModel
+    @Published private(set) var model: MonitorModel?
+    @Published var showingSetup = false
+    private let transport: (MonitorEndpoint) -> any MonitorTransport
+    init(setup: MonitorSetupModel, transport: @escaping (MonitorEndpoint) -> any MonitorTransport = { MonitorTCPTransport($0) }) {
+        self.setup = setup; self.transport = transport
+    }
+    /// The client the selected Studio is read with, or nil while setup is not ready.
+    var client: MonitorClient? {
+        guard let trust = setup.trust, let endpoint = setup.selected?.endpoint else { return nil }
+        return MonitorClient(trust: trust, transport: transport(endpoint))
+    }
+    /// Reads whatever setup now selects, and nothing while setup is not ready.
+    func rebuild() {
+        model?.stop()
+        model = client.map(MonitorModel.init)
+        model?.start()
+        showingSetup = model == nil
+    }
+
+    /// `--monitor-viewer`: the setup restored from the store folder and its isolated Keychain, then the offered enrollment
+    /// or the selection applied. With `--capture` it draws the setup, or one reading of the ready Studio, and exits.
+    static func launch(_ launch: MonitorViewerLaunch) -> MonitorViewerSession {
+        if launch.capture != nil { SystemLinkKeychain.refusePrompts() }
+        guard let keychain = MonitorIsolatedKeychain.open(folder: launch.store) else {
+            fputs("Monitor viewer store could not be opened\n", stderr); exit(2)
+        }
+        let setup = MonitorSetupModel(store: FileMonitorConfigurationStore(url: launch.store.appendingPathComponent("studios.json")),
+                                      keychain: SystemMonitorKeychain(target: keychain))
+        setup.restore()
+        if let select = launch.select { setup.select(select) }
+        if let enrollment = launch.enrollment {
+            setup.offer(file: enrollment, endpoint: launch.endpoint)
+            if launch.confirm { setup.confirm() }
+        }
+        let session = MonitorViewerSession(setup: setup)
+        guard let destination = launch.capture else { session.rebuild(); return session }
+        let picture: Data, drawn: Data
+        do {
+            // An offered enrollment shows the setup as it now stands; a ready Studio is read once; anything else is setup.
+            if launch.enrollment == nil, let client = session.client {
+                let content = MonitorContent(MonitorCapture.readOnce(client), studio: client.trust.studio)
+                picture = try MonitorCapture.png(content, appearance: launch.appearance, offersSetup: true)
+                drawn = try MonitorCapture.summary(content)
+            } else {
+                let content = MonitorSetupContent(setup.state, configuration: setup.configuration)
+                picture = try MonitorSetupCapture.png(content, appearance: launch.appearance)
+                drawn = try MonitorSetupCapture.summary(content)
+            }
+            try MonitorCapture.write(picture, to: destination)
+            try (destination.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: drawn + Data("\n".utf8))
+        } catch { fputs("Native capture failed\n", stderr); exit(1) }
+        exit(0)
+    }
+}
+
+/// The viewer's window: the remote window while a Studio is ready, with its setup a sheet away; the setup itself otherwise.
+struct MonitorViewerWindow: View {
+    @ObservedObject var session: MonitorViewerSession
+    var body: some View {
+        Group {
+            if let model = session.model {
+                MacMonitorWindow(model: model, onSetup: { session.showingSetup = true })
+                    .sheet(isPresented: $session.showingSetup) {
+                        MonitorSetupWindow(setup: session.setup, done: { session.showingSetup = false }, ready: session.rebuild)
+                    }
+            } else {
+                MonitorSetupWindow(setup: session.setup, done: nil, ready: session.rebuild)
+            }
+        }
+        .navigationTitle(PreviewStrings.text("monitor.title"))
     }
 }

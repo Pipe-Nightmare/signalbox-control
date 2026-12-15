@@ -1576,8 +1576,8 @@ version, request, authorization and then Studio. It reads only `ControlServiceHo
 which attaches no client and starts or refreshes nothing. The reply carries the Studio's identity,
 generation, revision and the numbered pool's places with state, holder label and age. At most 32
 places are sent. A label naming a path is withheld, and nothing else of the pool report crosses.
-The listener is disabled unless configured and binds loopback only. Real enrollment and the
-private route are S-84's, and reconnect and last-known marking are S-85's.
+The listener is disabled unless configured and binds loopback only. Real enrollment is S-84's,
+and reconnect and last-known marking are S-85's.
 
 Test trust is a file the caller supplies: `{"studio":{"id","name"},"viewer","credential"}`. The
 service keeps only the credential's SHA-256. No fixture holds one. To capture the remote window:
@@ -1586,11 +1586,41 @@ service keeps only the credential's SHA-256. No fixture holds one. To capture th
 scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-one-slot.json --capture <abs out.png>
 ```
 
-The launcher writes fresh trust into a private temporary folder. It starts this build as
-`--monitor-serve` over `studio-full.json` and the named pools report, waits for its port, and
+The launcher approves one viewer into a fresh private Studio store (S-84) and uses its enrollment
+as the trust. It starts this build as `--monitor-serve` over that store, `studio-full.json` and the named pools report, waits for its port, and
 captures the viewer through loopback inside the UI gate and one lease. It prints the trust's Studio
 name and identifier prefix, then a JSON summary of each drawn tile, for comparison with the pools
 report. `--appearance light` draws light; dark is the default.
+
+# A Studio owner can remove a viewer's access — S-84
+
+Viewers are approved on the Studio by its owner, apart from Workers. `--monitor-viewers <abs store> approve <name>
+--enrollment <abs> [--studio-name <name>]` mints a credential (`signalbox-viewer-v1.` and 32 random bytes), keeps only
+its SHA-256 in the Studio's viewer store (`MonitorViewerRegistry`, owner-only JSON, which also names the Studio's
+identity, made at the first approval) and writes the credential once into the owner-only enrollment file.
+`… revoke <viewer>` removes the grant and `… list` lists the grants; each prints a JSON summary with no credential or
+digest. `--monitor-serve` now takes that store: `MonitorViewerAuthority` reads it for every request, so a revoked
+viewer's next read is refused with the service still running. A credential without the viewer role, a store for
+another Studio, and a missing or unreadable store admit nobody; an unreadable store is never replaced.
+
+The viewer side is `MonitorSetupModel`. The public half of each configured Studio (identity, the endpoint the viewer
+chose, viewer identifier) is `studios.json`; the credential goes only into the Keychain as a generic password under
+the Studio's identifier. An offered enrollment shows its Studio and waits for an explicit trust; no endpoint keeps it
+in setup. An endpoint that now presents another Studio identity is shown as changed, beside the one trusted before,
+and replaces it only when trusted again; reading never re-trusts. A Keychain refusal, a missing credential and an
+unreadable store are each a named, actionable state. The remote window offers setup from its header and explains a
+refusal. `--monitor-viewer <abs store> [--enrollment <abs> --endpoint <host:port> [--confirm]] [--select <studio>]`
+opens the viewer with an isolated store: its Keychain is `viewer.keychain-db` in that folder, never the login
+Keychain. With `--capture` it draws the setup, or one reading of the selected Studio.
+
+```sh
+scripts/run-control.sh --monitor-revocation <abs>/Tests/Fixtures/pools-one-slot.json --capture-dir <abs folder>
+```
+
+Inside the UI gate and one lease, the launcher approves one viewer into a temporary Studio store, serves it, and
+leaves a picture and its JSON words in the folder for each step: the enrollment offered in setup, the Studio
+trusted, the slot read by a fresh launch, the owner's revocation, and the refused read after it. S-85 owns recovery
+from transient failure and S-91 real signed identity storage.
 
 # The Studio owner starts one pilot gate through the running service — S-108
 

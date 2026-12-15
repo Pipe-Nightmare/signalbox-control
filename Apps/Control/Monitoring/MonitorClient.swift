@@ -7,8 +7,8 @@ import Network
 // a transport and nothing else: it holds no local service endpoint, so a Studio it cannot read is shown
 // as unavailable and never replaced by this Mac's own readings.
 //
-// The transport is injected. The loopback transport dials this Mac's own loopback address only, which is
-// where the isolated demonstration service listens; the private route to another Mac is S-84's.
+// The transport is injected. The TCP transport dials the endpoint the viewer chose in setup (S-84); the loopback
+// transport dials this Mac's own loopback address only, which is where the isolated demonstration service listens.
 
 /// Carries one request to the Studio and brings back its reply.
 protocol MonitorTransport: Sendable {
@@ -21,10 +21,22 @@ enum MonitorTransportError: Error, Equatable { case unreachable, oversized, time
 struct LoopbackMonitorTransport: MonitorTransport {
     let port: UInt16
     var timeout: Duration = .seconds(5)
+    func exchange(_ request: Data) async throws -> Data {
+        try await MonitorTCPTransport(host: .ipv4(.loopback), port: port, timeout: timeout).exchange(request)
+    }
+}
+
+/// One framed request and one framed reply over TCP to the endpoint the viewer chose (S-84).
+struct MonitorTCPTransport: MonitorTransport {
+    let host: NWEndpoint.Host
+    let port: UInt16
+    var timeout: Duration = .seconds(5)
+    init(host: NWEndpoint.Host, port: UInt16, timeout: Duration = .seconds(5)) { self.host = host; self.port = port; self.timeout = timeout }
+    init(_ endpoint: MonitorEndpoint) { self.init(host: NWEndpoint.Host(endpoint.host), port: endpoint.port) }
 
     func exchange(_ request: Data) async throws -> Data {
         guard let endpointPort = NWEndpoint.Port(rawValue: port) else { throw MonitorTransportError.unreachable }
-        let connection = NWConnection(host: .ipv4(.loopback), port: endpointPort, using: .tcp)
+        let connection = NWConnection(host: host, port: endpointPort, using: .tcp)
         let queue = DispatchQueue(label: "signalbox.monitor.client")
         defer { connection.cancel() }
         return try await withCheckedThrowingContinuation { continuation in
@@ -129,5 +141,62 @@ struct MonitorRemote: Equatable {
             appearance = parsed
         }
         return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance)
+    }
+}
+
+/// `--monitor-viewer <abs store> [--enrollment <abs> --endpoint <host:port> [--confirm]] [--select <studio>]
+/// [--capture <abs>|- [--appearance light|dark]]`: the Mac's viewer with its own trust storage (S-84). The store folder holds
+/// the configured Studios and an isolated Keychain, so nothing reaches the login Keychain. With an enrollment the setup
+/// view offers that Studio at that endpoint, and only `--confirm` trusts it; without one the selected Studio is restored
+/// and read. Like the remote mode it is its own route, and nothing local is read in its place.
+struct MonitorViewerLaunch: Equatable {
+    let store: URL
+    let enrollment: URL?
+    let endpoint: String?
+    let confirm: Bool
+    let select: UUID?
+    let capture: URL?
+    let appearance: CaptureAppearance
+
+    static func parse(_ arguments: [String]) throws -> MonitorViewerLaunch? {
+        guard arguments.first == "--monitor-viewer" else { return nil }
+        var values: [String: String] = [:]
+        var confirm = false
+        var index = 0
+        while index < arguments.count {
+            if arguments[index] == "--confirm" {
+                guard !confirm else { throw PreviewError.invalidArguments }
+                confirm = true; index += 1; continue
+            }
+            guard index + 1 < arguments.count, values[arguments[index]] == nil else { throw PreviewError.invalidArguments }
+            values[arguments[index]] = arguments[index + 1]
+            index += 2
+        }
+        let allowed: Set<String> = ["--monitor-viewer", "--enrollment", "--endpoint", "--select", "--capture", "--appearance"]
+        guard Set(values.keys).isSubset(of: allowed), let store = values["--monitor-viewer"], store.hasPrefix("/") else {
+            throw PreviewError.invalidArguments
+        }
+        let enrollment = try values["--enrollment"].map { value -> URL in
+            guard value.hasPrefix("/") else { throw PreviewError.invalidArguments }
+            return URL(fileURLWithPath: value)
+        }
+        // An endpoint or a confirmation belongs to an offered enrollment; a selection to a restored Studio.
+        guard enrollment != nil || (values["--endpoint"] == nil && !confirm),
+              enrollment == nil || values["--select"] == nil else { throw PreviewError.invalidArguments }
+        let select = try values["--select"].map { value -> UUID in
+            guard let id = UUID(uuidString: value) else { throw PreviewError.invalidArguments }
+            return id
+        }
+        let capture = try values["--capture"].map { value -> URL in
+            guard value == "-" || value.hasPrefix("/") else { throw PreviewError.invalidArguments }
+            return URL(fileURLWithPath: value == "-" ? "/dev/stdout" : value)
+        }
+        var appearance = CaptureAppearance.unspecified
+        if let word = values["--appearance"] {
+            guard capture != nil, let parsed = CaptureAppearance(rawValue: word) else { throw PreviewError.invalidAppearance }
+            appearance = parsed
+        }
+        return MonitorViewerLaunch(store: URL(fileURLWithPath: store), enrollment: enrollment, endpoint: values["--endpoint"],
+                                   confirm: confirm, select: select, capture: capture, appearance: appearance)
     }
 }

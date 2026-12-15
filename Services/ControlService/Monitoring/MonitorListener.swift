@@ -4,9 +4,9 @@ import Network
 
 // Who may read the monitor projection, and the listener that answers them (S-83).
 //
-// The listener is off unless it is explicitly configured, and in this slice it listens on this Mac's
-// loopback address only: the private route to another Mac and real viewer enrollment are S-84's. Being
-// able to reach the port grants nothing. Every request names the protocol version, the Studio it
+// The listener is off unless it is explicitly configured, and it listens on this Mac's loopback address
+// only: the private route to another Mac is configured by the owner, never by this listener. Being able to
+// reach the port grants nothing. Every request names the protocol version, the Studio it
 // means to read, the viewer and that viewer's credential; the service answers only a `read` from a
 // viewer its authorization accepts, for the Studio it is. Each connection carries one framed request
 // and one framed reply and is then closed.
@@ -14,8 +14,10 @@ import Network
 // The responder reads the published reading and nothing else. It holds no `ServiceEndpoint`, so no
 // request can attach, drain, dispatch, take a lease or run a report, whatever it says.
 //
-// The trust used here is test trust: one viewer and its credential, supplied explicitly in a file the
-// caller owns. The service keeps only the credential's digest and compares digests in constant time.
+// Who is allowed is `MonitorViewerAuthority` (S-84): the viewers the owner approved, read from the Studio's
+// viewer store for every request, so a revocation refuses the next read without a restart. Test trust, one
+// viewer and its credential in a file the caller owns, remains the seam tests inject. Either way the service
+// keeps only a credential's digest and compares digests in constant time.
 
 /// Whether a viewer's credential is one this Studio accepts.
 protocol MonitorAuthorizing: Sendable {
@@ -24,10 +26,14 @@ protocol MonitorAuthorizing: Sendable {
 
 /// Explicitly supplied test trust: the Studio's identity and the one viewer allowed to read it. Both sides
 /// of the loopback demonstration read the same file. It is never a fixture: the launcher makes a fresh one.
-struct MonitorTestTrust: Codable, Equatable, Sendable {
+struct MonitorTestTrust: Codable, Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     let studio: MonitorStudio
     let viewer: UUID
     let credential: String
+
+    /// What a log or a diagnostic may say about this trust: never the credential (S-84).
+    var description: String { "MonitorTestTrust(studio: \(studio.id.uuidString.lowercased()), viewer: \(viewer.uuidString.lowercased()))" }
+    var debugDescription: String { description }
 
     /// Reads a trust file. A credential shorter than 16 characters is refused as no credential at all.
     static func read(_ url: URL) throws -> MonitorTestTrust {
@@ -158,12 +164,13 @@ final class MonitorListener: @unchecked Sendable {
     }
 }
 
-/// `--monitor-serve <trust file> --observe-snapshot <abs> --pools-snapshot <abs>`: an isolated service over those
-/// two replay files, with the monitor listener enabled on loopback, until the process is ended. It prints one JSON
-/// line naming its port and nothing else. Nothing live is read: both sources are files the caller names.
+/// `--monitor-serve <viewer store> --observe-snapshot <abs> --pools-snapshot <abs>`: an isolated service over those
+/// two replay files, with the monitor listener enabled on loopback, until the process is ended. It answers the viewers
+/// the store's owner approved, as the Studio the store names, and reads the store for every request (S-84). It prints
+/// one JSON line naming its port and nothing else. Nothing live is read: every source is a file the caller names.
 enum MonitorServe {
     struct Options: Equatable {
-        let trust: URL
+        let viewers: URL
         let studioSnapshot: URL
         let poolsSnapshot: URL
         let port: UInt16
@@ -178,8 +185,8 @@ enum MonitorServe {
             index += 2
         }
         let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port"]
-        guard Set(values.keys).isSubset(of: allowed), let trust = values["--monitor-serve"], let studio = values["--observe-snapshot"],
-              let pools = values["--pools-snapshot"], [trust, studio, pools].allSatisfy({ $0.hasPrefix("/") }) else {
+        guard Set(values.keys).isSubset(of: allowed), let viewers = values["--monitor-serve"], let studio = values["--observe-snapshot"],
+              let pools = values["--pools-snapshot"], [viewers, studio, pools].allSatisfy({ $0.hasPrefix("/") }) else {
             throw PreviewError.invalidArguments
         }
         var port: UInt16 = 0
@@ -187,23 +194,24 @@ enum MonitorServe {
             guard let parsed = UInt16(given) else { throw PreviewError.invalidArguments }
             port = parsed
         }
-        return Options(trust: URL(fileURLWithPath: trust), studioSnapshot: URL(fileURLWithPath: studio),
+        return Options(viewers: URL(fileURLWithPath: viewers), studioSnapshot: URL(fileURLWithPath: studio),
                        poolsSnapshot: URL(fileURLWithPath: pools), port: port)
     }
     /// The service host, its responder and its listener for these options. The host is not started here.
-    static func compose(_ options: Options, trust: MonitorTestTrust) -> (host: ControlServiceHost, listener: MonitorListener) {
+    static func compose(_ options: Options, studio: MonitorStudio, authorization: any MonitorAuthorizing)
+        -> (host: ControlServiceHost, listener: MonitorListener) {
         var observe = ObserveOptions()
         observe.snapshot = options.studioSnapshot
         observe.poolsSnapshot = options.poolsSnapshot
         let host = observe.isolatedService()
-        let responder = MonitorResponder(studio: trust.studio, authorization: MonitorViewerGrant(trust), source: host)
+        let responder = MonitorResponder(studio: studio, authorization: authorization, source: host)
         return (host, MonitorListener(configuration: .init(enabled: true, port: options.port), responder: responder))
     }
     static func run(_ options: Options) -> Never {
-        let trust: MonitorTestTrust
-        do { trust = try MonitorTestTrust.read(options.trust) }
-        catch { fputs("Monitor trust file could not be read\n", stderr); exit(2) }
-        let (host, listener) = compose(options, trust: trust)
+        // The Studio is the one the store names; a store that is missing or unreadable serves nobody.
+        let store = FileMonitorViewerStore(url: options.viewers)
+        guard let registry = try? store.load() else { fputs("Monitor viewer store could not be read\n", stderr); exit(2) }
+        let (host, listener) = compose(options, studio: registry.studio, authorization: MonitorViewerAuthority(store: store, studio: registry.studio))
         Task.detached {
             // The port is announced only once the first whole reading is in, so no viewer reads an empty service.
             await host.startObserving()

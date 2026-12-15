@@ -21,6 +21,8 @@ import SwiftUI
     private let freshness: FreshnessReplay.Result?
     /// The remote mode's one refresh session (S-83). Nil on every local route: the two never run together.
     private let monitor: MonitorModel?
+    /// A viewer with its own trust storage (S-84): its setup and its session. Nil on every other route.
+    private let viewer: MonitorViewerSession?
     /// Whether the menu-bar meter is in the menu bar (S-54): only for a live source in a run that is not a capture or a test.
     private let showsMeter: Bool
     /// The notices (S-73), from the same model. Only a live run that is not a capture or a test has a notification centre.
@@ -44,13 +46,20 @@ import SwiftUI
         }
         switch launch {
         case .serve(let serve): MonitorServe.run(serve)
+        case .viewers(let command): MonitorViewersCommand.main(command)
         case .remote(let remote):
             // The remote mode reads the Studio and nothing else: no local option is parsed, so no local route is built.
             options = PreviewOptions.local
             monitor = Self.remote(remote)
+            viewer = nil
+        case .viewer(let launch):
+            options = PreviewOptions.local
+            monitor = nil
+            viewer = MonitorViewerSession.launch(launch)
         case .local(let parsed):
             options = parsed
             monitor = nil
+            viewer = nil
         }
         _ = options.isolatedDefaults()
         let store = AppearanceStore(defaults: Self.appDefaults(for: options))
@@ -346,7 +355,8 @@ import SwiftUI
             // minimum up, with no maximum, and what does not fit its height scrolls. A service window can be made compact (S-69).
             CompactWindow { size, compact in
                 Group {
-                    if let monitor { MacMonitorWindow(model: monitor) }
+                    if let viewer { MonitorViewerWindow(session: viewer) }
+                    else if let monitor { MacMonitorWindow(model: monitor) }
                     else if let pairing { StudioCard(content: CardContent.pairing(pairing), layout: CardLayout(size: size)) }
                     else if let workers { StudioCard(content: CardContent.workers(workers), layout: CardLayout(size: size)) }
                     else if let transfer { StudioCard(content: CardContent.transfer(transfer), layout: CardLayout(size: size)) }
@@ -494,8 +504,13 @@ enum ControlLaunch: Equatable {
     case local(PreviewOptions)
     case remote(MonitorRemote)
     case serve(MonitorServe.Options)
+    /// The viewer with its own trust storage, and the Studio owner's viewer requests (S-84).
+    case viewer(MonitorViewerLaunch)
+    case viewers(MonitorViewersCommand)
     static func parse(_ arguments: [String]) throws -> ControlLaunch {
         if let serve = try MonitorServe.parse(arguments) { return .serve(serve) }
+        if let command = try MonitorViewersCommand.parse(arguments) { return .viewers(command) }
+        if let viewer = try MonitorViewerLaunch.parse(arguments) { return .viewer(viewer) }
         if let remote = try MonitorRemote.parse(arguments) { return .remote(remote) }
         return .local(try PreviewOptions.parse(arguments))
     }
