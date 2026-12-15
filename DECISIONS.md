@@ -140,7 +140,7 @@ shared merge-queue runner. D-40 is open.
 - [D-42 · H-05: does the app get an accent from the palette, or keep the system's blue? — Greg's decision — RESOLVED](docs/decisions/D-42.md)
 
 <a name="d-43--h-05-which-palette-role-is-the-apps-accent--unattended-agent-decision"></a>
-- [D-43 · H-05: which palette role is the app's accent? — unattended agent decision](docs/decisions/D-43.md)
+- [D-43 · H-05: which palette role is the app's accent? — unattended agent decision — RESOLVED](docs/decisions/D-43.md)
 
 <a name="d-44--how-is-the-pairing-code-made-so-that-nobody-between-the-two-macs-can-steer-it--resolved"></a>
 - [D-44 · How is the pairing code made so that nobody between the two Macs can steer it? — RESOLVED](docs/decisions/D-44.md)
