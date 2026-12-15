@@ -116,7 +116,7 @@ shared merge-queue runner. D-40 is open.
 - [D-34 · In S-72, how does a tile learn the queue runners, where is a readable name shown, and which other files does it touch? — unattended agent decision — RESOLVED](docs/decisions/D-34.md)
 
 <a name="d-35--in-s-71-what-do-the-keys-show-in-a-compact-window-how-does-a-wide-window-take-focus-and-which-other-files-does-it-touch--unattended-agent-decision"></a>
-- [D-35 · In S-71, what do the keys show in a compact window, how does a wide window take focus, and which other files does it touch? — unattended agent decision](docs/decisions/D-35.md)
+- [D-35 · In S-71, what do the keys show in a compact window, how does a wide window take focus, and which other files does it touch? — unattended agent decision — RESOLVED](docs/decisions/D-35.md)
 
 <a name="d-36--in-s-70-where-do-the-windows-arrow-keys-come-from-what-of-ghosts-and-devices-and-which-other-files-does-it-touch--unattended-agent-decision"></a>
 - [D-36 · In S-70, where do the window's arrow keys come from, what of ghosts and devices, and which other files does it touch? — unattended agent decision](docs/decisions/D-36.md)
