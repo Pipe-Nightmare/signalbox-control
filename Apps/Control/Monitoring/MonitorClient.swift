@@ -242,11 +242,15 @@ struct MonitorRecovery {
 extension MonitorSnapshot {
     /// This snapshot as it stands `seconds` after it was received with no newer one: its numbered pool last known, aged
     /// from what the Studio said of it then. A pool the Studio could not read stays unknown, with no age to give.
+    /// Its jobs (S-87) are kept, marked last known.
     func lastKnown(after seconds: Int) -> MonitorSnapshot {
-        guard let pool = numbered, pool.state != "unknown" else { return self }
+        let jobs = self.jobs.map { MonitorJobs(lastKnown: true, resultsPublished: $0.resultsPublished, rows: $0.rows, truncated: $0.truncated) }
+        guard let pool = numbered, pool.state != "unknown" else {
+            return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: numbered, jobs: jobs)
+        }
         let aged = MonitorPool(id: pool.id, state: "lastKnown", ageSeconds: (pool.ageSeconds ?? 0) + max(0, seconds),
                                capacity: pool.capacity, slots: pool.slots, truncated: pool.truncated)
-        return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged)
+        return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged, jobs: jobs)
     }
 }
 
@@ -301,13 +305,15 @@ extension MonitorSnapshot {
 /// the Mac's remote mode, reading the Studio the trust file names through the loopback port. It is its own route: no
 /// option of the local window is taken beside it, so no local service, observation or fixture is ever read in its place.
 /// `--capture-frames` (S-85) draws `n` frames from one recovering session, one per line on standard input, each to the
-/// next inherited descriptor from 3, so a launcher can change the service between frames.
+/// next inherited descriptor from 3, so a launcher can change the service between frames. `--select-job <job>` (S-87)
+/// draws a single capture with that published job selected and its result's detail open.
 struct MonitorRemote: Equatable {
     let trust: URL
     let port: UInt16
     let capture: URL?
     let appearance: CaptureAppearance
     var frames: Int? = nil
+    var job: String? = nil
     static let mostFrames = 8
 
     static func parse(_ arguments: [String]) throws -> MonitorRemote? {
@@ -319,7 +325,7 @@ struct MonitorRemote: Equatable {
             values[arguments[index]] = arguments[index + 1]
             index += 2
         }
-        let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--capture-frames", "--appearance"]
+        let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--capture-frames", "--appearance", "--select-job"]
         guard Set(values.keys).isSubset(of: allowed), let trust = values["--monitor-remote"], trust.hasPrefix("/"),
               let portText = values["--monitor-port"], let port = UInt16(portText), port > 0 else {
             throw PreviewError.invalidArguments
@@ -339,7 +345,12 @@ struct MonitorRemote: Equatable {
             guard capture != nil || frames != nil, let parsed = CaptureAppearance(rawValue: word) else { throw PreviewError.invalidAppearance }
             appearance = parsed
         }
-        return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance, frames: frames)
+        // A selection is what one capture draws open; the window itself starts with none.
+        let job = try values["--select-job"].map { value -> String in
+            guard capture != nil, !value.isEmpty, value.count <= MonitorWire.mostIDCharacters else { throw PreviewError.invalidArguments }
+            return value
+        }
+        return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance, frames: frames, job: job)
     }
 }
 

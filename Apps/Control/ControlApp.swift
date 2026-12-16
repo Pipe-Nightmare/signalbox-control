@@ -143,9 +143,9 @@ import SwiftUI
         guard let destination = remote.capture else { return MonitorModel(client: client) }
         let content = MonitorContent(MonitorCapture.readOnce(client), studio: trust.studio)
         do {
-            try MonitorCapture.write(try MonitorCapture.png(content, appearance: remote.appearance), to: destination)
+            try MonitorCapture.write(try MonitorCapture.png(content, appearance: remote.appearance, selectedJob: remote.job), to: destination)
             // What was drawn, in words, for comparison with the service's input. A capture on standard output owns it.
-            let drawn = try MonitorCapture.summary(content)
+            let drawn = try MonitorCapture.summary(content, selectedJob: remote.job)
             try (destination.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: drawn + Data("\n".utf8))
         } catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         exit(0)

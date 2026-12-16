@@ -1653,6 +1653,44 @@ Studio again on the same port as a new service life, and `3-reconnected` shows t
 revokes the viewer, and `4-refused` shows the terminal refusal, with no reading retained and retrying stopped. S-86 owns
 the meter and S-89 the iPad's lifecycle.
 
+# A remote job opens its Studio-recorded result — S-87
+
+The viewer projection now carries the Studio's jobs. Each is a row the Studio's own job inspector shows (S-03), sent
+with its allowlisted identifiers only: a stable key (a shortened SHA-256 of the qualified identity), the host's identifier
+prefix, provenance, repository, run, branch, commits, candidate tree, stage, up to four held slots and four work items.
+A label, detail, branch or title naming a path is withheld whole. At most 12 jobs are sent and the rest are counted.
+
+A job joins a result only by its run identifier and candidate tree together, both exact. The results are
+`ControlServiceHost`'s record of each gate `returnUnit` gave back in this service life (S-11's verdict, its partitions
+and its issue codes, `RecordedResult`), at most 32. A result for the run that names another candidate is
+`mismatched`, a run with none is `missing`, and a job with no run identity is `unknown`. A result recorded for another
+run is never offered, even for the same candidate tree. Only a `linked` result sends its summary: the Studio verifier's
+verdict, then each host's share apart from it (the Studio's residual partitions and the other Mac's), each with its own
+partitions covered, counts and state, and up to four issue codes. No path, raw log or issue detail crosses. Before the
+Studio has been read, the jobs are unknown.
+
+The Mac window lists the jobs below the slots. Selecting one opens `MonitorJobDetail` beside the list: the job drawn by
+the inspector's own row, then the result named as the configured Studio's, its verdict, the gate detail's four claims and
+the two shares. Tests passed is shown only for a complete verdict with every share covered, so a partial return stays
+incomplete. A gate pass, a landing and an acceptance are never established here. A missing, mismatched or unknown result
+shows no claim. A selected job the Studio no longer publishes says so and opens nothing else. A kept reading (S-85) keeps
+the jobs, marked last known. The list and detail are SwiftUI only and also compile for the iPad, whose screens are S-90's.
+
+`--monitor-remote … --capture <abs> --select-job <key>` draws one capture with that job open and adds its words to the
+summary. `--monitor-serve … --results-snapshot <abs>` publishes a JSON list of `RecordedResult` in place of the isolated
+service's own recorded results, which are none.
+
+```sh
+scripts/run-control.sh --monitor-jobs <abs>/Tests/Fixtures/monitor-results.json --capture-dir <abs folder>
+```
+
+Inside the UI gate and one lease, the launcher approves one viewer and serves `studio-jobs.json` (four registered runs)
+with that results file over loopback. It writes the list (`1-jobs`) and each job opened (`2-run-…` to `5-run-…`, named by
+the run's last group) as a picture and its words. The fixture has one linked run, complete on both hosts, one mismatched and one
+missing run. The missing run's candidate tree also appears in an earlier run's valid result. The last run is linked,
+but the other Mac's share never came back whole. A live service has no recorded results until a pilot gate returns
+through it, so its jobs read as missing. Real hosts are S-91's.
+
 # An iPad reads the Studio in a native dashboard — S-89
 
 `SignalboxControlPad` is the iPad app (scheme `SignalboxControlPad`, iPadOS 17, iPad only, bundle identifier

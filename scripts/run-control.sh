@@ -145,6 +145,41 @@ if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == recovery ]]; then
   exit 0
 fi
 
+# A remote job opening its Studio-recorded result (S-87), inside the same gate and lease: one viewer approved, the isolated
+# service over the jobs fixture's four registered runs and the named results file as the Studio's recorded results, then
+# one capture of the job list and one of each job opened. Each picture and its words go to the capture folder.
+if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == jobs ]]; then
+  results="$1"; out="$2"; shift 2
+  work="$(mktemp -d)"
+  service=""
+  cleanup() { [[ -n "$service" ]] && kill "$service" 2>/dev/null; rm -rf "$work"; }
+  trap cleanup EXIT
+  umask 077
+  "$app" --monitor-viewers "$work/viewers.json" approve "Loopback viewer" --studio-name "Loopback Studio" \
+    --enrollment "$work/trust.json" > "$out/0-approve.json"
+  "$app" --monitor-serve "$work/viewers.json" --observe-snapshot "$repo/Tests/Fixtures/studio-jobs.json" \
+    --pools-snapshot "$repo/Tests/Fixtures/pools-one-slot.json" --results-snapshot "$results" > "$work/service.out" &
+  service=$!
+  port=""
+  for _ in $(seq 1 100); do
+    port="$(sed -n 's/^{"port":\([0-9][0-9]*\)}$/\1/p' "$work/service.out" | head -n 1)"
+    [[ -n "$port" ]] && break
+    kill -0 "$service" 2>/dev/null || break
+    sleep 0.2
+  done
+  [[ -n "$port" ]] || { echo 'Monitor service did not start' >&2; exit 1; }
+  remote=(--monitor-remote "$work/trust.json" --monitor-port "$port")
+  "$app" "${remote[@]}" --capture /dev/fd/3 "$@" 3> "$out/1-jobs.png" > "$out/1-jobs.json"
+  index=0
+  while job="$(plutil -extract "jobs.$index.id" raw -o - "$out/1-jobs.json" 2>/dev/null)"; do
+    name="$((index + 2))-run-$(plutil -extract "jobs.$index.run" raw -o - "$out/1-jobs.json" | awk -F- '{print $NF}')"
+    "$app" "${remote[@]}" --capture /dev/fd/3 --select-job "$job" "$@" 3> "$out/$name.png" > "$out/$name.json"
+    index=$((index + 1))
+  done
+  echo "opened $index published jobs on port $port"
+  exit 0
+fi
+
 if [[ "${1:-}" != --built ]]; then
   "$HOME/.claude/scripts/verify-app.sh" --repo "$repo" --platform macos --arena "$arena" --build-only
 else
@@ -157,6 +192,7 @@ output=""
 monitor=""
 revocation=""
 recovery=""
+jobs=""
 folder=""
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == --capture ]]; then
@@ -170,6 +206,10 @@ while [[ $# -gt 0 ]]; do
     # `--monitor-recovery <absolute pools report> --capture-dir <abs folder> [--appearance light|dark]` (S-85).
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'Monitor recovery needs an absolute pools report' >&2; exit 2; }
     recovery="$2"; shift 2
+  elif [[ "$1" == --monitor-jobs ]]; then
+    # `--monitor-jobs <absolute recorded results> --capture-dir <abs folder> [--appearance light|dark]` (S-87).
+    [[ $# -ge 2 && "$2" == /* ]] || { echo 'Monitor jobs needs an absolute recorded results file' >&2; exit 2; }
+    jobs="$2"; shift 2
   elif [[ "$1" == --capture-dir ]]; then
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'A capture folder needs an absolute path' >&2; exit 2; }
     folder="$2"; shift 2
@@ -192,7 +232,12 @@ export LLVM_PROFILE_FILE=/dev/null
 source "$HOME/.claude/scripts/ui-test-gate.sh"
 ui_gate_acquire --platform macos --label 'Signalbox fixture capture'
 trap ui_gate_release EXIT
-if [[ -n "$recovery" ]]; then
+if [[ -n "$jobs" ]]; then
+  [[ -n "$folder" && -z "$output" && -z "$revocation" && -z "$recovery" ]] || { echo 'Monitor jobs needs --capture-dir and no --capture' >&2; exit 2; }
+  mkdir -p "$folder"
+  SIGNALBOX_MONITOR_PHASE=jobs "$HOME/.claude/scripts/build-lease.sh" --reason verify --label 'Signalbox remote jobs' -- \
+    "$repo/scripts/run-control.sh" "$jobs" "$folder" ${args[@]+"${args[@]}"}
+elif [[ -n "$recovery" ]]; then
   [[ -n "$folder" && -z "$output" && -z "$revocation" ]] || { echo 'Monitor recovery needs --capture-dir and no --capture' >&2; exit 2; }
   mkdir -p "$folder"
   SIGNALBOX_MONITOR_PHASE=recovery "$HOME/.claude/scripts/build-lease.sh" --reason verify --label 'Signalbox viewer recovery' -- \

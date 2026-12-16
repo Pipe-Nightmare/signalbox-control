@@ -1,0 +1,343 @@
+{
+ "build_lease": {
+  "capacity_source": {
+   "reason": null,
+   "status": "available"
+  },
+  "configured_capacity": 3,
+  "lanes": [
+   {
+    "id": "q",
+    "source": {
+     "reason": null,
+     "status": "available"
+    },
+    "state": "idle"
+   },
+   {
+    "id": "q-short",
+    "source": {
+     "reason": null,
+     "status": "available"
+    },
+    "state": "idle"
+   },
+   {
+    "id": "q-gate",
+    "source": {
+     "reason": null,
+     "status": "available"
+    },
+    "state": "idle"
+   }
+  ],
+  "resources": [
+   {
+    "correlation": "unknown",
+    "id": "slot-1",
+    "identity": null,
+    "label": null,
+    "pool": "numbered",
+    "source": {
+     "reason": null,
+     "status": "available"
+    },
+    "state": "idle"
+   },
+   {
+    "correlation": "unknown",
+    "id": "slot-2",
+    "identity": null,
+    "label": null,
+    "pool": "numbered",
+    "source": {
+     "reason": null,
+     "status": "available"
+    },
+    "state": "idle"
+   },
+   {
+    "correlation": "unknown",
+    "id": "slot-3",
+    "identity": null,
+    "label": null,
+    "pool": "numbered",
+    "source": {
+     "reason": null,
+     "status": "available"
+    },
+    "state": "idle"
+   }
+  ],
+  "source": {
+   "reason": null,
+   "status": "available"
+  }
+ },
+ "jobs": [
+  {
+   "candidate_commit": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+   "candidate_tree": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+   "correlation": "explicit",
+   "envelope": {
+    "attemptGeneration": 1,
+    "batchMembers": [
+     {
+      "branch": "slice/41-pour",
+      "repository": {
+       "key": "moon-cola"
+      },
+      "submittedCommit": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+      "workItems": [
+       {
+        "identity": {
+         "id": "S-41",
+         "kind": "slice",
+         "repository": {
+          "key": "moon-cola"
+         },
+         "sourceRevision": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        },
+        "title": "Pour the first glass"
+       }
+      ]
+     }
+    ],
+    "branch": "slice/41-pour",
+    "candidateCommit": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+    "candidateTree": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+    "identity": {
+     "controller": {
+      "epoch": 3,
+      "instanceID": "5a1d0c0e-0087-4000-8000-0000000000d0",
+      "machine": {
+       "installationID": "5a1d0c0e-0087-4000-8000-0000000000c0"
+      }
+     },
+     "runID": "5a1d0c0e-0087-4000-8000-000000000001"
+    },
+    "repository": {
+     "key": "moon-cola"
+    },
+    "stage": "testing",
+    "submittedCommit": "1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+    "version": 1
+   },
+   "name": "run-1",
+   "owner": {
+    "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+    "pid": 4101,
+    "process_start": "Wed Dec 16 09:00:00 2026"
+   },
+   "reason": null,
+   "source": {
+    "reason": null,
+    "status": "available"
+   },
+   "source_revision": "rev-1",
+   "status": "available"
+  },
+  {
+   "candidate_commit": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+   "candidate_tree": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+   "correlation": "explicit",
+   "envelope": {
+    "attemptGeneration": 1,
+    "batchMembers": [
+     {
+      "branch": "slice/42-fizz",
+      "repository": {
+       "key": "moon-cola"
+      },
+      "submittedCommit": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+      "workItems": [
+       {
+        "identity": {
+         "id": "S-42",
+         "kind": "slice",
+         "repository": {
+          "key": "moon-cola"
+         },
+         "sourceRevision": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        },
+        "title": "Fizz settles in the glass"
+       }
+      ]
+     }
+    ],
+    "branch": "slice/42-fizz",
+    "candidateCommit": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+    "candidateTree": "b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2",
+    "identity": {
+     "controller": {
+      "epoch": 3,
+      "instanceID": "5a1d0c0e-0087-4000-8000-0000000000d0",
+      "machine": {
+       "installationID": "5a1d0c0e-0087-4000-8000-0000000000c0"
+      }
+     },
+     "runID": "5a1d0c0e-0087-4000-8000-000000000002"
+    },
+    "repository": {
+     "key": "moon-cola"
+    },
+    "stage": "testing",
+    "submittedCommit": "2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+    "version": 1
+   },
+   "name": "run-2",
+   "owner": {
+    "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+    "pid": 4102,
+    "process_start": "Wed Dec 16 09:00:00 2026"
+   },
+   "reason": null,
+   "source": {
+    "reason": null,
+    "status": "available"
+   },
+   "source_revision": "rev-2",
+   "status": "available"
+  },
+  {
+   "candidate_commit": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+   "candidate_tree": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+   "correlation": "explicit",
+   "envelope": {
+    "attemptGeneration": 1,
+    "batchMembers": [
+     {
+      "branch": "slice/43-label",
+      "repository": {
+       "key": "moon-cola"
+      },
+      "submittedCommit": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+      "workItems": [
+       {
+        "identity": {
+         "id": "S-43",
+         "kind": "slice",
+         "repository": {
+          "key": "moon-cola"
+         },
+         "sourceRevision": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        },
+        "title": "Label names the flavour"
+       }
+      ]
+     }
+    ],
+    "branch": "slice/43-label",
+    "candidateCommit": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+    "candidateTree": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "identity": {
+     "controller": {
+      "epoch": 3,
+      "instanceID": "5a1d0c0e-0087-4000-8000-0000000000d0",
+      "machine": {
+       "installationID": "5a1d0c0e-0087-4000-8000-0000000000c0"
+      }
+     },
+     "runID": "5a1d0c0e-0087-4000-8000-000000000003"
+    },
+    "repository": {
+     "key": "moon-cola"
+    },
+    "stage": "testing",
+    "submittedCommit": "3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c",
+    "version": 1
+   },
+   "name": "run-3",
+   "owner": {
+    "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+    "pid": 4103,
+    "process_start": "Wed Dec 16 09:00:00 2026"
+   },
+   "reason": null,
+   "source": {
+    "reason": null,
+    "status": "available"
+   },
+   "source_revision": "rev-3",
+   "status": "available"
+  },
+  {
+   "candidate_commit": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+   "candidate_tree": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+   "correlation": "explicit",
+   "envelope": {
+    "attemptGeneration": 1,
+    "batchMembers": [
+     {
+      "branch": "slice/44-cap",
+      "repository": {
+       "key": "moon-cola"
+      },
+      "submittedCommit": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+      "workItems": [
+       {
+        "identity": {
+         "id": "S-44",
+         "kind": "slice",
+         "repository": {
+          "key": "moon-cola"
+         },
+         "sourceRevision": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"
+        },
+        "title": "Cap seals the bottle"
+       }
+      ]
+     }
+    ],
+    "branch": "slice/44-cap",
+    "candidateCommit": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+    "candidateTree": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+    "identity": {
+     "controller": {
+      "epoch": 3,
+      "instanceID": "5a1d0c0e-0087-4000-8000-0000000000d0",
+      "machine": {
+       "installationID": "5a1d0c0e-0087-4000-8000-0000000000c0"
+      }
+     },
+     "runID": "5a1d0c0e-0087-4000-8000-000000000004"
+    },
+    "repository": {
+     "key": "moon-cola"
+    },
+    "stage": "testing",
+    "submittedCommit": "4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d",
+    "version": 1
+   },
+   "name": "run-4",
+   "owner": {
+    "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+    "machine_id": "5a1d0c0e-0000-4000-8000-000000000004",
+    "pid": 4104,
+    "process_start": "Wed Dec 16 09:00:00 2026"
+   },
+   "reason": null,
+   "source": {
+    "reason": null,
+    "status": "available"
+   },
+   "source_revision": "rev-4",
+   "status": "available"
+  }
+ ],
+ "kind": "studio_observation",
+ "machine": {
+  "boot_session_id": "5a1d0c0e-0000-4000-8000-0000000000b0",
+  "installation_id": "5a1d0c0e-0000-4000-8000-000000000004"
+ },
+ "observed_at": 1796760828.0,
+ "process_source": {
+  "reason": null,
+  "status": "available"
+ },
+ "queues": [],
+ "schema_version": 1
+}

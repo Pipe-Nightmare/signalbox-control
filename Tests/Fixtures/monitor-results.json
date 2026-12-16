@@ -1,0 +1,113 @@
+[
+ {
+  "candidateTree": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+  "issues": [],
+  "partitions": [
+   {
+    "executed": 40,
+    "failed": 0,
+    "partition": "residual",
+    "skipped": 0,
+    "state": "complete",
+    "studio": true
+   },
+   {
+    "executed": 38,
+    "failed": 0,
+    "partition": "remote-1",
+    "skipped": 1,
+    "state": "complete",
+    "studio": false
+   }
+  ],
+  "plan": "unit",
+  "reportDigest": "9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f9f",
+  "run": "5A1D0C0E-0087-4000-8000-000000000000",
+  "verdict": 0
+ },
+ {
+  "candidateTree": "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1",
+  "issues": [],
+  "partitions": [
+   {
+    "executed": 41,
+    "failed": 0,
+    "partition": "residual",
+    "skipped": 0,
+    "state": "complete",
+    "studio": true
+   },
+   {
+    "executed": 39,
+    "failed": 0,
+    "partition": "remote-1",
+    "skipped": 2,
+    "state": "complete",
+    "studio": false
+   }
+  ],
+  "plan": "unit",
+  "reportDigest": "7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e7e",
+  "run": "5A1D0C0E-0087-4000-8000-000000000001",
+  "verdict": 0
+ },
+ {
+  "candidateTree": "b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9b9",
+  "issues": [],
+  "partitions": [
+   {
+    "executed": 12,
+    "failed": 0,
+    "partition": "residual",
+    "skipped": 0,
+    "state": "complete",
+    "studio": true
+   },
+   {
+    "executed": 11,
+    "failed": 0,
+    "partition": "remote-1",
+    "skipped": 0,
+    "state": "complete",
+    "studio": false
+   }
+  ],
+  "plan": "unit",
+  "reportDigest": "6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d6d",
+  "run": "5A1D0C0E-0087-4000-8000-000000000002",
+  "verdict": 0
+ },
+ {
+  "candidateTree": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+  "issues": [
+   {
+    "code": "missing_partition",
+    "family": "missing",
+    "partition": "remote-1",
+    "source": "verifier"
+   }
+  ],
+  "partitions": [
+   {
+    "executed": 22,
+    "failed": 0,
+    "partition": "residual",
+    "skipped": 0,
+    "state": "complete",
+    "studio": true
+   },
+   {
+    "executed": 0,
+    "failed": 0,
+    "partition": "remote-1",
+    "skipped": 0,
+    "state": "unableToVerify",
+    "studio": false
+   }
+  ],
+  "plan": "unit",
+  "reportDigest": null,
+  "run": "5A1D0C0E-0087-4000-8000-000000000004",
+  "verdict": 2
+ }
+]

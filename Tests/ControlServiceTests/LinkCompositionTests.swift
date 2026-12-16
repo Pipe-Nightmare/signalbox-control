@@ -449,6 +449,10 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
                                        worker: job.owner.machine, scenario: "valid")
         let refused = await host.returnUnit(run, job: job, residual: local, to: intake, scripts: root)
         #expect(refused.handoff == .failed && refused.verdict == .unableToVerify && refused.receipt == nil)
+        // What the Studio returned is what a viewer reads as this run's recorded result (S-87).
+        let published = await host.publishedReading()
+        let recorded = try #require(published.results?.last)
+        #expect(recorded.run == job.gate.run.runID && recorded.candidateTree == job.gate.candidateTree && recorded.verdict == 2)
         let evidence = try run.combined(job: job, local: local, intake: intake, aggregator: adapter) { source, output, digest in
             let bytes = try Data(contentsOf: source)
             #expect(digest == ResultCollector.sha256(bytes))
