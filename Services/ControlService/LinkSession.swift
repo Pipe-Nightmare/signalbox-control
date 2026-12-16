@@ -233,6 +233,15 @@ final class LinkSessions: @unchecked Sendable {
                 acknowledge(link)
                 return
             }
+            if case .attemptRefused(let report) = frame.operation {
+                // The Worker ended the ordered attempt before any test ran (B-27). Only this link's own order counts;
+                // its attempt ends now, and the link stops renewing it and may take the next unit.
+                guard let unit = link.unit, link.intake == nil, let order = unit.endpoint.sentOrder,
+                      order.requestID == report.orderID, order.value.binding.attempt == report.attempt else { return }
+                let assignment = unit.run.assignment
+                if case .success = unit.run.dispatcher.refused(report, from: assignment.owner) { link.unit = nil }
+                return
+            }
             if case .admissionResponse = frame.operation {
                 guard let unit = link.unit else { return }
                 do { try unit.endpoint.receive(frame, run: unit.run) }

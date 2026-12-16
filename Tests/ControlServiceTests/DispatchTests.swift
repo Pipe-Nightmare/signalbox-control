@@ -222,6 +222,47 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         try rig.event(.cleanup(confirmed: true), first)
         #expect(try rig.assignLocal().generation == 2)
     }
+    /// B-27: a Worker's `attemptRefused` (Core B-04) ends the ordered remote attempt as never started, keeps the
+    /// refusal readable, and records the Worker's word on cleanup. On 2026-12-16 nothing did: Control renewed a refused
+    /// MacBook attempt 239 times toward its deadline and held the Worker's place for it.
+    @Test func aWorkersRefusalEndsTheAttemptItNamedAndNothingElse() throws {
+        let rig = try makeRig()
+        let attempt = try rig.assignRemote()
+        func report(_ id: AttemptIdentity = attempt, confirmed: Bool = true) -> AttemptRefusalReport {
+            AttemptRefusalReport(orderID: UUID(), attempt: id, refusal: "adapter", adapterRefusal: "adapter",
+                                 detail: "authority clock unavailable", cleanupConfirmed: confirmed)
+        }
+        func refused(_ value: AttemptRefusalReport, from owner: QualifiedProcessIdentity = F.workerOwner) -> EventRefusal? {
+            if case .failure(let reason) = rig.dispatcher.refused(value, from: owner) { return reason }
+            return nil
+        }
+        // Before the reservation was admitted no order was sent, so there is nothing for a refusal to end.
+        try rig.event(.transfer(sent: 6, total: 6), attempt)
+        #expect(refused(report()) == .notAdmitted)
+        try rig.event(rig.admitted, attempt)
+        // Another process, or a refusal for an attempt this dispatcher never made, ends nothing.
+        #expect(refused(report(), from: F.studioOwner) == .wrongOwner)
+        #expect(refused(report(AttemptIdentity(run: attempt.run, partitionID: attempt.partitionID, generation: 9))) == .unknownAttempt)
+        #expect(refused(report()) == nil)
+        let shown = try #require(row(rig.dispatcher.content(), attempt.partitionID))
+        #expect(shown.stage == "neverStarted" && shown.phase == "finished" && shown.cleanup == "confirmed")
+        #expect(shown.notice == .init(family: "refused", detail: "adapter: adapter: authority clock unavailable"))
+        // It ended: a renewal or a second refusal is refused, and the partition may be tried again.
+        #expect({ if case .failure(.notActive) = rig.dispatcher.observe(.renewed, attempt: attempt, from: F.workerOwner) { true } else { false } }())
+        #expect(refused(report()) == .notActive)
+        #expect(try rig.assignRemote().generation == 2)
+
+        // A refusal whose cleanup the Worker could not confirm quarantines it, as any unconfirmed cleanup does.
+        let held = try makeRig()
+        let other = try held.assignRemote()
+        try held.event(.transfer(sent: 6, total: 6), other); try held.event(held.admitted, other)
+        #expect({ if case .success = held.dispatcher.refused(report(other, confirmed: false), from: F.workerOwner) { true } else { false } }())
+        #expect(held.dispatcher.snapshot().workers.first { $0.machine == F.workerOwner.machine }?.quarantined == true)
+        // Once evidence started the attempt, a refusal cannot end it as never started.
+        let running = try makeRig()
+        let third = try running.assignRemote(); try running.runRemote(third)
+        #expect({ if case .failure(.authority(.alreadyRunning)) = running.dispatcher.refused(report(third), from: F.workerOwner) { true } else { false } }())
+    }
     // MARK: Residual selection
     @Test func theResidualRetainsEveryTestNotCarvedIncludingOnesAddedLater() throws {
         let selection = F.selection()
@@ -589,7 +630,7 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         keys += PartitionStage.allCases.map { "partition.stage." + $0.rawValue }
         keys += ["waiting", "admitted", "blocked", "refused", "cancelled", "released", "quarantined", "unknown"].map { "partition.admission." + $0 }
         let families = ["disabled", "unproven", "kind", "worker", "capabilities", "artifact", "remote", "busy", "retry", "stopped", "authority",
-                        "journal", "delivery", "stale", "owner", "binding", "finished"]
+                        "journal", "delivery", "stale", "owner", "binding", "finished", "refused"]
         keys += families.map { "partition.refusal." + $0 }
         #expect(PartitionStage.allCases.count == 16 && Set(SignalboxCore.AdmissionState.allCases.map(\.rawValue)) == ["waiting", "admitted", "blocked", "refused", "cancelled", "released", "quarantined", "unknown"])
         // Every family the dispatcher can emit has a label, so no concrete reason ever reads as a bare key.

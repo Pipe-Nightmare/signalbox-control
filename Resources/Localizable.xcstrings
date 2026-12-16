@@ -10825,6 +10825,40 @@
         }
       }
     },
+    "partition.refusal.refused": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The worker refused this attempt before any test ran"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El worker rechazó este intento antes de ejecutar ninguna prueba"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Worker hat diesen Versuch abgelehnt, bevor ein Test lief"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le worker a refusé cette tentative avant l'exécution de tout test"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workerはテストを実行する前にこの試行を拒否しました"
+          }
+        }
+      }
+    },
     "identity.title": {
       "localizations": {
         "en": {

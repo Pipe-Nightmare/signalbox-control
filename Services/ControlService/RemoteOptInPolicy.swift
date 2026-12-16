@@ -39,19 +39,20 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // Core B-03 (B-24): one control frame holds a whole product manifest (a real unit product's is about 204 KB),
-        // on top of B-01's carve named by its whole suites. The Worker below is built against the same revision.
-        core: "e3fd520270a60af1282e7fd131a830fd89679cf7",
-        // Worker B-22 (PR #62, B-26 here): units run in a working folder beneath ~/Build.noindex/DerivedData/adhoc that
-        // the pinned adapter accepts, a refusal keeps the adapter's reason (B-20), and a started attempt that recorded no
-        // process is recovered once its owner is gone (B-21). On Core e3fd520, with B-19's header bound and B-18's
-        // product bound. Installed on the MacBook on 2026-12-16.
-        worker: "4cdc4d1c693dadb46fef750647a0b0b88784b97e",
-        workerService: "7e076b39e9df9bbd6f7082d41a1705d79b93bb205760549b42faeded67a1a5b4",
-        // `scripts/` at claude-config 53442c9 (B-118, B-24 here): the verifier hands back a residual stage log over
-        // 256 KiB as its beginning and end instead of refusing it. It also holds B-117's export search folder (B-22).
-        tooling: "fbd2e057ed16e71eb6349e727bf2c98ec18d95d0",
-        unitExecutor: "042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5",
+        // Core B-04 (B-27): a Worker reports an ordered attempt it ended before any test (`attemptRefused`), on top
+        // of B-03's whole product manifest in one control frame. The Worker below is built against the same revision.
+        core: "dd4ced11a856fa1006ea369d25df73e346be1bed",
+        // Worker B-23 and B-24 (PR #63, B-27 here): the adapter pinned at claude-config a1bea3a reads authority on the
+        // Worker's sleep-counting clock, and an attempt refused before any test is given back and reported to Control
+        // (`attemptRefused`). On B-22's adapter-accepted working folder, B-20's refusal reason and B-21's recovery.
+        // Installed on the MacBook on 2026-12-16.
+        worker: "f833ca6322f724840ea881e3e666c2b2c6b862b3",
+        workerService: "e2958c0073071041d7d341b8cb0d6874e22313afa29e06550cb2de905389f742",
+        // `scripts/` at claude-config a1bea3a (B-119, B-27 here): the unit adapter reads attempt authority on the
+        // Worker's sleep-counting clock, so a Mac that has slept is no longer refused "authority clock unavailable".
+        // It also holds B-118's long residual log and B-117's export search folder.
+        tooling: "0b032a0670e818d527ee575e862af6493455a2b8",
+        unitExecutor: "cfe88b1ed7316d62ca75e171df3e3aa66b250b1076802e6ed1c2fc471c7b8eae",
         simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
     /// The names of the revisions that differ, in declaration order.
