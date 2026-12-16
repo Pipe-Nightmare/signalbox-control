@@ -16,3 +16,4 @@ B-23	2026-12-16T13:22:17Z	gregsMacStudio-97116-2738931532
 B-24	2026-12-16T14:24:40Z	gregsMacStudio-20245-1569732050	
 B-25	2026-12-16T14:39:53Z	gregsMacStudio-98806-2683319955	S12-HEADER: stale aggregate.py pin
 B-26	2026-12-16T17:08:32Z	gregsMacStudio-64002-144426813	re-pin Worker B-22 (4cdc4d1, service 7e076b39)
+B-27	2026-12-16T18:27:07Z	gregsMacStudio-80957-279529586	CLOCK: end a refused remote attempt; re-pin B-119 adapter and Worker
