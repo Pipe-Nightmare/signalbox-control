@@ -49,7 +49,7 @@ needs a re-pin here first.
 - S-110 proves Moon Cola requests an export and an intake in the same run.
 - Worker S-46 proves the enrolled signed owner and link. S-111 pins and confirms the installed
   services and scripts. S-114 sends a verified compatible product's requirements over the live
-  pair and records the fresh readiness reply.
+  pair and records the fresh readiness reply (observed below).
 - S-12 uses the protected S-98 grant for one Worker and candidate. Keep the
   underlying gate, real failure proof and one-place checks below intact.
 
@@ -91,7 +91,45 @@ are readings of the installed pair, not a run: nothing was dispatched, transferr
 
 **Unresolved prerequisite.** No requirements reached the Worker: the service sends a product's
 requirements only inside a granted pilot dispatch. S-114 adds the readiness exchange for a
-verified compatible product before the grant.
+verified compatible product before the grant (resolved below).
+
+### Fresh readiness on the live pair (S-114)
+
+Observed on 2026-12-16 between 09:20 and 09:25 UTC. This is a readiness exchange, not a run: no
+product bytes were sent, nothing was ordered or acquired, and no grant or permission was written.
+
+- **Both Macs match (D-51).** The MacBook runs Xcode 27.3 (27C47) from `/Applications/Xcode-27.3.app`
+  with the iOS 27.2 runtime `iOS-27-2-iPhone19-4` (24B91016s), which supports the iPhone Duo model.
+  The Studio has the same Xcode and runtime. The Worker reports the SHA-256 of its own `verify-app.sh`
+  as `verifierVersion`, and a product names the exporting verifier's, so the MacBook's `~/.claude`
+  (at `14cae2d`, scripts tree `e96f8a7d…`) was fast-forwarded to `f66e388`, the Studio's scripts tree
+  `690994bc…` (the B-14 pin). Both now read `verify-app.sh` `1b6582c8…`; the unit-execution front
+  `da3a0431…` and lease script `a19e7211…` are unchanged. Its own local edits were kept.
+- **Product.** A build-only export by the installed Studio verifier of S-106's owned fixture
+  (`signalbox-prepared-native` at `158d5fd`, tree `c04cb6db…`), using S-106's procedure on a
+  disposable simulator that was never booted and is now deleted. Manifest `36e9af94…`, a
+  `simulatorUnit` partition, Xcode 27.3 (27C47), `iphonesimulator27.3`, runtime 24B91016s, iPhone Duo,
+  verifier `1b6582c8…`, `fullGateProof` false. Moon Cola's own export waits on the S-109 staged
+  declaration, which `--pilot stage` refuses without the S-12 grant.
+- **Studio Control.** The gated build of tree `1d2f1e19d5a50cb12fcbdb42fc115338dba16869` (791 tests
+  passed) replaced the S-111 build by the same route, with the same state file, port, pairing store
+  and machine identity: executable `4fadbfa3…`, `Signalbox Control.debug.dylib` `15bf13a3…`, the
+  same designated requirement, `codesign --verify --strict` clean. The start counter rose from 19 to
+  20, the pairing store was unchanged (`2c17010a…`), and the MacBook relinked without pairing again.
+- **Before.** `linked`, `setupBlocked`, the single blocker `requirementsUnknown`, `requirementsSent`
+  false, report age at most 10 s in 14 one-second readings.
+- **The exchange.** The owner wrote one request (mode 600, in a mode 700 `readiness` directory)
+  naming the MacBook's installation and the export. At 09:21:11 the card read `requirementsSent`
+  true and still `requirementsUnknown`; at 09:21:12 the Worker's full reply to requirement
+  `3bfe999f-67c9-4f36-853f-9280c7997506` arrived, and the result file read `cleared`.
+- **After.** `ready`, no blockers, `requirementsSent` true: 224 one-second readings to 09:24:56,
+  every one `linked` and `ready`, report age at most 12 s.
+- **Nothing else moved.** The Worker's arena, cache objects and evidence folders are empty and
+  unchanged since 2026-12-15. `--service permission` reads `none` and `--service enrolment` reads
+  `enrolled`. No `pilot/` authority directory exists on the Studio, so remote work stays off.
+
+The prepared product lives only in the running service. A restart returns the card to
+`requirementsUnknown` until the owner asks again.
 
 ### Real unit partition
 
