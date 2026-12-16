@@ -149,6 +149,7 @@ text and the condition that makes it runnable are there.
 | B-18 | CONTROL-INTEGRATION | `PilotPreparation.swift`, `PilotPreparationTests.swift` | ready; must land before S-12 | — |
 | B-19 | CONTROL-INTEGRATION | `PartitionDispatch.swift` (`PartitionPlanner`, `UnitJob`), `PilotPreparation.swift`, `PilotRun.swift`, `ResultCollector.swift`, the Core pin and their tests | ready; must land before S-12; needs signalbox-core B-01 | — |
 | B-20 | CONTROL-INTEGRATION | none here; the fix is claude-config's exporting `verify-app.sh` run or Moon Cola's queue intake gate, and this row closes on S-12's run | blocked: "where the fix lands is the owner's choice" | claude-config `verify-app.sh` / `verification_fleet`, or Moon Cola `Tools/merge_queue.py` |
+| B-21 | CONTROL-INTEGRATION | `LinkSessionTests.swift` (`ReadinessRouteTests`) | ready | — |
 | B-15 | CONTROL-PRESENTATION | `MonitorJobDetail.swift`, `JobIdentityView.swift` | ready | — |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
