@@ -25820,6 +25820,69 @@
           }
         }
       }
+    },
+    "pad.route.slot": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Opened from slot %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abierto desde la ranura %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Geöffnet von Platz %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvert depuis l’emplacement %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スロット%@から開きました" } }
+      }
+    },
+    "pad.route.jobs": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Opened from Studio jobs" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abierto desde las tareas del Studio" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Geöffnet von den Studio-Aufträgen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvert depuis les tâches du Studio" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Studioのジョブから開きました" } }
+      }
+    },
+    "pad.back.slot": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Back to slot %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Volver a la ranura %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zurück zu Platz %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Retour à l’emplacement %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スロット%@に戻る" } }
+      }
+    },
+    "pad.back.jobs": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Back to Studio jobs" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Volver a las tareas del Studio" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zurück zu den Studio-Aufträgen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Retour aux tâches du Studio" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Studioのジョブに戻る" } }
+      }
+    },
+    "pad.slot.gone": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "The Studio no longer publishes this slot" } },
+        "es": { "stringUnit": { "state": "translated", "value": "El Studio ya no publica esta ranura" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Das Studio veröffentlicht diesen Platz nicht mehr" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le Studio ne publie plus cet emplacement" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Studioはこのスロットをもう公開していません" } }
+      }
+    },
+    "pad.slot.open": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Opens the work holding this slot" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abre el trabajo que ocupa esta ranura" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Öffnet die Arbeit, die diesen Platz belegt" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvre le travail qui occupe cet emplacement" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このスロットを使用している作業を開きます" } }
+      }
+    },
+    "pad.slot.title": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Slot %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ranura %@" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Platz %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Emplacement %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スロット%@" } }
+      }
     }
   },
   "version": "1.0"
