@@ -28,7 +28,9 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     var worker: String
     /// SHA-256 of the signed Worker service the pairing's owner record names. Another build is another owner.
     var workerService: String
-    /// Shared verifier tooling commit the Studio's verifier is installed at.
+    /// Git tree of `scripts/` in the Studio's installed shared verifier tooling: `git -C ~/.claude rev-parse HEAD:scripts`
+    /// (B-14). It is the verifier's code, not the checkout's commit, which also moves for notes and memory. Any change to a
+    /// script under `scripts/` changes it.
     var tooling: String
     /// SHA-256 of the pinned unit-execution front (`worker-unit-executor.py`, `verifier-unit-executor-v3`).
     var unitExecutor: String
@@ -42,8 +44,9 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // Worker B-16 (PR #55): the re-pin to claude-config f37ab4f, installed on the MacBook on 2026-12-15.
         worker: "724dc23eefd4de221ed97ee2e699d9d04ca73340",
         workerService: "b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210",
-        // Includes claude-config S-110 (0fd79ba) and the linked-checkout repair B-103 (55b0557).
-        tooling: "1f2295c65c1aa27d514416d0434372016f1afcc9",
+        // `scripts/` at claude-config 1f2295c, the commit S-111 pinned: S-110 (0fd79ba) and the linked-checkout repair
+        // B-103 (55b0557). Notes-only commits after it (f66e388, e7472c2) keep this tree.
+        tooling: "690994bc6d6c4124d88fbe6b48029f7eefc54f41",
         unitExecutor: "da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6",
         simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
