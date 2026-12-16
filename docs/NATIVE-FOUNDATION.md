@@ -737,8 +737,11 @@ The private directory and single regular file must belong to the service user, w
 extended ACLs or links. The owner replaces the whole file atomically. Missing records leave work off.
 An unsafe, corrupt, oversized (over 1 MiB) or unknown version returns `recordsUnreadable`.
 
-The version 1 JSON envelope carries `records` (the Worker installation UUID, observed revisions, optional
-pilot, unit and gate, and the acceptance list) and `digest` (`RemoteOptInPolicy.digest(records)`).
+The version 1 JSON envelope carries `records` (the Worker installation UUID, observed revisions including the
+paired Worker service's SHA-256, `observedAt` in seconds since 1970, `leaseObserved`, optional pilot, unit and
+gate, and the acceptance list) and `digest` (`RemoteOptInPolicy.digest(records)`). A reading older than a day,
+without a time or from the future is `observationStale`; one the Worker's lease did not answer is
+`leaseUnobserved` (S-111). A file without those keys is unreadable.
 The digest detects edits. Ownership establishes trust, so this assumes the Studio user account is trusted.
 A pilot names a full lowercase Git tree ID. The selected queue, custom gates and pins remain compiled into Control.
 Replacing or removing the file affects the next request. To withdraw all authority, remove both the pilot and

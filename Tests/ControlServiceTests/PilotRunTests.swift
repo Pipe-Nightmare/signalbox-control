@@ -167,10 +167,10 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
                     }, verifierAlive: { _ in alive })
     }
     func grant(_ candidate: String = tree, worker: UUID? = nil) throws {
-        try fixture.store(PilotRecords(worker: worker ?? self.worker.installationID, observed: .resolved,
+        try fixture.store(.current(worker: worker ?? self.worker.installationID,
             pilot: PilotAuthorization(repositoryKey: key, worker: worker ?? self.worker.installationID, candidateTree: candidate)))
     }
-    func revoke() throws { try fixture.store(PilotRecords(worker: worker.installationID, observed: .resolved)) }
+    func revoke() throws { try fixture.store(.current(worker: worker.installationID)) }
 
     /// What the verifier publishes in its intake run, up to the binding it links after its export, and the owner's
     /// request for it.

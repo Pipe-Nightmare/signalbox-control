@@ -64,6 +64,8 @@ private func accepted(unit: UnitRunEvidence = unitRun(), gate: GateRunEvidence =
     var inputs = RemoteOptInInputs()
     inputs.queue = PilotQueue(repositoryKey: repository, verifier: .shared)
     inputs.observed = pins
+    inputs.observedAt = Policy.currentTime()
+    inputs.leaseObserved = true
     inputs.unit = unit
     inputs.gate = gate
     inputs.acceptances = [acceptance(.realUnit, Policy.digest(unit)), acceptance(.fullGate, Policy.digest(gate))]
@@ -74,6 +76,8 @@ private func ready() -> RemoteOptInInputs {
     var inputs = RemoteOptInInputs()
     inputs.queue = PilotQueue(repositoryKey: repository, verifier: .shared)
     inputs.observed = pins
+    inputs.observedAt = Policy.currentTime()
+    inputs.leaseObserved = true
     return inputs
 }
 private func refusals(_ inputs: RemoteOptInInputs, _ asked: RemoteOptInRequest = request()) -> [RemoteOptInRefusal] {
@@ -82,6 +86,12 @@ private func refusals(_ inputs: RemoteOptInInputs, _ asked: RemoteOptInRequest =
 private func refusal(_ result: Result<PartitionAssignment, DispatchRefusal>) -> DispatchRefusal? {
     if case .failure(let reason) = result { return reason }
     return nil
+}
+extension PilotRecords {
+    /// The pinned pair read just now with the Worker's lease answering: what a test that is not about the reading stores.
+    static func current(worker: UUID, pilot: PilotAuthorization? = nil) -> PilotRecords {
+        PilotRecords(worker: worker, observed: .resolved, observedAt: RemoteOptInPolicy.currentTime(), leaseObserved: true, pilot: pilot)
+    }
 }
 private struct UnreadableSource: RemoteOptInSource {
     func inputs() throws -> RemoteOptInInputs { throw CocoaError(.fileReadNoPermission) }
@@ -135,7 +145,7 @@ struct PilotFixture {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     }
     func remove() { try? FileManager.default.removeItem(at: source.directory) }
-    var observation: PilotRecords { PilotRecords(worker: workerID, observed: pins) }
+    var observation: PilotRecords { .current(worker: workerID) }
     var grant: PilotRecords {
         var value = observation
         value.pilot = PilotAuthorization(repositoryKey: key, worker: workerID, candidateTree: tree)
@@ -143,7 +153,8 @@ struct PilotFixture {
     }
     var reviewed: PilotRecords {
         let records = accepted(unit: unitRun(key: key), gate: gateRun(key: key))
-        return PilotRecords(worker: workerID, observed: pins, unit: records.unit, gate: records.gate, acceptances: records.acceptances)
+        return PilotRecords(worker: workerID, observed: pins, observedAt: Policy.currentTime(), leaseObserved: true, unit: records.unit,
+                            gate: records.gate, acceptances: records.acceptances)
     }
     var candidate: RemoteOptInRequest { request(key) }
     var next: RemoteOptInRequest { request(key, candidate: otherTree) }
@@ -321,7 +332,8 @@ struct PilotFixture {
         var unread = accepted(); unread.observed = nil
         #expect(refusals(unread) == [.revisionsUnknown])
         let changes: [(String, (inout PilotRevisions) -> Void)] = [
-            ("core", { $0.core = hex("1") }), ("worker", { $0.worker = hex("2") }), ("tooling", { $0.tooling = hex("3") }),
+            ("core", { $0.core = hex("1") }), ("worker", { $0.worker = hex("2") }), ("workerService", { $0.workerService = hex("6") }),
+            ("tooling", { $0.tooling = hex("3") }),
             ("unitExecutor", { $0.unitExecutor = hex("4") }), ("simulatorLease", { $0.simulatorLease = hex("5") }),
             ("aggregate", { $0.aggregate = "verifier-gate-aggregate-v2" }),
         ]
@@ -344,12 +356,55 @@ struct PilotFixture {
         let project = try String(contentsOf: repositoryRoot.appendingPathComponent("SignalboxControl.xcodeproj/project.pbxproj"), encoding: .utf8)
         #expect(project.contains("revision = \(pins.core);"))
         let record = try String(contentsOf: repositoryRoot.appendingPathComponent("docs/ACCEPTANCE.md"), encoding: .utf8)
-        for value in [pins.core, pins.worker, pins.tooling, pins.unitExecutor, pins.simulatorLease, pins.aggregate] {
+        for value in [pins.core, pins.worker, pins.workerService, pins.tooling, pins.unitExecutor, pins.simulatorLease, pins.aggregate] {
             #expect(record.contains("`\(value)`"))
         }
         #expect(pins.aggregate == "verifier-gate-aggregate-v1")
         // The record claims nothing: every item is still open.
         #expect(record.contains("No acceptance has happened.") && !record.contains("- [x]"))
+    }
+    @Test func theInstalledPairsReadingMustBeCurrentNameThePairedOwnerAndIncludeTheLease() throws {
+        let now = Policy.currentTime()
+        func decided(_ change: (inout RemoteOptInInputs) -> Void) -> RemoteOptInDecision {
+            var inputs = accepted(); change(&inputs)
+            return Policy.evaluate(request(), inputs: inputs, now: now)
+        }
+        #expect(decided { $0.observedAt = now - Policy.maximumObservationAge }.basis == .accepted)
+        // A reading from more than a day ago, one with no time and one from the future all say nothing about now.
+        for at in [now - Policy.maximumObservationAge - 1, nil, now + 1] as [Int64?] {
+            let stale = decided { $0.observedAt = at }
+            #expect(stale.refusals == [.observationStale] && !stale.optedIn)
+            #expect(stale.enrollment == RepositoryEnrollment(key: repository, enabled: false, proven: false))
+        }
+        // The Worker's signed service rebuilt or replaced is another owner, even with every commit unchanged.
+        var owner = pins; owner.workerService = hex("6")
+        #expect(decided { $0.observed = owner }.refusals == [.revisionMismatch(["workerService"])])
+        let unleased = decided { $0.leaseObserved = false }
+        #expect(unleased.refusals == [.leaseUnobserved] && !unleased.optedIn)
+        // A pilot does not stand in for any of these.
+        var granted = ready()
+        granted.pilot = PilotAuthorization(repositoryKey: repository, worker: workerID, candidateTree: tree)
+        #expect(Policy.evaluate(request(), inputs: granted, now: now).basis == .pilot)
+        granted.leaseObserved = false; granted.observedAt = now - Policy.maximumObservationAge - 1
+        let ungrounded = Policy.evaluate(request(), inputs: granted, now: now)
+        #expect(ungrounded.basis == .refused && ungrounded.refusals.filter { !$0.concernsEvidence } == [.observationStale, .leaseUnobserved])
+        // The owner's file carries the reading; the shipped source keeps it as written.
+        let f = try PilotFixture()
+        defer { f.remove() }
+        var reading = f.grant; reading.observedAt = now - 60; reading.leaseObserved = false
+        try f.store(reading)
+        let read = try f.source.inputs()
+        #expect(read.observedAt == now - 60 && !read.leaseObserved && read.observed == pins)
+        let fromFile = Policy.evaluate(f.candidate, source: f.source, now: now)
+        #expect(fromFile.basis == .refused && fromFile.refusals.filter { !$0.concernsEvidence } == [.leaseUnobserved])
+        // A file written before the reading carried a time is unreadable, never current.
+        var legacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(f.grant)) as! [String: Any]
+        legacy["observedAt"] = nil; legacy["leaseObserved"] = nil
+        let legacyRecords = try JSONSerialization.data(withJSONObject: legacy)
+        let envelope: [String: Any] = ["version": 1, "records": legacy, "digest": ResultCollector.sha256(legacyRecords)]
+        try JSONSerialization.data(withJSONObject: envelope).write(to: f.file, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: f.file.path)
+        #expect(Policy.evaluate(f.candidate, source: f.source, now: now).refusals == [.recordsUnreadable])
     }
     // MARK: One selected queue
     @Test func onlyTheOneSelectedSharedVerifierQueueIsEligibleAndCustomGatesStayOff() {

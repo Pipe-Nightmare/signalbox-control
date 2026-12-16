@@ -263,7 +263,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         try FileManager.default.createDirectory(at: rig.directory.appendingPathComponent("evidence"), withIntermediateDirectories: false)
         let current = job(tree, journal)
         await #expect(throws: DispatchRefusal.repositoryDisabled) { try await host.dispatchUnit(current) }
-        try fixture.store(PilotRecords(worker: worker.installationID, observed: .resolved,
+        try fixture.store(.current(worker: worker.installationID,
             pilot: PilotAuthorization(repositoryKey: fixture.key, worker: worker.installationID, candidateTree: tree)))
         await #expect(throws: DispatchRefusal.artifact(.invalidManifest)) { try await host.dispatchUnit(job("other", journal)) }
         rig.mono.set(seconds: 35)
