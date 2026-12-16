@@ -45,6 +45,37 @@ private func capabilities(arch: String = "arm64", xcodeBuild: String = "18C99", 
 private func untouched(_ sink: CollectingSink) -> Bool { sink.events.isEmpty && sink.header == nil && sink.members.isEmpty }
 
 @Suite(.serialized) @MainActor struct ArtifactSenderTests {
+    /// B-24 with Core B-03: a product whose header and manifest are each over 64 KiB (Moon Cola's are about 167 KB and
+    /// 204 KB) is packaged, and its offer encodes as one control frame. The header's own bound is the 4 MiB metadata
+    /// bound; a header over it is refused as `tooLarge at header` before the sink holds anything.
+    @Test func aHeaderOverSixtyFourKiBIsPackagedAndOfferedAndOneOverItsBoundIsRefused() throws {
+        let extra = Dictionary(uniqueKeysWithValues: (0..<400).map { index in
+            (String(format: "member-%04d-", index) + String(repeating: "r", count: 96) + ".txt", Data("member \(index)".utf8))
+        })
+        try withPackage(extra: extra) { package, _ in
+            let evidence = ArtifactRemoteEvidence(manifestDigest: package.product.manifestDigest, relocationVerified: true)
+            let paired = try ArtifactSender().package(package.product, request: package.request,
+                                                      capabilities: TransferFixture.capabilities, evidence: evidence)
+            let size = LinkWire.count(header: paired.bytes.prefix(4))
+            #expect(size > 65_536)
+            let header = try JSONDecoder().decode(ProductHeader.self, from: paired.bytes.dropFirst(4).prefix(size))
+            #expect(header.members.count > 400)
+            let machine = MachineIdentity(installationID: UUID())
+            let session = ProductSession(controller: ControllerIdentity(machine: machine, instanceID: UUID(), epoch: 1),
+                                         presentationID: UUID(), worker: MachineIdentity(installationID: UUID()))
+            let offer = try paired.offer(on: session)
+            #expect(offer.count > 65_536 + 4)
+            #expect(try ProductTransfer(request: offer, session: session).offer.byteCount == UInt64(paired.bytes.count))
+            #expect(SenderLimits().maximumMetadataBytes == 4 * 1024 * 1024)
+            let exact = PackageSink(headerLimit: size)
+            try exact.begin(header)
+            #expect(exact.bytes.count == size + 4)
+            let short = PackageSink(headerLimit: size - 1)
+            #expect(throws: ProductRefusal(.tooLarge, path: "header")) { try short.begin(header) }
+            #expect(short.bytes.isEmpty && ProductRefusal(.tooLarge, path: "header").detail == "tooLarge at header")
+        }
+    }
+
     @Test func pairedOfferRequiresExactRelocationProofAndUnchangedMembers() throws {
         try withPackage { package, _ in
             func prepare(_ digest: ArtifactDigest, relocated: Bool = true, chunk: Int = 1024) throws -> PairedPackage {

@@ -143,7 +143,7 @@ private func temp(_ name: String) -> URL {
         let good = try frame()
         #expect(rejection(endpoint.receive(good, from: peer)) == nil)
         #expect(rejection(endpoint.receive(good, from: peer)) == .replayed)
-        #expect(rejection(endpoint.receive(Data([0, 1, 0, 1]) + Data(repeating: 32, count: 8), from: peer)) == .frame(.oversized))
+        #expect(rejection(endpoint.receive(Data([0, 0x41, 0, 1]) + Data(repeating: 32, count: 8), from: peer)) == .frame(.oversized))
         #expect(rejection(endpoint.receive(Data([0, 0, 0]), from: peer)) == .frame(.truncatedHeader))
         #expect(rejection(endpoint.receive(Data([0, 0, 0, 0]), from: peer)) == .frame(.emptyPayload))
         #expect(rejection(endpoint.receive(Data([0, 0, 0, 9, 1]), from: peer)) == .frame(.lengthMismatch))
