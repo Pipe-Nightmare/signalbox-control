@@ -51,8 +51,8 @@ struct PilotCandidate: Codable, Equatable, Sendable {
     let worker: UUID
     let workerOwner: QualifiedProcessIdentity
     let resource: ResourceIdentity
+    /// The Worker's admission generation is not named: Control pins it from the attempt's first answered reply (B-17).
     let admissionSource: SourceIdentity
-    let admissionGeneration: UUID
     let environment: ArtifactEnvironment
     let product: Product
     let evidenceRoot: String
@@ -295,7 +295,7 @@ struct PilotPreparation: Sendable {
             candidateCommit: candidate.candidateCommit, candidateTree: candidate.candidateTree, worker: candidate.worker, plan: candidate.plan,
             configuration: candidate.configurations[0], bundlePathsByName: candidate.bundlePathsByName, universe: candidate.tests,
             carve: staging.carve, residual: staging.residual, workerOwner: candidate.workerOwner, resource: candidate.resource,
-            admissionSource: candidate.admissionSource, admissionGeneration: candidate.admissionGeneration,
+            admissionSource: candidate.admissionSource,
             verifierLogs: logs, verifierMetadata: named.path, evidenceRoot: candidate.evidenceRoot, deadline: staging.deadline)
         let verified: PilotVerifierRun
         do { verified = try PilotVerifierRun.read(request, studio: controller.machine, controller: controller) }

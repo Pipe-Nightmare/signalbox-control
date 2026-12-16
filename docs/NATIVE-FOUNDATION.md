@@ -1744,8 +1744,11 @@ paths. `--link live` starts it beside the live link and it looks every five seco
 (this user's, no group or other access, no ACL, no link, one hard link, at most 4 MiB). S-109 writes it. Its
 version is `api: signalbox-pilot-request-v1`; it names the verifier run, repository, candidate commit and tree,
 Worker installation, plan and its one configuration, bundle names, the whole expected test list, the carve, the
-Studio share's manifest, the Worker's execution owner, simulator place (an uppercase UUID, as an admission binding takes it) and admission source and generation, the
-verifier's log and metadata directories, the evidence root and a Unix-second `deadline`. Every path is absolute,
+Studio share's manifest, the Worker's execution owner, simulator place (an uppercase UUID, as an admission binding takes it) and admission source, the
+verifier's log and metadata directories, the evidence root and a Unix-second `deadline`. Neither it nor `candidate.json` names
+the Worker's admission generation, which the Worker draws at random when its service starts and publishes nowhere (B-17):
+`PinnedAdmission` takes it from the first reply Core accepts as the answer to the attempt's request in flight (same binding,
+source, `inReplyTo`, request sequence and action) and holds it for the attempt, so a reply from any other generation is refused. Every path is absolute,
 canonical and reached without a link. A viewer, peer or Worker supplies none of it; dispatch and return stay
 in-process calls, never XPC commands.
 

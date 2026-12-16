@@ -266,7 +266,7 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
             universe: universe, carve: carve, residual: residual,
             workerOwner: QualifiedProcessIdentity(machine: worker, bootGeneration: generation, processID: 52, startNanoseconds: 10),
             resource: ResourceIdentity(machine: worker, poolKind: "simulator", localResourceID: "5E000001-0000-4000-8000-000000000001"),
-            admissionSource: SourceIdentity(machine: worker, localSourceID: "admission"), admissionGeneration: generation,
+            admissionSource: SourceIdentity(machine: worker, localSourceID: "admission"),
             verifierLogs: logs.path, verifierMetadata: metadata.path, evidenceRoot: evidence.path, deadline: deadline)
         change?(&request)
         try store(request)
@@ -641,7 +641,7 @@ private extension PilotRequest {
                   bundlePathsByName: other.bundlePathsByName, universe: other.universe, carve: other.carve, residual: other.residual,
                   workerOwner: other.workerOwner,
                   resource: place.map { ResourceIdentity(machine: other.resource.machine, poolKind: "simulator", localResourceID: $0) } ?? other.resource, admissionSource: other.admissionSource,
-                  admissionGeneration: other.admissionGeneration, verifierLogs: other.verifierLogs,
+                  verifierLogs: other.verifierLogs,
                   verifierMetadata: other.verifierMetadata, evidenceRoot: other.evidenceRoot, deadline: deadline ?? other.deadline)
     }
 }

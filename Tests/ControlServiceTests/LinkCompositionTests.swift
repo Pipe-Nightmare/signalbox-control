@@ -258,7 +258,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
                 verifier: started.controller.machine, evidenceRoot: rig.directory.appendingPathComponent("evidence").resolvingSymlinksInPath())
             return UnitJob(gate: gate, universe: ids, carve: carve, package: package,
                 owner: QualifiedProcessIdentity(machine: worker, bootGeneration: generation, processID: 52, startNanoseconds: 10),
-                resource: resource, admissionSource: source, admissionGeneration: generation, journal: store)
+                resource: resource, admissionSource: source, journal: store)
         }
         try FileManager.default.createDirectory(at: rig.directory.appendingPathComponent("evidence"), withIntermediateDirectories: false)
         let current = job(tree, journal)
@@ -303,10 +303,13 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         #expect(request.binding == stored.value.binding && request.action.kind == .acquire)
         #expect(run.residual.expectedTests == [ids[1]])
         let ticket = UUID()
+        // The Worker draws its admission generation at random each time its service starts and publishes it
+        // nowhere (B-17), so Control is never told it: it pins it from this attempt's first answered reply.
+        let workerGeneration = UUID()
         func reply(_ incoming: ControlFrame, ticket: UUID, state: SignalboxCore.AdmissionState) async throws {
             guard case .admissionRequest(let request) = incoming.operation else { throw LinkStandIn.Failure.unanswered }
             let response = AdmissionResponse(binding: request.binding, inReplyTo: incoming.requestID,
-                requestSequence: request.sequence, action: request.action.kind, source: source, generation: generation,
+                requestSequence: request.sequence, action: request.action.kind, source: source, generation: workerGeneration,
                 sequence: request.sequence, state: state, ticket: ticket, order: 7, position: state == .waiting ? 2 : nil)
             try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(),
                                                        operation: .admissionResponse(response)))
@@ -501,7 +504,7 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         func job(_ journal: AttemptJournal) -> UnitJob {
             UnitJob(gate: gate, universe: original.universe, carve: original.carve, package: original.package,
                 owner: original.owner, resource: original.resource, admissionSource: original.admissionSource,
-                admissionGeneration: generation, journal: journal)
+                journal: journal)
         }
         let reopened = job(AttemptJournal(store: FileJournalStore(file: rig.directory.appendingPathComponent("attempts"))))
         let corrupt = MemoryJournalStore()

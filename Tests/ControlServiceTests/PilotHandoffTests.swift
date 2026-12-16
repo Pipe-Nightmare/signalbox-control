@@ -203,7 +203,7 @@ private final class Handoff {
             workerOwner: QualifiedProcessIdentity(machine: MachineIdentity(installationID: worker), bootGeneration: instance, processID: 52, startNanoseconds: 10),
             resource: ResourceIdentity(machine: MachineIdentity(installationID: worker), poolKind: "simulator", localResourceID: "5E000001-0000-4000-8000-000000000001"),
             admissionSource: SourceIdentity(machine: MachineIdentity(installationID: worker), localSourceID: "admission"),
-            admissionGeneration: UUID(uuidString: "77777777-7777-4777-8777-777777777777")!, environment: TransferFixture.environment,
+            environment: TransferFixture.environment,
             product: .init(roots: ["Fixture.app", "Dep.framework"], xctestrunPath: "Fixture.xctestrun", maximumBytes: 50_000_000,
                            maximumEntries: 2_000, nativeProfile: "xcode-simulator-unit-host-v1"),
             evidenceRoot: base.appendingPathComponent("evidence").path, authorityRoot: base.appendingPathComponent("authority").path,
