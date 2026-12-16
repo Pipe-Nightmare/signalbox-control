@@ -352,13 +352,12 @@ struct PilotFixture {
         #expect(refusals(active) == [.revisionMismatch(["tooling", "unitExecutor"])])
         #expect(pins.differences(from: pins).isEmpty)
     }
-    /// B-14. The owner's readings below were made on the Studio's `~/.claude` on 2026-12-16. The tooling pin is the verifier's
-    /// scripts, so the checkout gaining notes commits keeps the decision, and any change to a script still refuses it.
+    /// B-14, re-pinned by B-20. The owner's readings below were made on the Studio's `~/.claude` on 2026-12-16. The tooling pin
+    /// is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse <commit>:scripts` at the S-111 commit and at two later commits that changed only PROBLEMS.md.
-        let readings = ["1f2295c65c1aa27d514416d0434372016f1afcc9": "690994bc6d6c4124d88fbe6b48029f7eefc54f41",
-                        "f66e388aaa83783564e7c00aa4d3d8f9cc178977": "690994bc6d6c4124d88fbe6b48029f7eefc54f41",
-                        "e7472c24b9ce4fcad84b892a57fbed425d9e7495": "690994bc6d6c4124d88fbe6b48029f7eefc54f41"]
+        // `git rev-parse <commit>:scripts` at claude-config B-116 and at the merge after it that changed only PROBLEMS.md.
+        let readings = ["e2c81ff189901c140017b269a0b6530060524935": "5bd0cf5bd75a61e528068958051d0ba8dee66f5b",
+                        "58065ab3f100f8d733b565d1aa184af543f11606": "5bd0cf5bd75a61e528068958051d0ba8dee66f5b"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -372,6 +371,10 @@ struct PilotFixture {
         var changed = pins; changed.tooling = "f06dcfabe73ebf7367d1c8c8fb96599c4c042bc9"
         var active = accepted(); active.observed = changed
         #expect(refusals(active) == [.revisionMismatch(["tooling"])])
+        // `scripts/` at f66e388, the B-14 pin, whose verify-app.sh exports a stale seal (B-20): another verifier too.
+        var stale = pins; stale.tooling = "690994bc6d6c4124d88fbe6b48029f7eefc54f41"
+        var before = accepted(); before.observed = stale
+        #expect(refusals(before) == [.revisionMismatch(["tooling"])])
         #expect(refusals(accepted(unit: unitRun(revisions: changed))) == [.evidenceRevision(.realUnit, ["tooling"])])
     }
     @Test func thePinsAreTheRevisionsTheProjectAndTheAcceptanceRecordName() throws {
