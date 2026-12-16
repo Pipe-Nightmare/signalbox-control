@@ -594,6 +594,11 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     static var history: URL {
         FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent().appendingPathComponent("hold-history.json")
     }
+    /// The owner's readiness requests (S-114): a private `readiness` directory beside the same identity record.
+    /// The service never creates it; absent means no request.
+    static var readiness: URL {
+        FileLinkIdentityRecordStore.applicationSupport.deletingLastPathComponent().appendingPathComponent("readiness", isDirectory: true)
+    }
     private let manager: LinkIdentityManager
     private let endpoint: PairingEndpoint
     private let registry: WorkerRegistry
@@ -648,6 +653,8 @@ final class LiveLink: LinkSource, @unchecked Sendable {
         registry.readiness(of: machine)
     }
     func isPrepared(_ digest: ArtifactDigest) -> Bool { registry.prepared(digest) }
+    /// The readiness route's read (S-114): the requirement held, whether `machine` answered it, and its card.
+    func answer(of machine: MachineIdentity) -> WorkerRegistry.Answer { registry.answer(of: machine) }
 
     /// Opens the port once, or records why not: without S-19's identity and its key nothing is
     /// opened, and a port already in use is a state to show, never a crash. A second call changes nothing.
@@ -760,6 +767,222 @@ enum LiveStandIn {
             }
             sequence = await reporter.sent
             try? await Task.sleep(for: pace.retry)
+        }
+    }
+}
+
+// MARK: - Fresh readiness for a compatible product (S-114)
+
+// The owner's route from one product the Studio verifier already exported to a paired Worker's fresh readiness
+// reply, before any pilot grant. The owner writes one request into the private `readiness` directory; the
+// running service reads the verifier's `verifier-prepared-product-v1` reference beside the package, verifies the
+// package with this Mac's own sender against the Worker's last reported capabilities, sets the plan on the live
+// link and waits for the Worker's current, full reply to exactly that requirement. Its result goes to a private
+// file for the owner. It sends no product bytes, makes no order, takes no lease and writes no grant or permission:
+// the only thing the Worker receives is the requirement, as it would before any dispatch.
+
+/// What the owner names. A Worker or viewer supplies none of it.
+struct ReadinessRequest: Codable, Equatable, Sendable {
+    static let api = "signalbox-readiness-request-v1"
+    static let filename = "readiness-request.json"
+    static let limit = 65_536
+    let api: String
+    /// The paired Worker's installation.
+    let worker: UUID
+    /// The verifier's export directory: `prepared-product-reference.json` beside the sealed `prepared-v1` package.
+    let product: String
+    /// Unix seconds. Nothing is set or waited for at or after it.
+    let deadline: Int64
+}
+
+enum ReadinessRefusal: String, Error, Codable, Equatable, Sendable {
+    case requestUnreadable, requestInvalid, expired
+    case productUnreadable, productMismatch, productRefused
+    case linkNotListening, workerNotLinked, superseded
+}
+
+/// What the owner reads afterwards. `cleared` means the Worker answered this product's requirement with a current,
+/// full report and its card no longer waits on requirements. It is never a grant and never says the Worker is ready.
+struct ReadinessOutcome: Codable, Equatable, Sendable {
+    enum State: String, Codable, Sendable {
+        /// Nothing was set on the link, or what was set was replaced before an answer.
+        case refused
+        /// A fresh reply to this requirement that observed the Worker's lease, and a current card that no longer
+        /// reads requirementsUnknown. An occupied place stays occupied: the card says busy.
+        case cleared
+        /// A fresh reply to this requirement, but the card is not current (stale, unavailable or unknown), the reply
+        /// did not observe the Worker's lease, or the card still waits on requirements.
+        case notCleared
+        /// No fresh reply to this requirement before the deadline.
+        case unanswered
+    }
+    static let filename = "readiness-result.json"
+    let state: State
+    let reason: ReadinessRefusal?
+    /// The sender's own refusal, when it refused the product for this Worker.
+    var refusal: ProductRefusal? = nil
+    /// SHA-256 of the exact request file this outcome is for.
+    let request: String
+    var worker: String? = nil
+    var manifest: String? = nil
+    /// The requirement identifier this Mac sent, lowercased.
+    var requirement: String? = nil
+    var before: WorkerCardRow? = nil
+    var after: WorkerCardRow? = nil
+
+    static func refused(_ reason: ReadinessRefusal, request: String, worker: UUID? = nil) -> ReadinessOutcome {
+        ReadinessOutcome(state: .refused, reason: reason, request: request, worker: worker?.uuidString.lowercased())
+    }
+
+    /// The pure rule from an answer to the outcome state. Only a current card that is ready, or busy with the lease
+    /// the Worker observed, clears: a ready card already required an available lease, a busy card keeps the lease it
+    /// was given, and `unknown` or `conflicting` there is no observation. Stale, unavailable, unknown and every setup
+    /// state, requirementsUnknown included, do not.
+    static func classify(_ answer: WorkerRegistry.Answer) -> State {
+        guard answer.answered, let card = answer.card else { return .unanswered }
+        switch card.state {
+        case WorkerEligibility.ready.rawValue: return .cleared
+        case WorkerEligibility.busy.rawValue:
+            let observed = [LeasePresentation.occupied, .available].map(\.rawValue)
+            return card.lease.map(observed.contains) == true ? .cleared : .notCleared
+        default: return .notCleared
+        }
+    }
+}
+
+/// The verifier's export as this route reads it: the same reference checks the pilot caller makes (S-108), without
+/// a run, a plan or a binding, because nothing here is carried or returned.
+enum ReadinessProduct {
+    static let referenceFile = "prepared-product-reference.json"
+    static let packageDirectory = "prepared-v1"
+
+    static func read(_ path: String) throws -> (product: TrustedProduct, request: ProductRequest) {
+        guard let directory = VerifierFiles.canonical(path) else { throw ReadinessRefusal.requestInvalid }
+        // Absent, linked, not this user's or too large all read as unreadable: nothing was exported here for this owner.
+        guard let bytes = try? VerifierFiles.read(directory.appendingPathComponent(referenceFile), limit: PilotVerifierRun.metadataLimit)
+        else { throw ReadinessRefusal.productUnreadable }
+        guard let reference = try? JSONDecoder().decode(PilotVerifierRun.Reference.self, from: bytes),
+              let digest = try? reference.manifest.digest(), reference.version == 1, reference.api == PilotVerifierRun.referenceAPI,
+              digest == reference.manifestDigest, !reference.fullGateProof, reference.manifest.partition.kind == .simulatorUnit
+        else { throw ReadinessRefusal.productMismatch }
+        let manifest = reference.manifest
+        return (TrustedProduct(root: directory.appendingPathComponent(packageDirectory), manifestDigest: digest,
+                               provenanceDigest: reference.provenanceDigest),
+                ProductRequest(manifestDigest: digest, candidateTree: manifest.candidateTree, plan: manifest.plan,
+                               configuration: manifest.configuration, partition: manifest.partition, environment: manifest.environment))
+    }
+}
+
+/// The readiness link the route needs: the running listener's reads and the one service-side write.
+protocol ReadinessLink: AnyObject, Sendable {
+    var currentController: ControllerIdentity? { get }
+    func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?)
+    func setPreparedProduct(_ product: ProductPlan?)
+    func isPrepared(_ digest: ArtifactDigest) -> Bool
+    func answer(of machine: MachineIdentity) -> WorkerRegistry.Answer
+}
+extension LiveLink: ReadinessLink {}
+
+/// Polls the owner's readiness request and answers it once per exact request.
+final class ReadinessRunner: @unchecked Sendable {
+    let live: any ReadinessLink
+    let directory: URL
+    private let clock: any PresentationClock
+    private let pause: @Sendable () async -> Void
+    private let sender = ArtifactSender()
+
+    init(live: any ReadinessLink, directory: URL = LiveLink.readiness, clock: any PresentationClock = SystemPresentationClock(),
+         pause: @escaping @Sendable () async -> Void = { try? await Task.sleep(for: .seconds(1)) }) {
+        self.live = live; self.directory = directory; self.clock = clock; self.pause = pause
+    }
+
+    func watch(every interval: Duration = .seconds(5)) async {
+        while !Task.isCancelled {
+            _ = await poll()
+            try? await Task.sleep(for: interval)
+        }
+    }
+
+    /// One pass. nil when there is no request, it already has its outcome, or the pass was cancelled.
+    func poll() async -> ReadinessOutcome? {
+        let data: Data
+        do {
+            guard let read = try OwnerOnlyFiles.read(directory, ReadinessRequest.filename, limit: ReadinessRequest.limit) else { return nil }
+            data = read
+        } catch {
+            if earlier()?.request == Self.unreadable { return nil }
+            return record(.refused(.requestUnreadable, request: Self.unreadable))
+        }
+        let digest = ResultCollector.sha256(data)
+        if earlier()?.request == digest { return nil }
+        guard let outcome = await answer(data, digest: digest) else { return nil }
+        return record(outcome)
+    }
+
+    private static let unreadable = "unreadable"
+    private func earlier() -> ReadinessOutcome? {
+        guard let data = try? OwnerOnlyFiles.read(directory, ReadinessOutcome.filename, limit: 1_048_576) else { return nil }
+        return try? JSONDecoder().decode(ReadinessOutcome.self, from: data)
+    }
+    @discardableResult private func record(_ outcome: ReadinessOutcome) -> ReadinessOutcome {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        if let bytes = try? encoder.encode(outcome) {
+            do { try OwnerOnlyFiles.write(bytes, to: directory, ReadinessOutcome.filename) }
+            catch { fputs("Readiness result file could not be written\n", stderr) }
+        }
+        return outcome
+    }
+    private var now: Int64 { Int64(clock.now().timeIntervalSince1970) }
+
+    /// Waits for `ready` until the deadline; nil at the deadline.
+    private func wait<T>(_ deadline: Int64, until ready: () throws -> T?) async throws -> T? {
+        while true {
+            try Task.checkCancellation()
+            if let value = try ready() { return value }
+            guard now < deadline else { return nil }
+            await pause()
+        }
+    }
+
+    private func answer(_ data: Data, digest: String) async -> ReadinessOutcome? {
+        guard let request = try? JSONDecoder().decode(ReadinessRequest.self, from: data), request.api == ReadinessRequest.api
+        else { return .refused(.requestInvalid, request: digest) }
+        let worker = MachineIdentity(installationID: request.worker)
+        guard now < request.deadline else { return .refused(.expired, request: digest, worker: request.worker) }
+        let source: (product: TrustedProduct, request: ProductRequest)
+        do { source = try ReadinessProduct.read(request.product) }
+        catch { return .refused(error as? ReadinessRefusal ?? .productUnreadable, request: digest, worker: request.worker) }
+        guard live.currentController != nil else { return .refused(.linkNotListening, request: digest, worker: request.worker) }
+        do {
+            // The Worker's own last report says what it is; the product is checked against that before it is set.
+            guard let capabilities = try await wait(request.deadline, until: { live.readiness(of: worker).capabilities }) else {
+                return .refused(.workerNotLinked, request: digest, worker: request.worker)
+            }
+            var outcome = ReadinessOutcome.refused(.productRefused, request: digest, worker: request.worker)
+            outcome.manifest = source.product.manifestDigest.sha256
+            outcome.before = live.answer(of: worker).card
+            let plan: ProductPlan
+            switch sender.prepare(source.product, request: source.request, capabilities: capabilities) {
+            case .success(let value): plan = value
+            case .failure(let refusal): outcome.refusal = refusal; return outcome
+            }
+            live.setPreparedProduct(plan)
+            let requirement = live.answer(of: worker).requirement
+            let answered = try await wait(request.deadline) { () -> WorkerRegistry.Answer? in
+                guard live.isPrepared(plan.manifestDigest) else { throw ReadinessRefusal.superseded }
+                let answer = live.answer(of: worker)
+                guard answer.requirement == requirement else { throw ReadinessRefusal.superseded }
+                return answer.answered ? answer : nil
+            }
+            let final = answered ?? live.answer(of: worker)
+            return ReadinessOutcome(state: answered.map { ReadinessOutcome.classify($0) } ?? .unanswered, reason: nil, request: digest,
+                                    worker: request.worker.uuidString.lowercased(), manifest: plan.manifestDigest.sha256,
+                                    requirement: requirement?.uuidString.lowercased(), before: outcome.before, after: final.card)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            return .refused(error as? ReadinessRefusal ?? .superseded, request: digest, worker: request.worker)
         }
     }
 }

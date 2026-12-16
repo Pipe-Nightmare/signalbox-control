@@ -299,6 +299,8 @@ import SwiftUI
             await host.start()
             // The owner's pilot request, if there is one, is carried by this service (S-108). Nothing else submits work.
             Task.detached { await PilotRunner(host: host, live: live).watch() }
+            // The owner's readiness request for one exported product, before any grant (S-114). It sends no product.
+            Task.detached { await ReadinessRunner(live: live).watch() }
             guard standIn, let started else { return }
             await LiveStandIn.run(port: started.port, credential: started.credential, pin: started.fingerprint) { line in
                 FileHandle.standardOutput.write(line + Data("\n".utf8))

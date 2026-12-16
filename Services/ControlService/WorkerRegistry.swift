@@ -350,6 +350,20 @@ final class WorkerRegistry: @unchecked Sendable {
         return productDigest == digest
     }
 
+    /// What the owner's readiness route reads after it set a product (S-114): the requirement this Mac now
+    /// holds, whether `machine` has given a current full reply to exactly it since, and its card as it reads now.
+    struct Answer: Equatable {
+        let requirement: UUID?
+        let answered: Bool
+        let card: WorkerCardRow?
+    }
+    func answer(of machine: MachineIdentity) -> Answer {
+        lock.lock(); defer { lock.unlock() }
+        let key = machine.installationID
+        guard let entry = entries[key] else { return Answer(requirement: requirements?.identifier, answered: false, card: nil) }
+        return Answer(requirement: requirements?.identifier, answered: entry.confirmed && requirements != nil, card: row(key, entry))
+    }
+
     func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?) {
         lock.lock(); defer { lock.unlock() }
         guard let entry = entries[machine.installationID], let receiver = entry.receiver else { return (.unknown, nil) }

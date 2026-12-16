@@ -993,6 +993,273 @@ private final class DeliveryLog: @unchecked Sendable {
     }
 }
 
+// MARK: - The owner's readiness route (S-114)
+
+/// A directory under the temporary root with every link resolved and only this user's access, as the owner makes one.
+private func privateScratch(_ name: String) throws -> URL {
+    let parent = try #require(realpath(FileManager.default.temporaryDirectory.path, nil))
+    defer { free(parent) }
+    let url = URL(fileURLWithPath: String(cString: parent)).appendingPathComponent("sbx-s114-\(name)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    return url
+}
+/// What the Studio verifier leaves for one export: the sealed package as `prepared-v1`, its reference beside it.
+private func verifierExport(in base: URL, label: String = "A", fullGateProof: Bool = false) throws -> (directory: URL, digest: ArtifactDigest) {
+    let written = try TransferFixture.write(into: base.appendingPathComponent("build-" + label), extraFiles: ["identity": Data(label.utf8)])
+    // The route takes a product path in Foundation's canonical form, which drops the temporary root's `/private`.
+    let export = base.resolvingSymlinksInPath().appendingPathComponent("export-" + label)
+    try FileManager.default.createDirectory(at: export, withIntermediateDirectories: false)
+    try FileManager.default.moveItem(at: written.product.root, to: export.appendingPathComponent(ReadinessProduct.packageDirectory))
+    func object<T: Encodable>(_ value: T) throws -> Any { try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) }
+    let reference: [String: Any] = ["version": 1, "api": PilotVerifierRun.referenceAPI, "fullGateProof": fullGateProof,
+                                    "manifestDigest": try object(written.product.manifestDigest),
+                                    "provenanceDigest": try object(written.product.provenanceDigest), "manifest": try object(written.manifest)]
+    try JSONSerialization.data(withJSONObject: reference).write(to: export.appendingPathComponent(ReadinessProduct.referenceFile))
+    return (export, written.product.manifestDigest)
+}
+private func ask(_ owner: URL, _ worker: MachineIdentity, product: URL, deadline: Int64 = Int64(start.timeIntervalSince1970) + 600) throws {
+    let request = ReadinessRequest(api: ReadinessRequest.api, worker: worker.installationID, product: product.path, deadline: deadline)
+    try OwnerOnlyFiles.write(JSONEncoder().encode(request), to: owner, ReadinessRequest.filename)
+}
+/// A report as the real Worker composes one: without requirements it says requirementsUnknown itself, and an
+/// unobserved lease is `leaseUnavailable` with the lease unknown.
+private func workerReport(_ requirements: ReadinessRequirements?, lease: LeasePresentation = .available,
+                          capabilities: WorkerCapabilities = TransferFixture.capabilities) -> ReadinessReport {
+    var blockers: [ReadinessBlocker] = requirements == nil ? [.requirementsUnknown] : []
+    if lease == .occupied { blockers += [.capacityOccupied, .leaseUnavailable] }
+    if lease == .unknown { blockers += [.leaseUnavailable] }
+    return ReadinessReport(requirements: requirements, capabilities: capabilities, runtimeInventoryComplete: true, externalPower: true,
+                           pressureNormal: true, awake: true, executionUserAvailable: true, lease: lease,
+                           advice: blockers.isEmpty ? .ready : .blocked, blockers: blockers)
+}
+/// The route's link over a registry alone, so a test decides exactly which frames the Worker's side delivers.
+private final class RegistryLink: ReadinessLink, @unchecked Sendable {
+    let registry: WorkerRegistry
+    var currentController: ControllerIdentity?
+    init(_ registry: WorkerRegistry, listening: Bool = true) {
+        self.registry = registry
+        currentController = listening ? ControllerIdentity(machine: MachineIdentity(installationID: UUID()), instanceID: UUID(), epoch: 1) : nil
+    }
+    func readiness(of machine: MachineIdentity) -> (state: WorkerEligibility, capabilities: WorkerCapabilities?) { registry.readiness(of: machine) }
+    func setPreparedProduct(_ product: ProductPlan?) { registry.setPreparedProduct(product) }
+    func isPrepared(_ digest: ArtifactDigest) -> Bool { registry.prepared(digest) }
+    func answer(of machine: MachineIdentity) -> WorkerRegistry.Answer { registry.answer(of: machine) }
+}
+
+@Suite(.serialized) @MainActor struct ReadinessRouteTests {
+    /// One linked Worker that has reported without requirements, an owner directory and one export.
+    private struct Desk {
+        let clock = SteppedClock(start)
+        let mono = SteppedMonotonicClock()
+        let registry: WorkerRegistry
+        let link: RegistryLink
+        let base: URL, owner: URL, export: URL
+        let digest: ArtifactDigest
+        let worker = caller()
+        let peer: PresentedWorker
+        /// Off until a test wants a deadline to pass; then each pass of the runner moves the owner's clock a second.
+        let expiring = Expiring()
+        init(listening: Bool = true, capabilities: WorkerCapabilities = TransferFixture.capabilities, report: Bool = true) throws {
+            registry = WorkerRegistry(clock: mono, requirements: nil)
+            link = RegistryLink(registry, listening: listening)
+            base = try privateScratch("route")
+            owner = base.appendingPathComponent("readiness")
+            try FileManager.default.createDirectory(at: owner, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            (export, digest) = try verifierExport(in: base)
+            peer = PresentedWorker(machine: worker.machine, instanceID: worker.instanceID,
+                                   fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "a", count: 64)))
+            registry.linked(worker.machine, true)
+            if report { #expect(registry.receive(frame(workerReport(nil, capabilities: capabilities)), from: peer) == .recorded) }
+        }
+        /// Once `expiring` is on, each pass moves the owner's clock a second, so a deadline arrives without waiting for it.
+        func runner() -> ReadinessRunner {
+            let clock = clock, expiring = expiring
+            return ReadinessRunner(live: link, directory: owner, clock: clock, pause: {
+                try? await Task.sleep(for: .milliseconds(5))
+                if expiring.on { clock.set(clock.now().addingTimeInterval(1)) }
+            })
+        }
+        /// What the listener does once a product is set: the context goes out and a full report is asked for.
+        func challenge() -> (ReadinessRequirements, UUID)? {
+            guard let context = registry.takeContext(for: worker.machine), let required = context.requirements else { return nil }
+            let id = UUID()
+            _ = registry.snapshotRequest(to: worker.machine, requestID: id)
+            return (required, id)
+        }
+        func files() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: owner.path).sorted() }
+    }
+
+    @Test func aBusyPlaceAnswersAndStaysOccupied() async throws {
+        let desk = try Desk(); defer { try? TransferFixture.remove(desk.base) }
+        try ask(desk.owner, desk.worker.machine, product: desk.export)
+        let pass = Task { await desk.runner().poll() }
+        await eventually("product set") { desk.registry.answer(of: desk.worker.machine).requirement != nil }
+        let (required, id) = try #require(desk.challenge())
+        #expect(desk.registry.receive(frame(workerReport(required, lease: .occupied), sequence: 2, inReplyTo: id), from: desk.peer) == .recorded)
+        let outcome = try #require(await pass.value)
+        #expect(outcome.state == .cleared && outcome.requirement == required.identifier.uuidString.lowercased())
+        #expect(outcome.after?.state == "busy" && outcome.after?.lease == "occupied" && outcome.after?.acceptsNewWork == false)
+        #expect(outcome.after?.blockers.contains("requirementsUnknown") == false && outcome.before?.blockers == ["requirementsUnknown"])
+        #expect(try desk.files() == [ReadinessRequest.filename, ReadinessOutcome.filename])
+    }
+
+    @Test func anEarlierProductsReplyAndAnEarlierRequestDoNotAnswerIt() async throws {
+        let desk = try Desk(); defer { try? TransferFixture.remove(desk.base) }
+        // A product the Worker was asked about before: its requirement and request are both earlier.
+        let earlier = try verifierExport(in: desk.base, label: "B")
+        try ask(desk.owner, desk.worker.machine, product: earlier.directory)
+        let first = Task { await desk.runner().poll() }
+        await eventually("earlier product set") { desk.registry.answer(of: desk.worker.machine).requirement != nil }
+        let (old, oldID) = try #require(desk.challenge())
+        #expect(desk.registry.receive(frame(workerReport(old), sequence: 2, inReplyTo: oldID), from: desk.peer) == .recorded)
+        #expect(try #require(await first.value).state == .cleared)
+
+        try ask(desk.owner, desk.worker.machine, product: desk.export, deadline: Int64(desk.clock.now().timeIntervalSince1970) + 30)
+        let pass = Task { await desk.runner().poll() }
+        await eventually("current product set") { desk.registry.answer(of: desk.worker.machine).requirement != old.identifier }
+        let (required, id) = try #require(desk.challenge())
+        // The earlier product's requirement echoed to this request, and a reply to the earlier request: both refused.
+        #expect(desk.registry.receive(frame(workerReport(old), sequence: 3, inReplyTo: id), from: desk.peer) == .rejected(.eventRejected))
+        #expect(desk.registry.receive(frame(workerReport(required), sequence: 4, inReplyTo: oldID), from: desk.peer) == .rejected(.eventRejected))
+        desk.expiring.on = true
+        let outcome = try #require(await pass.value)
+        #expect(outcome.state == .unanswered && outcome.requirement == required.identifier.uuidString.lowercased())
+        #expect(outcome.after?.acceptsNewWork == false && outcome.manifest == desk.digest.sha256)
+        // The same request is answered once; a second pass changes nothing.
+        #expect(await desk.runner().poll() == nil)
+    }
+
+    @Test func aStaleReportOrAnUnobservedLeaseDoesNotClearIt() async throws {
+        let desk = try Desk(); defer { try? TransferFixture.remove(desk.base) }
+        try ask(desk.owner, desk.worker.machine, product: desk.export)
+        let pass = Task { await desk.runner().poll() }
+        await eventually("product set") { desk.registry.answer(of: desk.worker.machine).requirement != nil }
+        var (required, id) = try #require(desk.challenge())
+        #expect(desk.registry.receive(frame(workerReport(required, lease: .unknown), sequence: 2, inReplyTo: id), from: desk.peer) == .recorded)
+        let unobserved = try #require(await pass.value)
+        #expect(unobserved.state == .notCleared && unobserved.after?.state == "busy" && unobserved.after?.lease == "unknown")
+
+        // Asked again: a current reply clears it, and the same reply thirty seconds later is stale and does not.
+        desk.registry.linked(desk.worker.machine, true)
+        (required, id) = try #require(desk.challenge())
+        #expect(desk.registry.receive(frame(workerReport(required), sequence: 3, inReplyTo: id), from: desk.peer) == .recorded)
+        #expect(ReadinessOutcome.classify(desk.registry.answer(of: desk.worker.machine)) == .cleared)
+        desk.mono.set(seconds: 31)
+        let stale = desk.registry.answer(of: desk.worker.machine)
+        #expect(stale.answered && stale.card?.state == "stale" && ReadinessOutcome.classify(stale) == .notCleared)
+        // A setup state, and no answer at all, never clear.
+        #expect(ReadinessOutcome.classify(.init(requirement: nil, answered: false, card: stale.card)) == .unanswered)
+        var blocked = try #require(stale.card)
+        blocked = WorkerCardRow(host: blocked.host, state: "setupBlocked", acceptsNewWork: false, blockers: ["environmentMismatch"], lease: nil,
+                                requirementsMismatched: false, lastKnownState: nil, ageSeconds: 0, power: "external", places: [])
+        #expect(ReadinessOutcome.classify(.init(requirement: required.identifier, answered: true, card: blocked)) == .notCleared)
+    }
+
+    @Test func nothingIsSetWithoutAnOwnersRequestOrForAProductTheWorkerCannotRun() async throws {
+        // No directory, no request: nothing is read, set or written.
+        let none = try Desk(); defer { try? TransferFixture.remove(none.base) }
+        #expect(await ReadinessRunner(live: none.link, directory: none.base.appendingPathComponent("absent")).poll() == nil)
+        #expect(await none.runner().poll() == nil && none.registry.answer(of: none.worker.machine).requirement == nil)
+        // A request another user could change is refused before anything is read.
+        try ask(none.owner, none.worker.machine, product: none.export)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: none.owner.appendingPathComponent(ReadinessRequest.filename).path)
+        #expect(await none.runner().poll()?.reason == .requestUnreadable)
+
+        func refusal(_ desk: Desk, product: URL? = nil, deadline: Int64 = Int64(start.timeIntervalSince1970) + 3) async throws -> ReadinessOutcome {
+            try ask(desk.owner, desk.worker.machine, product: product ?? desk.export, deadline: deadline)
+            let outcome = try #require(await desk.runner().poll())
+            #expect(outcome.state == .refused && desk.registry.answer(of: desk.worker.machine).requirement == nil)
+            return outcome
+        }
+        // A Worker on another Xcode build: the sender refuses the product and no requirement is set.
+        var other = TransferFixture.capabilities
+        other = WorkerCapabilities(architecture: other.architecture, operatingSystemVersion: other.operatingSystemVersion,
+            operatingSystemBuild: other.operatingSystemBuild, xcodeVersion: other.xcodeVersion, xcodeBuild: "18C100", simulators: other.simulators,
+            verifierVersion: other.verifierVersion, protocolVersion: other.protocolVersion, availableStorageBytes: other.availableStorageBytes,
+            capacities: other.capacities, allowedWorkKinds: other.allowedWorkKinds)
+        let mismatched = try Desk(capabilities: other); defer { try? TransferFixture.remove(mismatched.base) }
+        let refused = try await refusal(mismatched)
+        #expect(refused.reason == .productRefused && refused.refusal != nil && refused.before?.blockers == ["requirementsUnknown"])
+        // A whole-gate proof, a missing reference, a link that is not listening, an expired request, a Worker never heard from.
+        let proof = try Desk(); defer { try? TransferFixture.remove(proof.base) }
+        #expect(try await refusal(proof, product: verifierExport(in: proof.base, label: "P", fullGateProof: true).directory).reason == .productMismatch)
+        #expect(try await refusal(proof, product: proof.base.resolvingSymlinksInPath()).reason == .productUnreadable)
+        #expect(try await refusal(proof, product: URL(fileURLWithPath: "/tmp/../etc")).reason == .requestInvalid)
+        #expect(try await refusal(proof, deadline: Int64(start.timeIntervalSince1970)).reason == .expired)
+        let silent = try Desk(listening: false); defer { try? TransferFixture.remove(silent.base) }
+        #expect(try await refusal(silent).reason == .linkNotListening)
+        let unheard = try Desk(report: false); defer { try? TransferFixture.remove(unheard.base) }
+        unheard.expiring.on = true
+        #expect(try await refusal(unheard).reason == .workerNotLinked)
+        // Every refusal left only the request and its result: no grant, permission or product was written.
+        for desk in [mismatched, proof, silent, unheard] { #expect(try desk.files() == [ReadinessRequest.filename, ReadinessOutcome.filename]) }
+    }
+
+    @Test func aProductReplacedWhileWaitingEndsTheRequestUnanswered() async throws {
+        let desk = try Desk(); defer { try? TransferFixture.remove(desk.base) }
+        try ask(desk.owner, desk.worker.machine, product: desk.export)
+        let pass = Task { await desk.runner().poll() }
+        await eventually("product set") { desk.registry.answer(of: desk.worker.machine).requirement != nil }
+        desk.registry.setPreparedProduct(nil)
+        #expect(try #require(await pass.value).reason == .superseded)
+    }
+
+    /// The live listener end to end (Done-when): the owner's request reaches the paired Worker as its requirement and
+    /// a request for a full report, the Worker's current answer clears requirementsUnknown, and nothing else is sent.
+    @Test func aCompatibleProductClearsRequirementsUnknownOverTheLiveLinkAndSendsNoProduct() async throws {
+        guard let rig = try Rig.make() else { return }
+        let base = try privateScratch("live"); defer { try? TransferFixture.remove(base) }
+        let owner = base.appendingPathComponent("readiness")
+        try FileManager.default.createDirectory(at: owner, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let export = try verifierExport(in: base)
+        let live = LiveLink(manager: rig.manager, credentials: Credentials(identity: rig.controller), store: rig.store,
+                            clock: rig.clock, monotonic: rig.mono, port: 0, bind: .loopback, ticker: rig.ticker)
+        let started = await live.start()
+        defer { live.stop() }
+        let port = try #require(started?.port)
+        try await rig.pair(port)
+        let lanes = try await rig.link(port)
+        let worker = caller().machine
+        try await lanes.control.send(frame(workerReport(nil)))
+        await eventually("first report") { live.answer(of: worker).card?.blockers == ["requirementsUnknown"] }
+        #expect(live.snapshot().workers.workers.first?.requirementsSent == false)
+
+        try ask(owner, worker, product: export.directory)
+        let runner = ReadinessRunner(live: live, directory: owner, clock: rig.clock, pause: { try? await Task.sleep(for: .milliseconds(20)) })
+        let pass = Task { await runner.poll() }
+        await eventually("product set") { live.isPrepared(export.digest) }
+        rig.ticker.fire()
+        let context = try await lanes.control.frame()
+        guard case .readinessContext(let sent) = context.operation, let required = sent.requirements else {
+            Issue.record("expected the requirement first, got \(context.operation)"); return
+        }
+        #expect(required.environment == TransferFixture.environment && required.workKind == .simulatorUnit)
+        let request = try await lanes.control.frame()
+        #expect(request.operation == .requestSnapshot(source(caller())))
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        try await lanes.control.send(frame(workerReport(required), sequence: 2, inReplyTo: request.requestID))
+        let outcome = try #require(await pass.value)
+        #expect(outcome.state == .cleared && outcome.manifest == export.digest.sha256)
+        #expect(outcome.requirement == required.identifier.uuidString.lowercased())
+        #expect(outcome.before?.state == "setupBlocked" && outcome.before?.blockers == ["requirementsUnknown"] && outcome.before?.requirementsSent == false)
+        #expect(outcome.after?.state == "ready" && outcome.after?.blockers == [] && outcome.after?.requirementsSent == true)
+        // The next interval carries a heartbeat only: no product, no order, no second request.
+        rig.ticker.fire()
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: owner.path).sorted() == [ReadinessRequest.filename, ReadinessOutcome.filename])
+        #expect(await runner.poll() == nil)
+    }
+}
+
+private final class Expiring: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    var on: Bool {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); value = newValue; lock.unlock() }
+    }
+}
+
 private final class Counter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
