@@ -28,7 +28,7 @@ is refused by the rule, and its record does not count for these.
 | Core contracts | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (also the package revision in this project file and in the Worker's at `724dc23`) |
 | Worker | `signalbox-worker` `724dc23eefd4de221ed97ee2e699d9d04ca73340` (B-16, the re-pin to claude-config `f37ab4f`) |
 | Paired Worker owner | `SignalboxWorkerService`, SHA-256 `b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210`, the signed service the MacBook's owner record names |
-| Shared verifier tooling | `claude-config` `1f2295c65c1aa27d514416d0434372016f1afcc9`, the Studio's installed checkout (contains S-110 `0fd79ba` and B-103 `55b0557`) |
+| Shared verifier tooling | `claude-config` `scripts/` tree `690994bc6d6c4124d88fbe6b48029f7eefc54f41`, read as `git -C ~/.claude rev-parse HEAD:scripts` on the Studio; it is the tree at `1f2295c`, which contains S-110 `0fd79ba` and B-103 `55b0557` (B-14: the scripts, not the checkout's commit) |
 | Unit-execution front | `scripts/worker-unit-executor.py`, SHA-256 `da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6`, contract `verifier-unit-executor-v3`, engine closure `f9b5083b8234b09b…` |
 | Lease script the Worker pins | `scripts/simulator-lease.py`, SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` |
 | Whole-gate completeness report | `verifier-gate-aggregate-v1`, receipt `verifier-gate-candidate-receipt-v1` |
@@ -38,8 +38,10 @@ The owner's protected reading (`authority.json`) now also carries `observedAt` (
 1970) and `leaseObserved`. The rule refuses a reading older than a day, without a time or from
 the future (`observationStale`), one the Worker's own lease did not answer (`leaseUnobserved`),
 and a Worker service other than the pinned one (`revisionMismatch(["workerService"])`). The
-Studio's claude-config checkout takes routine commits; a run after it moves needs a new reading
-and, if its commit differs, a re-pin here first.
+tooling revision in that reading is the tree of the Studio checkout's `scripts/`
+(`git -C ~/.claude rev-parse HEAD:scripts`), never its commit (B-14). The checkout takes routine
+notes and memory commits, which leave that tree unchanged; a change to any script changes it and
+needs a re-pin here first.
 
 ### Before the pilot
 

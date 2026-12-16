@@ -709,9 +709,10 @@ and a work kind. It reads trusted Studio state and recorded results; it runs not
 and tests only: no actual run occurred, Moon Cola is selected ([D-06](decisions/D-06.md)), and the pending real checks are in
 [ACCEPTANCE.md](ACCEPTANCE.md).
 - Always required: the repository is the one selected shared-verifier queue (`PilotQueue`); the active peers and adapters are
-  exactly the pinned ones (`PilotRevisions.resolved`: Core, Worker and tooling commits, the unit-execution front's and the lease
-  script's SHA-256, the completeness report contract); the work is simulator unit work; the Worker reports exactly one simulator
-  place and allows unit work. A custom gate is refused even when it is selected; YIELD is listed as one, as SPEC.md says.
+  exactly the pinned ones (`PilotRevisions.resolved`: Core and Worker commits, the tree of the tooling's `scripts/` (B-14),
+  the unit-execution front's and the lease script's SHA-256, the completeness report contract); the work is simulator unit
+  work; the Worker reports exactly one simulator place and allows unit work. A custom gate is refused even when it is
+  selected; YIELD is listed as one, as SPEC.md says.
 - Then one of two bases. A pilot (`PilotAuthorization`) is one named candidate for one repository and Worker, authorised on the
   Studio so that a first real run can happen; it needs no earlier evidence and covers no other candidate. Accepted evidence is a
   recorded real unit run and a recorded complete local-plus-remote gate, each accepted by a person against that exact record
@@ -738,7 +739,8 @@ extended ACLs or links. The owner replaces the whole file atomically. Missing re
 An unsafe, corrupt, oversized (over 1 MiB) or unknown version returns `recordsUnreadable`.
 
 The version 1 JSON envelope carries `records` (the Worker installation UUID, observed revisions including the
-paired Worker service's SHA-256, `observedAt` in seconds since 1970, `leaseObserved`, optional pilot, unit and
+paired Worker service's SHA-256 and the tree of the Studio tooling's `scripts/` from
+`git -C ~/.claude rev-parse HEAD:scripts` (B-14), `observedAt` in seconds since 1970, `leaseObserved`, optional pilot, unit and
 gate, and the acceptance list) and `digest` (`RemoteOptInPolicy.digest(records)`). A reading older than a day,
 without a time or from the future is `observationStale`; one the Worker's lease did not answer is
 `leaseUnobserved` (S-111). A file without those keys is unreadable.
