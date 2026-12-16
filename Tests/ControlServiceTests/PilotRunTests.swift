@@ -22,7 +22,8 @@ private let key = "moon-cola"
 private let carvedTest = "FixtureTests/CarvedTests/testA"
 private let keptTest = "FixtureTests/KeptTests/testB"
 private let universe = [carvedTest, keptTest].map { ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: $0) }
-private let carve = ArtifactPartition(identifier: "unit-a", kind: .simulatorUnit, bundlePaths: ["Fixture.app"], testIdentifiers: [carvedTest])
+// The carve names its whole suite, as the verifier's export and the Worker take it (B-19).
+private let carve = ArtifactPartition(identifier: "unit-a", kind: .simulatorUnit, bundlePaths: ["Fixture.app"], testIdentifiers: ["FixtureTests/CarvedTests"])
 
 private func sha(_ text: String) -> String { ResultCollector.sha256(Data(text.utf8)) }
 private func der(_ identity: SecIdentity) throws -> Data {
@@ -188,7 +189,7 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
             try manager.moveItem(at: written.product.root, to: logs.appendingPathComponent("prepared-v1"))
             try? manager.removeItem(at: staging)
             product = written
-            residual = PartitionFixture.planned(try PartitionPlanner.select(universe: universe, carve: [(carve.identifier, carve.testIdentifiers)])
+            residual = PartitionFixture.planned(try PartitionPlanner.select(universe: universe, identifier: carve.identifier, suites: carve.testIdentifiers, names: ["FixtureTests": "Fixture.app"])
                 .get().residual!.partition, candidate: tree).manifest
         }
         let encoder = JSONEncoder()

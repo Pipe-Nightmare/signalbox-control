@@ -269,6 +269,40 @@ enum PlanRefusal: Error, Equatable, Sendable {
 }
 enum PartitionPlanner {
     static let residualIdentifier = "unit-residual"
+    /// A test's whole suite as the verifier's carve names it: the bundle's name plus the test identifier's
+    /// second-to-last `/` component, its class. Nil when either is missing (`byPath` is bundle path to name).
+    static func suite(of test: ResultTestIdentity, byPath: [String: String]) -> String? {
+        let parts = test.testIdentifier.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count >= 2, !parts[parts.count - 2].isEmpty, !parts[parts.count - 1].isEmpty,
+              let bundle = byPath[test.bundlePath] else { return nil }
+        return bundle + "/" + parts[parts.count - 2]
+    }
+    /// The one carve the Studio verifier exports and the Worker runs. Both take a carved partition only as whole
+    /// `Bundle/Class` suites, the `-only-testing:` selectors (claude-config `UNIT-EXECUTION.md`, Worker `validSuite`),
+    /// so the carved partition names those suites, sorted. Its expected tests and the residual's exclusions stay
+    /// the individual tests, which Core judges one by one (B-19). `names` is bundle name to bundle path.
+    static func select(universe: [ResultTestIdentity], identifier: String, suites: [String], names: [String: String])
+        -> Result<PartitionSelection, PlanRefusal> {
+        let byPath = Dictionary(names.map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let wanted = Set(suites)
+        guard wanted.count == suites.count else { return .failure(.overlappingTest(identifier)) }
+        var members: [String] = [], found: Set<String> = []
+        for test in universe {
+            guard let suite = suite(of: test, byPath: byPath), wanted.contains(suite) else { continue }
+            members.append(test.testIdentifier)
+            found.insert(suite)
+        }
+        if let absent = wanted.subtracting(found).sorted().first, !members.isEmpty { return .failure(.unknownTest(absent)) }
+        switch select(universe: universe, carve: [(identifier, members)]) {
+        case .failure(let refusal): return .failure(refusal)
+        case .success(let selection):
+            let carved = selection.carved[0]
+            let partition = ArtifactPartition(identifier: identifier, kind: carved.partition.kind,
+                                              bundlePaths: carved.partition.bundlePaths, testIdentifiers: wanted.sorted())
+            return .success(PartitionSelection(carved: [SelectedPartition(partition: partition, expectedTests: carved.expectedTests)],
+                                               residual: selection.residual))
+        }
+    }
     /// Splits the discovered tests into explicit carved partitions plus one residual that excludes exactly them.
     static func select(universe: [ResultTestIdentity], carve: [(identifier: String, tests: [String])])
         -> Result<PartitionSelection, PlanRefusal> {
@@ -710,9 +744,20 @@ struct UnitJob: Sendable {
     let admissionSource: SourceIdentity
     let journal: AttemptJournal
 
+    /// The carve as whole suites over the universe (B-19).
+    private func selected() -> Result<PartitionSelection, PlanRefusal> {
+        PartitionPlanner.select(universe: universe, identifier: carve.identifier, suites: carve.testIdentifiers,
+                                names: gate.bundlePathsByName)
+    }
+    /// The individual tests the carved suites hold: what the Worker's receipt must name. Empty when the carve does not select.
+    var carvedTests: [ResultTestIdentity] {
+        guard case .success(let selection) = selected(), let carved = selection.carved.first else { return [] }
+        return carved.expectedTests
+    }
+
     @discardableResult func validate() throws -> SelectedPartition {
         let manifest = package.manifest
-        let selection = try PartitionPlanner.select(universe: universe, carve: [(carve.identifier, carve.testIdentifiers)]).get()
+        let selection = try selected().get()
         guard gate.isWholePlan, gate.verifier == gate.run.controller.machine, gate.verifier != owner.machine,
               resource.machine == owner.machine, admissionSource.machine == owner.machine,
               manifest.candidateTree == gate.candidateTree, manifest.plan == gate.plan,

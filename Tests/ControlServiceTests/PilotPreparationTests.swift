@@ -216,9 +216,10 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         let staging = try owner.staging
         #expect(staging.deadline == Int64(start.timeIntervalSince1970) + 3_600 && staged.deadline == staging.deadline)
         #expect(staging.controller == owner.controller)
+        // The carve names its whole suite for the verifier's export and the Worker; the Studio share excludes its tests (B-19).
         #expect(staging.carve == ArtifactPartition(identifier: PilotPreparation.carveIdentifier, kind: .simulatorUnit, bundlePaths: ["Fixture.app"],
-                                                   testIdentifiers: [carvedA.testIdentifier, carvedB.testIdentifier]))
-        #expect(staging.residual.partition.isResidual && staging.residual.partition.excludedTestIdentifiers == staging.carve.testIdentifiers.sorted())
+                                                   testIdentifiers: ["FixtureTests/CarvedTests"]))
+        #expect(staging.residual.partition.isResidual && staging.residual.partition.excludedTestIdentifiers == [carvedA.testIdentifier, carvedB.testIdentifier])
 
         // The plan: the carve's digest null, the Studio share's named, both executors, the carved suites.
         let planBytes = try Data(contentsOf: owner.metadata.appendingPathComponent(PilotPreparation.planFile))
@@ -292,8 +293,8 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         let staged = try owner.stage(owner.candidate(tests: tests))
         #expect(staged.outcome == "staged" && staged.carvedTests == 2 && staged.keptTests == 1)
         let staging = try owner.staging
-        #expect(staging.carve.testIdentifiers == [tests[0].testIdentifier, tests[1].testIdentifier])
-        #expect(staging.residual.partition.excludedTestIdentifiers == staging.carve.testIdentifiers)
+        #expect(staging.carve.testIdentifiers == ["FixtureTests/CarvedTests"])
+        #expect(staging.residual.partition.excludedTestIdentifiers == [tests[0].testIdentifier, tests[1].testIdentifier])
         let plan = try json(owner.metadata.appendingPathComponent(PilotPreparation.planFile))
         #expect(plan["carved"] as? [String] == ["FixtureTests/CarvedTests"])
     }

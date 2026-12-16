@@ -247,6 +247,10 @@ cancel or release on any lease: local admission stays the Studio's own, and the 
   configuration, bundles) and the receipt itself for the aggregate step (S-11).
 - `PartitionPlanner` cuts the discovered tests into explicit carved partitions plus a residual that excludes exactly them, so a
   test added later lands in the residual. The real producer supports only the whole residual profile today.
+  The pilot's carve uses `select(universe:identifier:suites:names:)`: the Studio verifier's export and the Worker take a
+  carved partition only as whole `Bundle/Class` suites (`-only-testing:` selectors), so its `testIdentifiers` are those
+  suites, sorted, while its expected tests and the residual's exclusions stay the individual tests. Core (`B-01`,
+  `7438268`) accepts a carve that names exactly its tests' whole suites and still judges coverage test by test (B-19).
 Launcher: `--partition-fixture plan|collected|failed|refused|retried` runs the real dispatcher over a synthetic plan, Worker and
 executor (`PartitionReplay.swift`), with `--capture` and optionally `--capture-format inspector-json`; it never combines with
 other sources and writes nothing.
@@ -1743,7 +1747,7 @@ paths. `--link live` starts it beside the live link and it looks every five seco
 `request.json` in the same private `pilot/` directory as the S-98 `authority.json`, read under the same rules
 (this user's, no group or other access, no ACL, no link, one hard link, at most 4 MiB). S-109 writes it. Its
 version is `api: signalbox-pilot-request-v1`; it names the verifier run, repository, candidate commit and tree,
-Worker installation, plan and its one configuration, bundle names, the whole expected test list, the carve, the
+Worker installation, plan and its one configuration, bundle names, the whole expected test list, the carve (its whole suites, B-19), the
 Studio share's manifest, the Worker's execution owner, simulator place (an uppercase UUID, as an admission binding takes it) and admission source, the
 verifier's log and metadata directories, the evidence root and a Unix-second `deadline`. Neither it nor `candidate.json` names
 the Worker's admission generation, which the Worker draws at random when its service starts and publishes nowhere (B-17):
