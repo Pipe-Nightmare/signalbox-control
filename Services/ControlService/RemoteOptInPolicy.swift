@@ -47,14 +47,16 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // (`attemptRefused`). On B-22's adapter-accepted working folder, B-20's refusal reason and B-21's recovery.
         // Worker B-25 (PR #64, B-28 here): a re-export of a product the Worker holds, whose seal names a later intake,
         // replaces the held object once received and validated in full, unless an attempt is using it.
-        // Installed on the MacBook on 2026-12-16.
-        worker: "6530ca72af5d5c8bc1764d7ba02b2eace1360ede",
-        workerService: "d82e41c7ee4ea601def1ac8b65ca62a36d85575da7852e09532cd2caeb64789a",
-        // `scripts/` at claude-config a1bea3a (B-119, B-27 here): the unit adapter reads attempt authority on the
-        // Worker's sleep-counting clock, so a Mac that has slept is no longer refused "authority clock unavailable".
-        // It also holds B-118's long residual log and B-117's export search folder.
-        tooling: "0b032a0670e818d527ee575e862af6493455a2b8",
-        unitExecutor: "cfe88b1ed7316d62ca75e171df3e3aa66b250b1076802e6ed1c2fc471c7b8eae",
+        // Worker B-26 (PR #65, B-29 here): pins the adapter at claude-config ba00a55 and accepts its recorded
+        // `runtimeRewrite`. Installed on the MacBook on 2026-12-16.
+        worker: "b2e5f9cdee35c4b40798aa774d67538a86af20f1",
+        workerService: "ef5a0c97879f1c9480df0919b6ad6c899cc79207b1e2658726ca8903137c2516",
+        // `scripts/` at claude-config ba00a55 (B-121, B-29 here): the unit adapter matches a product's native profile by
+        // identity (Xcode, runtime and macOS builds, every file under each root unchanged) rather than by folder path, and
+        // points the installed configuration's inserted main thread checker at this Mac's matched runtime mount. It also
+        // holds B-119's sleep-counting authority clock, B-118's long residual log and B-117's export search folder.
+        tooling: "ba304140164bc85281710eb367f639568d065fc7",
+        unitExecutor: "1c717b50127ca5dad1637b43291e386b87b01e24b2fe52de5590c600e4312269",
         simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
     /// The names of the revisions that differ, in declaration order.
