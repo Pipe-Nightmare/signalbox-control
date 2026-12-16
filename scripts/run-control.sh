@@ -10,6 +10,13 @@ app="$arena/Build/Products/Debug/Signalbox Control.app/Contents/MacOS/Signalbox 
 # that viewer's enrollment as its trust. Nothing live is read or installed.
 if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == leased ]]; then
   pools="$1"; shift
+  # Each `--runner-snapshot <abs>` is one Lockkeeper publication the service replays as its runner (S-88); the rest is the window's.
+  runners=()
+  window=()
+  while [[ $# -gt 0 ]]; do
+    if [[ "$1" == --runner-snapshot && $# -ge 2 ]]; then runners+=(--runner-snapshot "$2"); shift 2
+    else window+=("$1"); shift; fi
+  done
   work="$(mktemp -d)"
   service=""
   cleanup() { [[ -n "$service" ]] && kill "$service" 2>/dev/null; rm -rf "$work"; }
@@ -19,7 +26,7 @@ if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == leased ]]; then
     --enrollment "$work/trust.json" > "$work/approve.json"
   studio_id="$(plutil -extract studio.id raw -o - "$work/approve.json")"
   "$app" --monitor-serve "$work/viewers.json" --observe-snapshot "$repo/Tests/Fixtures/studio-full.json" \
-    --pools-snapshot "$pools" > "$work/service.out" &
+    --pools-snapshot "$pools" ${runners[@]+"${runners[@]}"} > "$work/service.out" &
   service=$!
   port=""
   for _ in $(seq 1 100); do
@@ -31,7 +38,7 @@ if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == leased ]]; then
   [[ -n "$port" ]] || { echo 'Monitor service did not start' >&2; exit 1; }
   # The identity this run's trust named, to compare with what the window drew. The credential is never printed.
   echo "trust studio: Loopback Studio $(printf '%s' "$studio_id" | tr 'A-Z' 'a-z' | cut -c1-8)"
-  "$app" --monitor-remote "$work/trust.json" --monitor-port "$port" --capture /dev/fd/3 "$@"
+  "$app" --monitor-remote "$work/trust.json" --monitor-port "$port" --capture /dev/fd/3 ${window[@]+"${window[@]}"}
   exit 0
 fi
 
@@ -214,7 +221,8 @@ while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'A capture folder needs an absolute path' >&2; exit 2; }
     folder="$2"; shift 2
   elif [[ "$1" == --monitor-loopback ]]; then
-    # `--monitor-loopback <absolute pools report> --capture <abs> [--appearance light|dark]` (S-83).
+    # `--monitor-loopback <absolute pools report> [--runner-snapshot <abs>]... --capture <abs> [--appearance light|dark]`
+    # (S-83; runner publications S-88).
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'Monitor loopback needs an absolute pools report' >&2; exit 2; }
     monitor="$2"; shift 2
   else

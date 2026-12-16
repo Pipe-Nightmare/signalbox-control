@@ -138,12 +138,13 @@ final class MonitorListener: @unchecked Sendable {
     }
 }
 
-/// `--monitor-serve <viewer store> --observe-snapshot <abs> --pools-snapshot <abs> [--results-snapshot <abs>]`: an
-/// isolated service over those replay files, with the monitor listener enabled on loopback, until the process is ended.
-/// It answers the viewers the store's owner approved, as the Studio the store names, and reads the store for every
-/// request (S-84). A results file (S-87) is a JSON list of `RecordedResult`s published as this Studio's recorded results
-/// in place of the gates the isolated service returned, which are none. It prints one JSON line naming its port and
-/// nothing else. Nothing live is read: every source is a file the caller names.
+/// `--monitor-serve <viewer store> --observe-snapshot <abs> --pools-snapshot <abs> [--results-snapshot <abs>]
+/// [--runner-snapshot <abs>]...`: an isolated service over those replay files, with the monitor listener enabled on
+/// loopback, until the process is ended. It answers the viewers the store's owner approved, as the Studio the store
+/// names, and reads the store for every request (S-84). A results file (S-87) is a JSON list of `RecordedResult`s
+/// published as this Studio's recorded results in place of the gates the isolated service returned, which are none.
+/// Each runner snapshot is one Lockkeeper publication replayed as its runner's queue (S-88). It prints one JSON line
+/// naming its port and nothing else. Nothing live is read: every source is a file the caller names.
 enum MonitorServe {
     struct Options: Equatable {
         let viewers: URL
@@ -151,6 +152,7 @@ enum MonitorServe {
         let poolsSnapshot: URL
         let port: UInt16
         var resultsSnapshot: URL? = nil
+        var runnerSnapshots: [URL] = []
     }
     /// The isolated service's published reading with the results file's records as its recorded results.
     struct RecordedReading: MonitorReadingSource {
@@ -162,12 +164,21 @@ enum MonitorServe {
             return reading
         }
     }
+    /// At most this many runner publications are replayed.
+    static let mostRunnerSnapshots = 8
     static func parse(_ arguments: [String]) throws -> Options? {
         guard arguments.first == "--monitor-serve" else { return nil }
         var values: [String: String] = [:]
+        var runners: [URL] = []
         var index = 0
         while index < arguments.count {
-            guard index + 1 < arguments.count, values[arguments[index]] == nil else { throw PreviewError.invalidArguments }
+            guard index + 1 < arguments.count else { throw PreviewError.invalidArguments }
+            if arguments[index] == "--runner-snapshot" {
+                let file = arguments[index + 1]
+                guard file.hasPrefix("/"), runners.count < mostRunnerSnapshots else { throw PreviewError.invalidArguments }
+                runners.append(URL(fileURLWithPath: file)); index += 2; continue
+            }
+            guard values[arguments[index]] == nil else { throw PreviewError.invalidArguments }
             values[arguments[index]] = arguments[index + 1]
             index += 2
         }
@@ -184,7 +195,7 @@ enum MonitorServe {
         }
         return Options(viewers: URL(fileURLWithPath: viewers), studioSnapshot: URL(fileURLWithPath: studio),
                        poolsSnapshot: URL(fileURLWithPath: pools), port: port,
-                       resultsSnapshot: values["--results-snapshot"].map { URL(fileURLWithPath: $0) })
+                       resultsSnapshot: values["--results-snapshot"].map { URL(fileURLWithPath: $0) }, runnerSnapshots: runners)
     }
     /// The service host, its responder and its listener for these options. The host is not started here.
     static func compose(_ options: Options, studio: MonitorStudio, authorization: any MonitorAuthorizing,
@@ -192,6 +203,8 @@ enum MonitorServe {
         var observe = ObserveOptions()
         observe.snapshot = options.studioSnapshot
         observe.poolsSnapshot = options.poolsSnapshot
+        // Each publication is read once, at its own observation time, as the local replay reads it.
+        observe.runnerReplay = options.runnerSnapshots.map { RunnerObservation.read($0) }
         let host = observe.isolatedService()
         let source: any MonitorReadingSource = results.map { RecordedReading(host: host, results: $0) } ?? host
         let responder = MonitorResponder(studio: studio, authorization: authorization, source: source)

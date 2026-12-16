@@ -3,10 +3,13 @@ import Foundation
 
 // The viewer-only monitor projection (S-83). A viewer on another Mac reads one bounded, versioned
 // whole snapshot of what this service has already published: the Studio's identity and its numbered
-// build slots, each with its state, its holder's label and how long it has been held. Nothing else
-// crosses the wire. Process IDs, holder identities, working directories, owners, reasons, waits, the
-// queues, the link, the devices and the slot history stay on the Studio, and so does every path:
-// a holder label that names one is withheld, never shortened.
+// build slots, each with its state, its holder's label and how long it has been held. Since S-88 it also
+// carries the queues the service already reads: each Lockkeeper runner as published (its state, current
+// batch, waiting and held members, last red, prose lane and the build-lease places its gate holds) and,
+// apart from them, the tickets waiting for the Studio's own resources. S-87's jobs are said below.
+// Process IDs, ticket names, holder identities, working directories, owners, item details, the link,
+// the devices and the slot history stay on the Studio, and so does every path: a holder label or a wait
+// reason that names one is withheld, never shortened.
 //
 // The projection is a pure function of a published reading. Reading it attaches no client, starts
 // no observation, runs no report and changes no admission, so a viewer can neither start work nor
@@ -28,7 +31,8 @@ enum MonitorWire {
     /// The one request there is.
     static let read = "read"
     static let mostRequestBytes = 4096
-    static let mostReplyBytes = 65_536
+    /// Raised from 64 KiB by S-88, so the most a snapshot can hold with its queues still fits.
+    static let mostReplyBytes = 262_144
     /// At most this many places of the numbered pool are sent; the rest are counted as truncated.
     static let mostSlots = 32
     static let mostIDCharacters = 64
@@ -40,6 +44,15 @@ enum MonitorWire {
     static let mostItems = 4
     static let mostNotices = 4
     static let mostHeldSlots = 4
+    /// The queues' limits (S-88): runners, the branches each list of a runner names, failing tests, tickets,
+    /// the holders each ticket names, lanes, and the length of an owner's state word.
+    static let mostRunners = 8
+    static let mostBranches = 16
+    static let mostFailingTests = 8
+    static let mostWaits = 16
+    static let mostHolders = 8
+    static let mostLanes = 8
+    static let mostWordCharacters = 32
 }
 
 /// Which Studio this is: a stable identifier the viewer is configured with, and the name it shows.
@@ -83,6 +96,80 @@ struct MonitorPool: Codable, Equatable, Sendable {
     let truncated: Bool
 }
 
+/// One merge-queue branch as its runner listed it: its name, the runner's own word for it and its published place.
+struct MonitorMergeItem: Codable, Equatable, Sendable {
+    let branch: String
+    let state: String
+    let position: Int?
+}
+
+/// One Lockkeeper runner as the Studio read it (S-88). `state` is `observed` for a publication read now, else `unknown`
+/// with why; `lastKnown` says the facts below are its last good publication's. Lockkeeper's words are sent as themselves.
+struct MonitorRunner: Codable, Equatable, Sendable {
+    let owner: String
+    var state: String
+    var reason: String?
+    var lastKnown: Bool
+    var ageSeconds: Int?
+    let runnerState: String?
+    let runnerVersion: String?
+    let membershipComplete: Bool?
+    let memberCount: Int?
+    let items: [MonitorMergeItem]
+    let batch: RunnerPublication.Batch?
+    let waiting: [String]?
+    let held: [RunnerPublication.Held]?
+    let lastRed: RunnerPublication.LastRed?
+    var lastRedAgeSeconds: Int?
+    let proseLane: RunnerPublication.ProseLane?
+    /// The build-lease places the runner's gate holds, joined on the Studio: `slot-<n>` for a numbered place and `gate`
+    /// for a landing-gate place, whose id carries its holder's process number and so stays on the Studio.
+    var heldPlaces: [String]?
+    /// True when a list of this runner's had more entries than `MonitorWire.mostBranches` or `mostFailingTests`.
+    let truncated: Bool
+}
+
+/// One ticket waiting for a Studio resource, without its ticket name or process: its lane, its place, what it waits
+/// for and who holds that, each as the owner recorded it.
+struct MonitorWait: Codable, Equatable, Sendable {
+    let lane: String
+    let pool: String
+    let lanePosition: Int?
+    let ahead: Int?
+    var ageSeconds: Int?
+    let workload: String?
+    let alsoNeeds: String?
+    let admission: String?
+    let state: String
+    let liveness: String?
+    let reason: String?
+    let reasonSource: String
+    let holders: [String]
+}
+
+/// The waits for the Studio's own resources, from its pool report. `state` is `observed` or `unknown` with why.
+struct MonitorWaits: Codable, Equatable, Sendable {
+    var state: String
+    var reason: String?
+    var lastKnown: Bool
+    var ageSeconds: Int?
+    let lanes: [QueuesContent.Lane]
+    var tickets: [MonitorWait]
+    /// Pools whose owner keeps no waiter records: their waiters are unknown, not absent.
+    let unrecordedPools: [String]
+    let truncated: Bool
+}
+
+/// The Studio's queues (S-88): its runners, and apart from them its resource waits. `runnersState` is `observed` when
+/// at least one runner is configured and read, else `unknown` with why; no runner is ever made up to fill it.
+struct MonitorQueues: Codable, Equatable, Sendable {
+    var runnersState: String
+    var runnersReason: String?
+    var runners: [MonitorRunner]
+    let runnersTruncated: Bool
+    var waits: MonitorWaits
+}
+
 /// One whole snapshot. `generation` names one service life and `revision` counts its published readings.
 struct MonitorSnapshot: Codable, Equatable, Sendable {
     let version: Int
@@ -93,6 +180,8 @@ struct MonitorSnapshot: Codable, Equatable, Sendable {
     let numbered: MonitorPool?
     /// The Studio's jobs (S-87), or nil when it publishes none: a viewer then shows them as unknown, never as none.
     var jobs: MonitorJobs? = nil
+    /// The queues (S-88), or nil when this service has read none, or is a Studio from before S-88.
+    var queues: MonitorQueues? = nil
 }
 
 /// One share of a recorded result: the Studio's own partitions, or those another Mac ran (S-87).
@@ -193,6 +282,8 @@ struct PublishedReading: Equatable, @unchecked Sendable {
     var jobs: JobInspectorContent? = nil
     /// The results this service recorded, oldest first, or nil when it publishes no result source (S-87).
     var results: [RecordedResult]? = nil
+    /// The queues read with them (S-88), or nil when the service has not read them.
+    var queues: QueuesContent? = nil
 }
 
 /// A result the Studio recorded for one run and candidate (S-87): the Studio verifier's verdict and each partition as
@@ -249,7 +340,8 @@ enum MonitorPublisher {
     static func snapshot(_ reading: PublishedReading, studio: MonitorStudio) -> MonitorSnapshot {
         MonitorSnapshot(version: MonitorWire.version, studio: MonitorStudio(id: studio.id, name: bounded(studio.name, MonitorWire.mostNameCharacters)),
                         generation: reading.generation, revision: reading.revision, numbered: numbered(reading.resources),
-                        jobs: jobs(reading.jobs, results: reading.results))
+                        jobs: jobs(reading.jobs, results: reading.results),
+                        queues: queues(reading.queues, resources: reading.resources))
     }
 
     /// The Studio's jobs, each with the result it joins (S-87), or nil when the service observes none.
@@ -319,6 +411,72 @@ enum MonitorPublisher {
     static func identifier(_ text: String?) -> String? {
         label(text).map { bounded($0, MonitorWire.mostIDCharacters) }
     }
+
+    /// The queues as published: each runner with the places its gate holds joined from the pools read with it, and the
+    /// resource waits apart, each bounded and allowlisted. Nil when the service has read no queues.
+    static func queues(_ queues: QueuesContent?, resources: ResourceRowsContent?) -> MonitorQueues? {
+        guard var joined = queues else { return nil }
+        var pools = resources
+        QueuesContent.joinLockkeeperPlaces(&joined, &pools)
+        let runners = joined.merge.prefix(MonitorWire.mostRunners).map(runner)
+        // A Studio with no runner configured, or none read, has no runner to show: that is unknown, never an empty queue.
+        let state = joined.mergeState == "observed" && !runners.isEmpty ? "observed" : "unknown"
+        let reason = state == "observed" ? nil : joined.mergeState == "observed" ? "not_configured" : joined.mergeReason
+        return MonitorQueues(runnersState: state, runnersReason: reason.map(word), runners: runners,
+                             runnersTruncated: joined.merge.count > MonitorWire.mostRunners, waits: waits(joined))
+    }
+
+    static func runner(_ queue: QueuesContent.MergeQueue) -> MonitorRunner {
+        let most = MonitorWire.mostBranches
+        let branch = { (text: String) in bounded(text, MonitorWire.mostLabelCharacters) }
+        let batch = queue.batch.map { batch in
+            RunnerPublication.Batch(id: bounded(batch.id, MonitorWire.mostIDCharacters), tier: word(batch.tier),
+                                    members: batch.members.prefix(most).map(branch), base: bounded(batch.base, MonitorWire.mostIDCharacters),
+                                    tip: bounded(batch.tip, MonitorWire.mostIDCharacters),
+                                    gate: batch.gate.map { .init(stage: word($0.stage), startedAt: $0.startedAt, elapsedSeconds: $0.elapsedSeconds) })
+        }
+        let lastRed = queue.lastRed.map { red in
+            RunnerPublication.LastRed(batch: bounded(red.batch, MonitorWire.mostIDCharacters), at: red.at,
+                                      failingTests: red.failingTests.prefix(MonitorWire.mostFailingTests).map(branch),
+                                      rejected: red.rejected.map(branch))
+        }
+        let places = queue.heldPlaces?.compactMap { id -> String? in
+            if SlotName.isGate(id) { return "gate" }
+            return SlotName.ordinal(id) != nil ? id : nil
+        }
+        let truncated = queue.items.count > most || (queue.batch?.members.count ?? 0) > most || (queue.waiting?.count ?? 0) > most
+            || (queue.held?.count ?? 0) > most || (queue.lastRed?.failingTests.count ?? 0) > MonitorWire.mostFailingTests
+        return MonitorRunner(owner: bounded(queue.owner, MonitorWire.mostIDCharacters), state: queue.state, reason: queue.reason.map(word),
+                             lastKnown: queue.lastKnown, ageSeconds: queue.ageSeconds, runnerState: queue.runnerState.map(word),
+                             runnerVersion: queue.runnerVersion.map(word), membershipComplete: queue.membershipComplete,
+                             memberCount: queue.memberCount,
+                             items: queue.items.prefix(most).map { MonitorMergeItem(branch: branch($0.branch), state: word($0.state), position: $0.position) },
+                             batch: batch, waiting: queue.waiting?.prefix(most).map(branch),
+                             held: queue.held?.prefix(most).map { .init(branch: branch($0.branch), behind: branch($0.behind)) },
+                             lastRed: lastRed, lastRedAgeSeconds: queue.lastRedAgeSeconds,
+                             proseLane: queue.proseLane.map { .init(state: word($0.state), branch: $0.branch.map(branch)) },
+                             heldPlaces: places.flatMap { $0.isEmpty ? nil : $0 }, truncated: truncated)
+    }
+
+    /// The resource waits, without a ticket's name or process. A holder that is a landing-gate place's id, which carries
+    /// a process number, is sent as `gate`; any other holder is a label, withheld whole where it names a path.
+    static func waits(_ queues: QueuesContent) -> MonitorWaits {
+        let tickets = queues.waits.prefix(MonitorWire.mostWaits).map { wait in
+            MonitorWait(lane: word(wait.lane), pool: word(wait.pool), lanePosition: wait.lanePosition, ahead: wait.ahead,
+                        ageSeconds: wait.ageSeconds, workload: wait.workload.map(word), alsoNeeds: wait.alsoNeeds.map(word),
+                        admission: wait.admission.map(word), state: word(wait.state), liveness: wait.liveness.map(word),
+                        reason: label(wait.reason), reasonSource: word(wait.reasonSource),
+                        holders: wait.holders.prefix(MonitorWire.mostHolders).compactMap { SlotName.isGate($0) ? "gate" : label($0) })
+        }
+        return MonitorWaits(state: queues.resourceState, reason: queues.resourceReason.map(word), lastKnown: queues.resourceLastKnown,
+                            ageSeconds: queues.resourceAgeSeconds,
+                            lanes: queues.lanes.prefix(MonitorWire.mostLanes).map { .init(id: word($0.id), state: word($0.state), count: $0.count, truncated: $0.truncated) },
+                            tickets: tickets, unrecordedPools: queues.unrecordedPools.prefix(MonitorWire.mostLanes).map(word),
+                            truncated: queues.waits.count > MonitorWire.mostWaits)
+    }
+
+    /// An owner's state word, bounded.
+    static func word(_ text: String) -> String { bounded(text, MonitorWire.mostWordCharacters) }
 
     /// The numbered pool's places, in the owner's order, with only the allowlisted facts of each.
     static func numbered(_ resources: ResourceRowsContent?) -> MonitorPool? {
