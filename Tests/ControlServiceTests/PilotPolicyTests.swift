@@ -352,12 +352,12 @@ struct PilotFixture {
         #expect(refusals(active) == [.revisionMismatch(["tooling", "unitExecutor"])])
         #expect(pins.differences(from: pins).isEmpty)
     }
-    /// B-14, re-pinned by B-20. The owner's readings below were made on the Studio's `~/.claude` on 2026-12-16. The tooling pin
-    /// is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a script refuses it.
+    /// B-14, re-pinned by B-20 and B-22. The owner's readings below were made on the Studio's `~/.claude` on 2026-12-16. The
+    /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
+    /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse <commit>:scripts` at claude-config B-116 and at the merge after it that changed only PROBLEMS.md.
-        let readings = ["e2c81ff189901c140017b269a0b6530060524935": "5bd0cf5bd75a61e528068958051d0ba8dee66f5b",
-                        "58065ab3f100f8d733b565d1aa184af543f11606": "5bd0cf5bd75a61e528068958051d0ba8dee66f5b"]
+        // `git rev-parse 78e66c1:scripts`, claude-config B-117, the commit both Macs' `~/.claude` read.
+        let readings = ["78e66c1df763e8c4659e0eb859c42b6923b7268d": "1b3a4e1eca1b52c95516749a02819fce0391cf23"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -375,6 +375,10 @@ struct PilotFixture {
         var stale = pins; stale.tooling = "690994bc6d6c4124d88fbe6b48029f7eefc54f41"
         var before = accepted(); before.observed = stale
         #expect(refusals(before) == [.revisionMismatch(["tooling"])])
+        // `scripts/` at 58065ab, the B-20 pin, whose exporter refuses a `Testing` build's search folder (B-22): another too.
+        var debugOnly = pins; debugOnly.tooling = "5bd0cf5bd75a61e528068958051d0ba8dee66f5b"
+        var refused = accepted(); refused.observed = debugOnly
+        #expect(refusals(refused) == [.revisionMismatch(["tooling"])])
         #expect(refusals(accepted(unit: unitRun(revisions: changed))) == [.evidenceRevision(.realUnit, ["tooling"])])
     }
     @Test func thePinsAreTheRevisionsTheProjectAndTheAcceptanceRecordName() throws {

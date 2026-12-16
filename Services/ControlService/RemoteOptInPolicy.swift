@@ -42,13 +42,13 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // Core B-01 (B-19): S-12's evidence exchange plus a carve named by its whole suites. The Worker below was built
         // against the revision before it, c2fa3b2, which differs only in that completeness rule, a check Control runs.
         core: "74382688f62d771d66a88cc2fee9f29485359960",
-        // Worker B-16 (PR #55): the re-pin to claude-config f37ab4f, installed on the MacBook on 2026-12-15.
-        worker: "724dc23eefd4de221ed97ee2e699d9d04ca73340",
-        workerService: "b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210",
-        // `scripts/` at claude-config e2c81ff (B-116, B-20 here): an exporting verify-app.sh run builds into emptied
-        // products, so the exported app's seal is fresh. The merge 58065ab adds only PROBLEMS.md and keeps this tree.
-        tooling: "5bd0cf5bd75a61e528068958051d0ba8dee66f5b",
-        unitExecutor: "da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6",
+        // Worker B-17 (PR #57): the re-pin to claude-config 78e66c1, installed on the MacBook on 2026-12-16.
+        worker: "ba33a4ccdf6b10fdcc2fc76c5fe0a8583e0a873f",
+        workerService: "d36f8c539b1278fe4482ec9e8d1f220cc20d8955fa58bfe196330b02e95bae19",
+        // `scripts/` at claude-config 78e66c1 (B-117, B-22 here): the exporter accepts any build configuration's own
+        // simulator search folder (Moon Cola builds `Testing`). It also holds B-116's fresh export seal (B-20).
+        tooling: "1b3a4e1eca1b52c95516749a02819fce0391cf23",
+        unitExecutor: "042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5",
         simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
     /// The names of the revisions that differ, in declaration order.
