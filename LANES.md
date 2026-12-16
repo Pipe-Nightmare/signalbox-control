@@ -53,7 +53,7 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 | 8 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate; what it checks changes when S-65 lands |
 | 9 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (a run that holds the gate) |
 | 10 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop, or S-18 |
-| 12 | S-12 — A real unit gate uses one built product | blocked | Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
+| 12 | S-12 — A real unit gate uses one built product | blocked | B-17 (the Worker's admission generation is unknowable to the owner); Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
 | 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed. An exclusive host window |
 | 14 | S-77 — The old queue report is no longer read | waits | S-76. Runs alone ([Lockkeeper stream](#lockkeeper-stream)) |
 
@@ -119,6 +119,7 @@ text and the condition that makes it runnable are there.
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
 | B-10 | CONTROL-COORDINATION | none; the fix is the Worker's, and this row closes on a live check of the pair | blocked: "signalbox-worker B-14" | the fix lands in signalbox-worker B-14 (W1, `HeartbeatPublisher.swift`) |
 | B-14 | CONTROL-INTEGRATION | `RemoteOptInPolicy.swift`, `PilotPolicyTests.swift` | ready; must land before S-12 | — |
+| B-17 | CONTROL-INTEGRATION | `PartitionDispatch.swift` (`PairedUnitEndpoint`), `PilotRun.swift`, `PilotPreparation.swift` and their tests | ready; must land before S-12 | — |
 | B-15 | CONTROL-PRESENTATION | `MonitorJobDetail.swift`, `JobIdentityView.swift` | ready | — |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
