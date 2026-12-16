@@ -532,7 +532,7 @@ private final class DeliveryLog: @unchecked Sendable {
         #expect(row.power == "battery" && row.blockers == ["externalPowerRequired", "leaseUnavailable", "requirementsUnknown"] && row.link == "linked")
 
         // A frame larger than Core allows is refused from its header, before any of it is read, and the lanes close.
-        try await lanes.control.send(Data([0, 1, 0, 1]))
+        try await lanes.control.send(Data([0, 0x41, 0, 1]))
         #expect(await lanes.control.closed())
         #expect(await lanes.bulk.closed())
         await eventually("link lost") { rig.card()?.link == "lost" }

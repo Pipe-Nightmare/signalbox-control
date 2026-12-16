@@ -210,7 +210,9 @@ exports and resolves nothing.
 - Sending: every member is held, re-hashed against the verified plan and only then offered in 32 KiB chunks (limits:
   256 MiB (268,435,456 bytes), 4096 entries). The 256 MiB product bound is one bound shared by Control's sender and the
   Worker's cache, sized to hold a real app-hosted unit product (Moon Cola's `Testing` product is 107,139,188 bytes) with
-  2.5x headroom. A member that changes after verification is never sent and the sink is told to discard. Only regular
+  2.5x headroom. The paired package's header (one path, size and SHA-256 per member) has the 4 MiB metadata bound, not the
+  control frame's (B-24, with signalbox-worker B-19; Moon Cola's, 695 members, is about 167 KB), refused as `tooLarge at
+  header`; its offer carries the whole manifest in one Core `e3fd520` frame (Core B-03). A member that changes after verification is never sent and the sink is told to discard. Only regular
   files cross; directories, links, modes and signature declarations ride in the unchanged manifest and seal. The sender does
   not check code signatures itself; the producer's declarations are bound by the provenance digest.
 - Progress counts bytes the transport consumed; it carries no compilation, simulator or receiver claim.

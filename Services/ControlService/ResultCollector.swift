@@ -798,7 +798,7 @@ struct NativeResultAdapter: Sendable {
         let script = scripts.appendingPathComponent("verification-fleet.py")
         let module = scripts.appendingPathComponent("verification_fleet/aggregate.py")
         guard ResultCollector.sha256(try Data(contentsOf: script)) == "184576f7bb7a85f35c70866f67e10e9ac5d328fd0838fef4f558f1e8dd4439fd",
-              ResultCollector.sha256(try Data(contentsOf: module)) == "cf4264daef78047a279e4ab33942d6d45ed88095cf94a6e71432ad08835296d8"
+              ResultCollector.sha256(try Data(contentsOf: module)) == "1e27fab9de1aebcb077f3a02285b1a21b8c913aae81d3e75985bcd72e92c439c"
         else { throw EvidenceRejection.mismatch }
         return ProcessAggregator(script: script)
     }

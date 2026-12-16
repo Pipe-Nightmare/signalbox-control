@@ -356,8 +356,9 @@ struct PilotFixture {
     /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
     /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse 78e66c1:scripts`, claude-config B-117, the commit both Macs' `~/.claude` read.
-        let readings = ["78e66c1df763e8c4659e0eb859c42b6923b7268d": "1b3a4e1eca1b52c95516749a02819fce0391cf23"]
+        // `git rev-parse 53442c9:scripts`, claude-config B-118, the commit both Macs' `~/.claude` read. The Studio's
+        // checkout reads it beside an unpushed problems-register commit (a notes-only merge, bc81c96): same scripts.
+        let readings = ["53442c9069692a10d25e6969457d6e431bbac023": "fbd2e057ed16e71eb6349e727bf2c98ec18d95d0"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -379,6 +380,10 @@ struct PilotFixture {
         var debugOnly = pins; debugOnly.tooling = "5bd0cf5bd75a61e528068958051d0ba8dee66f5b"
         var refused = accepted(); refused.observed = debugOnly
         #expect(refusals(refused) == [.revisionMismatch(["tooling"])])
+        // `scripts/` at 78e66c1, the B-22 pin, whose hand-back refuses a residual log over 256 KiB (B-118): another too.
+        var shortLog = pins; shortLog.tooling = "1b3a4e1eca1b52c95516749a02819fce0391cf23"
+        var refusing = accepted(); refusing.observed = shortLog
+        #expect(refusals(refusing) == [.revisionMismatch(["tooling"])])
         #expect(refusals(accepted(unit: unitRun(revisions: changed))) == [.evidenceRevision(.realUnit, ["tooling"])])
     }
     @Test func thePinsAreTheRevisionsTheProjectAndTheAcceptanceRecordName() throws {

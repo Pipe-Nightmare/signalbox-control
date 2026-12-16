@@ -273,7 +273,7 @@ struct ArtifactSender: Sendable {
         guard limits.chunkBytes > 0, limits.chunkBytes <= ProductTransfer.maximumChunkBytes else {
             throw ProductRefusal(.tooLarge)
         }
-        let sink = PackageSink()
+        let sink = PackageSink(headerLimit: limits.maximumMetadataBytes)
         let plan = try send(product, request: request, capabilities: capabilities, to: sink, evidence: evidence).get()
         return PairedPackage(manifest: plan.manifest, evidence: evidence, bytes: sink.bytes,
                              digest: ArtifactDigest(content: sink.bytes), chunkBytes: limits.chunkBytes)
@@ -362,12 +362,15 @@ struct ArtifactSender: Sendable {
 }
 
 /// A four-byte length and JSON member header, then each member's bytes in header order.
-/// The header has its own bound, independent of the existing total member limit.
-private final class PackageSink: ProductSink {
+/// The header has its own bound, independent of the existing total member limit: the metadata bound, never the control
+/// frame's (B-24, with signalbox-worker B-19). A real unit product's header (695 members) is about 167 KB.
+final class PackageSink: ProductSink {
+    let headerLimit: Int
     private(set) var bytes = Data()
+    init(headerLimit: Int) { self.headerLimit = headerLimit }
     func begin(_ header: ProductHeader) throws {
         let metadata = try JSONEncoder().encode(header)
-        guard metadata.count <= ControlFrameCodec.maximumPayloadBytes else { throw ProductRefusal(.tooLarge) }
+        guard metadata.count <= headerLimit else { throw ProductRefusal(.tooLarge, path: "header") }
         bytes = LinkWire.framed(metadata)
     }
     func chunk(member: String, offset: Int, bytes: Data) { self.bytes.append(bytes) }

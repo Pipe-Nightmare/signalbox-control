@@ -103,7 +103,7 @@ enum PairingReplay {
             let attempt = AttemptReference(run: RunIdentity(controller: controller, runID: id), partitionID: "p", generation: 1)
             return try encoded(.executePartition(PartitionCommand(attempt: attempt, artifactID: "artifact")))
         case "oversized":
-            return Data([0, 1, 0, 1]) + Data(repeating: 0x20, count: 16)
+            return Data([0, 0x41, 0, 1]) + Data(repeating: 0x20, count: 16)  // one byte over Core's frame bound (B-03)
         case "unsupportedMajor":
             return try rebuilt { $0.replacingOccurrences(of: "\"major\":1", with: "\"major\":2") }
         case "arbitraryCommand":

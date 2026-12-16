@@ -39,16 +39,16 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // Core B-01 (B-19): S-12's evidence exchange plus a carve named by its whole suites. The Worker below was built
-        // against the revision before it, c2fa3b2, which differs only in that completeness rule, a check Control runs.
-        core: "74382688f62d771d66a88cc2fee9f29485359960",
-        // Worker B-18 (PR #59): the artifact cache admits a 256 MiB product, the bound this sender keeps (B-23); it
-        // carries B-17's re-pin to claude-config 78e66c1. Installed on the MacBook on 2026-12-16.
-        worker: "9c1049ee53e2d93f37e5aef582040323a210507b",
-        workerService: "42574b62a65a18e993d5370ef49aef0970f3ea4d5cfa8d3115142df93b4252f1",
-        // `scripts/` at claude-config 78e66c1 (B-117, B-22 here): the exporter accepts any build configuration's own
-        // simulator search folder (Moon Cola builds `Testing`). It also holds B-116's fresh export seal (B-20).
-        tooling: "1b3a4e1eca1b52c95516749a02819fce0391cf23",
+        // Core B-03 (B-24): one control frame holds a whole product manifest (a real unit product's is about 204 KB),
+        // on top of B-01's carve named by its whole suites. The Worker below is built against the same revision.
+        core: "e3fd520270a60af1282e7fd131a830fd89679cf7",
+        // Worker B-19 (PR #61): the package header gets the 4 MiB metadata bound this sender keeps (B-24), on Core
+        // e3fd520; it carries B-18's 256 MiB product bound and B-17's unit-executor pin. Installed on the MacBook on 2026-12-16.
+        worker: "5db0d7b2b0b19d16e5bb2d8c331750648dbd97bf",
+        workerService: "03a4ca9b56adc8e5f09b0b4f74a6142ba8e6b21af67e3c771eb47d77ccffc128",
+        // `scripts/` at claude-config 53442c9 (B-118, B-24 here): the verifier hands back a residual stage log over
+        // 256 KiB as its beginning and end instead of refusing it. It also holds B-117's export search folder (B-22).
+        tooling: "fbd2e057ed16e71eb6349e727bf2c98ec18d95d0",
         unitExecutor: "042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5",
         simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
