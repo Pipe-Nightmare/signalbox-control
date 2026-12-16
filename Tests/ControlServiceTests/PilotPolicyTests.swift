@@ -356,8 +356,10 @@ struct PilotFixture {
     /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
     /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse ba00a55:scripts`, claude-config B-121, the commit both Macs' `~/.claude` read on 2026-12-16.
-        let readings = ["ba00a556bb04f18b09705b53a34703e694b3186d": "ba304140164bc85281710eb367f639568d065fc7"]
+        // `git rev-parse 9ac17a2:scripts`, claude-config B-122, and the notes-only commit after it (B-123 filed) that the
+        // MacBook's `~/.claude` read on 2026-12-16: the same scripts.
+        let readings = ["9ac17a2085f17847b2732e2741e64153e2935161": "84752274255dc76872e82154592466104b7926df",
+                        "1d7ce8732ff7845d5b4967f98430534ede5aa10a": "84752274255dc76872e82154592466104b7926df"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -379,6 +381,10 @@ struct PilotFixture {
         var debugOnly = pins; debugOnly.tooling = "5bd0cf5bd75a61e528068958051d0ba8dee66f5b"
         var refused = accepted(); refused.observed = debugOnly
         #expect(refusals(refused) == [.revisionMismatch(["tooling"])])
+        // `scripts/` at ba00a55, the B-29 pin, whose fingerprint of a universal image carries its Xcode folder (B-122): another too.
+        var folderBound = pins; folderBound.tooling = "ba304140164bc85281710eb367f639568d065fc7"
+        var bound = accepted(); bound.observed = folderBound
+        #expect(refusals(bound) == [.revisionMismatch(["tooling"])])
         // `scripts/` at a1bea3a, the B-27 pin, whose native profile compares the Studio's folder paths (B-121): another too.
         var pathBound = pins; pathBound.tooling = "0b032a0670e818d527ee575e862af6493455a2b8"
         var foreign = accepted(); foreign.observed = pathBound
