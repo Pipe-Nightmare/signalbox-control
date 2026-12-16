@@ -708,7 +708,6 @@ struct UnitJob: Sendable {
     let owner: QualifiedProcessIdentity
     let resource: ResourceIdentity
     let admissionSource: SourceIdentity
-    let admissionGeneration: UUID
     let journal: AttemptJournal
 
     @discardableResult func validate() throws -> SelectedPartition {
@@ -743,6 +742,43 @@ struct UnitRun: Sendable {
     let assignment: AttemptAssignment
 }
 
+/// Core's `AdmissionReceiver` takes the Worker's admission generation up front, but the Worker draws it at random
+/// each time its service starts and publishes it nowhere (B-17). This pins it from the first reply on the paired link
+/// that Core accepts as the answer to the request in flight: the same binding, source, `inReplyTo`, request
+/// sequence and action. It holds that generation for the attempt, so a reply from any other generation, a restarted
+/// Worker included, is refused like any other unanswered reply.
+struct PinnedAdmission: Sendable {
+    let binding: AdmissionBinding
+    let source: SourceIdentity
+    /// Nil until a reply answers the request in flight; then fixed for the attempt.
+    private(set) var generation: UUID?
+    /// Before the pin it only checks outgoing requests, and never accepts a reply.
+    private var receiver: AdmissionReceiver
+    private var inFlight: (frame: ControlFrame, sent: UInt64)?
+
+    init(binding: AdmissionBinding, source: SourceIdentity) {
+        self.binding = binding; self.source = source
+        receiver = AdmissionReceiver(binding: binding, source: source, generation: UUID())
+    }
+
+    mutating func expectResponse(to frame: ControlFrame, sentAtNanoseconds sent: UInt64) throws {
+        try receiver.expectResponse(to: frame, sentAtNanoseconds: sent)
+        if generation == nil { inFlight = (frame, sent) }
+    }
+
+    @discardableResult mutating func receive(_ frame: ControlFrame, receivedAtNanoseconds receipt: UInt64) -> Bool {
+        if generation != nil { return receiver.receive(frame, receivedAtNanoseconds: receipt) }
+        guard case .admissionResponse(let reply) = frame.operation, let inFlight else { return false }
+        var candidate = AdmissionReceiver(binding: binding, source: source, generation: reply.generation)
+        guard (try? candidate.expectResponse(to: inFlight.frame, sentAtNanoseconds: inFlight.sent)) != nil,
+              candidate.receive(frame, receivedAtNanoseconds: receipt) else { return false }
+        receiver = candidate; generation = reply.generation; self.inFlight = nil
+        return true
+    }
+
+    func contact(clock: any MonotonicClock) -> AdmissionContact { receiver.contact(clock: clock) }
+}
+
 struct JournaledOrder: Codable, Equatable, Sendable {
     let requestID: UUID
     let value: UnitOrder
@@ -756,7 +792,7 @@ final class PairedUnitEndpoint: PartitionEndpoint {
     private let clock: any MonotonicClock
     private let send: (ControlFrame) throws -> Void
     private let requestID = UUID(), backend = UUID()
-    private var admission: AdmissionReceiver?
+    private var admission: PinnedAdmission?
     private var pendingOrder: JournaledOrder?
     private(set) var sentOrder: JournaledOrder?
     private var sequence: UInt64 = 0
@@ -784,7 +820,7 @@ final class PairedUnitEndpoint: PartitionEndpoint {
     func deliver(_ assignment: AttemptAssignment, partition: PlannedPartition, location: ArtifactExecutionLocation) throws {
         guard let pendingOrder, pendingOrder.value.binding.attempt == assignment.identity,
               partition.manifestDigest == receipt.manifestDigest, location == .remote else { throw DispatchRefusal.deliveryFailed }
-        admission = AdmissionReceiver(binding: pendingOrder.value.binding, source: job.admissionSource, generation: job.admissionGeneration)
+        admission = PinnedAdmission(binding: pendingOrder.value.binding, source: job.admissionSource)
         try request(.acquire(label: job.carve.identifier))
     }
 

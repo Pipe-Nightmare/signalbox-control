@@ -48,8 +48,8 @@ struct PilotRequest: Codable, Equatable, Sendable {
     /// The Worker's execution owner, simulator place and admission source, as the owner recorded them at pairing.
     let workerOwner: QualifiedProcessIdentity
     let resource: ResourceIdentity
+    /// The Worker's admission generation is pinned from the attempt's first answered reply, never carried (B-17).
     let admissionSource: SourceIdentity
-    let admissionGeneration: UUID
     /// The verifier's log directory: its registration, challenge, exported product and hand-back.
     let verifierLogs: String
     /// The owner's private metadata directory, holding `intake-plan.json`.
@@ -617,8 +617,7 @@ final class PilotRunner: @unchecked Sendable {
             configurations: [request.configuration], bundlePathsByName: request.bundlePathsByName,
             verifier: controller.machine, evidenceRoot: verifier.evidenceRoot)
         return UnitJob(gate: gate, universe: request.universe, carve: request.carve, package: package, owner: request.workerOwner,
-            resource: request.resource, admissionSource: request.admissionSource, admissionGeneration: request.admissionGeneration,
-            journal: journal)
+            resource: request.resource, admissionSource: request.admissionSource, journal: journal)
     }
 
     /// Waits for `ready`, rechecking the grant and the deadline on every pass. A revoked grant or an expiry ends it.

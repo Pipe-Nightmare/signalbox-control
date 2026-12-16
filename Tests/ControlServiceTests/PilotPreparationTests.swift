@@ -118,7 +118,6 @@ private final class Owner {
             workerOwner: QualifiedProcessIdentity(machine: MachineIdentity(installationID: worker), bootGeneration: instance, processID: 52, startNanoseconds: 10),
             resource: ResourceIdentity(machine: MachineIdentity(installationID: worker), poolKind: "simulator", localResourceID: "5E000001-0000-4000-8000-000000000001"),
             admissionSource: SourceIdentity(machine: MachineIdentity(installationID: worker), localSourceID: "admission"),
-            admissionGeneration: UUID(uuidString: "77777777-7777-4777-8777-777777777777")!,
             environment: TransferFixture.environment,
             product: .init(roots: ["Fixture.app", "Dep.framework"], xctestrunPath: "Fixture.xctestrun", maximumBytes: 50_000_000,
                            maximumEntries: 2_000, nativeProfile: "xcode-simulator-unit-host-v1"),
@@ -342,7 +341,7 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
             candidate = PilotCandidate(api: candidate.api, repositoryKey: candidate.repositoryKey, repository: candidate.repository,
                 candidateCommit: commit, candidateTree: tree, plan: "Unit", configurations: ["Debug"], bundlePathsByName: candidate.bundlePathsByName,
                 tests: candidate.tests, carved: candidate.carved, worker: worker, workerOwner: candidate.workerOwner, resource: candidate.resource,
-                admissionSource: candidate.admissionSource, admissionGeneration: candidate.admissionGeneration, environment: candidate.environment,
+                admissionSource: candidate.admissionSource, environment: candidate.environment,
                 product: candidate.product, evidenceRoot: owner.evidence.path, authorityRoot: owner.evidence.appendingPathComponent("authority").path,
                 waitSeconds: 900, lifetimeSeconds: 3_600)
             expected = .candidateInvalid
@@ -351,7 +350,7 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
                 candidateCommit: commit, candidateTree: tree, plan: "Unit", configurations: ["Debug"], bundlePathsByName: candidate.bundlePathsByName,
                 tests: candidate.tests, carved: candidate.carved, worker: worker, workerOwner: candidate.workerOwner,
                 resource: ResourceIdentity(machine: MachineIdentity(installationID: studio), poolKind: "simulator", localResourceID: candidate.resource.localResourceID),
-                admissionSource: candidate.admissionSource, admissionGeneration: candidate.admissionGeneration, environment: candidate.environment,
+                admissionSource: candidate.admissionSource, environment: candidate.environment,
                 product: candidate.product, evidenceRoot: owner.evidence.path, authorityRoot: owner.authority.path, waitSeconds: 900, lifetimeSeconds: 3_600)
             expected = .candidateInvalid
         }

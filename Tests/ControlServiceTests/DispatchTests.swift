@@ -30,6 +30,47 @@ private func target(_ base: WorkerTarget, state: WorkerEligibility? = nil, capab
 }
 private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.snapshot().attempts }
 @Suite(.serialized) @MainActor struct DispatchTests {
+    // MARK: The Worker's admission generation (B-17)
+    @Test func theFirstAnsweredAdmissionReplyPinsTheWorkersGenerationAndAnotherGenerationIsRefused() throws {
+        let worker = MachineIdentity(installationID: UUID())
+        let source = SourceIdentity(machine: worker, localSourceID: "worker-admission")
+        let binding = AdmissionBinding(attempt: AttemptIdentity(run: F.run, partitionID: "unit-a", generation: 1), backendAttemptID: UUID(),
+            resource: ResourceIdentity(machine: worker, poolKind: "simulator", localResourceID: UUID().uuidString))
+        let ticket = UUID(), pinned = UUID(), restarted = UUID()
+        var admission = PinnedAdmission(binding: binding, source: source)
+        func ask(_ sequence: UInt64, _ action: AdmissionAction, at time: UInt64) throws -> (frame: ControlFrame, request: AdmissionRequest) {
+            let request = AdmissionRequest(binding: binding, sequence: sequence, action: action)
+            let frame = ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(), operation: .admissionRequest(request))
+            try admission.expectResponse(to: frame, sentAtNanoseconds: time)
+            return (frame, request)
+        }
+        func answer(_ asked: (frame: ControlFrame, request: AdmissionRequest), _ generation: UUID, _ state: SignalboxCore.AdmissionState,
+                    sequence: UInt64, from: SourceIdentity? = nil, inReplyTo: UUID? = nil, binding other: AdmissionBinding? = nil) -> ControlFrame {
+            ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(), operation: .admissionResponse(AdmissionResponse(
+                binding: other ?? binding, inReplyTo: inReplyTo ?? asked.frame.requestID, requestSequence: asked.request.sequence,
+                action: asked.request.action.kind, source: from ?? source, generation: generation, sequence: sequence, state: state,
+                ticket: ticket, order: 3, position: state == .waiting ? 1 : nil)))
+        }
+        func received(_ frame: ControlFrame, at time: UInt64) -> Bool { admission.receive(frame, receivedAtNanoseconds: time) }
+        let acquire = try ask(1, .acquire(label: "unit-a"), at: 10)
+        // Nothing pins from a reply that does not answer the request in flight.
+        let elsewhere = AdmissionBinding(attempt: binding.attempt, backendAttemptID: UUID(), resource: binding.resource)
+        #expect(!received(answer(acquire, restarted, .waiting, sequence: 1, inReplyTo: UUID()), at: 11))
+        #expect(!received(answer(acquire, restarted, .waiting, sequence: 1,
+            from: SourceIdentity(machine: worker, localSourceID: "other")), at: 11))
+        #expect(!received(answer(acquire, restarted, .waiting, sequence: 1, binding: elsewhere), at: 11))
+        #expect(admission.generation == nil)
+        // The answer carries a generation Control was never told, and pins it.
+        #expect(received(answer(acquire, pinned, .waiting, sequence: 1), at: 12))
+        #expect(admission.generation == pinned)
+        // A later generation, a restarted Worker's, is refused for this attempt and the pin holds.
+        let poll = try ask(2, .poll(ticket: ticket), at: 20)
+        #expect(!received(answer(poll, restarted, .admitted, sequence: 2), at: 21))
+        #expect(admission.generation == pinned)
+        #expect(received(answer(poll, pinned, .admitted, sequence: 2), at: 22))
+        #expect(!received(answer(poll, pinned, .admitted, sequence: 3), at: 23))
+    }
+
     // MARK: Refusing an assignment
     @Test func theWorkerTicketSurvivesPositionChangesAndPartitionExport() throws {
         let rig = try makeRig()
