@@ -323,7 +323,7 @@ actor ControlServiceHost: ServiceEndpoint {
     /// the gates this service life returned (S-87).
     func publishedReading() -> PublishedReading {
         PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources,
-                         jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults)
+                         jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults, queues: resourceReading?.queues)
     }
     func attach() async throws -> ServiceAttachment {
         start()

@@ -242,15 +242,16 @@ struct MonitorRecovery {
 extension MonitorSnapshot {
     /// This snapshot as it stands `seconds` after it was received with no newer one: its numbered pool last known, aged
     /// from what the Studio said of it then. A pool the Studio could not read stays unknown, with no age to give.
-    /// Its jobs (S-87) are kept, marked last known.
+    /// Its jobs (S-87) are kept, marked last known, and its queues (S-88) are aged as the pool is.
     func lastKnown(after seconds: Int) -> MonitorSnapshot {
         let jobs = self.jobs.map { MonitorJobs(lastKnown: true, resultsPublished: $0.resultsPublished, rows: $0.rows, truncated: $0.truncated) }
-        guard let pool = numbered, pool.state != "unknown" else {
-            return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: numbered, jobs: jobs)
-        }
-        let aged = MonitorPool(id: pool.id, state: "lastKnown", ageSeconds: (pool.ageSeconds ?? 0) + max(0, seconds),
+        var aged = numbered
+        if let pool = numbered, pool.state != "unknown" {
+            aged = MonitorPool(id: pool.id, state: "lastKnown", ageSeconds: (pool.ageSeconds ?? 0) + max(0, seconds),
                                capacity: pool.capacity, slots: pool.slots, truncated: pool.truncated)
-        return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged, jobs: jobs)
+        }
+        return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged, jobs: jobs,
+                               queues: queues?.lastKnown(after: seconds))
     }
 }
 

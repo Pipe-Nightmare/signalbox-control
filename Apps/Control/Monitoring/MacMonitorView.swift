@@ -11,7 +11,8 @@ import SwiftUI
 //
 // The model (`MonitorModel`, with the client since S-89) has one refresh session, the remote client's, recovering through `MonitorRecovery` (S-85): after a lost
 // connection it shows the last reading last known with its age, backs off, and takes a fresh whole snapshot on reconnect;
-// a failure retrying cannot mend says that retrying has stopped and shows no reading. The menu bar (S-86) comes later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
+// a failure retrying cannot mend says that retrying has stopped and shows no reading. Under the slots the Studio's runners
+// and resource waits stand apart, as the local window draws them (S-88, `MonitorQueueView`). The menu bar (S-86) comes later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
 // that the Studio's owner has not approved this viewer or has removed its access.
 //
 // Below the slots the window lists the Studio's published jobs (S-87, `MonitorJobDetail.swift`). Selecting one opens the
@@ -28,6 +29,8 @@ struct MacMonitorView: View {
     /// The published job whose result is open (S-87), by its key.
     var selectedJob: String? = nil
     var onSelectJob: ((String?) -> Void)? = nil
+    /// A window scrolls its queues; a capture caps their rows.
+    var scrolling = false
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     var body: some View {
@@ -51,6 +54,8 @@ struct MacMonitorView: View {
             }
             Divider().overlay(Palette.hairline.color)
             jobs
+            Divider().overlay(Palette.hairline.color)
+            MonitorQueueView(queues: content.queues, truncated: content.queuesTruncated, language: language, scrolling: scrolling)
             Spacer(minLength: 0)
             Text(text("monitor.footer")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
         }
@@ -144,7 +149,7 @@ struct MacMonitorWindow: View {
     var onSetup: (() -> Void)? = nil
     @State private var selectedJob: String?
     var body: some View {
-        MacMonitorView(content: model.content, onSetup: onSetup, selectedJob: selectedJob, onSelectJob: { selectedJob = $0 })
+        MacMonitorView(content: model.content, onSetup: onSetup, selectedJob: selectedJob, onSelectJob: { selectedJob = $0 }, scrolling: true)
             .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
             .navigationTitle(PreviewStrings.text("monitor.title"))
             .onAppear { model.start() }
@@ -153,8 +158,12 @@ struct MacMonitorWindow: View {
 
 /// A headless capture of the remote window: one read, one still, written where the launcher points it.
 @MainActor enum MonitorCapture {
+    /// A capture with the Studio's queues (S-88) is drawn taller than the standard still, so the slots, the jobs (S-87), the
+    /// runners and the waits all fit whole; one without queues keeps the standard size.
+    static let queuesSize = CaptureSize(width: 1100, height: 1240)
     static func png(_ content: MonitorContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                    size: CaptureSize = .standard, offersSetup: Bool = false, selectedJob: String? = nil) throws -> Data {
+                    size given: CaptureSize? = nil, offersSetup: Bool = false, selectedJob: String? = nil) throws -> Data {
+        let size = given ?? (content.queues == nil ? .standard : queuesSize)
         let scheme: ColorScheme = appearance == .dark ? .dark : .light
         let drawing = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)!
         let view = MacMonitorView(content: content, language: language, offersSetup: offersSetup, selectedJob: selectedJob)
@@ -177,7 +186,8 @@ struct MacMonitorWindow: View {
     private final class Box: @unchecked Sendable { var connection = MonitorConnection.connecting }
     /// What the picture shows, in words: the Studio as configured, the connection's state and each tile's own text, so a
     /// capture can be compared with what the service was given. A frame of a sequence (S-85) also names itself, the
-    /// pool's age and whether the session is still retrying.
+    /// pool's age and whether the session is still retrying. The queues (S-88) are said per runner and per wait: identity,
+    /// state, age and what each line of the picture says, spoken as VoiceOver speaks it.
     /// With jobs published (S-87) it lists each job's key, title and result, and a selected job's detail as drawn.
     static func summary(_ content: MonitorContent, frame: String? = nil, selectedJob: String? = nil) throws -> Data {
         struct Tile: Encodable { let id: String; let state: String; let title: String?; let status: String?; let spoken: String }
@@ -188,10 +198,17 @@ struct MacMonitorWindow: View {
             let job: String; let published: Bool; let result: String?; let resultText: String?; let recordedBy: String?; let run: String?
             let candidateTree: String?; let verdict: String?; let claims: [Claim]?; let shares: [Share]?; let notices: [String]?; let spoken: String
         }
+        struct Runner: Encodable {
+            let owner: String; let state: String; let runner: String?; let version: String?; let ageSeconds: Int?; let lastKnown: Bool
+            let batch: String?; let gateSlots: [String]?; let waiting: [String]?; let held: [String]?; let lastRed: String?
+            let prose: String?; let spoken: String
+        }
+        struct Wait: Encodable { let lane: String; let pool: String; let state: String; let ageSeconds: Int?; let spoken: String }
         struct Drawn: Encodable {
             let studio: String; let studioID: String; let state: String; let pool: String?; let slotsUnknown: Bool; let tiles: [Tile]
             let frame: String?; let poolAgeSeconds: Int?; let retrying: Bool?
             let jobsUnknown: Bool; let jobsLastKnown: Bool?; let jobs: [Job]?; let detail: Detail?
+            let queuesUnknown: Bool; let runners: [Runner]?; let waits: [Wait]?; let waitsState: String?
         }
         let jobs = content.jobs?.map { job -> Job in
             let row = MonitorJobDetailContent.row(job)
@@ -215,11 +232,22 @@ struct MacMonitorWindow: View {
                           } },
                           notices: proof.map { _ in shown.notices.map(\.code) }, spoken: shown.spoken())
         }
+        let queues = content.queues
+        let runners = queues?.merge.map { queue in
+            Runner(owner: queue.owner, state: queue.state, runner: queue.runnerState, version: queue.runnerVersion, ageSeconds: queue.ageSeconds,
+                   lastKnown: queue.lastKnown, batch: QueuesView.batchLine(queue), gateSlots: queue.heldPlaces,
+                   waiting: queue.waiting, held: queue.held?.map { $0.branch + " < " + $0.behind },
+                   lastRed: QueuesView.lastRedLines(queue)?.spoken.joined(separator: " · "), prose: QueuesView.proseLine(queue)?.text,
+                   spoken: QueuesView.accessibilityText(queue))
+        }
+        let waits = queues?.waits.map { Wait(lane: $0.lane, pool: $0.pool, state: $0.state, ageSeconds: $0.ageSeconds, spoken: QueuesView.accessibilityText($0)) }
         let drawn = Drawn(studio: content.studioName, studioID: content.studioID, state: PreviewStrings.text(content.stateKey),
                           pool: content.poolState, slotsUnknown: content.slotsUnknown,
                           tiles: content.tiles.map { Tile(id: $0.id, state: $0.state.rawValue, title: $0.title, status: $0.status, spoken: $0.spoken) },
                           frame: frame, poolAgeSeconds: frame == nil ? nil : content.poolAgeSeconds, retrying: frame == nil ? nil : !content.retryStopped,
-                          jobsUnknown: content.jobs == nil, jobsLastKnown: content.jobs == nil ? nil : content.jobsLastKnown, jobs: jobs, detail: detail)
+                          jobsUnknown: content.jobs == nil, jobsLastKnown: content.jobs == nil ? nil : content.jobsLastKnown, jobs: jobs, detail: detail,
+                          queuesUnknown: queues == nil, runners: runners, waits: waits,
+                          waitsState: queues.map { SourceState.waits($0)?.words() ?? $0.resourceState })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(drawn)

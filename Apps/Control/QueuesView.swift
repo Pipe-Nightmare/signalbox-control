@@ -290,6 +290,8 @@ struct QueuesView {
     /// Branch lines one capture has room for, across every queue.
     static let renderedItemBudget = 14
     static let renderedWaitLimit = 6
+    /// What the resource waits' section says under its title: this Mac's waits, or the Studio's in the remote window (S-88).
+    var resourceSubtitle = "queues.resource.subtitle"
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     /// How many branches each queue lists in a capture: up to three each, then the room that is left, in order.
@@ -502,7 +504,7 @@ extension QueuesView: View {
         HStack(alignment: .top, spacing: 24) {
             section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge",
                     state: SourceState.merge(content, language: language)) { mergeRows }
-            section("queues.resource.title", "queues.resource.subtitle", symbol: "hourglass",
+            section("queues.resource.title", resourceSubtitle, symbol: "hourglass",
                     state: SourceState.waits(content, language: language)) { resourceRows }
                 .frame(width: 430)
         }
@@ -906,19 +908,32 @@ extension CardContent {
     private mutating func joinLockkeeperPlaces() {
         // Recompute the join on every presentation, including when either source stops being current.
         guard var queues else { return }
+        var resources = self.resources
+        QueuesContent.joinLockkeeperPlaces(&queues, &resources)
+        self.queues = queues
+        self.resources = resources
+    }
+}
+#endif
+
+extension QueuesContent {
+    /// The build-lease places each current runner's gate holds (S-82), joined from the pools read now: a place whose holder
+    /// is labelled `lockkeeper <runner key> <batch id>` with a batch that is gating. The window joins on every presentation;
+    /// the viewer monitor (S-88) joins once, as it publishes, so a viewer is sent the link and never works it out itself.
+    /// Either source not current joins nothing, and every earlier join is cleared first.
+    static func joinLockkeeperPlaces(_ queues: inout QueuesContent, _ resources: inout ResourceRowsContent?) {
         for index in queues.merge.indices {
             queues.merge[index].heldPlaces = nil
         }
-        defer { self.queues = queues }
-        guard var resources else { return }
-        for index in resources.pools.indices {
-            resources.pools[index].lockkeeperGateOwners = nil
+        guard var pools = resources else { return }
+        defer { resources = pools }
+        for index in pools.pools.indices {
+            pools.pools[index].lockkeeperGateOwners = nil
         }
-        defer { self.resources = resources }
-        guard queues.mergeState == "observed", resources.state == "observed", !resources.lastKnown else { return }
+        guard queues.mergeState == "observed", pools.state == "observed", !pools.lastKnown else { return }
         let runnersByKey = Dictionary(grouping: queues.merge.indices, by: { queues.merge[$0].owner })
-        for index in resources.pools.indices {
-            var pool = resources.pools[index]
+        for index in pools.pools.indices {
+            var pool = pools.pools[index]
             guard pool.state == "available", pool.id == "gate" || pool.id == "numbered" else { continue }
             for claim in pool.claims where claim.lease == "occupied" {
                 let isGate = pool.id == "gate" && SlotName.isGate(claim.id)
@@ -936,8 +951,7 @@ extension CardContent {
                     pool.lockkeeperGateOwners?[claim.id] = runner.owner
                 }
             }
-            resources.pools[index] = pool
+            pools.pools[index] = pool
         }
     }
 }
-#endif

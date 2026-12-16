@@ -24937,6 +24937,108 @@
         }
       }
     },
+    "monitor.queues.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queues unknown: the Studio has published none"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colas desconocidas: el Studio no ha publicado ninguna"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warteschlangen unbekannt: Das Studio hat keine veröffentlicht"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Files inconnues : le Studio n’en a publié aucune"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キュー不明:Studioは何も公開していません"
+          }
+        }
+      }
+    },
+    "monitor.queues.truncated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Studio sent only part of its queues. Lists beyond what one reading carries are left out."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El Studio solo envió parte de sus colas. Se omiten las listas que no caben en una lectura."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Studio hat nur einen Teil seiner Warteschlangen gesendet. Was nicht in eine Lesung passt, fehlt."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le Studio n’a envoyé qu’une partie de ses files. Ce qui dépasse une lecture est omis."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Studioはキューの一部のみを送信しました。1回の読み取りに収まらない分は省略されています。"
+          }
+        }
+      }
+    },
+    "monitor.queues.resource.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tickets waiting for a build place on the Studio."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiques a la espera de un puesto de compilación en el Studio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tickets, die auf einen Build-Platz auf dem Studio warten."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tickets en attente d’une place de build sur le Studio."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Studioのビルド枠を待っているチケット。"
+          }
+        }
+      }
+    },
     "monitor.slots.notCurrent": {
       "localizations": {
         "en": {
