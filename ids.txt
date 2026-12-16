@@ -2,3 +2,4 @@
 # never edit. One line per reservation: ID, UTC time, token, note (tab-separated).
 D-49	2026-12-15T13:06:45Z	gregsMacStudio-56260-357314544	control S-108 worker 2026-12-15: who produces the Studio residual for the pilot's verifier intake
 D-50	2026-12-15T17:23:45Z	gregsMacStudio-39065-1592528865	signalbox-control S-109 worker: intake plan pins the export digest before the build
+B-14	2026-12-16T00:35:50Z	gregsMacStudio-47058-819822281	
