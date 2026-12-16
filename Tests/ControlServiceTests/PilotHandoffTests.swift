@@ -183,7 +183,7 @@ private final class Handoff {
         }
         verifier = Verifier(root: base.appendingPathComponent("logs"), checkout: checkout)
         checkout.set(CheckoutState(toplevel: repository.path, commit: commit, tree: tree, clean: true))
-        try fixture.store(PilotRecords(worker: worker, observed: .resolved,
+        try fixture.store(.current(worker: worker,
                                        pilot: PilotAuthorization(repositoryKey: "moon-cola", worker: worker, candidateTree: tree)))
     }
     func remove() {

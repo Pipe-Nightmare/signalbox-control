@@ -18,32 +18,78 @@ below are observed and accepted.
 
 ### Dependency identities
 
-Resolved on 2026-12-08. A run made with anything else is refused by the rule, and its
-record does not count for these.
+Resolved on 2026-12-08 and replaced on 2026-12-16 by S-111 with the pair installed on the Studio
+and the MacBook (observed values under **Installed pair** below). A run made with anything else
+is refused by the rule, and its record does not count for these.
 
 | Dependency | Identity |
 |---|---|
 | Control | The commit of this repository the run is made with; record it beside each item. |
-| Core contracts | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (also the package revision in the project file; moved from `21a52e5` on 2026-12-13 for S-95, paired evidence. No run had been recorded against the old revision.) |
-| Worker | `signalbox-worker` `735fe2c26477784a58a7a8b067d9aa635704fdee` (unit execution owner and receipts are source only) |
-| Shared verifier tooling | `claude-config` `5fd2ca133acfbc5854bb5f401dbd68424ea11bfd` |
-| Unit-execution front | `scripts/worker-unit-executor.py`, SHA-256 `705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2`, contract `verifier-unit-executor-v1` |
-| Lease script the Worker pins | `scripts/simulator-lease.py`, SHA-256 `94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2` |
+| Core contracts | `signalbox-core` `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b` (also the package revision in this project file and in the Worker's at `724dc23`) |
+| Worker | `signalbox-worker` `724dc23eefd4de221ed97ee2e699d9d04ca73340` (B-16, the re-pin to claude-config `f37ab4f`) |
+| Paired Worker owner | `SignalboxWorkerService`, SHA-256 `b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210`, the signed service the MacBook's owner record names |
+| Shared verifier tooling | `claude-config` `1f2295c65c1aa27d514416d0434372016f1afcc9`, the Studio's installed checkout (contains S-110 `0fd79ba` and B-103 `55b0557`) |
+| Unit-execution front | `scripts/worker-unit-executor.py`, SHA-256 `da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6`, contract `verifier-unit-executor-v3`, engine closure `f9b5083b8234b09b…` |
+| Lease script the Worker pins | `scripts/simulator-lease.py`, SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` |
 | Whole-gate completeness report | `verifier-gate-aggregate-v1`, receipt `verifier-gate-candidate-receipt-v1` |
 | Selected queue | `moon-cola` (Moon Cola, shared verifier), resolved by [D-06](../DECISIONS.md) on 2026-12-08 and set in `RemoteOptInInputs.selectedPilotQueue`. Custom gates (`yield`) stay local. |
 
-### Before the pilot
+The owner's protected reading (`authority.json`) now also carries `observedAt` (seconds since
+1970) and `leaseObserved`. The rule refuses a reading older than a day, without a time or from
+the future (`observationStale`), one the Worker's own lease did not answer (`leaseUnobserved`),
+and a Worker service other than the pinned one (`revisionMismatch(["workerService"])`). The
+Studio's claude-config checkout takes routine commits; a run after it moves needs a new reading
+and, if its commit differs, a re-pin here first.
 
-The table above records policy pins, not evidence that those versions are running.
-Replace it together with the policy under S-111. Record installed commits and
-script digests after the service restarts, never copy historical suggested values.
+### Before the pilot
 
 - [S-108](slices/v1.0.0/S-108.md) and S-109 supply the service caller and protected input.
 - S-110 proves Moon Cola requests an export and an intake in the same run.
-- Worker S-46 proves the enrolled signed owner and link. S-111 confirms the
-  compatible environment, exact verifier revision and installed services.
+- Worker S-46 proves the enrolled signed owner and link. S-111 pins and confirms the installed
+  services and scripts. S-114 sends a verified compatible product's requirements over the live
+  pair and records the fresh readiness reply.
 - S-12 uses the protected S-98 grant for one Worker and candidate. Keep the
   underlying gate, real failure proof and one-place checks below intact.
+
+### Installed pair (S-111)
+
+Observed on 2026-12-16 between 00:09 and 00:18 UTC, after the Studio service was replaced. These
+are readings of the installed pair, not a run: nothing was dispatched, transferred or granted.
+
+- **Studio Control.** The Debug build of this repository's tree `88bc282841c2c94c8925b660062f374790ca06d2`
+  (S-111 on `38d6191`) replaced the build started on 2026-12-11, which predated the pilot route
+  (S-95 to S-113). Installed as `~/Applications/Signalbox Control Development.app` and started with
+  `scripts/run-link.sh --built` and the same state file, port, pairing store and machine identity:
+  executable SHA-256 `6019bdf29bb618fd8494684a33638de5dc309cac0251d713dc6c1ef29a7f0b33`, its
+  `Signalbox Control.debug.dylib` `bd5a7dcd7b2a0c7bea1a6912b557e9a0e82c61537e0a11a7d41ade99eab73367`,
+  the same designated requirement and team as the replaced build, `codesign --verify --strict` clean.
+  The link kept its installation and instance identifiers and raised its start counter by one.
+  The pairing store was not changed and the MacBook relinked without pairing again. No privacy
+  request appeared in the system log, and the state file on the build drive was written within a
+  second of the start. No pilot authority file exists, so remote work stays off.
+- **Studio tooling.** `~/.claude` at `1f2295c`: `worker-unit-executor.py` `da3a0431…`
+  (`verifier-unit-executor-v3`, closure `f9b5083b8234b09b…`, engine prepared) and
+  `simulator-lease.py` `a19e7211…`, both the pins above.
+- **MacBook Worker.** The `724dc23` build installed on 2026-12-15: `Signalbox Worker`
+  `42e0a99a686857db9af3a03bd89fce109e06921c1a2fe1f28962cfac55b6b1b5` and the running
+  `SignalboxWorkerService` `b41e407f…`, `codesign --verify --strict --deep` clean, the owner record
+  (mode 600) naming that service. `--service enrolment` reads `enrolled`; `--service permission`
+  reads `none`. `~/.claude/build-lease.conf` holds `simulator_slots=1`.
+- **MacBook tooling.** `~/.claude` at `14cae2d` (contains S-110 and B-103): launcher `da3a0431…`,
+  closure check clean, engine `21da2b9f…` matching its record, lease script `a19e7211…`.
+- **Pinned execution (claude-config S-103, S-107).** The S-107 probe, read-only, at 00:17: the
+  installed service as owner stops only at the missing claim; the probe itself, another
+  installation and the hardware identifier used as the installation are refused; the launcher
+  refuses an order naming the service from the probe; the lease root and Signalbox directory
+  are unchanged.
+- **Fresh paired observation.** 150 one-second readings of the live card from 00:15:09 to
+  00:17:39: all `linked`, report age at most 11 s, no silence drop (B-10 stays closed), one
+  simulator place, external power, state `setupBlocked` with the single blocker
+  `requirementsUnknown` and `requirementsSent` false.
+
+**Unresolved prerequisite.** No requirements reached the Worker: the service sends a product's
+requirements only inside a granted pilot dispatch. S-114 adds the readiness exchange for a
+verified compatible product before the grant.
 
 ### Real unit partition
 

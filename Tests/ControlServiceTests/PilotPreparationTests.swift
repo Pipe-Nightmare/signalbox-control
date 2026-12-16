@@ -95,7 +95,7 @@ private final class Owner {
         fixture.remove()
     }
     func grant(_ candidate: String = tree) throws {
-        try fixture.store(PilotRecords(worker: worker, observed: .resolved,
+        try fixture.store(.current(worker: worker,
                                        pilot: PilotAuthorization(repositoryKey: "moon-cola", worker: worker, candidateTree: candidate)))
     }
     var preparation: PilotPreparation {
@@ -335,7 +335,7 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         case "noCheckout": owner.checkout.set(nil); expected = .changedTree
         case "notGranted": try owner.grant(rebased); expected = .notGranted
         case "otherWorkerGrant":
-            try owner.fixture.store(PilotRecords(worker: worker, observed: .resolved,
+            try owner.fixture.store(.current(worker: worker,
                 pilot: PilotAuthorization(repositoryKey: "moon-cola", worker: studio, candidateTree: tree))); expected = .notGranted
         case "noIdentity": owner.records.set(nil); expected = .identityUnavailable
         case "nested":

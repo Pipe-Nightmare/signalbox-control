@@ -11,41 +11,48 @@ import SignalboxCore
 //     accepted by a person, both for this repository and Worker and both recorded against the pinned
 //     revisions.
 // Either way the queue must be the one selected shared-verifier queue, the active peers and adapters must be
-// exactly the pinned ones, the work must be simulator unit work, and the Worker must offer exactly one
-// simulator place. A custom gate is never switched on from here.
+// exactly the pinned ones as read within the last day with the Worker's lease answering, the work must be
+// simulator unit work, and the Worker must offer exactly one simulator place. A custom gate is never switched on from here.
 //
 // What a decision proves: the inputs it was given satisfy these rules. It is not a test result, a gate pass,
 // a landing or an acceptance, and nothing here creates any of those. The shipped source selects Moon Cola
 // (D-06, 2026-12-08). Without protected Studio records every request is refused.
 
 // MARK: - Pinned revisions
-/// The exact landed peers and adapters this build of Control was resolved against (S-12, 2026-12-08).
+/// The exact landed peers and adapters this build of Control was resolved against. S-12 chose them on 2026-12-08;
+/// S-111 replaced them on 2026-12-16 with the pair actually installed on the Studio and the MacBook.
 struct PilotRevisions: Equatable, Codable, Sendable {
     /// `signalbox-core` commit; also the package revision in the project file.
     var core: String
-    /// `signalbox-worker` commit.
+    /// `signalbox-worker` commit the installed Worker was built from.
     var worker: String
-    /// Shared verifier tooling commit.
+    /// SHA-256 of the signed Worker service the pairing's owner record names. Another build is another owner.
+    var workerService: String
+    /// Shared verifier tooling commit the Studio's verifier is installed at.
     var tooling: String
-    /// SHA-256 of the pinned unit-execution front (`worker-unit-executor.py`, `verifier-unit-executor-v1`).
+    /// SHA-256 of the pinned unit-execution front (`worker-unit-executor.py`, `verifier-unit-executor-v3`).
     var unitExecutor: String
     /// SHA-256 of the lease script the Worker pins.
     var simulatorLease: String
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // S-95 uses the evidence exchange from Core S-12.
+        // S-95 uses the evidence exchange from Core S-12. The Worker below was built against the same revision.
         core: "c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b",
-        worker: "735fe2c26477784a58a7a8b067d9aa635704fdee",
-        tooling: "5fd2ca133acfbc5854bb5f401dbd68424ea11bfd",
-        unitExecutor: "705760af70c66efbd45c30e04baaf2b68d05f6b4e813ea121300d1cdf87169a2",
-        simulatorLease: "94532e4f67565fb6210b1248b28c421ec40f3f1e531a6abdff20c9a3a5e166d2",
+        // Worker B-16 (PR #55): the re-pin to claude-config f37ab4f, installed on the MacBook on 2026-12-15.
+        worker: "724dc23eefd4de221ed97ee2e699d9d04ca73340",
+        workerService: "b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210",
+        // Includes claude-config S-110 (0fd79ba) and the linked-checkout repair B-103 (55b0557).
+        tooling: "1f2295c65c1aa27d514416d0434372016f1afcc9",
+        unitExecutor: "da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6",
+        simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
     /// The names of the revisions that differ, in declaration order.
     func differences(from other: PilotRevisions) -> [String] {
         var names: [String] = []
         if core != other.core { names.append("core") }
         if worker != other.worker { names.append("worker") }
+        if workerService != other.workerService { names.append("workerService") }
         if tooling != other.tooling { names.append("tooling") }
         if unitExecutor != other.unitExecutor { names.append("unitExecutor") }
         if simulatorLease != other.simulatorLease { names.append("simulatorLease") }
@@ -85,6 +92,10 @@ struct RemoteOptInInputs: Equatable, Sendable {
     /// What is actually active on the Studio and reported by the Worker. Nil means nobody has read it.
     var observedWorker: UUID? = nil
     var observed: PilotRevisions? = nil
+    /// When that reading was made, in seconds since 1970. Nil means it carries no time.
+    var observedAt: Int64? = nil
+    /// The Worker's own simulator lease answered that reading.
+    var leaseObserved = false
     var pilot: PilotAuthorization? = nil
     var unit: UnitRunEvidence? = nil
     var gate: GateRunEvidence? = nil
@@ -103,6 +114,10 @@ protocol RemoteOptInSource: Sendable {
 struct PilotRecords: Codable, Sendable {
     let worker: UUID
     var observed: PilotRevisions
+    /// When the owner read the installed pair, in seconds since 1970. A reading older than a day says nothing about now.
+    var observedAt: Int64
+    /// Whether the Worker's own simulator lease answered that reading. Without it nobody has seen its one place.
+    var leaseObserved: Bool
     var pilot: PilotAuthorization?
     var unit: UnitRunEvidence?
     var gate: GateRunEvidence?
@@ -158,8 +173,9 @@ struct ShippedOptInSource: RemoteOptInSource {
             guard pilot.worker == records.worker, [40, 64].contains(tree.utf8.count),
                   tree.allSatisfy({ $0.isHexDigit && !$0.isUppercase }) else { throw CocoaError(.fileReadCorruptFile) }
         }
-        return RemoteOptInInputs(observedWorker: records.worker, observed: records.observed, pilot: records.pilot,
-                                 unit: records.unit, gate: records.gate, acceptances: records.acceptances)
+        return RemoteOptInInputs(observedWorker: records.worker, observed: records.observed, observedAt: records.observedAt,
+                                 leaseObserved: records.leaseObserved, pilot: records.pilot, unit: records.unit, gate: records.gate,
+                                 acceptances: records.acceptances)
     }
 }
 
@@ -281,6 +297,10 @@ enum RemoteOptInRefusal: Equatable, Sendable {
     case workKind(WorkKind)
     case revisionsUnknown
     case revisionMismatch([String])
+    /// The reading of the installed pair carries no time, is from the future or is older than a day.
+    case observationStale
+    /// The Worker's own lease did not answer the reading, so nothing shows its one place.
+    case leaseUnobserved
     case workerUnknown, workerKindNotAllowed, observedWorkerMismatch
     case workerNotOneSlot(Int)
     case pilotForAnotherCandidate
@@ -316,19 +336,23 @@ struct RemoteOptInDecision: Equatable, Sendable {
 enum RemoteOptInPolicy {
     /// The initial Worker contributes one simulator, globally.
     static let workerSimulatorPlaces = 1
+    /// How old a reading of the installed pair may be: the longest a pilot request may live.
+    static let maximumObservationAge: Int64 = 86_400
+    static func currentTime() -> Int64 { Int64(Date().timeIntervalSince1970) }
     /// SHA-256 of a record's canonical JSON; what an acceptance names.
     static func digest<Record: Encodable>(_ record: Record) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return ResultCollector.sha256((try? encoder.encode(record)) ?? Data())
     }
-    static func evaluate(_ request: RemoteOptInRequest, source: any RemoteOptInSource = ShippedOptInSource()) -> RemoteOptInDecision {
+    static func evaluate(_ request: RemoteOptInRequest, source: any RemoteOptInSource = ShippedOptInSource(),
+                         now: Int64 = currentTime()) -> RemoteOptInDecision {
         guard let inputs = try? source.inputs() else {
             return RemoteOptInDecision(repositoryKey: request.repositoryKey, basis: .refused, refusals: [.recordsUnreadable], candidateTree: nil)
         }
-        return evaluate(request, inputs: inputs)
+        return evaluate(request, inputs: inputs, now: now)
     }
-    static func evaluate(_ request: RemoteOptInRequest, inputs: RemoteOptInInputs) -> RemoteOptInDecision {
+    static func evaluate(_ request: RemoteOptInRequest, inputs: RemoteOptInInputs, now: Int64 = currentTime()) -> RemoteOptInDecision {
         var ground: [RemoteOptInRefusal] = []
         // The one selected shared-verifier queue. A custom gate is refused even if someone selects it.
         if inputs.customGates.contains(request.repositoryKey) { ground.append(.customGate) }
@@ -341,6 +365,9 @@ enum RemoteOptInPolicy {
         if let observed = inputs.observed {
             let names = inputs.pinned.differences(from: observed)
             if !names.isEmpty { ground.append(.revisionMismatch(names)) }
+            // A reading says what was installed when it was made, and only the Worker's lease can show its place.
+            if let at = inputs.observedAt, at <= now, now - at <= maximumObservationAge {} else { ground.append(.observationStale) }
+            if !inputs.leaseObserved { ground.append(.leaseUnobserved) }
         } else { ground.append(.revisionsUnknown) }
         if let capabilities = request.capabilities {
             let places = capabilities.capacities.filter { $0.poolKind == "simulator" }.reduce(0) { $0 + Int($1.count) }

@@ -17,7 +17,7 @@ with its current owner while active. Its ServiceMain changes serialize with S-10
 
 | Outcome | Order | Handoff |
 |---|---|---|
-| Real Moon Cola gate | S-108 and S-109 → S-110 → S-111 → S-12 | Coordination owns S-109, Integration the rest. Agree the private request format first. Serialize project membership edits. Worker S-43…S-46 can proceed independently. |
+| Real Moon Cola gate | S-108 and S-109 → S-110 → S-111 → S-114 → S-12 | Coordination owns S-109, Integration the rest. Agree the private request format first. Serialize project membership edits. Worker S-43…S-46 can proceed independently. |
 | First iPad dashboard | S-83 → S-84 → S-85 → S-89 | After the Mac connection, prove revocation and reconnect. Take iPad before menu refinements. |
 | Both installed viewers | S-86 and S-87 → S-88, then S-90 → S-91 | Serialize the shared projection. S-91 and S-12 both need the host window and acceptance file. |
 | One dispatched change | S-112 after S-12, S-91 and Croisquessein S-129 | Integration owns the single timeline. Reuse matching evidence, never combine different jobs. |
@@ -409,7 +409,7 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-24 — Authenticated Studio connection | S-83, S-84, S-85 | none | not-required |
 | F-25 — MacBook dashboard and menu-bar meter | S-86, S-87, S-88 | none | not-required |
 | F-26 — Native iPad dashboard and inspection | S-89, S-90 | none | not-required |
-| F-33 — One owner prepares a real two-host gate | S-109, S-110, S-111 | Worker S-46 and queue route | not-required |
+| F-33 — One owner prepares a real two-host gate | S-109, S-110, S-111, S-114 | Worker S-46 and queue route | not-required |
 | F-34 — One dispatched change reaches both Macs and lands | S-112 | Croisquessein S-129 | not-required |
 | F-27 — Live Studio monitoring from both devices | S-91 | none; requires real signed setup and hardware | not-required |
 | F-28 — Capacity by resource and source | S-99 | none | not-required |
