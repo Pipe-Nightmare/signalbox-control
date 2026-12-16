@@ -356,10 +356,8 @@ struct PilotFixture {
     /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
     /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse a1bea3a:scripts`, claude-config B-119, the commit the MacBook's `~/.claude` reads. The Studio's
-        // checkout reads it under two unpushed problems-register commits (notes only, d966882): same scripts.
-        let readings = ["a1bea3aaa4ab20b370709443cf3762b83b78afc6": "0b032a0670e818d527ee575e862af6493455a2b8",
-                        "d9668822eae2f33f2a9b77d35e233b86f507194f": "0b032a0670e818d527ee575e862af6493455a2b8"]
+        // `git rev-parse ba00a55:scripts`, claude-config B-121, the commit both Macs' `~/.claude` read on 2026-12-16.
+        let readings = ["ba00a556bb04f18b09705b53a34703e694b3186d": "ba304140164bc85281710eb367f639568d065fc7"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -381,6 +379,10 @@ struct PilotFixture {
         var debugOnly = pins; debugOnly.tooling = "5bd0cf5bd75a61e528068958051d0ba8dee66f5b"
         var refused = accepted(); refused.observed = debugOnly
         #expect(refusals(refused) == [.revisionMismatch(["tooling"])])
+        // `scripts/` at a1bea3a, the B-27 pin, whose native profile compares the Studio's folder paths (B-121): another too.
+        var pathBound = pins; pathBound.tooling = "0b032a0670e818d527ee575e862af6493455a2b8"
+        var foreign = accepted(); foreign.observed = pathBound
+        #expect(refusals(foreign) == [.revisionMismatch(["tooling"])])
         // `scripts/` at 53442c9, the B-26 pin, whose unit adapter reads authority on the awake clock (B-119): another too.
         var awakeClock = pins; awakeClock.tooling = "fbd2e057ed16e71eb6349e727bf2c98ec18d95d0"
         var asleep = accepted(); asleep.observed = awakeClock
