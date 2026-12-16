@@ -162,3 +162,6 @@ shared merge-queue runner. D-40 is open.
 
 <a name="d-50--how-does-the-pilots-one-verifier-run-learn-the-fingerprint-of-the-product-it-has-not-built-yet"></a>
 - [D-50 · How does the pilot's one verifier run learn the fingerprint of the product it has not built yet?](docs/decisions/D-50.md)
+
+<a name="d-51--how-does-the-macbook-get-the-studios-xcode-so-a-product-the-studio-built-can-run-there"></a>
+- [D-51 · How does the MacBook get the Studio's Xcode, so a product the Studio built can run there?](docs/decisions/D-51.md)
