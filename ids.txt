@@ -4,3 +4,4 @@ D-49	2026-12-15T13:06:45Z	gregsMacStudio-56260-357314544	control S-108 worker 20
 D-50	2026-12-15T17:23:45Z	gregsMacStudio-39065-1592528865	signalbox-control S-109 worker: intake plan pins the export digest before the build
 B-14	2026-12-16T00:35:50Z	gregsMacStudio-47058-819822281	
 D-51	2026-12-16T00:35:56Z	gregsMacStudio-47348-275318297	
+B-15	2026-12-16T01:26:53Z	gregsMacStudio-64171-320111587	
