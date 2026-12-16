@@ -357,8 +357,11 @@ struct PilotPreparation: Sendable {
         let names = Dictionary(candidate.bundlePathsByName.map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         var suiteOf: [ResultTestIdentity: String] = [:], tested: Set<String> = []
         for test in candidate.tests {
+            // The verifier's own names are Xcode's `test://` URLs, whose scheme leaves an empty component; only the
+            // class and the test must be named, as `PilotVerifierRun.suites` and the intake's suite rule read them (B-18).
             let parts = test.testIdentifier.split(separator: "/", omittingEmptySubsequences: false)
-            guard parts.count >= 2, parts.allSatisfy({ !$0.isEmpty }), let name = names[test.bundlePath] else {
+            guard parts.count >= 2, !parts[parts.count - 2].isEmpty, !parts[parts.count - 1].isEmpty,
+                  let name = names[test.bundlePath] else {
                 throw PilotPreparationRefusal.missingTest
             }
             suiteOf[test] = name + "/" + parts[parts.count - 2]

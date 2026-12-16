@@ -280,6 +280,24 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         #expect(PilotRunner.grant(request, policy: owner.fixture.source) == nil)
     }
 
+    /// B-18: the verifier names each test by Xcode's `nodeIdentifierURL`, whose `test://` scheme leaves an empty
+    /// component. Only the class and the test need be nonempty, as `PilotVerifierRun.suites` reads them.
+    @Test func theVerifiersOwnTestURLsStageAndCarveTheirBundleAndClass() throws {
+        let owner = try Owner()
+        defer { owner.remove() }
+        func url(_ name: String) -> ResultTestIdentity {
+            ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: "test://com.apple.xcode/Fixture/FixtureTests/" + name)
+        }
+        let tests = [url("CarvedTests/testA()"), url("CarvedTests/testB()"), url("KeptTests/testC()")]
+        let staged = try owner.stage(owner.candidate(tests: tests))
+        #expect(staged.outcome == "staged" && staged.carvedTests == 2 && staged.keptTests == 1)
+        let staging = try owner.staging
+        #expect(staging.carve.testIdentifiers == [tests[0].testIdentifier, tests[1].testIdentifier])
+        #expect(staging.residual.partition.excludedTestIdentifiers == staging.carve.testIdentifiers)
+        let plan = try json(owner.metadata.appendingPathComponent(PilotPreparation.planFile))
+        #expect(plan["carved"] as? [String] == ["FixtureTests/CarvedTests"])
+    }
+
     @Test(arguments: [59, 86_401] as [Int64]) func theDeadlineIsBounded(lifetime: Int64) throws {
         let owner = try Owner()
         defer { owner.remove() }
@@ -298,7 +316,7 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
     }
 
     @Test(arguments: ["duplicate", "sameIdentifier", "carvedTwice", "carvedNothing", "unnamedBundle", "bundleUntested", "unaddressable",
-                      "everything", "bundleCarved", "noConfiguration", "twoConfigurations", "selector", "changedTree", "dirty",
+                      "emptyClass", "emptyName", "everything", "bundleCarved", "noConfiguration", "twoConfigurations", "selector", "changedTree", "dirty",
                       "otherCommit", "otherToplevel", "noCheckout", "notGranted", "otherWorkerGrant", "noIdentity", "nested", "badResource"])
     func aCandidateThatIsNotExactlyOnePlanIsRefused(_ name: String) throws {
         let owner = try Owner()
@@ -318,6 +336,12 @@ private func refusal(_ body: () throws -> Any) -> PilotPreparationRefusal? {
         case "bundleUntested": (candidate, expected) = (owner.candidate(bundles: two), .missingTest)
         case "unaddressable":
             (candidate, expected) = (owner.candidate(tests: [carvedA, carvedB, ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: "testC")]), .missingTest)
+        case "emptyClass":
+            (candidate, expected) = (owner.candidate(tests: [carvedA, carvedB,
+                ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: "test://com.apple.xcode/Fixture/FixtureTests//testC()")]), .missingTest)
+        case "emptyName":
+            (candidate, expected) = (owner.candidate(tests: [carvedA, carvedB,
+                ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: "test://com.apple.xcode/Fixture/FixtureTests/KeptTests/")]), .missingTest)
         case "everything": (candidate, expected) = (owner.candidate(carved: ["FixtureTests/CarvedTests", "FixtureTests/KeptTests"]), .emptyShare)
         case "bundleCarved": (candidate, expected) = (owner.candidate(tests: [carvedA, carvedB, kept, other], carved: ["OtherTests/OnlyTests"], bundles: two), .emptyShare)
         case "noConfiguration": (candidate, expected) = (owner.candidate(configurations: []), .ambiguousConfiguration)
