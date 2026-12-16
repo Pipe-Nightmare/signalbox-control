@@ -119,6 +119,7 @@ text and the condition that makes it runnable are there.
 | B-06 | CONTROL-OBSERVATION | `PhysicalDeviceTests.swift` | blocked: "the maintainer's private observation script" | as B-04, in the same change |
 | B-10 | CONTROL-COORDINATION | none; the fix is the Worker's, and this row closes on a live check of the pair | blocked: "signalbox-worker B-14" | the fix lands in signalbox-worker B-14 (W1, `HeartbeatPublisher.swift`) |
 | B-14 | CONTROL-INTEGRATION | `RemoteOptInPolicy.swift`, `PilotPolicyTests.swift` | ready; must land before S-12 | — |
+| B-15 | CONTROL-PRESENTATION | `MonitorJobDetail.swift`, `JobIdentityView.swift` | ready | — |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
 

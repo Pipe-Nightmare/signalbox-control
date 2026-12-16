@@ -15,6 +15,10 @@ import UIKit
 // the background; it keeps reading through a brief interruption. Resuming never starts a second loop, and a viewer the
 // Studio refused stays refused until it is trusted again. Setup is the Mac's own setup view over the S-84 model: the
 // enrollment's Studio at the endpoint the viewer chose, trusted only when asked, its credential in the iPad's Keychain.
+//
+// Under the slots the dashboard lists the Studio's published jobs (S-87) and its queues (S-88): each runner and, apart from
+// them, each wait for a Studio resource, in the words the Mac's queue sections speak them. A source the Studio did not
+// publish says so. A slot tile and a job row are touch-sized and open their detail (S-90, PadJobInspector.swift).
 
 /// How the dashboard lays out at a width.
 enum PadWidth: String, Equatable, CaseIterable {
@@ -64,6 +68,21 @@ struct PadDashboardContent: Equatable {
         if fixture { notes.append(text("Presentation data only. No live sources connected.")) }
         return notes
     }
+    /// The runners' lines as drawn and spoken: each runner in the Mac's words, or why there are none.
+    var runnerLines: [String] {
+        guard let queues = reading.queues else { return [] }
+        if queues.merge.isEmpty { return [QueuesView.reason(queues.mergeReason ?? "notObserved", language: language)] }
+        return queues.merge.map { QueuesView.accessibilityText($0, language: language) }
+    }
+    /// The resource waits' lines as drawn and spoken: each ticket in the Mac's words, or why there are none.
+    var waitLines: [String] {
+        guard let queues = reading.queues else { return [] }
+        if queues.resourceState != "observed" {
+            return [QueuesView.reason(queues.resourceReason ?? "notObserved", language: language)]
+        }
+        if queues.waits.isEmpty { return [text("queues.resource.empty")] }
+        return queues.waits.map { QueuesView.accessibilityText($0, language: language) }
+    }
     /// Every catalog key the dashboard draws in this state, so a test can hold each to its translations.
     var keys: [String] {
         var keys = ["monitor.title", reading.stateKey, "monitor.footer", "monitor.setup.open", "monitor.accessibility"]
@@ -71,6 +90,24 @@ struct PadDashboardContent: Equatable {
         if reading.stateKey == MonitorFailure.refused.key { keys.append("monitor.refused.detail") }
         if reading.retryStopped { keys.append("monitor.retry.stopped") }
         if reading.poolState == "unknown" { keys.append("monitor.slots.notCurrent") }
+        keys += ["monitor.jobs.title", "queues.title"]
+        if let jobs = reading.jobs {
+            if !jobs.isEmpty { keys.append("monitor.job.open") }
+            if jobs.isEmpty { keys.append("monitor.jobs.none") }
+            if reading.jobsLastKnown { keys.append("monitor.jobs.lastKnown") }
+            if reading.jobsTruncated { keys.append("monitor.jobs.truncated") }
+            keys += jobs.map { MonitorJobDetailContent.resultKey($0, resultsPublished: reading.resultsPublished) }
+        } else {
+            keys.append("monitor.jobs.unknown")
+        }
+        if !reading.slotsUnknown { keys.append("pad.slot.open") }
+        if let queues = reading.queues {
+            keys += ["queues.merge.title", "queues.resource.title"]
+            if queues.resourceState == "observed" && queues.waits.isEmpty { keys.append("queues.resource.empty") }
+            if reading.queuesTruncated { keys.append("monitor.queues.truncated") }
+        } else {
+            keys.append("monitor.queues.unknown")
+        }
         return keys
     }
 }
@@ -80,6 +117,11 @@ struct PadDashboard: View {
     let width: PadWidth
     /// A screen scrolls; a capture draws the whole height at once.
     var scrolls = true
+    /// What was touched, marked on its tile or row (S-90).
+    var navigation = PadNavigation()
+    /// What a touch does. Nil in a capture, where nothing is touched.
+    var open: ((PadSource) -> Void)? = nil
+    @AccessibilityFocusState private var focus: PadSource?
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: content.language) }
     private var reading: MonitorContent { content.reading }
     @Environment(\.dynamicTypeSize) private var textSize
@@ -110,11 +152,18 @@ struct PadDashboard: View {
                 }
                 Hairline()
                 pool
+                Hairline()
+                jobs
+                Hairline()
+                queues
                 Text(text("monitor.footer")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(width.margin)
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            // Back on the dashboard, VoiceOver returns to what was touched.
+            .onAppear { if navigation.route == nil { focus = navigation.source } }
+            .onChange(of: navigation.route) { _, route in if route == nil { focus = navigation.source } }
     }
 
     /// The Studio, by the name and identifier the viewer trusted, and the connection's state: one line when regular, two
@@ -166,11 +215,71 @@ struct PadDashboard: View {
             } else {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: SlotTile.spacing) {
                     ForEach(reading.tiles) { tile in
-                        SlotTile(content: tile, help: tile.spoken, language: content.language).accessibilityLabel(tile.spoken)
+                        let source = PadSource.slot(SlotSelection.key(pool: tile.pool, place: tile.id))
+                        PadSlotCell(tile: tile, language: content.language, open: open.map { open in { open(source) } })
+                            .accessibilityFocused($focus, equals: source)
                     }
                 }
+                .environment(\.slotSelection, navigation.slotSelection)
             }
         }
+    }
+
+    /// The Studio's published jobs, each a touch-sized row, or why there are none (S-87's list on the iPad).
+    private var jobs: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(text("monitor.jobs.title")).typeStyle(.title)
+                if reading.jobsLastKnown {
+                    Text(text("monitor.jobs.lastKnown")).typeStyle(.body).foregroundStyle(Palette.stale.color)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            if let jobs = reading.jobs {
+                if jobs.isEmpty {
+                    Text(text("monitor.jobs.none")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                }
+                ForEach(jobs, id: \.id) { job in
+                    PadJobRow(job: job, resultsPublished: reading.resultsPublished, selected: navigation.selectedJob == job.id,
+                              language: content.language, open: open.map { open in { open(.job(job.id)) } })
+                        .accessibilityFocused($focus, equals: .job(job.id))
+                }
+                if reading.jobsTruncated {
+                    Text(text("monitor.jobs.truncated")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                }
+            } else {
+                Label(text("monitor.jobs.unknown"), systemImage: "questionmark.circle").typeStyle(.body)
+                    .foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// The Studio's queues: its runners, and apart from them the waits for its own resources (S-88), in the Mac's words. A
+    /// wait carries no job identity, so it opens nothing.
+    private var queues: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text("queues.title")).typeStyle(.title)
+            if reading.queues != nil {
+                section("queues.merge.title", symbol: "arrow.triangle.merge", lines: content.runnerLines)
+                section("queues.resource.title", symbol: "hourglass", lines: content.waitLines)
+                if reading.queuesTruncated {
+                    Text(text("monitor.queues.truncated")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Label(text("monitor.queues.unknown"), systemImage: "questionmark.circle").typeStyle(.body)
+                    .foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    private func section(_ title: String, symbol: String, lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label(text(title), systemImage: symbol).typeStyle(.body)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -229,14 +338,16 @@ enum PadLanguage {
     }
 }
 
-/// The dashboard over its session, in the iPad's navigation, with setup a sheet away.
+/// The dashboard over its session, in the iPad's navigation, with setup a sheet away. A narrow window pushes the open
+/// detail on this stack; a regular one draws it beside the dashboard (S-90).
 struct PadRootView: View {
     @ObservedObject var session: PadMonitorSession
+    @StateObject private var navigator = PadNavigator()
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: Binding(get: { navigator.path }, set: { navigator.setPath($0) })) {
             Group {
                 if let model = session.model {
-                    PadDashboardScreen(model: model, fixture: session.fixture,
+                    PadDashboardScreen(model: model, navigator: navigator, fixture: session.fixture,
                                        onSetup: session.setup == nil ? nil : { session.showingSetup = true })
                 } else if let setup = session.setup {
                     MonitorSetupWindow(setup: setup, done: nil, ready: session.rebuild)
@@ -244,6 +355,11 @@ struct PadRootView: View {
             }
             .navigationTitle(PreviewStrings.text("monitor.title", language: PadLanguage.current))
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: PadRoute.self) { route in
+                if let model = session.model {
+                    PadDetailScreen(model: model, navigator: navigator, route: route)
+                }
+            }
         }
         .sheet(isPresented: $session.showingSetup) {
             if let setup = session.setup {
@@ -253,15 +369,20 @@ struct PadRootView: View {
     }
 }
 
-/// The dashboard for one model, laid out by the width it is given.
+/// The dashboard for one model, laid out by the width it is given: with the open detail beside it when regular.
 struct PadDashboardScreen: View {
     @ObservedObject var model: MonitorModel
+    @ObservedObject var navigator: PadNavigator
     let fixture: Bool
     var onSetup: (() -> Void)?
     var body: some View {
         GeometryReader { proxy in
-            PadDashboard(content: PadDashboardContent(model.content, language: PadLanguage.current, fixture: fixture),
-                         width: PadWidth(proxy.size.width))
+            let width = PadWidth(proxy.size.width)
+            let content = PadDashboardContent(model.content, language: PadLanguage.current, fixture: fixture)
+            PadSplit(content: content, navigation: navigator.navigation, width: width,
+                     open: { navigator.open($0, in: model.content) }, back: navigator.back)
+                .onAppear { navigator.width = width }
+                .onChange(of: width) { _, new in navigator.width = new }
         }
         .toolbar {
             if let onSetup {
@@ -272,13 +393,57 @@ struct PadDashboardScreen: View {
     }
 }
 
+/// The dashboard and, in a regular window with a detail open, that detail beside it. A narrow window draws the dashboard
+/// alone; its detail is on the navigation stack.
+struct PadSplit: View {
+    let content: PadDashboardContent
+    let navigation: PadNavigation
+    let width: PadWidth
+    var scrolls = true
+    var open: ((PadSource) -> Void)? = nil
+    var back: (() -> Void)? = nil
+    /// The detail column's width beside a regular dashboard.
+    static let detailWidth: CGFloat = 420
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            PadDashboard(content: content, width: width, scrolls: scrolls, navigation: navigation, open: open)
+            if width == .regular, let route = navigation.route, let source = navigation.source {
+                Rectangle().fill(Palette.hairline.color).frame(width: 1).accessibilityHidden(true)
+                let detail = PadJobInspector(content: PadDetailContent(route: route, source: source, reading: content.reading,
+                                                                       language: content.language), back: back)
+                Group { if scrolls { ScrollView { detail } } else { detail } }
+                    .frame(width: Self.detailWidth)
+            }
+        }
+        .background(Palette.surface.color)
+    }
+}
+
+/// The open detail pushed on a narrow window's stack, with its own touch-sized return in place of the stack's.
+struct PadDetailScreen: View {
+    @ObservedObject var model: MonitorModel
+    @ObservedObject var navigator: PadNavigator
+    let route: PadRoute
+    var body: some View {
+        ScrollView {
+            if let source = navigator.navigation.source {
+                PadJobInspector(content: PadDetailContent(route: route, source: source, reading: model.content, language: PadLanguage.current),
+                                back: navigator.back)
+            }
+        }
+        .background(Palette.surface.color)
+        .navigationBarBackButtonHidden(true)
+    }
+}
+
 // MARK: - Fixture route
 
 /// `--monitor-fixture current|lastKnown|refused`: the dashboard over an in-process Studio that answers as the fixture says.
 /// It is the app-hosted route a simulator capture and a first look use: nothing leaves the process, and the dashboard says
 /// it is presentation data. The Studio and its slots are invented.
 enum PadFixture: String, CaseIterable {
-    /// Connected: one slot held by a labelled build, three free.
+    /// Connected: one slot held by a labelled build, three free; the one job holding it, with a partial result the Studio
+    /// recorded for it (S-90); no runner published, and one ticket waiting for a slot.
     case current
     /// The same reading, last known after the Studio stopped answering.
     case lastKnown
@@ -297,7 +462,33 @@ enum PadFixture: String, CaseIterable {
                      MonitorSlot(id: "3", state: "free", label: nil, ageSeconds: nil),
                      MonitorSlot(id: "4", state: "free", label: nil, ageSeconds: nil)]
         return MonitorSnapshot(version: MonitorWire.version, studio: studio, generation: life, revision: 1,
-                               numbered: MonitorPool(id: "build", state: "current", ageSeconds: nil, capacity: 4, slots: slots, truncated: false))
+                               numbered: MonitorPool(id: "build", state: "current", ageSeconds: nil, capacity: 4, slots: slots, truncated: false),
+                               jobs: MonitorJobs(lastKnown: false, resultsPublished: true, rows: [job], truncated: false), queues: queues)
+    }
+
+    /// The fixture's one job: it holds slot 1, and the Studio recorded a result for its run and candidate in which its own
+    /// share is complete and the other Mac's is not, so the verdict cannot say tests passed.
+    static var job: MonitorJob {
+        let run = "5a1d0c0e-0090-4000-8000-0000000000b1", tree = String(repeating: "9c", count: 20), commit = String(repeating: "9a", count: 20)
+        let result = MonitorResult(run: run, candidateTree: tree, plan: "full", verdict: "unableToVerify",
+                                   shares: [MonitorShare(host: "studio", partitions: 3, complete: 3, state: "complete", executed: 412, failed: 0, skipped: 0),
+                                            MonitorShare(host: "other", partitions: 2, complete: 1, state: "incomplete", executed: 160, failed: 0, skipped: 4)],
+                                   notices: [MonitorNotice(family: "missing", source: "verifier", code: "partition-missing", partition: "remote-2")],
+                                   reportDigest: nil)
+        return MonitorJob(id: "5a1d0c0e0090f1x7", host: "5a1d0c0e", provenance: "supplied", detail: nil, repository: "signalbox-control",
+                          run: run, branch: "slice/90-fixture", submittedCommit: commit, candidateCommit: commit, candidateTree: tree,
+                          stage: "testing", label: "fixture build", heldSlots: ["build:1"],
+                          items: [MonitorWorkItem(repository: "signalbox-control", kind: "slice", id: "S-90", title: "Fixture slice")],
+                          itemCount: 1, resultState: "linked", result: result)
+    }
+    /// The fixture's queues: no runner is configured, and one ticket waits for a numbered slot that the fixture build holds.
+    static var queues: MonitorQueues {
+        let wait = MonitorWait(lane: "q", pool: "numbered", lanePosition: 1, ahead: 0, ageSeconds: 40, workload: "build", alsoNeeds: nil,
+                               admission: nil, state: "waiting", liveness: "alive", reason: nil, reasonSource: "not_recorded",
+                               holders: ["fixture build"])
+        return MonitorQueues(runnersState: "unknown", runnersReason: "not_configured", runners: [], runnersTruncated: false,
+                             waits: MonitorWaits(state: "observed", reason: nil, lastKnown: false, ageSeconds: 4, lanes: [],
+                                                 tickets: [wait], unrecordedPools: [], truncated: false))
     }
 
     static func parse(_ arguments: [String]) throws -> PadFixture? {
@@ -342,8 +533,18 @@ struct PadFixtureTransport: MonitorTransport {
 /// A still of the dashboard at one width, drawn by SwiftUI as the screen draws it. The height is what the content takes.
 @MainActor enum PadCapture {
     static func png(_ content: PadDashboardContent, width: CGFloat, appearance: CaptureAppearance = .unspecified,
-                    size: DynamicTypeSize = .large) throws -> (data: Data, height: CGFloat) {
-        let view = PadDashboard(content: content, width: PadWidth(width), scrolls: false)
+                    size: DynamicTypeSize = .large, navigation: PadNavigation = PadNavigation()) throws -> (data: Data, height: CGFloat) {
+        try draw(PadSplit(content: content, navigation: navigation, width: PadWidth(width), scrolls: false), width: width,
+                 appearance: appearance, size: size)
+    }
+    /// A still of an open detail as a narrow window pushes it (S-90).
+    static func detail(_ content: PadDetailContent, width: CGFloat, appearance: CaptureAppearance = .unspecified,
+                       size: DynamicTypeSize = .large) throws -> (data: Data, height: CGFloat) {
+        try draw(PadJobInspector(content: content, back: nil), width: width, appearance: appearance, size: size)
+    }
+    private static func draw<V: View>(_ drawn: V, width: CGFloat, appearance: CaptureAppearance,
+                                      size: DynamicTypeSize) throws -> (data: Data, height: CGFloat) {
+        let view = drawn
             .frame(width: width)
             .fixedSize(horizontal: false, vertical: true)
             .environment(\.colorScheme, appearance == .dark ? .dark : .light)

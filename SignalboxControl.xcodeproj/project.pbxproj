@@ -152,12 +152,14 @@
 		5A1D0C0E1B2C3D4E5F618935 /* RunnerObservation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61018B /* RunnerObservation.swift */; };
 		5A1D0C0E1B2C3D4E5F618936 /* MonitorSetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618405 /* MonitorSetupView.swift */; };
 		5A1D0C0E1B2C3D4E5F618937 /* PadDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618904 /* PadDashboard.swift */; };
+		5A1D0C0E1B2C3D4E5F6189A2 /* PadJobInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6189A0 /* PadJobInspector.swift */; };
 		5A1D0C0E1B2C3D4E5F618938 /* ControlPadApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618903 /* ControlPadApp.swift */; };
 		5A1D0C0E1B2C3D4E5F61891C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BA8531129D7BD7896F6278C4 /* Assets.xcassets */; };
 		5A1D0C0E1B2C3D4E5F61891D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EA5F9EF09EE0BC2C1C204668 /* Localizable.xcstrings */; };
 		5A1D0C0E1B2C3D4E5F61891B /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61891A /* InfoPlist.xcstrings */; };
 		5A1D0C0E1B2C3D4E5F618919 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D0C0E1B2C3D4E5F618918 /* SignalboxCore */; };
 		5A1D0C0E1B2C3D4E5F61891E /* PadDashboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */; };
+		5A1D0C0E1B2C3D4E5F6189A3 /* PadInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6189A1 /* PadInspectionTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -301,6 +303,8 @@
 		5A1D0C0E1B2C3D4E5F618903 /* ControlPadApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ControlPadApp.swift; path = Apps/Control/iPad/ControlPadApp.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F618904 /* PadDashboard.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PadDashboard.swift; path = Apps/Control/iPad/PadDashboard.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PadDashboardTests.swift; path = Tests/SignalboxControlPadTests/PadDashboardTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6189A0 /* PadJobInspector.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PadJobInspector.swift; path = Apps/Control/iPad/PadJobInspector.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6189A1 /* PadInspectionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = PadInspectionTests.swift; path = Tests/SignalboxControlPadTests/PadInspectionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61891A /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/InfoPlist.xcstrings; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F618906 /* SignalboxControlPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SignalboxControlPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A1D0C0E1B2C3D4E5F618907 /* SignalboxControlPadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxControlPadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -476,6 +480,8 @@
 				5A1D0C0E1B2C3D4E5F618903 /* ControlPadApp.swift */,
 				5A1D0C0E1B2C3D4E5F618904 /* PadDashboard.swift */,
 				5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */,
+				5A1D0C0E1B2C3D4E5F6189A0 /* PadJobInspector.swift */,
+				5A1D0C0E1B2C3D4E5F6189A1 /* PadInspectionTests.swift */,
 			);
 			sourceTree = "<group>";
 		};
@@ -811,6 +817,7 @@
 				5A1D0C0E1B2C3D4E5F618935 /* RunnerObservation.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618936 /* MonitorSetupView.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618937 /* PadDashboard.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6189A2 /* PadJobInspector.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618938 /* ControlPadApp.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -820,6 +827,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				5A1D0C0E1B2C3D4E5F61891E /* PadDashboardTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6189A3 /* PadInspectionTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
