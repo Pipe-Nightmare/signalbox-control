@@ -1,5 +1,13 @@
 # CONTROL-COORDINATION
 
+## Studio board redesign
+
+[S-124](../slices/v1.1.1/S-124.md) → [S-125](../slices/v1.1.1/S-125.md)
+
+Reserve the authenticated link and current assignment. Use Integration’s serial window for snapshot changes. Wait for S-123 before combining host and device detail. Follow the [shared handoffs](../../LANES.md#studio-board-redesign).
+
+## Earlier streams
+
 Pending and landed lists below record the state at the layout change. Consult the live slice and issue records for current status.
 
 Own S-109 and agree its protected request format with S-108. Hold the shared project file for membership changes. Keep S-84 separate.

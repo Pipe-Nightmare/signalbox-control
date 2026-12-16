@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-15
+  updated: 2026-12-16
   milestone: "v1.0.0 — Studio verification control"
   state: in-progress
   target: null
@@ -28,7 +28,7 @@ A viewer never dispatches work or authorizes a result.
 
 Follow [current ordering](LANES.md#running-the-lanes) and [the specification](SPEC.md).
 Use the canonical roadmap check with `--render` for live record progress.
-Later versions are parked. No release or general remote execution is scheduled.
+The board redesign follows the MVP. Versions from v1.2.0 onward stay parked. No release or general remote execution is scheduled.
 
 ## v1.0.0 — Studio verification control
 
@@ -83,6 +83,20 @@ With S-12 this is the MVP ([D-48](DECISIONS.md)): the Studio sends unit tests to
 | ~~Native iPad dashboard and inspection~~ | F-26. The same app adapts to wide and narrow iPad windows, with touch and VoiceOver navigation to Studio work and results. | F-26: 2/2 slices; acceptance: not-required |
 | Live Studio monitoring from both devices | F-27. Record the real authenticated route from the MacBook and physical iPad to the Studio with live observations and no changes to running work. | F-27: 0/1 slices; open: S-91; acceptance: not-required |
 | One dispatched change reaches both Macs and lands | F-34. Correlate the real Croisquessein job, both test shares and the final commit. | F-34: 0/1 slices; open: S-112; acceptance: not-required |
+
+## v1.1.1 — Studio board redesign
+
+The [approved design](docs/STUDIO-BOARD.md) follows the [MVP](#first-usable-journey).
+Keep the pilot and installed viewers first. This schedules construction only.
+
+| Feature | Notes | Progress |
+| --- | --- | --- |
+| One board on launch | F-35. Open on the Studio, keep source failures local and bring the compact meter back to full size. | F-35: 0/3 slices; open: S-115, S-116, S-127; acceptance: not-required |
+| Numbered slots and waiting work | F-36. Keep all six places together in landscape, then show waits, secondary pools and merge runners separately. | F-36: 0/5 slices; open: S-117, S-118, S-119, S-120, S-126; acceptance: not-required |
+| Studio activity by time and slot | F-37. Inspect a covered interval in the total and per-slot views over one, six or 24 hours. | F-37: 0/2 slices; open: S-121, S-122; acceptance: not-required |
+| Current work on each machine and device | F-38. Show observed assignments beneath the right host with evidence, readiness and local pairing details. | F-38: 0/3 slices; open: S-123, S-124, S-125; acceptance: not-required |
+| The board on both viewers | F-39. Read the same bounded board on Mac and iPad through the existing authorized Studio connection. | F-39: 0/4 slices; open: S-128, S-129, S-130, S-131; acceptance: not-required |
+| Changes and native review | F-40. Follow real state changes and compare native layouts, accessibility and both appearances. | F-40: 0/2 slices; open: S-132, S-133; acceptance: not-required |
 
 ## v1.2.0 — Verification observations for agents
 

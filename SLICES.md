@@ -6,7 +6,7 @@ The version directories below hold the live queue. Links under **Moved briefs** 
 
 The [MVP](ROADMAP.md#first-usable-journey) spans v1.0.0 and v1.1.0.
 Work the pilot and viewer streams together within [lane limits](LANES.md#running-the-lanes).
-Only open records in those directories are scheduled. A feature already mapped to
+The [board redesign](docs/STUDIO-BOARD.md) follows in v1.1.1. Only open records in these three versions are scheduled. A feature already mapped to
 slices is not a separate job. Do not pick parked slices or repeat an active agent's work.
 
 - **Pilot.** S-108 consumes the prepared request and S-113 binds it to the verifier's export (D-50). S-109 creates it. S-110 joins them
@@ -113,6 +113,21 @@ cover this stream while v1.0.0 remains current.
 <!-- tracker-records: docs/slices/v1.1.0/S-*.md rows -->
 
 <!-- tracker-records: docs/slices/v1.1.0/S-*.md bodies -->
+
+## v1.1.1 — Studio board redesign
+
+[Slice records](docs/slices/v1.1.1/) · [Approved direction](docs/decisions/D-52.md) ·
+[Design and verification](docs/STUDIO-BOARD.md) · [Lane order](LANES.md#studio-board-redesign)
+
+Start with S-115. Give the MVP first use of shared paths and hosts. A ready redesign
+item may proceed independently when the earlier work is blocked and ownership is clear.
+These slices require no parked work or change to the current milestone.
+
+| ID | Slice | Done when | Depends on | Landed | Lane |
+|---|---|---|---|---|---|
+<!-- tracker-records: docs/slices/v1.1.1/S-*.md rows -->
+
+<!-- tracker-records: docs/slices/v1.1.1/S-*.md bodies -->
 
 ## Parked
 

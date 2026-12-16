@@ -127,6 +127,15 @@ counting throughput. Activity is a bounded lifecycle journal, not an unbounded t
 The inspector exposes candidate, branch, all batch members, attempts, environment, source
 provenance and safe evidence links. Untrusted branch/log text is never executed as a command.
 
+## Studio board redesign
+
+For v1.1.1 [D-52](docs/decisions/D-52.md) and the
+[Studio board specification](docs/STUDIO-BOARD.md) take precedence over earlier
+layout descriptions in Native overview and Interface and acceptance. Apply the
+new arrangement to the local Studio and both authorized native viewers. Keep
+[honest occupancy](#honest-occupancy), [freshness](#freshness), [viewer trust](#viewer-trust-and-read-boundary)
+and existing authority boundaries throughout.
+
 ## Pure observation and identity
 
 Control's service consumes structured, genuinely read-only `claude-config` snapshots for leases, pools and devices,
