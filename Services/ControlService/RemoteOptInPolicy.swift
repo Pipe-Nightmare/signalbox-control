@@ -45,9 +45,9 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // Worker B-16 (PR #55): the re-pin to claude-config f37ab4f, installed on the MacBook on 2026-12-15.
         worker: "724dc23eefd4de221ed97ee2e699d9d04ca73340",
         workerService: "b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210",
-        // `scripts/` at claude-config 1f2295c, the commit S-111 pinned: S-110 (0fd79ba) and the linked-checkout repair
-        // B-103 (55b0557). Notes-only commits after it (f66e388, e7472c2) keep this tree.
-        tooling: "690994bc6d6c4124d88fbe6b48029f7eefc54f41",
+        // `scripts/` at claude-config e2c81ff (B-116, B-20 here): an exporting verify-app.sh run builds into emptied
+        // products, so the exported app's seal is fresh. The merge 58065ab adds only PROBLEMS.md and keeps this tree.
+        tooling: "5bd0cf5bd75a61e528068958051d0ba8dee66f5b",
         unitExecutor: "da3a0431e0701a858dec2a27453088614c31e794d324bf790bd250898d8e6ab6",
         simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
         aggregate: VerifierReport.api)
