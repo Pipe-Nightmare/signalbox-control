@@ -79,7 +79,7 @@ S-23, S-24, S-29, S-31, S-40, S-41, S-54, S-65, S-68, S-69, S-71, S-73.
 | 8 | H-03 — The view switch has never been clicked | blocked | the macOS UI gate; what it checks changes when S-65 lands |
 | 9 | H-02 — The live link's picture has never been rendered end to end | blocked | the macOS UI gate (a run that holds the gate) |
 | 10 | B-05 — The live link can take the front | blocked | the macOS UI gate and a person's desktop, or S-18 |
-| 12 | S-12 — A real unit gate uses one built product | blocked | B-18 (`--pilot stage` refuses the verifier's own `test://` test names); B-19 (the carve must name whole `Bundle/Class` suites); B-20 (the queue's shared build folder leaves the exported app's seal stale); Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
+| 12 | S-12 — A real unit gate uses one built product | blocked | B-22 (claude-config's exporter accepts only `Debug` builds; Moon Cola builds `Testing`); B-18 (`--pilot stage` refuses the verifier's own `test://` test names); B-19 (the carve must name whole `Bundle/Class` suites); B-20 (the queue's shared build folder leaves the exported app's seal stale); Core order/receipt contract, relocation evidence, `verify-app.sh` candidate-receipt intake, landed claude-config pilot adapters, and a real two-host unit run (Studio–MacBook link is live). An exclusive host window |
 | 13 | S-18 — Two hosts install, drain and fall back safely | blocked | S-12, S-14, S-17; `signalbox-worker:S-11` (pending, cross-repo); all affected adapters landed. An exclusive host window |
 | 14 | S-77 — The old queue report is no longer read | waits | S-76. Runs alone ([Lockkeeper stream](#lockkeeper-stream)) |
 
@@ -150,6 +150,7 @@ text and the condition that makes it runnable are there.
 | B-19 | CONTROL-INTEGRATION | `PartitionDispatch.swift` (`PartitionPlanner`, `UnitJob`), `PilotPreparation.swift`, `PilotRun.swift`, `ResultCollector.swift`, the Core pin and their tests | ready; must land before S-12; needs signalbox-core B-01 | — |
 | B-20 | CONTROL-INTEGRATION | none here; the fix is claude-config's exporting `verify-app.sh` run or Moon Cola's queue intake gate, and this row closes on S-12's run | blocked: "where the fix lands is the owner's choice" | claude-config `verify-app.sh` / `verification_fleet`, or Moon Cola `Tools/merge_queue.py` |
 | B-21 | CONTROL-INTEGRATION | `LinkSessionTests.swift` (`ReadinessRouteTests`) | ready | — |
+| B-22 | CONTROL-INTEGRATION | none here; the fix is claude-config B-117 (`PreparedArtifacts/Export.swift`), then the Worker's executor re-pin, and this row closes on S-12's run | blocked: "claude-config B-117 and the Worker re-pin" | claude-config `scripts/PreparedArtifacts`, signalbox-worker `UnitExecutorPin` |
 | B-15 | CONTROL-PRESENTATION | `MonitorJobDetail.swift`, `JobIdentityView.swift` | ready | — |
 | H-02 | CONTROL-INTEGRATION | none; a capture run, then the row is deleted (`ControlApp.linkState` is what it exercises) | blocked: "the macOS UI gate" | — |
 | H-03 | CONTROL-INTEGRATION | `ControlApp.swift` (the view switch), if the mark changes | blocked: "the macOS UI gate and Greg's call" | — |
