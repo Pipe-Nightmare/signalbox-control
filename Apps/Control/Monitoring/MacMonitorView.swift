@@ -13,6 +13,10 @@ import SwiftUI
 // connection it shows the last reading last known with its age, backs off, and takes a fresh whole snapshot on reconnect;
 // a failure retrying cannot mend says that retrying has stopped and shows no reading. The menu bar (S-86) comes later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
 // that the Studio's owner has not approved this viewer or has removed its access.
+//
+// Below the slots the window lists the Studio's published jobs (S-87, `MonitorJobDetail.swift`). Selecting one opens the
+// result the Studio recorded for it beside the list; selecting it again closes it. A selected job the Studio no longer
+// publishes says so, and nothing else is opened in its place.
 
 struct MacMonitorView: View {
     let content: MonitorContent
@@ -21,6 +25,9 @@ struct MacMonitorView: View {
     var onSetup: (() -> Void)? = nil
     /// Whether the header offers setup. A capture of a viewer with setup draws the control without an action.
     var offersSetup = false
+    /// The published job whose result is open (S-87), by its key.
+    var selectedJob: String? = nil
+    var onSelectJob: ((String?) -> Void)? = nil
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     var body: some View {
@@ -42,6 +49,8 @@ struct MacMonitorView: View {
                 }
                 if content.slotsUnknown { unknown } else { tiles }
             }
+            Divider().overlay(Palette.hairline.color)
+            jobs
             Spacer(minLength: 0)
             Text(text("monitor.footer")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
         }
@@ -85,6 +94,31 @@ struct MacMonitorView: View {
         }
     }
 
+    /// The published jobs and, beside them, the selected one's recorded result (S-87).
+    private var jobs: some View {
+        HStack(alignment: .top, spacing: 20) {
+            MonitorJobList(content: content, selected: selectedJob, onSelect: onSelectJob, language: language)
+                .frame(maxWidth: selectedJob == nil ? .infinity : 380, alignment: .topLeading)
+            if let id = selectedJob {
+                Divider().overlay(Palette.hairline.color)
+                if let detail = Self.detail(content, job: id) {
+                    MonitorJobDetail(content: detail, language: language)
+                } else {
+                    Text(text("monitor.job.gone")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+            }
+        }
+    }
+
+    /// The detail of the selected job as this reading publishes it, or nil when it publishes no such job.
+    static func detail(_ content: MonitorContent, job id: String?) -> MonitorJobDetailContent? {
+        content.job(id).map {
+            MonitorJobDetailContent($0, studioName: content.studioName, studioID: content.studioID,
+                                    resultsPublished: content.resultsPublished, lastKnown: content.jobsLastKnown)
+        }
+    }
+
     private var unknown: some View {
         HStack(spacing: 8) {
             Image(systemName: "questionmark.circle").accessibilityHidden(true)
@@ -108,8 +142,9 @@ struct MacMonitorView: View {
 struct MacMonitorWindow: View {
     @ObservedObject var model: MonitorModel
     var onSetup: (() -> Void)? = nil
+    @State private var selectedJob: String?
     var body: some View {
-        MacMonitorView(content: model.content, onSetup: onSetup)
+        MacMonitorView(content: model.content, onSetup: onSetup, selectedJob: selectedJob, onSelectJob: { selectedJob = $0 })
             .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
             .navigationTitle(PreviewStrings.text("monitor.title"))
             .onAppear { model.start() }
@@ -119,10 +154,10 @@ struct MacMonitorWindow: View {
 /// A headless capture of the remote window: one read, one still, written where the launcher points it.
 @MainActor enum MonitorCapture {
     static func png(_ content: MonitorContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                    size: CaptureSize = .standard, offersSetup: Bool = false) throws -> Data {
+                    size: CaptureSize = .standard, offersSetup: Bool = false, selectedJob: String? = nil) throws -> Data {
         let scheme: ColorScheme = appearance == .dark ? .dark : .light
         let drawing = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)!
-        let view = MacMonitorView(content: content, language: language, offersSetup: offersSetup)
+        let view = MacMonitorView(content: content, language: language, offersSetup: offersSetup, selectedJob: selectedJob)
             .frame(width: size.size.width, height: size.size.height)
             .environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: view)
@@ -143,16 +178,48 @@ struct MacMonitorWindow: View {
     /// What the picture shows, in words: the Studio as configured, the connection's state and each tile's own text, so a
     /// capture can be compared with what the service was given. A frame of a sequence (S-85) also names itself, the
     /// pool's age and whether the session is still retrying.
-    static func summary(_ content: MonitorContent, frame: String? = nil) throws -> Data {
+    /// With jobs published (S-87) it lists each job's key, title and result, and a selected job's detail as drawn.
+    static func summary(_ content: MonitorContent, frame: String? = nil, selectedJob: String? = nil) throws -> Data {
         struct Tile: Encodable { let id: String; let state: String; let title: String?; let status: String?; let spoken: String }
+        struct Job: Encodable { let id: String; let title: String; let provenance: String; let run: String?; let candidateTree: String?; let result: String; let spoken: String }
+        struct Claim: Encodable { let claim: String; let state: String }
+        struct Share: Encodable { let host: String; let state: String; let partitions: Int; let complete: Int; let executed: Int; let failed: Int; let skipped: Int }
+        struct Detail: Encodable {
+            let job: String; let published: Bool; let result: String?; let resultText: String?; let recordedBy: String?; let run: String?
+            let candidateTree: String?; let verdict: String?; let claims: [Claim]?; let shares: [Share]?; let notices: [String]?; let spoken: String
+        }
         struct Drawn: Encodable {
             let studio: String; let studioID: String; let state: String; let pool: String?; let slotsUnknown: Bool; let tiles: [Tile]
             let frame: String?; let poolAgeSeconds: Int?; let retrying: Bool?
+            let jobsUnknown: Bool; let jobsLastKnown: Bool?; let jobs: [Job]?; let detail: Detail?
+        }
+        let jobs = content.jobs?.map { job -> Job in
+            let row = MonitorJobDetailContent.row(job)
+            return Job(id: job.id, title: JobRowView.title(row), provenance: job.provenance, run: job.run, candidateTree: job.candidateTree,
+                       result: MonitorJobDetailContent.resultKey(job, resultsPublished: content.resultsPublished),
+                       spoken: MonitorJobList.spoken(job, resultsPublished: content.resultsPublished))
+        }
+        let detail = selectedJob.map { id -> Detail in
+            guard let shown = MacMonitorView.detail(content, job: id) else {
+                return Detail(job: id, published: false, result: nil, resultText: nil, recordedBy: nil, run: nil, candidateTree: nil, verdict: nil,
+                              claims: nil, shares: nil, notices: nil, spoken: PreviewStrings.text("monitor.job.gone"))
+            }
+            let proof = shown.showsProof ? shown.job.result : nil
+            return Detail(job: id, published: true, result: shown.resultKey, resultText: PreviewStrings.text(shown.resultKey),
+                          recordedBy: proof.map { _ in String(format: PreviewStrings.text("monitor.result.recordedBy"), shown.studioName, shown.studioID) },
+                          run: proof?.run, candidateTree: proof?.candidateTree, verdict: proof?.verdict,
+                          claims: proof.map { _ in shown.claims.map { Claim(claim: $0.key, state: $0.state) } },
+                          shares: proof.map { _ in shown.shares.map {
+                              Share(host: $0.share.host, state: $0.share.state, partitions: $0.share.partitions, complete: $0.share.complete,
+                                    executed: $0.share.executed, failed: $0.share.failed, skipped: $0.share.skipped)
+                          } },
+                          notices: proof.map { _ in shown.notices.map(\.code) }, spoken: shown.spoken())
         }
         let drawn = Drawn(studio: content.studioName, studioID: content.studioID, state: PreviewStrings.text(content.stateKey),
                           pool: content.poolState, slotsUnknown: content.slotsUnknown,
                           tiles: content.tiles.map { Tile(id: $0.id, state: $0.state.rawValue, title: $0.title, status: $0.status, spoken: $0.spoken) },
-                          frame: frame, poolAgeSeconds: frame == nil ? nil : content.poolAgeSeconds, retrying: frame == nil ? nil : !content.retryStopped)
+                          frame: frame, poolAgeSeconds: frame == nil ? nil : content.poolAgeSeconds, retrying: frame == nil ? nil : !content.retryStopped,
+                          jobsUnknown: content.jobs == nil, jobsLastKnown: content.jobs == nil ? nil : content.jobsLastKnown, jobs: jobs, detail: detail)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(drawn)

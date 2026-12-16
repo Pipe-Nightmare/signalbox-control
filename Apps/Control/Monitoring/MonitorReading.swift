@@ -12,6 +12,9 @@ import SignalboxCore
 //
 // After a lost connection (S-85) the window keeps the last reading it was sent, marked last known with its age, and
 // draws it so that nothing in it is free or current. A failure that recovery must not retry hides it.
+//
+// The Studio's published jobs (S-87) come with the reading, each with the result the Studio recorded for it, if any. No
+// reading, or a reading with no jobs published, shows them as unknown; a kept reading shows them last known.
 
 /// The remote mode's connection, as its one refresh session last left it.
 enum MonitorConnection: Equatable {
@@ -69,9 +72,19 @@ struct MonitorContent: Equatable {
     let truncated: Bool
     /// True when the failure stops automatic retry, so nothing more is read until the Studio is trusted again (S-85).
     let retryStopped: Bool
+    /// The Studio's published jobs (S-87), in its order, or nil when there is no reading or it publishes no jobs.
+    let jobs: [MonitorJob]?
+    /// True when the jobs are from a kept reading or the Studio's own last good job read.
+    let jobsLastKnown: Bool
+    /// True when the Studio publishes its recorded results; otherwise every job's result is unknown.
+    let resultsPublished: Bool
+    let jobsTruncated: Bool
 
     /// Unknown: no reading, or a reading with no numbered pool.
     var slotsUnknown: Bool { tiles.isEmpty }
+
+    /// The published job with this key, or nil when the reading no longer has it. Nothing else is chosen in its place.
+    func job(_ id: String?) -> MonitorJob? { id.flatMap { id in jobs?.first { $0.id == id } } }
 
     init(_ connection: MonitorConnection, studio: MonitorStudio, language: String = "en") {
         studioName = studio.name
@@ -89,6 +102,13 @@ struct MonitorContent: Equatable {
         case .connecting, .unavailable: reading = nil
         }
         // A snapshot for another Studio is never drawn, whoever built the connection.
+        let published = reading.flatMap { $0.studio.id == studio.id ? $0.jobs : nil }
+        jobs = published?.rows
+        var kept = false
+        if case .lastKnown = connection { kept = true }
+        jobsLastKnown = published.map { $0.lastKnown || kept } ?? false
+        resultsPublished = published?.resultsPublished ?? false
+        jobsTruncated = published?.truncated ?? false
         guard let snapshot = reading, snapshot.studio.id == studio.id, let pool = snapshot.numbered else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false
             return

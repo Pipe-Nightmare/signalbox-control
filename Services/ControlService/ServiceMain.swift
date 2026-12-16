@@ -135,6 +135,9 @@ actor ControlServiceHost: ServiceEndpoint {
     /// False after a link state write failed, so the next success and the next failure are each said once.
     private(set) var linkFileWritten: Bool?
     private var studio = StudioWire.notObserved
+    /// The gates this service life returned, oldest first, as a viewer may read them (S-87). Only `returnUnit` adds one.
+    private var recordedResults: [RecordedResult] = []
+    static let mostRecordedResults = 32
     private var revision: UInt64 = 0
     private var admission = AdmissionState.open
     // The caller and live link own runs. Keep only a drain handle here so an
@@ -316,8 +319,11 @@ actor ControlServiceHost: ServiceEndpoint {
     }
     /// What this service has published, for the viewer monitor (S-83): read as it stands, without attaching a client,
     /// starting or refreshing observation, reading the link or changing the admission or the revision.
+    /// The jobs are the rows this service shows its own window, unknown until the Studio has been read; the results are
+    /// the gates this service life returned (S-87).
     func publishedReading() -> PublishedReading {
-        PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources)
+        PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources,
+                         jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults)
     }
     func attach() async throws -> ServiceAttachment {
         start()
@@ -379,7 +385,7 @@ actor ControlServiceHost: ServiceEndpoint {
         }
         transferring.insert(id)
         defer { transferring.remove(id) }
-        return await withCheckedContinuation { continuation in
+        let evidence: GateEvidence = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 do {
                     let adapter = NativeResultAdapter(scripts: scripts)
@@ -392,6 +398,9 @@ actor ControlServiceHost: ServiceEndpoint {
                 }
             }
         }
+        // What the Studio returned for this run and candidate is what a viewer reads as its recorded result (S-87).
+        recordedResults = Array((recordedResults + [RecordedResult(evidence, gate: job.gate)]).suffix(Self.mostRecordedResults))
+        return evidence
     }
 
     /// First trusted input on restart. An unreadable journal must never fall

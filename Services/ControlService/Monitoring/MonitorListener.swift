@@ -138,16 +138,29 @@ final class MonitorListener: @unchecked Sendable {
     }
 }
 
-/// `--monitor-serve <viewer store> --observe-snapshot <abs> --pools-snapshot <abs>`: an isolated service over those
-/// two replay files, with the monitor listener enabled on loopback, until the process is ended. It answers the viewers
-/// the store's owner approved, as the Studio the store names, and reads the store for every request (S-84). It prints
-/// one JSON line naming its port and nothing else. Nothing live is read: every source is a file the caller names.
+/// `--monitor-serve <viewer store> --observe-snapshot <abs> --pools-snapshot <abs> [--results-snapshot <abs>]`: an
+/// isolated service over those replay files, with the monitor listener enabled on loopback, until the process is ended.
+/// It answers the viewers the store's owner approved, as the Studio the store names, and reads the store for every
+/// request (S-84). A results file (S-87) is a JSON list of `RecordedResult`s published as this Studio's recorded results
+/// in place of the gates the isolated service returned, which are none. It prints one JSON line naming its port and
+/// nothing else. Nothing live is read: every source is a file the caller names.
 enum MonitorServe {
     struct Options: Equatable {
         let viewers: URL
         let studioSnapshot: URL
         let poolsSnapshot: URL
         let port: UInt16
+        var resultsSnapshot: URL? = nil
+    }
+    /// The isolated service's published reading with the results file's records as its recorded results.
+    struct RecordedReading: MonitorReadingSource {
+        let host: any MonitorReadingSource
+        let results: [RecordedResult]
+        func publishedReading() async -> PublishedReading {
+            var reading = await host.publishedReading()
+            reading.results = results
+            return reading
+        }
     }
     static func parse(_ arguments: [String]) throws -> Options? {
         guard arguments.first == "--monitor-serve" else { return nil }
@@ -158,9 +171,10 @@ enum MonitorServe {
             values[arguments[index]] = arguments[index + 1]
             index += 2
         }
-        let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port"]
+        let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port", "--results-snapshot"]
         guard Set(values.keys).isSubset(of: allowed), let viewers = values["--monitor-serve"], let studio = values["--observe-snapshot"],
-              let pools = values["--pools-snapshot"], [viewers, studio, pools].allSatisfy({ $0.hasPrefix("/") }) else {
+              let pools = values["--pools-snapshot"], [viewers, studio, pools].allSatisfy({ $0.hasPrefix("/") }),
+              values["--results-snapshot"]?.hasPrefix("/") ?? true else {
             throw PreviewError.invalidArguments
         }
         var port: UInt16 = 0
@@ -169,23 +183,33 @@ enum MonitorServe {
             port = parsed
         }
         return Options(viewers: URL(fileURLWithPath: viewers), studioSnapshot: URL(fileURLWithPath: studio),
-                       poolsSnapshot: URL(fileURLWithPath: pools), port: port)
+                       poolsSnapshot: URL(fileURLWithPath: pools), port: port,
+                       resultsSnapshot: values["--results-snapshot"].map { URL(fileURLWithPath: $0) })
     }
     /// The service host, its responder and its listener for these options. The host is not started here.
-    static func compose(_ options: Options, studio: MonitorStudio, authorization: any MonitorAuthorizing)
-        -> (host: ControlServiceHost, listener: MonitorListener) {
+    static func compose(_ options: Options, studio: MonitorStudio, authorization: any MonitorAuthorizing,
+                        results: [RecordedResult]? = nil) -> (host: ControlServiceHost, listener: MonitorListener) {
         var observe = ObserveOptions()
         observe.snapshot = options.studioSnapshot
         observe.poolsSnapshot = options.poolsSnapshot
         let host = observe.isolatedService()
-        let responder = MonitorResponder(studio: studio, authorization: authorization, source: host)
+        let source: any MonitorReadingSource = results.map { RecordedReading(host: host, results: $0) } ?? host
+        let responder = MonitorResponder(studio: studio, authorization: authorization, source: source)
         return (host, MonitorListener(configuration: .init(enabled: true, port: options.port), responder: responder))
     }
     static func run(_ options: Options) -> Never {
         // The Studio is the one the store names; a store that is missing or unreadable serves nobody.
         let store = FileMonitorViewerStore(url: options.viewers)
         guard let registry = try? store.load() else { fputs("Monitor viewer store could not be read\n", stderr); exit(2) }
-        let (host, listener) = compose(options, studio: registry.studio, authorization: MonitorViewerAuthority(store: store, studio: registry.studio))
+        var results: [RecordedResult]?
+        if let file = options.resultsSnapshot {
+            guard let data = try? Data(contentsOf: file), let decoded = try? JSONDecoder().decode([RecordedResult].self, from: data) else {
+                fputs("Recorded results could not be read\n", stderr); exit(2)
+            }
+            results = decoded
+        }
+        let (host, listener) = compose(options, studio: registry.studio, authorization: MonitorViewerAuthority(store: store, studio: registry.studio),
+                                       results: results)
         Task.detached {
             // The port is announced only once the first whole reading is in, so no viewer reads an empty service.
             await host.startObserving()
