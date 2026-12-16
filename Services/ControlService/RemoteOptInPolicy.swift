@@ -39,8 +39,9 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // S-95 uses the evidence exchange from Core S-12. The Worker below was built against the same revision.
-        core: "c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b",
+        // Core B-01 (B-19): S-12's evidence exchange plus a carve named by its whole suites. The Worker below was built
+        // against the revision before it, c2fa3b2, which differs only in that completeness rule, a check Control runs.
+        core: "74382688f62d771d66a88cc2fee9f29485359960",
         // Worker B-16 (PR #55): the re-pin to claude-config f37ab4f, installed on the MacBook on 2026-12-15.
         worker: "724dc23eefd4de221ed97ee2e699d9d04ca73340",
         workerService: "b41e407fe65fa28f7447d86b7e1d8ee7ae418b3f4b7c8bd698ce7ac3a332c210",

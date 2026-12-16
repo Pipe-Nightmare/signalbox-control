@@ -316,8 +316,8 @@ struct PilotPreparation: Sendable {
         do { try OwnerOnlyFiles.write(try JSONEncoder.sorted.encode(request), to: pilot, PilotRequest.filename) }
         catch { throw PilotPreparationRefusal.unsafeDirectory }
         return PilotPreparationReport(action: "publish", outcome: "published", run: String(staging.run.uuidString.lowercased().prefix(8)),
-            candidateTree: candidate.candidateTree, carvedTests: staging.carve.testIdentifiers.count,
-            keptTests: candidate.tests.count - staging.carve.testIdentifiers.count, deadline: staging.deadline,
+            candidateTree: candidate.candidateTree, carvedTests: staging.residual.partition.excludedTestIdentifiers.count,
+            keptTests: candidate.tests.count - staging.residual.partition.excludedTestIdentifiers.count, deadline: staging.deadline,
             files: [Self.permissionFile, PilotRequest.filename], retained: retained)
     }
 
@@ -371,9 +371,9 @@ struct PilotPreparation: Sendable {
         guard tested == Set(candidate.bundlePathsByName.keys),
               Set(candidate.carved).isSubset(of: Set(suiteOf.values)) else { throw PilotPreparationRefusal.missingTest }
 
-        let wanted = Set(candidate.carved)
-        let carvedTests = candidate.tests.filter { wanted.contains(suiteOf[$0]!) }
-        let selected = PartitionPlanner.select(universe: candidate.tests, carve: [(carveIdentifier, carvedTests.map(\.testIdentifier))])
+        // The carve names whole suites, as the verifier's export and the Worker take it (B-19).
+        let selected = PartitionPlanner.select(universe: candidate.tests, identifier: carveIdentifier, suites: candidate.carved,
+                                               names: candidate.bundlePathsByName)
         let selection: PartitionSelection
         switch selected {
         case .success(let value): selection = value

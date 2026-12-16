@@ -379,9 +379,9 @@ final class ResultCollector: @unchecked Sendable {
     convenience init(job: UnitJob, assignment: AttemptAssignment) {
         let remote = RequiredResultPartition(manifest: job.package.manifest,
             manifestDigest: job.package.evidence.manifestDigest, currentAttempt: assignment.identity,
-            expectedTests: job.universe.filter { job.carve.testIdentifiers.contains($0.testIdentifier) })
+            expectedTests: job.carvedTests)
         var scoped = job.gate
-        scoped.only = job.carve.testIdentifiers
+        scoped.only = job.carvedTests.map(\.testIdentifier)
         self.init(gate: scoped, required: [remote], aggregator: PendingVerifier(), verifier: HeldReceipts(),
                   requests: job.gate.evidenceRoot.appendingPathComponent("requests"))
     }
@@ -899,7 +899,7 @@ extension UnitRun {
               placement.manifestDigest == local.receipt.manifestDigest else { throw EvidenceRejection.mismatch }
         let required = [
             RequiredResultPartition(manifest: job.package.manifest, manifestDigest: job.package.evidence.manifestDigest,
-                currentAttempt: assignment.identity, expectedTests: job.universe.filter { job.carve.testIdentifiers.contains($0.testIdentifier) }),
+                currentAttempt: assignment.identity, expectedTests: job.carvedTests),
             RequiredResultPartition(manifest: placement.manifest, manifestDigest: placement.manifestDigest,
                 currentAttempt: local.receipt.attempt, expectedTests: residual.expectedTests)
         ]

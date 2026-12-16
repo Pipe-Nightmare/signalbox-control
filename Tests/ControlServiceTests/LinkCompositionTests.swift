@@ -224,7 +224,8 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         let fixture = try PilotFixture()
         defer { fixture.remove() }
         let worker = caller().machine, tree = fixture.candidate.candidateTree
-        let ids = ["Tests/A", "Tests/B"].map { ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: $0) }
+        let ids = ["Tests/A/test()", "Tests/B/test()"].map { ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: $0) }
+        // The carve names its whole suite, as the verifier's export and the Worker take it (B-19).
         let carve = ArtifactPartition(identifier: "unit-a", kind: .simulatorUnit, bundlePaths: ["Fixture.app"], testIdentifiers: ["Tests/A"])
         let product = try TransferFixture.write(into: rig.directory, partition: carve, candidate: tree)
         let caps = TransferFixture.capabilities, sender = ArtifactSender()

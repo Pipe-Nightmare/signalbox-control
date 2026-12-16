@@ -244,10 +244,8 @@ struct PilotVerifierRun {
         let byPath = Dictionary(names.map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         var found = Set<String>()
         for test in tests {
-            let parts = test.testIdentifier.split(separator: "/", omittingEmptySubsequences: false)
-            guard parts.count >= 2, !parts[parts.count - 2].isEmpty, !parts[parts.count - 1].isEmpty,
-                  let bundle = byPath[test.bundlePath] else { return nil }
-            found.insert(bundle + "/" + parts[parts.count - 2])
+            guard let suite = PartitionPlanner.suite(of: test, byPath: byPath) else { return nil }
+            found.insert(suite)
         }
         return found.sorted()
     }
@@ -264,7 +262,8 @@ struct PilotVerifierRun {
         guard let logs = VerifierFiles.canonical(request.verifierLogs), let metadata = VerifierFiles.canonical(request.verifierMetadata),
               let evidence = VerifierFiles.canonical(request.evidenceRoot) else { throw PilotRefusal.requestInvalid }
         // The plan and carve the owner named: one carved partition and a nonempty Studio share.
-        let selected = PartitionPlanner.select(universe: request.universe, carve: [(request.carve.identifier, request.carve.testIdentifiers)])
+        let selected = PartitionPlanner.select(universe: request.universe, identifier: request.carve.identifier,
+                                               suites: request.carve.testIdentifiers, names: request.bundlePathsByName)
         guard case .success(let selection) = selected, selection.carved.first?.partition == request.carve,
               let kept = selection.residual, kept.partition == request.residual.partition,
               request.residual.candidateTree == request.candidateTree, request.residual.plan == request.plan,

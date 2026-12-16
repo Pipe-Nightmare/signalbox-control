@@ -265,6 +265,34 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         #expect(failure(F.universe, [("x", ["Missing/test"])]) == .unknownTest("Missing/test"))
         #expect(failure(F.universe, [(PartitionPlanner.residualIdentifier, [a])]) == .reservedIdentifier)
     }
+    /// B-19: the verifier's export and the Worker take a carve only as whole `Bundle/Class` suites. The carved
+    /// partition names them, sorted; its expected tests and the residual's exclusions stay the individual tests.
+    @Test func aSuiteCarveNamesWholeSuitesAndKeepsTheirTestsAsTheExpectedOnes() throws {
+        let names = ["ServiceTests": "ServiceTests.xctest", "ParserTests": "ParserTests.xctest"]
+        func select(_ suites: [String], _ universe: [ResultTestIdentity] = F.universe) -> Result<PartitionSelection, PlanRefusal> {
+            PartitionPlanner.select(universe: universe, identifier: "unit-remote", suites: suites, names: names)
+        }
+        let selection = try select(["ServiceTests/LeaseTests", "ServiceTests/JournalTests"]).get()
+        let carved = try #require(selection.carved.first), residual = try #require(selection.residual)
+        #expect(carved.partition == ArtifactPartition(identifier: "unit-remote", kind: .simulatorUnit, bundlePaths: ["ServiceTests.xctest"],
+                                                      testIdentifiers: ["ServiceTests/JournalTests", "ServiceTests/LeaseTests"]))
+        #expect(carved.expectedTests == Array(F.universe.prefix(3)))
+        #expect(residual.partition.excludedTestIdentifiers == F.universe.prefix(3).map(\.testIdentifier).sorted())
+        #expect(residual.expectedTests == Array(F.universe.dropFirst(3)))
+        // Xcode's own `test://` names carve by the bundle's name and the class, as the verifier names them.
+        let url = ["MoonColaTests/SeededGeneratorTests/a()", "MoonColaTests/SeededGeneratorTests/b()", "MoonColaTests/OtherTests/c()"]
+            .map { ResultTestIdentity(bundlePath: "MoonCola.app/PlugIns/MoonColaTests.xctest", testIdentifier: "test://com.apple.xcode/MoonCola/" + $0) }
+        let moon = try PartitionPlanner.select(universe: url, identifier: "unit-remote", suites: ["MoonColaTests/SeededGeneratorTests"],
+                                               names: ["MoonColaTests": "MoonCola.app/PlugIns/MoonColaTests.xctest"]).get()
+        #expect(moon.carved[0].partition.testIdentifiers == ["MoonColaTests/SeededGeneratorTests"] && moon.carved[0].expectedTests == Array(url.prefix(2)))
+        // A suite with no test, a repeated suite, a bundle the names do not hold and an empty carve are refused.
+        #expect(select(["ServiceTests/JournalTests", "ServiceTests/GoneTests"]) == .failure(.unknownTest("ServiceTests/GoneTests")))
+        #expect(select(["ServiceTests/JournalTests", "ServiceTests/JournalTests"]) == .failure(.overlappingTest("unit-remote")))
+        #expect(select(["Unnamed/JournalTests"]) == .failure(.emptyCarve("unit-remote")))
+        #expect(select([]) == .failure(.emptyCarve("unit-remote")))
+        // Carving every suite leaves no Studio share.
+        #expect(try select(["ServiceTests/JournalTests", "ServiceTests/LeaseTests", "ParserTests/CoreTests"]).get().residual == nil)
+    }
     // MARK: Local progress and remote waiting
     @Test func localExecutionProgressesWhileTheRemoteTransferAndAdmissionWaitWithoutHoldingAStudioPlace() throws {
         let rig = try makeRig()
