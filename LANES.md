@@ -6,12 +6,12 @@ Lanes assign ownership, not new scope or permission to skip a dependency. Every 
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
 Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. This file changes no brief, Done
-when, Depends on or issue. The features F-01 to F-34 and their slices are mapped in
+when, Depends on or issue. The features F-01 to F-40 and their slices are mapped in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md) ([coverage](#complete-feature-coverage)).
 
 ## Running the lanes
 
-Work both open versions for this MVP. The tables below this section are historical
+Work v1.0.0 and v1.1.0 first for this MVP. Follow with the [Studio board redesign](#studio-board-redesign). The tables below this section are historical
 unless confirmed by [live records](SLICES.md). Reserve paths first. Leave S-83
 with its current owner while active. Its ServiceMain changes serialize with S-108.
 
@@ -36,6 +36,32 @@ S-46's live link evidence for B-10. Keep versioned observations and rollout park
   that evidence itself.
 - Give the pilot first use of shared integration paths after the active branch finishes.
   A later item in the other stream can run when its dependencies and paths are free.
+
+## Studio board redesign
+
+For v1.1.1 start with S-115. Use the queues in the four lane records below, skipping
+blocked items under the [existing limits](#running-the-lanes). The dependencies on
+each [slice](docs/slices/v1.1.1/) govern. Keep S-12, S-91 and S-112 first on their
+paths. Never run alongside an exclusive pilot or take another item's capture window.
+
+| Lane | Handoff |
+|---|---|
+| [Integration](docs/lanes/CONTROL-INTEGRATION.md#studio-board-redesign) | S-115 gives Presentation the board. S-127 returns a usable compact window. S-128 establishes remote parity for slots before S-129 and S-130 add history and tracks serially. |
+| [Presentation](docs/lanes/CONTROL-PRESENTATION.md#studio-board-redesign) | S-117 gives Observation the whole row. Return selection to Integration for S-127. Adopt both viewer projections in S-131 before S-132 motion and S-133 review. |
+| [Observation](docs/lanes/CONTROL-OBSERVATION.md#studio-board-redesign) | S-118 supplies wait identity, S-121 supplies clipped intervals to S-122, S-123 supplies device claims to S-125. |
+| [Coordination](docs/lanes/CONTROL-COORDINATION.md#studio-board-redesign) | S-124 exposes current assignments to the local board first. S-125 joins device details and returns the display contract to Integration for S-130. |
+
+Use [hub ownership](#hub-files) for every named hub. Other cross-lane paths named
+in Owns or Tests transfer only for that item and return on landing. Service snapshots,
+monitor schema, launcher, project membership and signing changes require an
+[exclusive integration window](#freeze-and-integration-windows). Keep B-15’s detail
+files with its owner. Serialize its changes with S-128 and S-131, then check the
+narrow regression in S-133. S-91 owns physical proof. S-17 stays parked.
+
+For example S-116 and S-117 both need StudioCard. Take them one at a time.
+S-124 and S-126 also serialize because each needs the catalog.
+Recheck actual paths, hubs, dependencies, worktrees and leases before
+pairing. At most two workers in different lanes, one when ownership overlaps.
 
 ## Assignment and readiness
 
@@ -423,6 +449,12 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-30 — Whole-gate evidence | S-102 | none | not-required |
 | F-31 — Wait breakdown and repeated work | S-103, S-104 | none | not-required |
 | F-32 — Read-only agent observations | S-105, S-106, S-107 | none | not-required |
+| F-35 — One board on launch | S-115, S-116, S-127 | none | not-required |
+| F-36 — Numbered slots and waiting work | S-117, S-118, S-119, S-120, S-126 | none | not-required |
+| F-37 — Studio activity by time and slot | S-121, S-122 | none | not-required |
+| F-38 — Current work on each machine and device | S-123, S-124, S-125 | none | not-required |
+| F-39 — The board on both viewers | S-128, S-129, S-130, S-131 | none | not-required |
+| F-40 — Changes and native review | S-132, S-133 | none | not-required |
 
 An empty unsliced column means the slices cover the feature. Cross-project handoffs remain in
 [docs/INTEGRATION.md](docs/INTEGRATION.md#lane-handoffs). Build/UI/device leases and all
