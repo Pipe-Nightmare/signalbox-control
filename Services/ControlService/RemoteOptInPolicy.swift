@@ -42,9 +42,10 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // Core B-01 (B-19): S-12's evidence exchange plus a carve named by its whole suites. The Worker below was built
         // against the revision before it, c2fa3b2, which differs only in that completeness rule, a check Control runs.
         core: "74382688f62d771d66a88cc2fee9f29485359960",
-        // Worker B-17 (PR #57): the re-pin to claude-config 78e66c1, installed on the MacBook on 2026-12-16.
-        worker: "ba33a4ccdf6b10fdcc2fc76c5fe0a8583e0a873f",
-        workerService: "d36f8c539b1278fe4482ec9e8d1f220cc20d8955fa58bfe196330b02e95bae19",
+        // Worker B-18 (PR #59): the artifact cache admits a 256 MiB product, the bound this sender keeps (B-23); it
+        // carries B-17's re-pin to claude-config 78e66c1. Installed on the MacBook on 2026-12-16.
+        worker: "9c1049ee53e2d93f37e5aef582040323a210507b",
+        workerService: "42574b62a65a18e993d5370ef49aef0970f3ea4d5cfa8d3115142df93b4252f1",
         // `scripts/` at claude-config 78e66c1 (B-117, B-22 here): the exporter accepts any build configuration's own
         // simulator search folder (Moon Cola builds `Testing`). It also holds B-116's fresh export seal (B-20).
         tooling: "1b3a4e1eca1b52c95516749a02819fce0391cf23",

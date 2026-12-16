@@ -408,6 +408,11 @@ struct PilotFixture {
         // The Worker's signed service rebuilt or replaced is another owner, even with every commit unchanged.
         var owner = pins; owner.workerService = hex("6")
         #expect(decided { $0.observed = owner }.refusals == [.revisionMismatch(["workerService"])])
+        // The B-17 Worker and service installed before B-18, whose cache refused any product over 64 MiB (B-23): another too.
+        var capped = pins
+        capped.worker = "ba33a4ccdf6b10fdcc2fc76c5fe0a8583e0a873f"
+        capped.workerService = "d36f8c539b1278fe4482ec9e8d1f220cc20d8955fa58bfe196330b02e95bae19"
+        #expect(decided { $0.observed = capped }.refusals == [.revisionMismatch(["worker", "workerService"])])
         let unleased = decided { $0.leaseObserved = false }
         #expect(unleased.refusals == [.leaseUnobserved] && !unleased.optedIn)
         // A pilot does not stand in for any of these.

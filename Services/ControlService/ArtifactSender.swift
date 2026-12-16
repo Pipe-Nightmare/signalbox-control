@@ -40,10 +40,14 @@ struct ProductRequest: Equatable, Sendable {
 }
 
 struct SenderLimits: Equatable, Sendable {
-    var maximumBytes = 64 * 1024 * 1024
+    /// One product bound for both ends (B-23, with signalbox-worker B-18): 256 MiB holds a real app-hosted unit
+    /// product (Moon Cola's `Testing` product is 107,139,188 bytes) with 2.5x headroom.
+    var maximumBytes = 256 * 1024 * 1024
     var maximumEntries = 4096
     var maximumMetadataBytes = 4 * 1024 * 1024
     var chunkBytes = 32 * 1024
+    /// Whether a package of `bytes`, manifest and seal included, is within the product bound.
+    func holds(_ bytes: Int) -> Bool { (0...maximumBytes).contains(bytes) }
 }
 
 enum ProductRefusalReason: Equatable, Codable, Sendable {
@@ -89,6 +93,13 @@ struct ProductRefusal: Error, Equatable, Codable, Sendable {
     /// A declared package-relative path, never an absolute native path.
     let path: String?
     init(_ reason: ProductRefusalReason, path: String? = nil) { self.reason = reason; self.path = path }
+    /// The reason's own name (Core's raw rejection for an eligibility result) and the declared path, if any:
+    /// `tooLarge at Testing-iphonesimulator/MoonCola.app/...`.
+    var detail: String {
+        let name: String
+        if case .eligibility(let rejection) = reason { name = rejection.rawValue } else { name = String(describing: reason) }
+        return path.map { "\(name) at \($0)" } ?? name
+    }
 }
 
 /// One regular file that crosses the wire. Directories, links and modes travel only in the manifest.
@@ -191,7 +202,7 @@ struct ArtifactSender: Sendable {
         members += scan.files.sorted { $0.path < $1.path }
         let plan = ProductPlan(manifest: manifest, manifestDigest: digest, provenanceDigest: product.provenanceDigest,
                                signedPaths: seal.signatures.keys.sorted().map { "payload/" + $0 }, members: members)
-        guard plan.totalBytes <= limits.maximumBytes else { throw ProductRefusal(.tooLarge) }
+        guard limits.holds(plan.totalBytes) else { throw ProductRefusal(.tooLarge) }
         return Verified(plan: plan, metadata: ["manifest.json": manifestBytes, "seal.json": sealBytes])
     }
 

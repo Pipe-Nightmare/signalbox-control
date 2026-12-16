@@ -102,8 +102,11 @@ struct PilotOutcome: Codable, Equatable, Sendable {
     }
 }
 
-/// The host's own refusal, kept word for word so the owner can see why nothing was carried.
-struct PilotDispatchRefusal: Error { let detail: String }
+/// The host's or the sender's own refusal, kept word for word so the owner can see why nothing was carried.
+struct PilotDispatchRefusal: Error {
+    var reason = PilotRefusal.dispatchRefused
+    let detail: String
+}
 
 // MARK: - Owner-only files
 
@@ -601,7 +604,7 @@ final class PilotRunner: @unchecked Sendable {
         } catch is CancellationError {
             return nil
         } catch let refused as PilotDispatchRefusal {
-            var outcome = PilotOutcome.refused(.dispatchRefused, request: digest, request)
+            var outcome = PilotOutcome.refused(refused.reason, request: digest, request)
             outcome.issues = [refused.detail]
             return outcome
         } catch {
@@ -638,14 +641,19 @@ final class PilotRunner: @unchecked Sendable {
         let plan: ProductPlan
         switch sender.prepare(verifier.product, request: verifier.productRequest, capabilities: capabilities) {
         case .success(let value): plan = value
-        case .failure: throw PilotRefusal.productRefused
+        case .failure(let refusal): throw PilotDispatchRefusal(reason: .productRefused, detail: refusal.detail)
         }
         live.setPreparedProduct(plan)
         _ = try await wait(request) { () -> Bool? in
             live.isPrepared(plan.manifestDigest) && live.readiness(of: worker).state.acceptsNewWork ? true : nil
         }
-        guard let package = try? sender.package(verifier.product, request: verifier.productRequest, capabilities: capabilities,
-                                                evidence: verifier.remoteEvidence) else { throw PilotRefusal.productRefused }
+        let package: PairedPackage
+        do {
+            package = try sender.package(verifier.product, request: verifier.productRequest, capabilities: capabilities,
+                                         evidence: verifier.remoteEvidence)
+        } catch {
+            throw PilotDispatchRefusal(reason: .productRefused, detail: (error as? ProductRefusal)?.detail ?? String(describing: error))
+        }
         let job = unitJob(request, verifier, package: package, journal: journal, controller: controller)
         let run: UnitRun
         do { run = try await host.dispatchUnit(job) } catch {

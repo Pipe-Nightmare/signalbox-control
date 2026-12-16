@@ -385,6 +385,31 @@ private func untouched(_ sink: CollectingSink) -> Bool { sink.events.isEmpty && 
         }
     }
 
+    /// B-23: one product bound for both ends holds a real app-hosted unit product. The bound is judged on sizes alone, so
+    /// nothing that large is written or read: a sparse member one byte past it is refused on its size before a byte is
+    /// read, naming its path, and the refusal reads as its reason and path for the pilot's issues.
+    @Test func theProductBoundHoldsExactlyTwoHundredFiftySixMiB() throws {
+        let bound = 256 * 1024 * 1024
+        let limits = SenderLimits()
+        #expect(limits.maximumBytes == bound)
+        // Exactly the bound and Moon Cola's 107,139,188-byte product (over the old 64 MiB bound) are held; one byte more is not.
+        #expect(limits.holds(bound) && limits.holds(107_139_188) && !limits.holds(bound + 1) && !limits.holds(-1))
+        try withPackage { package, _ in
+            let plan = try ArtifactSender().prepare(package.product, request: package.request, capabilities: TransferFixture.capabilities).get()
+            let payload = plan.members.filter { $0.path.hasPrefix("payload/") }.reduce(0) { $0 + $1.size }
+            // Sorted last, so everything else in the payload has been counted when it is reached.
+            let sparse = package.payload.appendingPathComponent("zz-oversized")
+            #expect(FileManager.default.createFile(atPath: sparse.path, contents: nil))
+            let handle = try FileHandle(forWritingTo: sparse)
+            try handle.truncate(atOffset: UInt64(bound - payload + 1))
+            try handle.close()
+            let (result, sink, _) = send(package)
+            #expect(refusal(result) == ProductRefusal(.tooLarge, path: "zz-oversized") && untouched(sink))
+            #expect(refusal(result)?.detail == "tooLarge at zz-oversized")
+        }
+        #expect(ProductRefusal(.eligibility(.xcodeMismatch)).detail == "xcodeMismatch" && ProductRefusal(.tooLarge).detail == "tooLarge")
+    }
+
     // MARK: Transport
 
     @Test func aDroppedLinkStopsTheTransferAndIsNeverReportedAsSent() throws {

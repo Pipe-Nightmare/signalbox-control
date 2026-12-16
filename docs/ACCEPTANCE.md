@@ -25,9 +25,9 @@ is refused by the rule, and its record does not count for these.
 | Dependency | Identity |
 |---|---|
 | Control | The commit of this repository the run is made with; record it beside each item. |
-| Core contracts | `signalbox-core` `74382688f62d771d66a88cc2fee9f29485359960` (B-01, also the package revision in this project file since B-19); the Worker at `ba33a4c` was built against `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b`, which differs only in the completeness rule Control runs |
-| Worker | `signalbox-worker` `ba33a4ccdf6b10fdcc2fc76c5fe0a8583e0a873f` (B-17, the re-pin to claude-config `78e66c1`) |
-| Paired Worker owner | `SignalboxWorkerService`, SHA-256 `d36f8c539b1278fe4482ec9e8d1f220cc20d8955fa58bfe196330b02e95bae19`, the signed service the MacBook's owner record names |
+| Core contracts | `signalbox-core` `74382688f62d771d66a88cc2fee9f29485359960` (B-01, also the package revision in this project file since B-19); the Worker at `9c1049e` was built against `c2fa3b2bc36b20e4642f4ca8d80d3a4ad898f10b`, which differs only in the completeness rule Control runs |
+| Worker | `signalbox-worker` `9c1049ee53e2d93f37e5aef582040323a210507b` (B-18, the 256 MiB product bound; it carries B-17's re-pin to claude-config `78e66c1`) |
+| Paired Worker owner | `SignalboxWorkerService`, SHA-256 `42574b62a65a18e993d5370ef49aef0970f3ea4d5cfa8d3115142df93b4252f1`, the signed service the MacBook's owner record names |
 | Shared verifier tooling | `claude-config` `scripts/` tree `1b3a4e1eca1b52c95516749a02819fce0391cf23`, read as `git -C ~/.claude rev-parse HEAD:scripts` on the Studio; it is the tree at `78e66c1` (B-117: the exporter accepts any build configuration's own simulator search folder, so Moon Cola's `Testing` build exports; B-22 here), which also contains B-116 `e2c81ff` (an exporting `verify-app.sh` run builds into emptied products, so the exported seal is fresh; B-20 here), S-110 `0fd79ba` and B-103 `55b0557` (B-14: the scripts, not the checkout's commit). Both Macs' `~/.claude` read it at `78e66c1`, with `verify-app.sh` `7bb8d006…` |
 | Unit-execution front | `scripts/worker-unit-executor.py`, SHA-256 `042d8ace94a2aaf224f2e960d530bfa0b52cc096eb118a53941069e4c915d3e5`, contract `verifier-unit-executor-v3`, engine closure `4c90a9c40fbe5035…` |
 | Lease script the Worker pins | `scripts/simulator-lease.py`, SHA-256 `a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce` |
