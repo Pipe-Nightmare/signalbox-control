@@ -12,7 +12,8 @@ import SwiftUI
 // The model (`MonitorModel`, with the client since S-89) has one refresh session, the remote client's, recovering through `MonitorRecovery` (S-85): after a lost
 // connection it shows the last reading last known with its age, backs off, and takes a fresh whole snapshot on reconnect;
 // a failure retrying cannot mend says that retrying has stopped and shows no reading. Under the slots the Studio's runners
-// and resource waits stand apart, as the local window draws them (S-88, `MonitorQueueView`). The menu bar (S-86) comes later. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
+// and resource waits stand apart, as the local window draws them (S-88, `MonitorQueueView`). The menu-bar meter reads the same session (S-86, `MenuBarFeed`),
+// which the app starts, so closing this window leaves it reading. A viewer with its own trust storage (S-84) reaches its setup from the header, and a refusal says
 // that the Studio's owner has not approved this viewer or has removed its access.
 //
 // Below the slots the window lists the Studio's published jobs (S-87, `MonitorJobDetail.swift`). Selecting one opens the

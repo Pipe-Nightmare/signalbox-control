@@ -25,6 +25,8 @@ import SwiftUI
     private let viewer: MonitorViewerSession?
     /// Whether the menu-bar meter is in the menu bar (S-54): only for a live source in a run that is not a capture or a test.
     private let showsMeter: Bool
+    /// The one source the meter reads (S-86): the local service, or the selected Studio's session the remote window reads.
+    private let meter: MenuBarFeed
     /// The notices (S-73), from the same model. Only a live run that is not a capture or a test has a notification centre.
     @StateObject private var attention: AttentionModel
     /// The window's scene identity, which the meter's Open Signalbox Control asks for.
@@ -85,7 +87,8 @@ import SwiftUI
         freshness = Self.freshness(options)
         // The window never builds an observer: live data comes only from the service connection.
         model = Self.connection(for: options).map(ServiceModel.init)
-        showsMeter = Self.showsMeter(options)
+        showsMeter = Self.showsMeter(launch)
+        meter = MenuBarFeed()
         if options.capture != nil, let pairing {
             do { try NativeCapture.write(options, pairing: pairing); exit(0) }
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
@@ -126,7 +129,11 @@ import SwiftUI
             attention.follow(model)
             Task { await attention.start() }
         }
-        model?.start()
+        // The meter follows the source this launch selected and starts its loop (S-86): the remote session is the app's too,
+        // so the remote window and the meter read one session, and closing the window stops neither.
+        if let viewer { meter.select(.viewer(viewer)) }
+        else if let monitor { meter.select(.remote(monitor)) }
+        else if let model { meter.select(.local(model)) }
     }
     /// `--monitor-remote`: the remote mode's session over the loopback port (S-83). With `--capture` it reads once, writes the
     /// remote window's picture, prints what it drew and exits.
@@ -141,7 +148,17 @@ import SwiftUI
             catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         }
         guard let destination = remote.capture else { return MonitorModel(client: client) }
-        let content = MonitorContent(MonitorCapture.readOnce(client), studio: trust.studio)
+        let connection = MonitorCapture.readOnce(client)
+        if remote.meter {
+            // S-86: the meter from the same one read, and what it says in words.
+            do {
+                try MonitorCapture.write(try MenuBarMeter.capture(MenuBarMeter.segments(connection, studio: trust.studio)), to: destination)
+                let drawn = try MenuBarMeter.summary(.remote(connection, studio: trust.studio))
+                try (destination.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: drawn + Data("\n".utf8))
+            } catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+            exit(0)
+        }
+        let content = MonitorContent(connection, studio: trust.studio)
         do {
             try MonitorCapture.write(try MonitorCapture.png(content, appearance: remote.appearance, selectedJob: remote.job), to: destination)
             // What was drawn, in words, for comparison with the service's input. A capture on standard output owns it.
@@ -159,6 +176,17 @@ import SwiftUI
     /// interface unasked on the Studio), the app-hosted test run never does, and a source with no service has nothing to show.
     static func showsMeter(_ options: PreviewOptions, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         environment["XCTestConfigurationFilePath"] == nil && options.capture == nil && (options.linkLive || options.observe != nil || options.service)
+    }
+    /// The same for any launch (S-86): a remote or viewer run that opens its window has the item too, reading the selected
+    /// Studio; their captures never do, and neither do the service and the owner's commands, which open no window.
+    static func showsMeter(_ launch: ControlLaunch, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        let app = environment["XCTestConfigurationFilePath"] == nil
+        switch launch {
+        case .local(let options): return showsMeter(options, environment: environment)
+        case .remote(let remote): return app && remote.capture == nil && remote.frames == nil
+        case .viewer(let viewer): return app && viewer.capture == nil
+        case .serve, .viewers: return false
+        }
     }
     /// `--link-identity create|status` creates or reports this Mac's own identity, prints it and exits; with
     /// `--capture` it also renders the pairing panel that shows it. Nobody is there to answer a Keychain
@@ -397,11 +425,12 @@ import SwiftUI
             }
             .background(Palette.surface.color).foregroundStyle(Palette.text.color).typeStyle(.body)
         }
-        // The numbered build slots with the window shut (S-54), from the same model as the window.
+        // The numbered build slots with the window shut (S-54), from the same source as the window: the local service, or the
+        // selected Studio's one session in the remote mode (S-86).
         MenuBarExtra(isInserted: .constant(showsMeter)) {
-            if let model { MenuBarMenu(model: model) }
+            MenuBarMenu(feed: meter)
         } label: {
-            if let model { MenuBarLabel(model: model, attention: attention) }
+            MenuBarLabel(feed: meter, attention: attention)
         }
     }
 }
