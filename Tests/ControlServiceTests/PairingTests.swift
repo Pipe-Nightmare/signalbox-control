@@ -165,7 +165,19 @@ private func temp(_ name: String) -> URL {
             let result = endpoint.receive(try frame(operation, request: index + 1), from: peer)
             #expect(rejection(result) == .notWorkerOperation(operation.kind), Comment(rawValue: operation.kind.rawValue))
         }
-        #expect(Set(PairingEndpoint.workerOperations) == [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse, .productAcknowledgement, .evidenceOffer])
+        #expect(Set(PairingEndpoint.workerOperations) == [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse, .productAcknowledgement, .evidenceOffer,
+                                                          .attemptRefused])
+    }
+    /// B-27: on 2026-12-16 the MacBook's `attemptRefused` was turned away here as not a Worker operation, so the link never
+    /// saw it and Control renewed the refused attempt 41 times. A Worker's report reaches the link; it is still its own frame.
+    @Test func aWorkersRefusedAttemptReportReachesTheLink() throws {
+        let peer = worker()
+        let endpoint = try approved(peer)
+        let controller = ControllerIdentity(machine: MachineIdentity(installationID: id(7)), instanceID: id(8), epoch: 1)
+        let report = AttemptRefusalReport(orderID: id(5), attempt: AttemptIdentity(run: RunIdentity(controller: controller, runID: id(9)),
+            partitionID: "unit-remote", generation: 1), refusal: "adapter", adapterRefusal: "adapter", detail: nil, cleanupConfirmed: true)
+        let accepted = try endpoint.receive(frame(.attemptRefused(report), request: 2, version: ProtocolVersion(minor: 7)), from: peer).get()
+        #expect(accepted.operation == .attemptRefused(report))
     }
 
     @Test func aRejectedFrameDoesNotUseUpItsRequestID() throws {

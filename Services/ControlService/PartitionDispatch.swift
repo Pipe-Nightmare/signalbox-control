@@ -566,6 +566,27 @@ final class PartitionDispatcher: @unchecked Sendable {
         }
         return .success(())
     }
+    /// The Worker ended an ordered remote attempt before any test ran and said why (Core B-04's `attemptRefused`, B-27).
+    /// No evidence will follow, so the attempt ends here as never started instead of being renewed until its
+    /// deadline, the refusal stays readable on the partition, and the Worker's word on cleanup is recorded: confirmed
+    /// frees its place, unconfirmed quarantines it, as for any other attempt.
+    func refused(_ report: AttemptRefusalReport, from owner: QualifiedProcessIdentity) -> Result<Void, EventRefusal> {
+        lock.lock(); defer { lock.unlock() }
+        _ = step(.tick)
+        let identity = report.attempt
+        guard let index = entries.firstIndex(where: { $0.assignment.identity == identity }) else { return .failure(.unknownAttempt) }
+        guard entries[index].assignment.owner == owner else { return .failure(.wrongOwner) }
+        guard entries[index].location == .remote else { return .failure(.notRemote) }
+        guard isCurrent(identity) else { return .failure(.notCurrent) }
+        guard let record = record(identity), record.isActive else { return .failure(.notActive) }
+        guard record.phase == .assigned else { return .failure(.authority(.alreadyRunning)) }
+        guard entries[index].admission?.state == .admitted else { return .failure(.notAdmitted) }
+        if case .failure(let refusal) = settle(step(.complete(identity, .neverStarted))) { return .failure(refusal) }
+        let id = identity.partitionID
+        let detail = [report.refusal, report.adapterRefusal, report.detail].compactMap { $0 }.joined(separator: ": ")
+        notices[id] = Recorded(notice: .init(family: "refused", detail: detail), entriesAtTheTime: count(id))
+        return settle(step(report.cleanupConfirmed ? .cleanupConfirmed(identity, owner) : .cleanupUnconfirmed(identity)))
+    }
     // MARK: Collecting
     /// Binds a receipt to the one attempt it names. The classification is this attempt's, never a gate verdict.
     func collect(_ receipt: ResultReceipt) -> Result<CollectedOutcome, CollectionRefusal> {

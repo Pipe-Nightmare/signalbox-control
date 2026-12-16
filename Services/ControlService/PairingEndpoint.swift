@@ -279,7 +279,10 @@ struct PairingEvent: Codable, Equatable, Sendable {
 
 final class PairingEndpoint: @unchecked Sendable {
     /// The one place a Worker's own messages are admitted. Everything else is controller-to-Worker.
-    static let workerOperations: Set<ControlOperation.Kind> = [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse, .productAcknowledgement, .evidenceOffer]
+    /// `attemptRefused` (Core B-04): the Worker ended an ordered attempt before any test ran (B-27). Without it here the
+    /// report never reached the link, and Control renewed the refused attempt until its deadline.
+    static let workerOperations: Set<ControlOperation.Kind> = [.capabilities, .heartbeat, .readinessSnapshot, .admissionResponse, .productAcknowledgement, .evidenceOffer,
+                                                               .attemptRefused]
     static let eventLimit = 64
 
     private let store: any PairingStore
