@@ -207,8 +207,10 @@ exports and resolves nothing.
   credential/signing/cache names (the producer's own list) and private-key bytes never travel. Core's
   `ArtifactEligibilityPolicy` then judges the observed inventory against the manifest and the Worker's capabilities, always
   with location `local`: this grants no remote execution eligibility (relocation stays unverified).
-- Sending: every member is held, re-hashed against the verified plan and only then offered in 32 KiB chunks (limits: 64 MiB,
-  4096 entries). A member that changes after verification is never sent and the sink is told to discard. Only regular
+- Sending: every member is held, re-hashed against the verified plan and only then offered in 32 KiB chunks (limits:
+  256 MiB (268,435,456 bytes), 4096 entries). The 256 MiB product bound is one bound shared by Control's sender and the
+  Worker's cache, sized to hold a real app-hosted unit product (Moon Cola's `Testing` product is 107,139,188 bytes) with
+  2.5x headroom. A member that changes after verification is never sent and the sink is told to discard. Only regular
   files cross; directories, links, modes and signature declarations ride in the unchanged manifest and seal. The sender does
   not check code signatures itself; the producer's declarations are bound by the provenance digest.
 - Progress counts bytes the transport consumed; it carries no compilation, simulator or receiver claim.
@@ -1778,7 +1780,9 @@ evidence or a mismatched hand-back returns nothing. `StudioIntake` now accepts t
 
 The outcome is `result.json` beside the request, replaced atomically and private: `refused`, `returned`, `failed`,
 `incomplete` or `recovered`, with the reason, the request's SHA-256, the run, the verdict and hand-off words and
-issue codes. It is written once per exact request, so the same file is never carried twice. The attempt journal
+issue codes. A product the sender refuses is `productRefused` with the sender's reason and declared path as its one
+issue (`tooLarge at <path>`, B-23); a host that refuses the order is `dispatchRefused` with the host's words. It is
+written once per exact request, so the same file is never carried twice. The attempt journal
 is `attempts-<run>.jsonl` there too: a restart that finds it takes the request to `recoverUnit` and reports the
 held attempts as `recovered`; it never dispatches the request again. Nothing here installs, restarts or pairs a
 service, writes S-12's evidence or an acceptance, takes a lease or runs a test.

@@ -472,6 +472,33 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
         print("S108 refused", scenario, outcome.reason?.rawValue ?? "-", "prepared", bench.live.isPrepared(bench.product.product.manifestDigest))
     }
 
+    /// B-23: a product the sender refuses reaches no Worker, and the result carries the sender's reason and path rather
+    /// than a bare `productRefused`. The member is sparse and one byte past the product bound, so it is refused on its
+    /// size before anything is read, offered or prepared.
+    @Test(.timeLimit(.minutes(1)))
+    func aProductTheSenderRefusesSaysWhyInTheResult() async throws {
+        guard let bench = try await Bench.make() else { return }
+        defer { bench.remove() }
+        try bench.grant()
+        let sparse = bench.logs.appendingPathComponent("prepared-v1/payload/zz-oversized")
+        #expect(FileManager.default.createFile(atPath: sparse.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: sparse)
+        try handle.truncate(atOffset: UInt64(SenderLimits().maximumBytes + 1))
+        try handle.close()
+        let runner = bench.runner()
+        let running = Task { await runner.poll() }
+        let worker = try await Peer.link(bench)
+        defer { worker.close() }
+        try await worker.control.send(frame(ReadinessReport(requirements: nil, capabilities: TransferFixture.capabilities, runtimeInventoryComplete: true,
+            externalPower: true, pressureNormal: true, awake: true, executionUserAvailable: true, batteryAllowed: false, lease: .unknown,
+            advice: .blocked, blockers: [.leaseUnavailable, .requirementsUnknown])))
+        let outcome = try #require(await running.value)
+        #expect(outcome.state == .refused && outcome.reason == .productRefused)
+        #expect(outcome.issues == ["tooLarge at zz-oversized"])
+        #expect(bench.result == outcome && !bench.live.isPrepared(bench.product.product.manifestDigest))
+        print("B23 refused", outcome.reason?.rawValue ?? "-", outcome.issues)
+    }
+
     /// The export binding is read only once linked into place, within its bound, and only when every field it lists
     /// names this run's challenge, registration, plan, carve and product, and nothing else (D-50, claude-config S-116).
     @Test(arguments: ["valid", "api", "kind", "nonce", "registration", "run", "plan", "partition", "generation", "flag",
