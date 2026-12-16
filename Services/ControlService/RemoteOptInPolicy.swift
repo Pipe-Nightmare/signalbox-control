@@ -45,9 +45,11 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // Worker B-23 and B-24 (PR #63, B-27 here): the adapter pinned at claude-config a1bea3a reads authority on the
         // Worker's sleep-counting clock, and an attempt refused before any test is given back and reported to Control
         // (`attemptRefused`). On B-22's adapter-accepted working folder, B-20's refusal reason and B-21's recovery.
+        // Worker B-25 (PR #64, B-28 here): a re-export of a product the Worker holds, whose seal names a later intake,
+        // replaces the held object once received and validated in full, unless an attempt is using it.
         // Installed on the MacBook on 2026-12-16.
-        worker: "f833ca6322f724840ea881e3e666c2b2c6b862b3",
-        workerService: "e2958c0073071041d7d341b8cb0d6874e22313afa29e06550cb2de905389f742",
+        worker: "6530ca72af5d5c8bc1764d7ba02b2eace1360ede",
+        workerService: "d82e41c7ee4ea601def1ac8b65ca62a36d85575da7852e09532cd2caeb64789a",
         // `scripts/` at claude-config a1bea3a (B-119, B-27 here): the unit adapter reads attempt authority on the
         // Worker's sleep-counting clock, so a Mac that has slept is no longer refused "authority clock unavailable".
         // It also holds B-118's long residual log and B-117's export search folder.
