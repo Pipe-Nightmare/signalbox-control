@@ -15,6 +15,13 @@ import SwiftUI
 //
 // While notices are not delivered, the items that would raise one (S-73) add one mark after the segments: an
 // exclamation mark in the attention role, spoken as how many items need action.
+//
+// In the remote mode (S-86) the same meter follows the selected Studio instead: `MenuBarFeed` holds the one source it
+// reads, the local service or the remote session the window also reads, and the app starts that session's loop, so closing
+// the window leaves the meter reading and reopening it starts nothing new. A remote reading draws a segment per published
+// slot of a pool the Studio read now; no reading, a kept (last known) reading or a refusal is the one unknown mark, and a
+// refusal hides the old reading. It is spoken with the Studio's name, so the bar never passes a Studio's slots off as this
+// Mac's. Choosing the local source again reads only the local service; nothing remote is carried over.
 enum MenuBarMeter {
     /// One numbered place as the meter draws it, or the single mark that stands for a pool not read now.
     enum Segment: Equatable { case held, unconfirmed, free, unknown }
@@ -44,13 +51,24 @@ enum MenuBarMeter {
         let places = ResourceRowsContent.places(pool)
         // A place nothing current vouches for makes the whole pool unknown: one mark, and no hollow segment.
         guard !places.isEmpty, !places.contains(where: { $0.state == .unread }) else { return [.unknown] }
-        return places.map { place in
-            switch place.state {
-            case .held: .held
-            case .unconfirmed: .unconfirmed
-            case .free: .free
-            case .unread: .unknown
-            }
+        return places.map(segment)
+    }
+    /// The selected Studio's numbered slots (S-86), from the remote session's connection: one segment per published slot of
+    /// a pool the Studio read now. No reading, a kept reading, a reply from another Studio, a pool not current or a slot in a
+    /// state this app does not know is the one unknown mark, as an unread local pool is.
+    static func segments(_ connection: MonitorConnection, studio: MonitorStudio) -> [Segment] {
+        guard case .connected(let snapshot) = connection, snapshot.studio.id == studio.id, let pool = snapshot.numbered,
+              pool.isCurrent else { return [.unknown] }
+        let places = pool.places
+        guard !places.isEmpty, !places.contains(where: { $0.state == .unread }) else { return [.unknown] }
+        return places.map(segment)
+    }
+    static func segment(_ place: ResourceRowsContent.Place) -> Segment {
+        switch place.state {
+        case .held: .held
+        case .unconfirmed: .unconfirmed
+        case .free: .free
+        case .unread: .unknown
         }
     }
 
@@ -73,6 +91,20 @@ enum MenuBarMeter {
     /// The menu, top to bottom: the headline in words, Open Signalbox Control and Quit.
     static func menuItems(_ resources: ResourceRowsContent?, language: String = "en") -> [String] {
         [ResourceRows.headline(resources ?? .notObserved, language: language).spoken,
+         PreviewStrings.text("menubar.open", language: language), PreviewStrings.text("menubar.quit", language: language)]
+    }
+    /// A remote reading in words (S-86): the Studio by the name this viewer was configured with, marked remote, then the
+    /// meter's words, then the connection's state whenever it is not connected, so a lost or refused Studio says why.
+    static func spoken(_ connection: MonitorConnection, studio: MonitorStudio, language: String = "en") -> String {
+        let meter = spoken(segments(connection, studio: studio), language: language)
+        let words = String(format: PreviewStrings.text("menubar.remote.spoken", language: language), locale: Locale(identifier: language),
+                           studio.name, meter)
+        if case .connected = connection { return words }
+        return words + ", " + PreviewStrings.text(MonitorContent(connection, studio: studio).stateKey, language: language)
+    }
+    /// The remote menu: the remote reading in words, Open Signalbox Control and Quit.
+    static func menuItems(_ connection: MonitorConnection, studio: MonitorStudio, language: String = "en") -> [String] {
+        [spoken(connection, studio: studio, language: language),
          PreviewStrings.text("menubar.open", language: language), PreviewStrings.text("menubar.quit", language: language)]
     }
 
@@ -148,6 +180,25 @@ enum MenuBarMeter {
 
     // MARK: Capture
 
+    /// What a meter capture drew, in words (S-86): whose reading it is, the segments left to right, the spoken label and the
+    /// menu's first line, so a capture of the remote meter can be compared with what the Studio was given.
+    static func summary(_ reading: MenuBarReading) throws -> Data {
+        struct Drawn: Encodable { let source: String; let studio: String?; let studioID: String?; let state: String?; let segments: [String]; let spoken: String; let menu: String }
+        var source = "local", studio: String? = nil, studioID: String? = nil, state: String? = nil
+        switch reading {
+        case .local: break
+        case .unselected: source = "unselected"
+        case .remote(let connection, let configured):
+            let content = MonitorContent(connection, studio: configured)
+            source = "remote"; studio = content.studioName; studioID = content.studioID; state = PreviewStrings.text(content.stateKey)
+        }
+        let drawn = Drawn(source: source, studio: studio, studioID: studioID, state: state, segments: reading.segments.map { "\($0)" },
+                          spoken: reading.spoken(), menu: reading.menuItems()[0])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return try encoder.encode(drawn)
+    }
+
     /// Space either side of the meter on a captured bar.
     static let captureMargin: CGFloat = 8
     /// Pixels per point in a capture: a Retina menu bar's.
@@ -186,30 +237,133 @@ enum MenuBarMeter {
     }
 }
 
-/// The item in the menu bar: the meter, spoken as its count, and the attention mark while notices are not delivered.
-struct MenuBarLabel: View {
-    @ObservedObject var model: ServiceModel
-    @ObservedObject var attention: AttentionModel
-    @Environment(\.openWindow) private var openWindow
-    var body: some View {
-        let segments = MenuBarMeter.segments(model.content.resources)
-        let marks = attention.marked ? attention.standing.count : 0
-        Image(nsImage: MenuBarMeter.image(segments, attention: marks)).accessibilityLabel(MenuBarMeter.spoken(segments, attention: marks))
-            // A notice's one action opens the window as the menu's item does (S-73).
-            .onAppear { attention.openWindow = { MenuBarMenu.bringForward(openWindow) } }
+/// What the meter reads now (S-86): the local service's pools (S-54), the selected Studio's connection, or nothing yet.
+enum MenuBarReading: Equatable {
+    case local(ResourceRowsContent?)
+    case remote(MonitorConnection, studio: MonitorStudio)
+    /// A viewer whose setup has no Studio ready: nothing to read, and nothing local in its place.
+    case unselected
+
+    var segments: [MenuBarMeter.Segment] {
+        switch self {
+        case .local(let resources): MenuBarMeter.segments(resources)
+        case .remote(let connection, let studio): MenuBarMeter.segments(connection, studio: studio)
+        case .unselected: [.unknown]
+        }
+    }
+    /// What the item is spoken as. Only the local service's reading carries the notices' count (S-73).
+    func spoken(attention: Int = 0, language: String = "en") -> String {
+        switch self {
+        case .local: MenuBarMeter.spoken(segments, attention: attention, language: language)
+        case .remote(let connection, let studio): MenuBarMeter.spoken(connection, studio: studio, language: language)
+        case .unselected: PreviewStrings.text("pools.headline.unknown", language: language) + ", " + PreviewStrings.text("monitor.setup.title", language: language)
+        }
+    }
+    func menuItems(language: String = "en") -> [String] {
+        switch self {
+        case .local(let resources): MenuBarMeter.menuItems(resources, language: language)
+        case .remote(let connection, let studio): MenuBarMeter.menuItems(connection, studio: studio, language: language)
+        case .unselected: [spoken(language: language), PreviewStrings.text("menubar.open", language: language),
+                           PreviewStrings.text("menubar.quit", language: language)]
+        }
     }
 }
 
-/// The item's menu: the headline in words, then Open Signalbox Control and Quit. Nothing here touches a lease.
-struct MenuBarMenu: View {
-    @ObservedObject var model: ServiceModel
+/// The one source the meter follows (S-86): the local service's model (S-54), the remote session the remote window reads,
+/// or a viewer's session, whose model changes with the Studio its setup selects. Selecting a source starts its loop unless
+/// one runs, so the app starts it and no window does; selecting another ends a remote session the meter leaves, so a local
+/// and a remote reading never run together and nothing of the old one is drawn.
+@MainActor final class MenuBarFeed: ObservableObject {
+    enum Source {
+        case local(ServiceModel)
+        case remote(MonitorModel)
+        case viewer(MonitorViewerSession)
+    }
+    @Published private(set) var source: Source?
+    init(_ source: Source? = nil) { select(source) }
+    func select(_ next: Source?) {
+        let leaving = remoteModel
+        source = next
+        if let leaving, leaving !== remoteModel { leaving.stop() }
+        switch next {
+        case .local(let model): model.start()
+        case .remote(let model): model.start()
+        // The session starts and ends its own model as its setup changes.
+        case .viewer, nil: break
+        }
+    }
+    /// The remote session the meter now reads, if it reads one.
+    var remoteModel: MonitorModel? {
+        switch source {
+        case .remote(let model): model
+        case .viewer(let session): session.model
+        case .local, nil: nil
+        }
+    }
+    /// What the meter draws now, from the selected source alone.
+    var reading: MenuBarReading {
+        switch source {
+        case .local(let model): .local(model.content.resources)
+        case .remote, .viewer: remoteModel.map { .remote($0.connection, studio: $0.client.trust.studio) } ?? .unselected
+        case nil: .unselected
+        }
+    }
+}
+
+/// Redraws `content` whenever the source the feed follows changes, through each model the reading comes from.
+struct MenuBarReadingView<Content: View>: View {
+    @ObservedObject var feed: MenuBarFeed
+    @ViewBuilder let content: (MenuBarReading) -> Content
+    var body: some View {
+        switch feed.source {
+        case .local(let model)?: Observing(object: model) { content(.local($0.content.resources)) }
+        case .remote(let model)?: Observing(object: model) { content(.remote($0.connection, studio: $0.client.trust.studio)) }
+        case .viewer(let session)?:
+            Observing(object: session) { session in
+                if let model = session.model {
+                    Observing(object: model) { content(.remote($0.connection, studio: $0.client.trust.studio)) }
+                } else { content(.unselected) }
+            }
+        case nil: content(.unselected)
+        }
+    }
+    private struct Observing<Object: ObservableObject, Inner: View>: View {
+        @ObservedObject var object: Object
+        @ViewBuilder let inner: (Object) -> Inner
+        init(object: Object, @ViewBuilder _ inner: @escaping (Object) -> Inner) { self.object = object; self.inner = inner }
+        var body: some View { inner(object) }
+    }
+}
+
+/// The item in the menu bar: the meter, spoken as its count, and the attention mark while notices are not delivered.
+struct MenuBarLabel: View {
+    @ObservedObject var feed: MenuBarFeed
+    @ObservedObject var attention: AttentionModel
     @Environment(\.openWindow) private var openWindow
     var body: some View {
-        let items = MenuBarMeter.menuItems(model.content.resources)
-        Text(verbatim: items[0])
-        Divider()
-        Button(items[1]) { Self.bringForward(openWindow) }
-        Button(items[2]) { NSApp.terminate(nil) }.keyboardShortcut("q")
+        MenuBarReadingView(feed: feed) { reading in
+            let segments = reading.segments
+            // Only the local service's reading raises notices (S-73).
+            let marks: Int = if case .local = reading, attention.marked { attention.standing.count } else { 0 }
+            Image(nsImage: MenuBarMeter.image(segments, attention: marks)).accessibilityLabel(reading.spoken(attention: marks))
+        }
+        // A notice's one action opens the window as the menu's item does (S-73).
+        .onAppear { attention.openWindow = { MenuBarMenu.bringForward(openWindow) } }
+    }
+}
+
+/// The item's menu: the reading in words, then Open Signalbox Control and Quit. Nothing here touches a lease.
+struct MenuBarMenu: View {
+    @ObservedObject var feed: MenuBarFeed
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        MenuBarReadingView(feed: feed) { reading in
+            let items = reading.menuItems()
+            Text(verbatim: items[0])
+            Divider()
+            Button(items[1]) { Self.bringForward(openWindow) }
+            Button(items[2]) { NSApp.terminate(nil) }.keyboardShortcut("q")
+        }
     }
     /// An open Studio window is brought forward; only with none open is one opened.
     static func bringForward(_ openWindow: OpenWindowAction) {

@@ -5,6 +5,8 @@ import Testing
 // The menu-bar meter (S-54): one segment per numbered place in slot order, an unread pool one unknown mark, each state
 // its own shape; the app's one refresh loop outlives the window; a capture draws the meter on a light and a dark bar and
 // makes no status item; and the menu and spoken label in every language.
+// S-86: in the remote mode the meter follows the selected Studio's one session, through the S-83 transport seam. No test
+// here reads a real Studio: each reply is a published invented pools fixture or a refusal, from a transport the test sets.
 private typealias Pool = ResourceRowsContent.Pool
 private typealias Claim = ResourceRowsContent.Claim
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -71,6 +73,56 @@ private struct Pixels {
         let y = Int(((CGFloat(bar + 1) * MenuBarMeter.barHeight - point.y) * scale).rounded(.down))
         return try at(x, y)
     }
+}
+
+
+// MARK: S-86 helpers
+
+private let meterStudio = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0086-4000-8000-000000000001")!, name: "Meter Studio")
+private let meterTrust = MonitorTestTrust(studio: meterStudio, viewer: UUID(uuidString: "5A1D0C0E-0086-4000-8000-000000000002")!,
+                                          credential: "test-credential-0086-not-a-secret")
+/// One reading as the Studio publishes it, from an invented pools fixture.
+private func published(_ name: String, revision: UInt64) throws -> MonitorSnapshot {
+    MonitorPublisher.snapshot(PublishedReading(generation: UUID(uuidString: "5A1D0C0E-0086-4000-8000-0000000000A1")!, revision: revision,
+                                               resources: try pools(name)), studio: meterStudio)
+}
+/// Answers every exchange with whatever the test last set, a reply or a lost connection, and counts the exchanges.
+private final class Switchable: MonitorTransport, @unchecked Sendable {
+    enum Answer { case reply(Data), lost }
+    private let lock = NSLock()
+    private var answer: Answer
+    private var count = 0
+    init(_ answer: Answer) { self.answer = answer }
+    var calls: Int { lock.withLock { count } }
+    func set(_ next: Answer) { lock.withLock { answer = next } }
+    func exchange(_ request: Data) async throws -> Data {
+        let now = lock.withLock { () -> Answer in count += 1; return answer }
+        switch now {
+        case .reply(let data): return data
+        case .lost: throw MonitorTransportError.unreachable
+        }
+    }
+}
+private func answer(_ snapshot: MonitorSnapshot) throws -> Switchable.Answer { .reply(try JSONEncoder().encode(MonitorReply(snapshot))) }
+private func answer(_ refusal: MonitorRefusal) throws -> Switchable.Answer { .reply(try JSONEncoder().encode(MonitorReply(refusal))) }
+/// A remote session over `transport` that waits `every` between reads, as the app's would but faster.
+@MainActor private func remote(_ transport: Switchable, every: Duration = .milliseconds(10)) -> MonitorModel {
+    MonitorModel(client: MonitorClient(trust: meterTrust, transport: transport), pause: { _ in try? await Task.sleep(for: every) })
+}
+private final class MemoryKeychain: MonitorCredentialKeychain, @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [UUID: String] = [:]
+    func credential(studio: UUID) throws -> String? { lock.withLock { items[studio] } }
+    func store(_ credential: String, studio: UUID) throws { lock.withLock { items[studio] = credential } }
+    func remove(studio: UUID) throws { _ = lock.withLock { items.removeValue(forKey: studio) } }
+}
+private struct Responding: MonitorTransport {
+    let responder: MonitorResponder
+    func exchange(_ request: Data) async throws -> Data { await responder.answer(request) }
+}
+private struct FixedSource: MonitorReadingSource {
+    let reading: PublishedReading
+    func publishedReading() async -> PublishedReading { reading }
 }
 
 @Suite(.serialized) @MainActor struct MenuBarMeterTests {
@@ -261,5 +313,223 @@ private struct Pixels {
             #expect(MenuBarMeter.spoken([.held], language: language) == one, Comment(rawValue: language))
             #expect(MenuBarMeter.spoken(MenuBarMeter.segments(partial), language: language) == many, Comment(rawValue: language))
         }
+    }
+
+    // MARK: The selected Studio (S-86)
+
+    @Test func oneChangedSlotUpdatesTheRemoteMeterWithTheWindowClosedAndReopeningStartsNoSecondLoop() async throws {
+        let before = try published("pools-partial.json", revision: 1), after = try published("pools-full.json", revision: 2)
+        let transport = Switchable(try answer(before))
+        let model = remote(transport)
+        let feed = MenuBarFeed()
+        defer { feed.select(nil); model.stop() }
+        // The app selects the remote session for the meter, which starts its one loop; the window then opens and asks again.
+        feed.select(.remote(model))
+        #expect(model.started == 1 && model.isReading)
+        model.start() // what the remote window does when it appears
+        #expect(model.started == 1)
+        let first: [MenuBarMeter.Segment] = [.held, .held, .held, .held, .free, .held]
+        #expect(await eventually { feed.reading.segments == first })
+        #expect(feed.reading == .remote(model.connection, studio: meterStudio))
+
+        // The window closes: nothing is called. The Studio's fifth slot is taken, and the meter follows from the same session.
+        transport.set(try answer(after))
+        let atClose = transport.calls
+        #expect(await eventually { feed.reading.segments == Array(repeating: .held, count: 6) })
+        #expect(transport.calls > atClose && model.isReading && model.started == 1)
+        let changed = zip(first, feed.reading.segments).enumerated().filter { $0.element.0 != $0.element.1 }.map(\.offset)
+        #expect(changed == [4])
+        Attachment.record(Attachment(try MenuBarMeter.capture(first), named: "remote-before.png"))
+        Attachment.record(Attachment(try MenuBarMeter.capture(feed.reading.segments), named: "remote-after.png"))
+
+        // Reopened: still the one loop, and the meter reads the same session the window does.
+        model.start()
+        #expect(model.started == 1 && feed.remoteModel === model)
+        #expect(MenuBarMeter.segments(model.connection, studio: meterStudio) == feed.reading.segments)
+    }
+
+    @Test func aLostStudioIsTheUnknownMarkAndARefusalClearsTheOldReading() async throws {
+        let transport = Switchable(try answer(try published("pools-partial.json", revision: 1)))
+        let model = remote(transport)
+        let feed = MenuBarFeed(.remote(model))
+        model.stop() // each read below is one step the test takes
+        await model.refresh()
+        #expect(feed.reading.segments == [.held, .held, .held, .held, .free, .held])
+        #expect(feed.reading.spoken() == "Meter Studio (remote Studio): 5 of 6 build slots held")
+
+        // Lost: the kept reading is last known, so the meter is the one unknown mark and says why, never the old count.
+        transport.set(.lost)
+        await model.refresh()
+        guard case .lastKnown = model.connection else { Issue.record("not last known: \(model.connection)"); return }
+        #expect(feed.reading.segments == [.unknown])
+        let lost = feed.reading.spoken()
+        #expect(lost.hasPrefix("Meter Studio (remote Studio): ") && lost.hasSuffix(PreviewStrings.text("monitor.state.lastKnown")))
+        #expect(lost.contains(PreviewStrings.text("pools.headline.unknown")) && !lost.contains("5 of 6"))
+        #expect(feed.reading.menuItems()[0] == lost)
+
+        // Refused: the old reading is gone with it, and a reply after that reads nothing, because retry has stopped.
+        transport.set(try answer(.unauthorized))
+        await model.refresh()
+        #expect(model.connection == .unavailable(.refused) && feed.reading.segments == [.unknown])
+        #expect(feed.reading.spoken().hasSuffix(PreviewStrings.text("monitor.state.refused")))
+        transport.set(try answer(try published("pools-full.json", revision: 9)))
+        let calls = transport.calls
+        await model.refresh()
+        #expect(transport.calls == calls && model.connection == .unavailable(.refused) && feed.reading.segments == [.unknown])
+        // The image is the mark, never a row of hollow places.
+        #expect(MenuBarMeter.image(feed.reading.segments).size == MenuBarMeter.size([.unknown]))
+
+        // A reply about another Studio is never drawn as this one's.
+        let other = MonitorStudio(id: UUID(), name: "Other Studio")
+        let foreign = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 1, resources: try pools("pools-full.json")), studio: other)
+        #expect(MenuBarMeter.segments(.connected(foreign), studio: meterStudio) == [.unknown])
+        // Nor is a pool the Studio did not read now, or one it published with no slots.
+        let notCurrent = try published("pools-partial.json", revision: 1).lastKnown(after: 5)
+        #expect(MenuBarMeter.segments(.connected(notCurrent), studio: meterStudio) == [.unknown])
+        let none = MonitorSnapshot(version: MonitorWire.version, studio: meterStudio, generation: UUID(), revision: 1, numbered: nil)
+        #expect(MenuBarMeter.segments(.connected(none), studio: meterStudio) == [.unknown])
+        let empty = MonitorSnapshot(version: MonitorWire.version, studio: meterStudio, generation: UUID(), revision: 1,
+                                    numbered: MonitorPool(id: "numbered", state: "current", ageSeconds: nil, capacity: 0, slots: [], truncated: false))
+        #expect(MenuBarMeter.segments(.connected(empty), studio: meterStudio) == [.unknown])
+        let strange = MonitorSnapshot(version: MonitorWire.version, studio: meterStudio, generation: UUID(), revision: 1,
+                                      numbered: MonitorPool(id: "numbered", state: "current", ageSeconds: nil, capacity: 2, slots: [
+                                          MonitorSlot(id: "slot-1", state: "held", label: nil, ageSeconds: nil),
+                                          MonitorSlot(id: "slot-2", state: "borrowed", label: nil, ageSeconds: nil)], truncated: false))
+        #expect(MenuBarMeter.segments(.connected(strange), studio: meterStudio) == [.unknown])
+        #expect(MenuBarMeter.segments(.connecting, studio: meterStudio) == [.unknown])
+    }
+
+    @Test func selectingTheLocalSourceRestoresTheServiceRouteWithNothingRemote() async throws {
+        let transport = Switchable(try answer(try published("pools-full.json", revision: 1)))
+        let model = remote(transport)
+        let feed = MenuBarFeed(.remote(model))
+        defer { feed.select(nil); model.stop() }
+        #expect(await eventually { feed.reading.segments == Array(repeating: .held, count: 6) })
+        // Selecting the same session again changes nothing.
+        feed.select(.remote(model))
+        #expect(model.isReading && model.started == 1)
+
+        let service = Steady(snapshot(try pools("pools-partial.json")))
+        let local = ServiceModel(connection: ServiceConnection(endpoint: service))
+        defer { local.stop() }
+        feed.select(.local(local))
+        // At once: the local route and nothing of the Studio's, so no held count is carried over, and the remote loop is over.
+        if case .local = feed.reading {} else { Issue.record("not local: \(feed.reading)") }
+        #expect(!model.isReading && feed.remoteModel == nil && local.loopsStarted == 1 && local.isRunning)
+        if local.content.resources == nil { #expect(feed.reading.segments == [.unknown]) }
+        #expect(!feed.reading.spoken().contains("Meter Studio") && !feed.reading.menuItems()[0].contains("Meter Studio"))
+        // Then the S-54 meter exactly, in its own words.
+        #expect(await eventually { feed.reading.segments == [.held, .held, .held, .held, .free, .held] })
+        #expect(feed.reading.spoken() == "5 of 6 build slots held")
+        #expect(feed.reading.menuItems() == MenuBarMeter.menuItems(local.content.resources))
+        // The Studio is not read again.
+        let calls = transport.calls
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(transport.calls == calls)
+        // Nothing selected at all is the unknown mark.
+        feed.select(nil)
+        #expect(feed.reading == .unselected && feed.reading.segments == [.unknown])
+    }
+
+    @Test func aViewerSessionsMeterFollowsTheStudioItsSetupSelects() async throws {
+        let root = try scratch(); defer { try? FileManager.default.removeItem(at: root) }
+        let owner = MonitorViewerOwner(store: FileMonitorViewerStore(url: root.appendingPathComponent("studio/viewers.json")))
+        let enrollment = try owner.approve(name: "MacBook", studioName: "Viewer Studio")
+        let studio = enrollment.studio
+        let setup = MonitorSetupModel(store: FileMonitorConfigurationStore(url: root.appendingPathComponent("viewer/studios.json")),
+                                      keychain: MemoryKeychain())
+        setup.restore()
+        let source = FixedSource(reading: PublishedReading(generation: UUID(), revision: 1, resources: try pools("pools-partial.json")))
+        let responder = MonitorResponder(studio: studio, authorization: MonitorViewerAuthority(store: owner.store, studio: studio), source: source)
+        let session = MonitorViewerSession(setup: setup) { _ in Responding(responder: responder) }
+        let feed = MenuBarFeed(.viewer(session))
+        defer { feed.select(nil) }
+        // Setup has no Studio ready: nothing to read, and nothing local in its place.
+        session.rebuild()
+        #expect(session.model == nil && feed.remoteModel == nil && feed.reading == .unselected && feed.reading.segments == [.unknown])
+        #expect(feed.reading.spoken().contains(PreviewStrings.text("monitor.setup.title")))
+        // Trusted: the session reads the Studio, and the meter reads that session.
+        setup.offer(enrollment, endpoint: "127.0.0.1:4555")
+        setup.confirm()
+        session.rebuild()
+        let first = try #require(session.model)
+        #expect(feed.remoteModel === first)
+        #expect(await eventually { feed.reading.segments == [.held, .held, .held, .held, .free, .held] })
+        #expect(feed.reading.spoken().hasPrefix("Viewer Studio (remote Studio): "))
+        // The setup changes and the session rebuilds: the meter follows the new session, and the old one has stopped.
+        session.rebuild()
+        let second = try #require(session.model)
+        #expect(second !== first && !first.isReading && feed.remoteModel === second)
+        // Leaving the viewer for nothing ends the session the meter read.
+        feed.select(nil)
+        #expect(!second.isReading)
+    }
+
+    @Test func theSpokenStateNamesTheSelectedStudioInEveryLanguage() throws {
+        let reading = try published("pools-partial.json", revision: 1)
+        let segments = MenuBarMeter.segments(.connected(reading), studio: meterStudio)
+        #expect(MenuBarMeter.spoken(.connected(reading), studio: meterStudio) == "Meter Studio (remote Studio): 5 of 6 build slots held")
+        for language in languages {
+            let local = MenuBarMeter.spoken(segments, language: language)
+            let remote = MenuBarMeter.spoken(.connected(reading), studio: meterStudio, language: language)
+            let lost = MenuBarMeter.spoken(.lastKnown(reading, .unreachable), studio: meterStudio, language: language)
+            let refused = MenuBarMeter.spoken(.unavailable(.refused), studio: meterStudio, language: language)
+            // The Studio is named and the local words are kept inside; local data is never spoken with a Studio's name.
+            #expect(remote != local && remote.contains("Meter Studio") && remote.contains(local), Comment(rawValue: language + ": " + remote))
+            #expect(!local.contains("Meter Studio"), Comment(rawValue: language))
+            for words in [remote, lost, refused] {
+                #expect(!words.contains("%") && !words.contains("menubar.") && !words.contains("monitor."), Comment(rawValue: language + ": " + words))
+            }
+            #expect(lost.contains("Meter Studio") && lost.hasSuffix(PreviewStrings.text("monitor.state.lastKnown", language: language)), Comment(rawValue: language))
+            #expect(refused.hasSuffix(PreviewStrings.text("monitor.state.refused", language: language)), Comment(rawValue: language))
+            let items = MenuBarMeter.menuItems(.connected(reading), studio: meterStudio, language: language)
+            #expect(items == [remote, PreviewStrings.text("menubar.open", language: language), PreviewStrings.text("menubar.quit", language: language)])
+            #expect(MenuBarReading.unselected.menuItems(language: language).count == 3, Comment(rawValue: language))
+            if language != "en" { #expect(!remote.contains("remote Studio"), Comment(rawValue: language)) }
+        }
+        let marked = ["es": "Studio remoto", "de": "entferntes Studio", "fr": "Studio distant", "ja": "リモート Studio"]
+        for (language, words) in marked {
+            #expect(MenuBarMeter.spoken(.connected(reading), studio: meterStudio, language: language).contains(words), Comment(rawValue: language))
+        }
+        // The notices' count is the local service's alone.
+        #expect(MenuBarReading.remote(.connected(reading), studio: meterStudio).spoken(attention: 2) == MenuBarMeter.spoken(.connected(reading), studio: meterStudio))
+    }
+
+    @Test func aRemoteRunHasTheItemOnlyAsTheAppAndItsMeterCaptureIsTheServiceOne() throws {
+        let none: [String: String] = [:]
+        let window = try ControlLaunch.parse(["--monitor-remote", "/t.json", "--monitor-port", "7"])
+        #expect(SignalboxControlApp.showsMeter(window, environment: none))
+        #expect(!SignalboxControlApp.showsMeter(window, environment: ["XCTestConfigurationFilePath": "/x"]))
+        for arguments in [["--capture", "/o.png"], ["--capture-frames", "2"], ["--capture", "/o.png", "--capture-format", "menubar-png"]] {
+            let launch = try ControlLaunch.parse(["--monitor-remote", "/t.json", "--monitor-port", "7"] + arguments)
+            #expect(!SignalboxControlApp.showsMeter(launch, environment: none), Comment(rawValue: arguments.joined(separator: " ")))
+        }
+        #expect(SignalboxControlApp.showsMeter(try ControlLaunch.parse(["--monitor-viewer", "/store"]), environment: none))
+        #expect(!SignalboxControlApp.showsMeter(try ControlLaunch.parse(["--monitor-viewer", "/store", "--capture", "/o.png"]), environment: none))
+        #expect(!SignalboxControlApp.showsMeter(try ControlLaunch.parse(["--monitor-serve", "/viewers.json", "--observe-snapshot", "/s.json", "--pools-snapshot", "/p.json"]), environment: none))
+        #expect(SignalboxControlApp.showsMeter(try ControlLaunch.parse(["--service", "live"]), environment: none))
+        #expect(!SignalboxControlApp.showsMeter(try ControlLaunch.parse([]), environment: none))
+
+        // `--capture-format menubar-png` on the remote route: one capture, both bars, nothing selected.
+        let meter = try ControlLaunch.parse(["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture", "/o.png", "--capture-format", "menubar-png"])
+        #expect(meter == .remote(MonitorRemote(trust: URL(fileURLWithPath: "/t.json"), port: 7, capture: URL(fileURLWithPath: "/o.png"),
+                                               appearance: .unspecified, meter: true)))
+        let base = ["--monitor-remote", "/t.json", "--monitor-port", "7"]
+        for arguments in [["--capture-format", "menubar-png"], ["--capture", "/o.png", "--capture-format", "png"],
+                          ["--capture-frames", "2", "--capture-format", "menubar-png"],
+                          ["--capture", "/o.png", "--capture-format", "menubar-png", "--appearance", "dark"],
+                          ["--capture", "/o.png", "--capture-format", "menubar-png", "--select-job", "job-1"]] {
+            #expect(throws: PreviewError.self, Comment(rawValue: arguments.joined(separator: " "))) { try ControlLaunch.parse(base + arguments) }
+        }
+        // Its words: the Studio as configured, the state, the segments and what is spoken.
+        let reading = try published("pools-partial.json", revision: 1)
+        let drawn = try JSONSerialization.jsonObject(with: MenuBarMeter.summary(.remote(.connected(reading), studio: meterStudio))) as? [String: Any]
+        #expect(drawn?["source"] as? String == "remote" && drawn?["studio"] as? String == "Meter Studio" && drawn?["studioID"] as? String == "5a1d0c0e")
+        #expect(drawn?["state"] as? String == "Connected" && drawn?["segments"] as? [String] == ["held", "held", "held", "held", "free", "held"])
+        #expect(drawn?["spoken"] as? String == "Meter Studio (remote Studio): 5 of 6 build slots held")
+        let local = try JSONSerialization.jsonObject(with: MenuBarMeter.summary(.local(try pools("pools-partial.json")))) as? [String: Any]
+        #expect(local?["source"] as? String == "local" && local?["studio"] == nil && local?["spoken"] as? String == "5 of 6 build slots held")
+        let unselected = try JSONSerialization.jsonObject(with: MenuBarMeter.summary(.unselected)) as? [String: Any]
+        #expect(unselected?["source"] as? String == "unselected" && unselected?["segments"] as? [String] == ["unknown"])
     }
 }

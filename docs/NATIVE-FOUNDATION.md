@@ -1835,3 +1835,32 @@ refusal, each publish refusal (unbound, rebased, edited plan or metadata, publis
 unstaged, restaged, absent logs), live, staged-before-published, rebase, carrying, expired, finished and
 unreadable earlier requests, the viewer's routes and unsafe directories, the printed report, a malformed command,
 and Git on a scratch checkout. Nothing here runs a live verifier, a Moon Cola candidate or the MacBook.
+
+# The Mac menu bar follows the selected Studio — S-86
+
+`MenuBarFeed` (`Apps/Control/MenuBarMeter.swift`) holds the one source the menu-bar meter reads: the local service's
+`ServiceModel` (S-54), the remote mode's `MonitorModel`, or a viewer's `MonitorViewerSession`, whose model changes with the
+Studio its setup selects. `SignalboxControlApp.init` selects the launch's source last, and selecting starts that source's
+loop unless one runs. The remote session is therefore the app's, as the local one has been since S-54: the remote window
+and the meter read one session, the window's own `start()` on appearing changes nothing, and closing the window stops
+nothing. Selecting another source ends a remote session the meter leaves, so a local and a remote reading never run
+together, and the reading switches at once with nothing of the old source drawn.
+
+A remote reading draws one segment per published slot of a numbered pool the Studio read now, in the Studio's order, with
+the local meter's shapes. No reading, a kept (last known) reading, a refusal, a reply about another Studio, a pool not
+current or a slot in a word this app does not know is the one "?" mark. It is spoken, and its menu's first line says,
+"Meter Studio (remote Studio): 5 of 6 build slots held", then the connection's state whenever it is not connected, such as
+"Last known · reconnecting" or "This viewer is not authorized". Local data is spoken as S-54 speaks it, with no Studio's
+name. A viewer with no Studio ready is the mark, spoken as unknown with the setup's title. The notices (S-73) stay the
+local service's. One string was added (`menubar.remote.spoken`, five languages).
+
+The item is inserted for a remote or viewer run that opens its window (`showsMeter(_: ControlLaunch)`), never for their
+captures, the monitor service or the owner's viewer commands, and never in the app-hosted test run.
+`--monitor-remote … --capture <abs> --capture-format menubar-png` draws the meter from one read on a light and a dark bar,
+as the local capture does, and writes its words (source, Studio, state, segments, spoken) to standard output.
+
+```sh
+scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-partial.json --capture <abs out.png> --capture-format menubar-png
+```
+
+Not done here: the physical MacBook (S-91), and Greg's look at the item in a real menu bar.

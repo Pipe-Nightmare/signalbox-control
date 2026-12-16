@@ -307,7 +307,8 @@ extension MonitorSnapshot {
 /// option of the local window is taken beside it, so no local service, observation or fixture is ever read in its place.
 /// `--capture-frames` (S-85) draws `n` frames from one recovering session, one per line on standard input, each to the
 /// next inherited descriptor from 3, so a launcher can change the service between frames. `--select-job <job>` (S-87)
-/// draws a single capture with that published job selected and its result's detail open.
+/// draws a single capture with that published job selected and its result's detail open. `--capture-format menubar-png`
+/// (S-86) draws the menu-bar meter from the same one read instead, on a light and a dark bar, as the local route does.
 struct MonitorRemote: Equatable {
     let trust: URL
     let port: UInt16
@@ -315,6 +316,7 @@ struct MonitorRemote: Equatable {
     let appearance: CaptureAppearance
     var frames: Int? = nil
     var job: String? = nil
+    var meter = false
     static let mostFrames = 8
 
     static func parse(_ arguments: [String]) throws -> MonitorRemote? {
@@ -326,7 +328,8 @@ struct MonitorRemote: Equatable {
             values[arguments[index]] = arguments[index + 1]
             index += 2
         }
-        let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--capture-frames", "--appearance", "--select-job"]
+        let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--capture-frames", "--appearance", "--select-job",
+                                    "--capture-format"]
         guard Set(values.keys).isSubset(of: allowed), let trust = values["--monitor-remote"], trust.hasPrefix("/"),
               let portText = values["--monitor-port"], let port = UInt16(portText), port > 0 else {
             throw PreviewError.invalidArguments
@@ -351,7 +354,23 @@ struct MonitorRemote: Equatable {
             guard capture != nil, !value.isEmpty, value.count <= MonitorWire.mostIDCharacters else { throw PreviewError.invalidArguments }
             return value
         }
-        return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance, frames: frames, job: job)
+        // The meter is one capture of its own: both bars, so no appearance, and no job is selected in it.
+        let meter = try values["--capture-format"].map { value -> Bool in
+            guard drawsMeter(value), capture != nil, job == nil, values["--appearance"] == nil
+            else { throw PreviewError.invalidArguments }
+            return true
+        } ?? false
+        return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance, frames: frames, job: job,
+                             meter: meter)
+    }
+
+    /// This file is also built into the iPad app, which has no menu bar and no capture formats, so it refuses every format.
+    private static func drawsMeter(_ format: String) -> Bool {
+        #if os(macOS)
+        format == PreviewOptions.CaptureFormat.menubarPNG.rawValue
+        #else
+        false
+        #endif
     }
 }
 
