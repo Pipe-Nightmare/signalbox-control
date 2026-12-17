@@ -854,13 +854,15 @@ private func exportPlace(_ ordinal: Int, _ spans: [(String, Double, Double)], po
         let summary = try #require(export.summary())
         // The second slot's change of holder leaves 15 seconds unknown between its last hold and its first idle reading.
         #expect(summary == HoldHistory.Export.Summary(places: 2, windowMilliseconds: 86_400_000, coveredMilliseconds: 71_985_000,
-                                                      fullMilliseconds: 36_000_000, peak: 2, idleSlotMilliseconds: 35_985_000))
+                                                      fullMilliseconds: 36_000_000, peak: 2, idleSlotMilliseconds: 35_985_000,
+                                                      occupiedSlotMilliseconds: 107_985_000))
         #expect(summary.idleSlotMinutes == 599 && summary.hasUnknown)
         #expect(export.summary(pool: "numbered") == summary)
         // The S-51 day: never at full, two slots at most, and its unread morning, failed hour and silent afternoon uncovered.
         let fixture = try #require(try HoldHistoryReplay.run(fixtureURL("history-day.jsonl")).summary())
         #expect(fixture == HoldHistory.Export.Summary(places: 3, windowMilliseconds: 86_400_000, coveredMilliseconds: 68_355_000,
-                                                      fullMilliseconds: 0, peak: 2, idleSlotMilliseconds: 118_740_000))
+                                                      fullMilliseconds: 0, peak: 2, idleSlotMilliseconds: 118_740_000,
+                                                      occupiedSlotMilliseconds: 86_325_000))
         // A history with no numbered place has no figures, not zeros.
         #expect(HoldHistory().export(now: t0).summary() == nil)
         #expect(export.summary(pool: "gate") == nil)
@@ -881,7 +883,8 @@ private func exportPlace(_ ordinal: Int, _ spans: [(String, Double, Double)], po
             try exportPlace(1, [("held", -day, 0)]), try exportPlace(2, [("unknown", -day, 0)]),
         ])
         #expect(try #require(blind.summary()) == HoldHistory.Export.Summary(places: 2, windowMilliseconds: 86_400_000, coveredMilliseconds: 0,
-                                                                            fullMilliseconds: 0, peak: 0, idleSlotMilliseconds: 0))
+                                                                            fullMilliseconds: 0, peak: 0, idleSlotMilliseconds: 0,
+                                                                            occupiedSlotMilliseconds: 0))
         // A whole day observed has no unknown.
         let seen = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: Int(day), places: [try exportPlace(1, [("idle", -day, -hour), ("held", -hour, 0)])])
         #expect(try #require(seen.summary()).hasUnknown == false)
@@ -895,9 +898,135 @@ private func exportPlace(_ ordinal: Int, _ spans: [(String, Double, Double)], po
         }
         let summary = try #require(withGate.export(now: t0 + 30 * second).summary())
         #expect(summary == HoldHistory.Export.Summary(places: 2, windowMilliseconds: 86_400_000, coveredMilliseconds: 30_000,
-                                                      fullMilliseconds: 30_000, peak: 2, idleSlotMilliseconds: 0))
+                                                      fullMilliseconds: 30_000, peak: 2, idleSlotMilliseconds: 0,
+                                                      occupiedSlotMilliseconds: 60_000))
         #expect(without.export(now: t0 + 30 * second).summary() == summary)
         // The gate's held place is in the export, under its own pool, and is not counted.
         #expect(withGate.export(now: t0 + 30 * second).places.contains { $0.poolClass == "reserved" && $0.spans.contains { $0.state == "held" } })
+    }
+}
+
+// MARK: - Covered time over a range (S-121)
+
+extension HoldHistoryTests {
+    private static let minute = 60_000
+    /// Two slots: ten minutes with the first held, twenty with both, then a gap, ten minutes before the clock.
+    private func twoSlots() throws -> HoldHistory.Export {
+        let m = 60.0
+        return HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [
+            try exportPlace(1, [("unknown", -86_400, -40 * m), ("held", -40 * m, -10 * m), ("unknown", -10 * m, 0)]),
+            try exportPlace(2, [("unknown", -86_400, -40 * m), ("idle", -40 * m, -30 * m), ("held", -30 * m, -10 * m), ("unknown", -10 * m, 0)]),
+        ])
+    }
+
+    @Test func tenMinutesAtOneHeldAndTwentyAtTwoGiveTheAverageThePeakTimeAtFullIdleAndCoverage() throws {
+        let export = try twoSlots()
+        for hours in [1, 6, 24] {
+            let activity = try #require(export.activity(seconds: hours * 3_600))
+            let summary = activity.summary
+            // 50 occupied slot-minutes over the 60 the 30 covered minutes make available: 83⅓ % before any rounding.
+            #expect(summary.average == 50.0 / 60.0, "\(hours) h")
+            #expect(summary.peak == 2 && summary.places == 2)
+            #expect(summary.fullMilliseconds == 20 * Self.minute && summary.idleSlotMilliseconds == 10 * Self.minute)
+            #expect(summary.coveredMilliseconds == 30 * Self.minute && summary.occupiedSlotMilliseconds == 50 * Self.minute)
+            #expect(summary.windowMilliseconds == hours * 3_600_000 && summary.hasUnknown)
+            // One step for each count, ending where the gap begins.
+            #expect(activity.steps == [HoldHistory.Export.Step(from: -40 * Self.minute, to: -30 * Self.minute, occupied: 1),
+                                       HoldHistory.Export.Step(from: -30 * Self.minute, to: -10 * Self.minute, occupied: 2)])
+            #expect(export.summary(seconds: hours * 3_600) == summary)
+        }
+        // With no range the export's own window counts, as S-53 did.
+        #expect(export.summary()?.windowMilliseconds == 86_400_000 && export.summary()?.coveredMilliseconds == 30 * Self.minute)
+    }
+
+    @Test func eachRangeIsClippedAtItsStartAndAtTheClock() throws {
+        let m = 60.0
+        // Idle from ninety minutes to thirty minutes before the clock, then held, on a place observed all day.
+        let export = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [
+            try exportPlace(1, [("idle", -86_400, -30 * m), ("held", -30 * m, 0)]),
+        ])
+        let hour = try #require(export.activity(seconds: 3_600))
+        #expect(hour.steps == [HoldHistory.Export.Step(from: -60 * Self.minute, to: -30 * Self.minute, occupied: 0),
+                               HoldHistory.Export.Step(from: -30 * Self.minute, to: 0, occupied: 1)])
+        #expect(hour.summary.coveredMilliseconds == 3_600_000 && !hour.summary.hasUnknown && hour.summary.average == 0.5)
+        let six = try #require(export.activity(seconds: 6 * 3_600))
+        #expect(six.steps.first == HoldHistory.Export.Step(from: -6 * 3_600_000, to: -30 * Self.minute, occupied: 0))
+        #expect(six.summary.idleSlotMilliseconds == 330 * Self.minute && six.summary.fullMilliseconds == 30 * Self.minute)
+        // A span that would run past the clock, or before the day, is cut at both.
+        let past = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [try exportPlace(1, [("held", -90_000, 60)])])
+        #expect(try #require(past.activity(seconds: 3_600)).steps == [HoldHistory.Export.Step(from: -3_600_000, to: 0, occupied: 1)])
+        // A range longer than the export's window is the window.
+        #expect(try #require(export.summary(seconds: 100_000)).windowMilliseconds == 86_400_000)
+    }
+
+    @Test func unconfirmedOccupiesWhileIncompleteCoverageReservesARestartAndACapacityChangeAreLeftOut() throws {
+        let both = try JSONSerialization.jsonObject(with: try rawReport([a, b]))
+        let three = try JSONSerialization.jsonObject(with: try rawReport([a, b, nil]))
+        // A restart with a store keeps both lives' holds; the ten minutes the service was stopped count toward nothing.
+        let store = MemoryHoldHistoryStore()
+        let restarted = try HoldHistoryReplay.run(lines: try lines([
+            ["from": 0, "to": 1_800, "every": 15, "pools": both], ["at": 2_400, "restart": true],
+            ["from": 2_400, "to": 3_600, "every": 15, "pools": both], ["clock": 3_600],
+        ]), store: store)
+        let lives = try #require(restarted.activity(seconds: 3_600))
+        #expect(lives.summary.coveredMilliseconds == 3_000_000 && lives.summary.fullMilliseconds == 3_000_000)
+        #expect(lives.steps.count == 2 && lives.steps[0].to == -1_800_000 && lives.steps[1].from == -1_200_000, "no step across the stop")
+        // A third place configured halfway through is unknown before its first reading, so only the time after counts.
+        let grown = try HoldHistoryReplay.run(lines: try lines([
+            ["from": 0, "to": 1_800, "every": 15, "pools": both], ["from": 1_815, "to": 3_600, "every": 15, "pools": three], ["clock": 3_600],
+        ]))
+        let after = try #require(grown.activity(seconds: 3_600))
+        #expect(after.summary.places == 3 && after.summary.coveredMilliseconds == 1_785_000 && after.summary.peak == 2)
+        #expect(after.steps == [HoldHistory.Export.Step(from: -1_785_000, to: 0, occupied: 2)])
+        // The interval cap: a place that dropped its oldest intervals starts where the newest dropped one ended.
+        var capped = HoldHistory(cap: 1)
+        for (step, holders) in [[a], [b], [a]].enumerated() {
+            capped.record(try good(holders), receivedAt: t0 + UInt64(step) * 60 * second)
+            capped.record(try good(holders), receivedAt: t0 + UInt64(step) * 60 * second + 30 * second)
+        }
+        let kept = try #require(capped.export(now: t0 + 150 * second).activity(seconds: 3_600))
+        #expect(kept.steps == [HoldHistory.Export.Step(from: -30_000, to: 0, occupied: 1)])
+        // An unconfirmed holder occupies its place; a held reserved place adds nothing.
+        let ghost = Holder(label: "pre-push check", pid: 303, live: false)
+        var history = HoldHistory()
+        for step in 0..<3 { history.record(try good([ghost, nil], gate: a), receivedAt: t0 + UInt64(step) * 30 * second) }
+        let unconfirmed = try #require(history.export(now: t0 + 60 * second).activity(seconds: 3_600))
+        #expect(unconfirmed.steps == [HoldHistory.Export.Step(from: -60_000, to: 0, occupied: 1)])
+        #expect(unconfirmed.summary.places == 2 && unconfirmed.summary.average == 0.5)
+    }
+
+    @Test func noExportWhollyUnknownAndObservedIdleStayDistinctAndNoStepJoinsAGap() throws {
+        // No numbered place: no figures and no steps at all.
+        #expect(HoldHistory().export(now: t0).activity(seconds: 3_600) == nil)
+        // Kept but never observed: figures with no coverage, no percentage and no steps.
+        let blind = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [try exportPlace(1, [("unknown", -86_400, 0)])])
+        let unknown = try #require(blind.activity(seconds: 3_600))
+        #expect(unknown.steps.isEmpty && unknown.summary.coveredMilliseconds == 0 && unknown.summary.average == nil)
+        // Observed idle: a zero, covered, drawn as one level step.
+        let quiet = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [try exportPlace(1, [("idle", -86_400, 0)])])
+        let idle = try #require(quiet.activity(seconds: 3_600))
+        #expect(idle.summary.average == 0 && idle.summary.peak == 0 && idle.steps == [HoldHistory.Export.Step(from: -3_600_000, to: 0, occupied: 0)])
+        // A gap between two holds of the same count leaves two steps that do not touch.
+        let gapped = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [
+            try exportPlace(1, [("held", -86_400, -1_800), ("unknown", -1_800, -1_785), ("held", -1_785, 0)]),
+        ])
+        let broken = try #require(gapped.activity(seconds: 3_600))
+        #expect(broken.steps.count == 2 && broken.steps[0].to == -1_800_000 && broken.steps[1].from == -1_785_000)
+        #expect(broken.summary.coveredMilliseconds == 3_585_000)
+    }
+
+    @Test func aHolderReadEveryFifteenSecondsIsOneStepAndTheStepsStayWithinTheIntervalCap() throws {
+        let one = try JSONSerialization.jsonObject(with: try rawReport([a, nil]))
+        // 240 readings of one unchanged holder: one interval, one step.
+        let steady = try HoldHistoryReplay.run(lines: try lines([["from": 0, "to": 3_600, "every": 15, "pools": one], ["clock": 3_600]]))
+        #expect(try #require(steady.activity(seconds: 3_600)).steps.count == 1)
+        // A holder that changes at every second reading, under a cap of three intervals a place: one step per kept interval, as
+        // each change leaves the fifteen seconds before it unknown, and no more than the cap keeps.
+        var history = HoldHistory(cap: 3)
+        for step in 0..<40 { history.record(try good([step / 2 % 2 == 0 ? a : b]), receivedAt: t0 + UInt64(step) * 15 * second) }
+        let export = history.export(now: t0 + 39 * 15 * second)
+        let activity = try #require(export.activity(seconds: 3_600))
+        let intervals = export.places.filter { $0.poolClass == "numbered" }.map { $0.spans.filter { $0.state != "unknown" }.count }.reduce(0, +)
+        #expect(intervals == 3 && activity.steps.count == intervals)
     }
 }
