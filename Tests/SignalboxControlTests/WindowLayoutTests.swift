@@ -217,7 +217,8 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
                 // Since S-116 the headline is 36 points and each title 17 (D-52), so this replay's pools column reached row 750,
                 // inside the bottom margin, and a capture that names no size grew to fit it (B-09). Since S-119 the other pools
                 // are meters in the host's column and the track keeps only its head, allowances and devices: the replay fits the
-                // default size, so a capture that names none is the default, the same picture as one that names it.
+                // default size, so a capture that names none is the default, the same picture as one that names it. Since S-120
+                // the merge queues are a ruled section across the foot of the board, 8 points under the columns: it still fits.
                 let fitted = NativeCapture.fitted(CardContent.service(state).showing(.overview))
                 #expect(untold.wide == 1100 && untold.high == fitted.height && untold.high == 760, Comment(rawValue: "\(name) \(untold.wide)x\(untold.high)"))
                 #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
@@ -283,6 +284,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // above the columns, so it also lists the numbered pool alone: the replay with every other pool is 812 high. Since S-118
         // the 40-point waiting line under the places takes the 11 points above the pool's sentence: 841 high. Since S-119 every
         // other pool is a 26-point meter row in the host's column, not a block of tiles on the track: it fits the default.
+        // Since S-120 the merge queues' one row stands across the foot of the board, under both columns: it still fits.
         var fits = CardContent.service(try await replayed()).showing(.overview)
         fits.devices = nil
         #expect(NativeCapture.fitted(fits) == .standard)
@@ -335,9 +337,12 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // under the board is at 302, the gap is read from 309, and the last ink the frame keeps ends at 752.
         // Since S-119 the other pools are meters at the top of the host's column and the track draws no block: everything
         // fits the frame, and the last ink is the merge queues' line at the foot of the host's column, ending at 705.
+        // Since S-120 the merge queues are the board's foot (STUDIO-BOARD.md § Work): their rule crosses the whole width at 669,
+        // 8 points under the host's last line, and the last ink is the runner's row, ending at 730. The gap is read above the rule.
         #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
-                && picture.extent.bottom == 705, Comment(rawValue: "\(picture.extent)"))
-        #expect(picture.gap(around: 473, rows: 309..<719) == 462...485)
+                && picture.extent.bottom == 730, Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.gap(around: 473, rows: 309..<669) == 462...485)
+        #expect(picture.gap(around: 473, rows: 669..<670) == nil && picture.drawn(row: 669, columns: 22..<1078))
         let column = picture.bandStarts(columns: 22..<462)
         // The host's name and its hairline, under the row. What follows in the host's column is the merge queues, not a device
         // row: the devices' own difference, below, is in the pools column alone.
@@ -350,10 +355,13 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         for lines in 0...8 { #expect(layout.deviceRoom(hostLines: lines) == PhysicalDeviceRows.renderHeight(hostLines: lines)) }
         // The devices are beneath the track and nowhere else (S-49): without them, nothing in the host's column or above them moves.
         // Under the row the default capture has no room left for them, so this is read from a taller one (S-117).
-        var bare = content
+        // Since S-120 the merge queues stand under both columns and move with the taller, so both are read without them.
+        var queueless = content
+        queueless.queues?.merge = []
+        var bare = queueless
         bare.devices = nil
         let tall = CaptureSize(width: 1100, height: 1100)
-        let devices = try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: tall))
+        let devices = try #require(try Drawn(NativeCapture.png(queueless, appearance: .dark, size: tall))
             .difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: tall))))
         // From the hairline that parts them from the blocks, which is drawn only where there are devices (S-37), below the last tile.
         let lowest = try #require(tiles.map(\.bottom).max())
@@ -444,9 +452,14 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(try Capture(png).tiles(held).allSatisfy { $0.bottom < devices.top })
         // Since S-49 the wide card at the same height puts them under the pools too: on the branch beneath the Studio's track,
         // in its column, and never beside it in the host's.
+        // Since S-120 the merge queues stand under both columns and move with the taller, so both are read without them.
         let roomy = CaptureSize(width: 1100, height: 1400)
-        let roomyPNG = try NativeCapture.png(content, appearance: .dark, size: roomy)
-        let beside = try #require(try Drawn(roomyPNG).difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: roomy))))
+        var queueless = content
+        queueless.queues?.merge = []
+        var queuelessBare = queueless
+        queuelessBare.devices = nil
+        let roomyPNG = try NativeCapture.png(queueless, appearance: .dark, size: roomy)
+        let beside = try #require(try Drawn(roomyPNG).difference(from: Drawn(NativeCapture.png(queuelessBare, appearance: .dark, size: roomy))))
         let lowestWide = try #require(try Capture(roomyPNG).tiles(held).map(\.bottom).max())
         #expect(beside.left >= 486 && beside.top > lowestWide, Comment(rawValue: "\(beside) under \(lowestWide)"))
         // A panel that is beside the host card when wide is under it when compact: the host card spans the width.
@@ -650,9 +663,10 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // last point, so the gap starts one point sooner. Since S-65 the merge queues' hairline does, so it starts at 592.
         // Since S-116 the margin is 22 (D-52): the gap is 590 to 613 and the drawing ends at 1377. Since S-117 the row of places
         // crosses both columns above them, so the gap is read below the row; since S-118 below its waiting line, from 309.
+        // Since S-120 the merge queues' rule crosses both columns under them, at 733 here, so the gap is read above it.
         let roomy = try capture("roomy.png", ["--capture-size", "1400x900", "--appearance", "dark"])
-        #expect(roomy.gap(around: 604, rows: 309..<819) == 590...613 && roomy.extent.right == 1377,
-                Comment(rawValue: "\(String(describing: roomy.gap(around: 604, rows: 309..<819))) \(roomy.extent)"))
+        #expect(roomy.gap(around: 604, rows: 309..<733) == 590...613 && roomy.extent.right == 1377,
+                Comment(rawValue: "\(String(describing: roomy.gap(around: 604, rows: 309..<733))) \(roomy.extent)"))
     }
 
     // MARK: The window

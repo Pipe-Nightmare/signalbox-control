@@ -581,12 +581,14 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let noRunners = try merging(content, [])
         #expect(StudioCard.arrangement(noRunners, layout: CardLayout()) == nil)
         let none = try NativeCapture.png(noRunners, appearance: .dark)
-        #expect(try differingRows(png, none, columns: 486..<1078).isEmpty)
-        #expect(try !differingRows(png, none, columns: 22..<462).isEmpty)
-        // The column uses the room the host leaves, down to where the pools column's room ends, and nothing of it runs off
-        // the card. The host's column is as tall as that room.
-        let lowest = try #require(try lowestDrawnRow(png, columns: 22..<462))
-        #expect(lowest > 300 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
+        // Since S-120 the merge queues are the board's foot (STUDIO-BOARD.md § Work): the host's column stays as it was, pixel
+        // for pixel, and what changes starts under it and runs across both columns. Nothing of it runs off the card.
+        let hostEnd = try #require(try lowestDrawnRow(none, columns: 22..<462))
+        let changed = try differingRows(png, none, columns: 22..<462)
+        #expect(!changed.isEmpty && changed.min()! > hostEnd, Comment(rawValue: "from \(changed.min() ?? -1), host to \(hostEnd)"))
+        #expect(try !differingRows(png, none, columns: 486..<1078).isEmpty)
+        let lowest = try #require(try lowestDrawnRow(png, columns: 22..<1078))
+        #expect(lowest > hostEnd && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
         #expect(StudioCard(content: content).hostColumnHeight == 760 - BoardHeader.contentTop - CardLayout.margin - StudioCard.sectionSpacing)
         #expect(StudioCard(content: content).hostColumnHeight == CGFloat(760 - 56 - 22 - 24))
     }
@@ -616,21 +618,21 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         #expect(StudioCard.arrangement(content, layout: CardLayout()) == .sideBySide)
         #expect(StudioCard.arrangement(content, layout: CardLayout(size: compactSize.size)) == .stacked)
         #expect(StudioCard.arrangement(content.showing(.queues), layout: CardLayout()) == nil)
-        // Against the same card whose queues list only the branch that needs him, the branches the column lists are what
-        // differ, and nothing else: the read-only note that branch calls for is drawn in both.
-        let fewer = try merging(content, try #require(content.queues).merge.map {
-            QueuesContent.MergeQueue(owner: $0.owner, state: $0.state, reason: $0.reason, runnerState: $0.runnerState, lastKnown: $0.lastKnown,
-                                     ageSeconds: $0.ageSeconds, membershipComplete: $0.membershipComplete, memberCount: $0.memberCount,
-                                     items: $0.items.filter(\.needsAttention), ownerErrors: $0.ownerErrors)
+        // Against the same card whose runner publishes one of its branches as waiting, the runner's row is what differs: since
+        // S-120 it counts "1 waiting" at its trailing edge. The branches themselves are behind the row, in its detail, and what
+        // needs him is unchanged, so nothing above the row differs.
+        let fewer = try merging(content, try #require(content.queues).merge.map { queue in
+            var waiting = queue
+            waiting.waiting = Array(queue.items.prefix(1).map(\.branch))
+            return waiting
         })
-        // Wide: the queues change rows of the host's column, and no row of the pools' column. Since S-119 the other pools are
-        // meters at the top of the host's column, and the queues follow them there: every changed row is under the meters'
-        // last held segment, which is the lowest of the held colour in that column.
+        // Wide: the queues are the board's foot, under both columns (S-120): every changed row, in either column, is under the
+        // other pools' meters, whose last held segment is the lowest of the held colour in the host's column.
         let wide = try NativeCapture.png(content, appearance: .dark), wideFewer = try NativeCapture.png(fewer, appearance: .dark)
-        let besideRows = try differingRows(wide, wideFewer, columns: 22..<462)
+        let besideRows = try differingRows(wide, wideFewer, columns: 22..<1078)
         let held = try rows(wide, .held, columns: 22..<462)
         try #require(!besideRows.isEmpty && !held.isEmpty)
-        #expect(try differingRows(wide, wideFewer, columns: 486..<1078).isEmpty)
+        #expect(try !differingRows(wide, wideFewer, columns: 486..<1078).isEmpty)
         #expect(besideRows.min()! > held.max()!, Comment(rawValue: "queues from \(besideRows.min()!), meters to \(held.max()!)"))
         // Compact: the queues come after the pools, every changed row below the last tile.
         let compact = try NativeCapture.png(content, appearance: .dark, size: compactSize)
