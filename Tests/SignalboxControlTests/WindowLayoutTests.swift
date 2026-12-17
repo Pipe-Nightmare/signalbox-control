@@ -214,11 +214,13 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             let untold = try Drawn(Data(contentsOf: plain)), told = try Drawn(Data(contentsOf: asked))
             #expect(told.wide == 1100 && told.high == 760, Comment(rawValue: name))
             if name == "overview" {
-                // Since S-116 the headline is 36 points and each title 17 (D-52), so this replay's pools column reaches row 750,
-                // inside the bottom margin, at the default size: a capture that names no size grows to fit it (B-09), and one
-                // that names the default is drawn at it exactly.
+                // Since S-116 the headline is 36 points and each title 17 (D-52), so this replay's pools column reached row 750,
+                // inside the bottom margin, and a capture that names no size grew to fit it (B-09). Since S-119 the other pools
+                // are meters in the host's column and the track keeps only its head, allowances and devices: the replay fits the
+                // default size, so a capture that names none is the default, the same picture as one that names it.
                 let fitted = NativeCapture.fitted(CardContent.service(state).showing(.overview))
-                #expect(untold.wide == 1100 && untold.high == fitted.height && untold.high > 760, Comment(rawValue: "\(name) \(untold.wide)x\(untold.high)"))
+                #expect(untold.wide == 1100 && untold.high == fitted.height && untold.high == 760, Comment(rawValue: "\(name) \(untold.wide)x\(untold.high)"))
+                #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
             } else {
                 #expect(untold.wide == 1100 && untold.high == 760, Comment(rawValue: name))
                 #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
@@ -279,10 +281,11 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // A report that fits keeps the default size: nothing grows that did not run off. Since S-116 the default replay's device
         // branch reaches the bottom margin, so the report that fits has no device read. Since S-117 the row of places stands
         // above the columns, so it also lists the numbered pool alone: the replay with every other pool is 812 high. Since S-118
-        // the 40-point waiting line under the places takes the 11 points above the pool's sentence: 841 high.
+        // the 40-point waiting line under the places takes the 11 points above the pool's sentence: 841 high. Since S-119 every
+        // other pool is a 26-point meter row in the host's column, not a block of tiles on the track: it fits the default.
         var fits = CardContent.service(try await replayed()).showing(.overview)
         fits.devices = nil
-        #expect(NativeCapture.fitted(fits) == CaptureSize(width: 1100, height: 841))
+        #expect(NativeCapture.fitted(fits) == .standard)
         let numbered = try #require(fits.resources?.headlinePool?.id)
         fits.resources?.pools.removeAll { $0.id != numbered }
         #expect(NativeCapture.fitted(fits) == .standard)
@@ -330,14 +333,17 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // columns start 230 points lower and run off the bottom of the picture; the gap is the same below the row.
         // Since S-118 the waiting line stands under the places, 29 points lower than the pool's sentence began: the hairline
         // under the board is at 302, the gap is read from 309, and the last ink the frame keeps ends at 752.
+        // Since S-119 the other pools are meters at the top of the host's column and the track draws no block: everything
+        // fits the frame, and the last ink is the merge queues' line at the foot of the host's column, ending at 705.
         #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
-                && picture.extent.bottom == 752, Comment(rawValue: "\(picture.extent)"))
+                && picture.extent.bottom == 705, Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 473, rows: 309..<719) == 462...485)
         let column = picture.bandStarts(columns: 22..<462)
         // The host's name and its hairline, under the row. What follows in the host's column is the merge queues, not a device
         // row: the devices' own difference, below, is in the pools column alone.
-        // Since S-118 both are 29 points lower, under the waiting line.
-        #expect(column.contains(316) && column.contains(353), Comment(rawValue: "\(column)"))
+        // Since S-118 both are 29 points lower, under the waiting line. Since S-119 "Other resources" heads the column at 327,
+        // its five rows 26 apart under it, and the host's name and hairline follow them, at 507 and 544.
+        #expect(column.contains(327) && column.contains(507) && column.contains(544), Comment(rawValue: "\(column)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
@@ -528,15 +534,16 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(CardLayout.deviceRooms(.notObserved, within: 900) == [900])
 
         // In the pictures: a taller wide capture draws further down the device column than a shorter one does. Since S-117
-        // the board's row stands above the lower regions, so the default capture's height has no room left for the device
-        // rows (they are below its bottom edge, drawn whole in a taller window); the two heights compared are both taller.
+        // the board's row stands above the lower regions, so the default capture's height had no room left for the device
+        // rows and the two heights compared were both taller. Since S-119 the track draws no block, so the default capture
+        // has room for some of them again, and a taller one draws them all.
         let content = CardContent.service(try await replayed()).showing(.overview)
         var bare = content
         bare.devices = nil
         func devices(_ size: CaptureSize) throws -> Drawn.Box {
             try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: size)).difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: size))))
         }
-        let standard = try devices(CaptureSize(width: 1100, height: 1100)), high = try devices(CaptureSize(width: 1100, height: 1400))
+        let standard = try devices(.standard), high = try devices(CaptureSize(width: 1100, height: 1100))
         #expect(high.top == standard.top && high.bottom > standard.bottom + 50, Comment(rawValue: "\(standard) \(high)"))
         // A compact capture too short for every row still draws the pools whole and the header where it is; the
         // devices get what is left, and say how many rows they left out. Since S-117 the board's row of six places, two lines

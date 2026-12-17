@@ -70,6 +70,9 @@ struct MachineTrack: Equatable, Identifiable {
     var history: HoldHistory.Export? = nil
     /// The board draws the numbered pool as its row of places above the track (S-117): the track then draws the other blocks.
     var numberedAbove = false
+    /// The board draws every other pool of places as its meter under "Other resources" (S-119): the track then draws no block,
+    /// only its head, its allowances and its devices.
+    var metersElsewhere = false
 
     static let studioID = "studio"
     /// A Worker's track is `worker.` and its host, so it is the same track from read to read.
@@ -292,8 +295,10 @@ struct MachineTrackView: View {
     private var blocks: some View {
         VStack(alignment: .leading, spacing: 6) {
             head
-            ResourceRows(content: track.drawn, language: language, scrolling: scrolling, waits: waits, history: track.history,
-                         headlineAbove: track.numberedAbove)
+            if !track.metersElsewhere {
+                ResourceRows(content: track.drawn, language: language, scrolling: scrolling, waits: waits, history: track.history,
+                             headlineAbove: track.numberedAbove)
+            }
             ForEach(track.allowances) { pool in
                 Text(verbatim: MachineTrack.note(pool, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                     .lineLimit(1).help(MachineTrack.note(pool, language: language))
@@ -370,5 +375,320 @@ struct BranchLine: Shape {
             path.addLine(to: CGPoint(x: rect.minX + 1, y: rect.maxY - 1))
             path.addLine(to: CGPoint(x: rect.maxX - 4, y: rect.maxY - 1))
         }
+    }
+}
+
+// MARK: - Other resources (S-119)
+// The board's other resources (S-119, STUDIO-BOARD.md § Work): every pool of places but the numbered one, one row each in the
+// track's stable order (`MachineTrack.order`, so a report that lists its pools in another order draws the same rows), its name at
+// the margin, a small meter of one segment per place, held in the held colour and free in the free fill, in one column for every
+// row, and its count right-aligned, "1 / 2". The headline is the numbered pool's alone, and nothing here is added to it. An
+// allowance owns no place: it is no row and no segment, and stays a note on the track and in the detail of the pool its places
+// are in. A pool that was not read now, or whose capacity is unknown, draws no free segment and says so in words where its count
+// would be. A row opens its places: its tiles with their holders, what waits for it, its sentence and its allowances.
+
+struct ResourceMeters: Equatable {
+    /// One place in a meter, in the owner's slot order.
+    struct Segment: Equatable, Identifiable {
+        /// The place's id: S-25's.
+        let id: String
+        /// `pool:slot`, the place's selection key (S-66).
+        let key: String
+        let state: ResourceRowsContent.Place.State
+        let wasted: Bool
+    }
+    /// One pool's row.
+    struct Row: Equatable, Identifiable {
+        let pool: ResourceRowsContent.Pool
+        var id: String { pool.id }
+        /// The pool's name on the board: "Landing checks", or the owner's own word for a pool this app does not know.
+        let name: String
+        /// One per place. None where no figure can honestly be given: no free place is drawn for what was not read.
+        let segments: [Segment]
+        /// "1 / 2", or the words that say why there is no figure.
+        let count: String
+        /// True where `count` is a figure.
+        let counted: Bool
+        /// Read now, its capacity known and every place held by a confirmed holder (S-35).
+        let full: Bool
+        /// The row as it is heard, and what resting on it shows: its name, its count, full, free and who waits.
+        let spoken: String
+    }
+    /// One pool's places, as its row opens them.
+    struct Detail: Equatable {
+        let title: String
+        let count: String
+        /// The pool's sentence: how full it is, who waits where its tickets are not drawn, and where its capacity comes from.
+        let sentence: String
+        /// Its places, with their holders (S-27).
+        let tiles: [SlotTile.Content]
+        /// What waits for it, behind its last place, or the mark of a pool whose owner records no waiters (S-32).
+        let ghosts: [SlotTile.Ghost]
+        /// The allowances its places use, each in one line.
+        let notes: [String]
+    }
+    let rows: [Row]
+    /// What the block says where it has no row: no pool besides the numbered one, or nothing read.
+    let empty: String?
+
+    static let titleKey = "board.resources.title"
+    static let countKey = "board.resources.count"
+    static let inUseKey = "board.resources.inUse"
+    static let freeKey = "board.resources.free"
+    static let waitingKey = "board.resources.waiting"
+    /// The keys whose entry is a plural: its forms are read with a count.
+    static let pluralKeys: Set<String> = [freeKey, waitingKey]
+    static let unrecordedKey = "board.resources.waits.unrecorded"
+    static let fullKey = "board.resources.full"
+    static let unreadKey = "board.resources.unread"
+    static let capacityUnknownKey = "board.resources.capacityUnknown"
+    static let lastKnownKey = "board.resources.lastKnown"
+    static let noneKey = "board.resources.none"
+    static let openKey = "board.resources.open"
+    /// The pools the board names in its own words, as the study does: the rest read as `ResourceText.pool` names them.
+    static let named = ["gate", "ui", "interactive", "ui-gate-macos", "ui-gate-ios"]
+    /// Every catalog key the block reads.
+    static let keys = [titleKey, countKey, inUseKey, freeKey, waitingKey, unrecordedKey, fullKey, unreadKey, capacityUnknownKey, lastKnownKey,
+                       noneKey, openKey] + named.map { "board.resources.name." + $0 }
+
+    /// The rows' pools: every pool of places but the one the headline counts, in the track's order. An allowance owns no place.
+    static func pools(_ content: ResourceRowsContent) -> [ResourceRowsContent.Pool] {
+        let headline = content.headlinePool?.id
+        return MachineTrack.order(content.pools).filter { !MachineTrack.isAllowance($0) && $0.id != headline }
+    }
+    static func name(_ pool: String, language: String = "en") -> String {
+        named.contains(pool) ? PreviewStrings.text("board.resources.name." + pool, language: language) : ResourceText.pool(pool, language: language)
+    }
+    /// A pool's occupied places out of its own capacity, where it can honestly be given: read now, or kept as last known, with
+    /// its owner's count and its capacity known. A holder nothing confirms still occupies its place.
+    static func figure(_ pool: ResourceRowsContent.Pool, in content: ResourceRowsContent) -> (occupied: Int, capacity: Int)? {
+        guard !MachineTrack.isAllowance(pool), pool.state == "available" || content.lastKnown, pool.held != nil,
+              let capacity = pool.capacity else { return nil }
+        return (ResourceRowsContent.places(pool).filter { $0.state == .held || $0.state == .unconfirmed }.count, capacity)
+    }
+
+    init(_ content: ResourceRowsContent, language: String = "en") {
+        let text = { PreviewStrings.text($0, language: language) }
+        rows = Self.pools(content).map { pool in
+            let figure = Self.figure(pool, in: content)
+            let segments = figure == nil ? [] : ResourceRowsContent.places(pool).map {
+                Segment(id: $0.id, key: SlotSelection.key(pool: pool.id, place: $0.id), state: $0.state, wasted: $0.wasted)
+            }
+            let words = pool.state != "available" && !content.lastKnown ? text(Self.unreadKey) : text(Self.capacityUnknownKey)
+            let count = figure.map { String(format: text(Self.countKey), locale: Locale(identifier: language), $0.occupied, $0.capacity) } ?? words
+            let full = ResourceRowsContent.closed(pool)
+            var spoken = [Self.name(pool.id, language: language)]
+            spoken.append(figure.map { String(format: text(Self.inUseKey), locale: Locale(identifier: language), $0.occupied, $0.capacity) } ?? words)
+            if content.lastKnown, figure != nil { spoken.append(text(Self.lastKnownKey)) }
+            if full { spoken.append(text(Self.fullKey)) }
+            if pool.state == "available", let free = pool.free, free > 0 { spoken.append(ResourceText.count(Self.freeKey, free, language: language)) }
+            if pool.state == "available" {
+                if !pool.waitsRecorded { spoken.append(text(Self.unrecordedKey)) }
+                else if let waiting = pool.waiting, waiting > 0 { spoken.append(ResourceText.count(Self.waitingKey, waiting, language: language)) }
+            }
+            return Row(pool: pool, name: Self.name(pool.id, language: language), segments: segments, count: count, counted: figure != nil,
+                       full: full, spoken: spoken.joined(separator: ", "))
+        }
+        empty = rows.isEmpty ? text(content.state == "observed" || content.lastKnown ? Self.noneKey : Self.unreadKey) : nil
+    }
+
+    /// What a row opens (S-119): the pool's places with their holders, what waits for it in the owner's order, its sentence and
+    /// the allowances its places use.
+    static func detail(_ pool: ResourceRowsContent.Pool, in content: ResourceRowsContent, waits: [QueuesContent.Wait]?,
+                       language: String = "en") -> Detail {
+        let row = ResourceMeters(ResourceRowsContent(state: content.state, reason: content.reason, lastKnown: content.lastKnown,
+                                                     ageSeconds: content.ageSeconds, pools: [pool]), language: language).rows.first
+        let places = Set(ResourceRowsContent.places(pool).map(\.id))
+        let notes = MachineTrack.order(content.pools).filter { MachineTrack.isAllowance($0) && !places.isDisjoint(with: $0.members) }
+            .map { MachineTrack.note($0, language: language) }
+        let sentence = ResourceRows.summary(pool, waits: !ResourceRows.standsBehind(pool, waits: waits), language: language) + " · "
+            + ResourceText.origin(pool.capacityOrigin, language: language)
+        return Detail(title: name(pool.id, language: language), count: row?.count ?? "", sentence: sentence,
+                      tiles: SlotTile.contents(pool, waits: waits, language: language),
+                      ghosts: ResourceRows.ghosts(pool, waits: waits, language: language), notes: notes)
+    }
+
+    // The study's meter at 1024 × 768 (DESIGN-REFERENCE: other resources).
+    /// Every meter is this wide, so every row's first segment stands in one column and every count at one edge.
+    static let width: CGFloat = 124
+    static let segmentWidth: CGFloat = 17
+    static let segmentHeight: CGFloat = 9
+    static let segmentGap: CGFloat = 4
+    static let segmentCorner: CGFloat = 2
+    /// The gap between segments, and each segment's width, for a meter of this many places: the study's where they fit, and
+    /// narrower with a narrower gap where they do not, so a pool of many places keeps to the column.
+    static func segments(_ count: Int, width: CGFloat = width) -> (width: CGFloat, gap: CGFloat) {
+        guard count > 0 else { return (segmentWidth, segmentGap) }
+        let whole = CGFloat(count) * segmentWidth + CGFloat(count - 1) * segmentGap
+        if whole <= width { return (segmentWidth, segmentGap) }
+        let gap: CGFloat = 2
+        return (max(1, (width - gap * CGFloat(count - 1)) / CGFloat(count)), gap)
+    }
+    /// The colours a segment is drawn in: held yellow, unconfirmed in its own role, free in the free fill (its outline the waste
+    /// role where recorded work waits for it), and unread hollow in the unconfirmed tint, so it is never taken for free.
+    static func look(_ segment: Segment) -> (fill: Palette?, edge: Palette?, tint: Double) {
+        switch segment.state {
+        case .held: (.held, nil, 1)
+        case .unconfirmed: (.unconfirmed, nil, 1)
+        case .free: (.freeEdge, segment.wasted ? .waste : nil, 1)
+        case .unread: (.unconfirmed, .unconfirmed, 0.3)
+        }
+    }
+}
+
+/// The block on the board (S-119): "Other resources", a 17-point heading with the pools' source state where it is not current,
+/// then one 26-point row per pool, the name in body text at the margin, the meter in one column and the count right-aligned in
+/// secondary text. Each row is a button that opens its places.
+struct ResourceMetersView: View {
+    let content: ResourceRowsContent
+    var waits: [QueuesContent.Wait]? = nil
+    var history: HoldHistory.Export? = nil
+    var language = "en"
+    @Environment(\.dynamicTypeSize) private var size
+    /// The room above and below the heading (the study's lower sections at 1024 × 768: 10 above, 6 below).
+    static let headingTop: CGFloat = 10
+    static let headingBottom: CGFloat = 6
+    static let rowHeight: CGFloat = 26
+    /// The room between the meter and the count.
+    static let countGap: CGFloat = 8
+    /// The count's own column, at the default text size: "6 / 6" in tabular figures with room to spare.
+    static let countWidth: CGFloat = 40
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        let meters = ResourceMeters(content, language: language)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(text(ResourceMeters.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1)
+                Spacer(minLength: 8)
+                // A pools source that is not current is named once, at this section (S-116).
+                if let state = SourceState.pools(content, language: language) {
+                    SourceStateLabel(state: state, sectionKey: ResourceMeters.titleKey, language: language)
+                }
+            }
+            .padding(.top, Self.headingTop).padding(.bottom, Self.headingBottom)
+            if let empty = meters.empty {
+                Text(verbatim: empty).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    .frame(minHeight: TypeScale.scaled(Self.rowHeight, size), alignment: .leading)
+            }
+            ForEach(meters.rows) { row in
+                ResourceMeterRow(row: row, content: content, waits: waits, history: history, language: language)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text(ResourceMeters.titleKey))
+    }
+}
+
+/// One pool's row: its name, its meter and its count. Clicking it opens its places beside it.
+struct ResourceMeterRow: View {
+    let row: ResourceMeters.Row
+    let content: ResourceRowsContent
+    var waits: [QueuesContent.Wait]? = nil
+    var history: HoldHistory.Export? = nil
+    var language = "en"
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.slotSelection) private var selection
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(alignment: .center, spacing: ResourceMetersView.countGap) {
+                Text(verbatim: row.name).typeStyle(.body).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if row.counted {
+                    meter.frame(width: ResourceMeters.width, alignment: .leading)
+                        // A read kept as last known is muted at once and fades with its age, as the places are (S-60, S-116).
+                        .grayscale(1 - ResourceRows.saturation(content)).opacity(ResourceRows.emphasis(content))
+                    Text(verbatim: row.count).typeStyle(.body).foregroundStyle((content.lastKnown ? Palette.stale : Palette.secondaryText).color)
+                        .lineLimit(1).fixedSize()
+                        .frame(minWidth: TypeScale.scaled(ResourceMetersView.countWidth, size), alignment: .trailing)
+                } else {
+                    // No figure: the words stand where the meter and the count would, quietly, and no free segment is drawn. The
+                    // heading's state says the source failed, once, in its own role.
+                    Text(verbatim: row.count).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                        .frame(minWidth: ResourceMeters.width + ResourceMetersView.countGap + TypeScale.scaled(ResourceMetersView.countWidth, size),
+                               alignment: .trailing)
+                }
+            }
+            .frame(minHeight: TypeScale.scaled(ResourceMetersView.rowHeight, size))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(row.spoken)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.spoken)
+        .accessibilityHint(PreviewStrings.text(ResourceMeters.openKey, language: language))
+        .accessibilityAddTraits(.isButton)
+        .popover(isPresented: $open, arrowEdge: .trailing) {
+            ResourceMeterDetailView(pool: row.pool, content: content, waits: waits, history: history, language: language)
+        }
+    }
+    /// One segment per place, in slot order, each where the arrow keys find it (S-70) and ringed when it is selected (S-66).
+    private var meter: some View {
+        let shape = ResourceMeters.segments(row.segments.count)
+        return HStack(spacing: shape.gap) {
+            ForEach(row.segments) { segment in
+                let look = ResourceMeters.look(segment)
+                RoundedRectangle(cornerRadius: ResourceMeters.segmentCorner)
+                    .fill((look.fill?.color ?? .clear).opacity(look.tint))
+                    .overlay {
+                        if let edge = look.edge {
+                            RoundedRectangle(cornerRadius: ResourceMeters.segmentCorner).strokeBorder(edge.color, lineWidth: 1)
+                        }
+                    }
+                    .frame(width: shape.width, height: ResourceMeters.segmentHeight)
+                    .overlay {
+                        if selection?.key == segment.key {
+                            RoundedRectangle(cornerRadius: ResourceMeters.segmentCorner + SlotTile.ringGap)
+                                .strokeBorder(Palette.text.color, lineWidth: SlotTile.ringWidth).padding(-SlotTile.ringGap)
+                        }
+                    }
+                    .anchorPreference(key: SlotCells.self, value: .bounds) {
+                        [SlotCells.Item(key: segment.key, pool: row.pool.id, anchor: $0)]
+                    }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// What a row opens (S-119): the pool's name and count, its sentence, its places as tiles with their holders and what waits
+/// behind them, each place's last day under its tile, and the allowances its places use.
+struct ResourceMeterDetailView: View {
+    let pool: ResourceRowsContent.Pool
+    let content: ResourceRowsContent
+    var waits: [QueuesContent.Wait]? = nil
+    var history: HoldHistory.Export? = nil
+    var language = "en"
+    static let width: CGFloat = 380
+
+    var body: some View {
+        let detail = ResourceMeters.detail(pool, in: content, waits: waits, language: language)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: detail.title).typeStyle(.title).lineLimit(1)
+                Spacer(minLength: 8)
+                Text(verbatim: detail.count).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+            }
+            Text(verbatim: detail.sentence).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                .fixedSize(horizontal: false, vertical: true)
+            if !detail.tiles.isEmpty || !detail.ghosts.isEmpty {
+                SlotTileRows(tiles: detail.tiles, ghosts: detail.ghosts, closed: ResourceRowsContent.closed(pool),
+                             helps: SlotTile.helps(pool, reason: ResourceRows.unreadReason(content, pool, language: language), language: language),
+                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
+                    .grayscale(1 - ResourceRows.saturation(content)).opacity(ResourceRows.emphasis(content))
+            }
+            ForEach(detail.notes, id: \.self) { note in
+                Text(verbatim: note).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(width: Self.width, alignment: .leading)
+        .foregroundStyle(Palette.text.color)
+        .background(Palette.surface.color)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(detail.title)
     }
 }
