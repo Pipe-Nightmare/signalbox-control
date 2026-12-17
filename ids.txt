@@ -23,3 +23,4 @@ B-35	2026-12-17T02:18:58Z	gregsMacStudio-67568-91141878	flaky: monitor oversize 
 B-36	2026-12-17T03:52:09Z	gregsMacStudio-36461-1690524672	re-pin tooling to claude-config B-125 (red intake hand-back)
 B-37	2026-12-17T04:24:03Z	gregsMacStudio-20782-568228487	file: PilotRunTests passed scenario timed out on CI (PR 183)
 B-38	2026-12-17T05:18:55Z	gregsMacStudio-53877-2100131366	S-12 pilot 6: Control stamps the residual's stage verdict on every Studio test
+B-39	2026-12-17T14:23:22Z	gregsMacStudio-92458-1463624836	S-118 worker: waiting line names tickets by id (ticket label not decoded)
