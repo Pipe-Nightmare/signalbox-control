@@ -213,7 +213,9 @@ private let table = grid([
         let out = directory.appendingPathComponent("plain.png")
         try NativeCapture.write(PreviewOptions.parse(replay() + ["--capture", out.path]), service: state)
         let card = CardContent.service(state).showing(.overview)
-        #expect(try samePicture(Data(contentsOf: out), NativeCapture.png(card)))
+        // Since S-116 this replay runs into the bottom margin at the default size, so a capture that names none grows to fit it
+        // (B-09): it is the renderer's picture at that fitted size.
+        #expect(try samePicture(Data(contentsOf: out), NativeCapture.png(card, size: NativeCapture.fitted(card))))
         // Selected, the same reading is another picture; the selection in the environment is what draws the sidebar.
         let selection = SlotSelection.select("numbered:slot-2", in: card.resources)
         #expect(try !samePicture(NativeCapture.png(card, selection: selection), NativeCapture.png(card)))

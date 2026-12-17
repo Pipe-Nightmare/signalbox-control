@@ -542,7 +542,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let listed = try height([two]), tiled = try height([pool([claim("a", "job")], id: "gate", poolClass: "reserved")])
         let row = both - one
         // A row is its line, its padding of three above and below, and the four between rows: a second line would add twelve or more.
-        #expect((18...28).contains(row) && one > none, Comment(rawValue: "\(none) \(one) \(both)"))
+        // Since S-116 the allowance's name is a 17-point title where it was 13 (D-52), so its one line is 29 high.
+        #expect((22...32).contains(row) && one > none, Comment(rawValue: "\(none) \(one) \(both)"))
         #expect((10...20).contains(listed - one), Comment(rawValue: "\(one) \(listed)"))
         let tile = Int(SlotTile.height)
         #expect((tile...(tile + 6)).contains(tiled - one), Comment(rawValue: "\(one) \(tiled)"))
@@ -722,7 +723,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let rolled = try apartBox(midway, after, wide: tile.left - 2, high: line.top)
         let figures = try #require(try apartBox(before, after, wide: tile.left - 2, high: line.top))
         #expect(rolled.map { box in
-            box.bottom - box.top < 36 && box.right - box.left < 30
+            // Since S-116 the numeral is 36 points (D-52), where it was 26: its line, and the roll within it, is ten points taller.
+            box.bottom - box.top < 36 + 10 && box.right - box.left < 30
                 && box.left >= figures.left && box.right <= figures.right && box.top <= figures.bottom && box.bottom >= figures.top
         } ?? false, Comment(rawValue: "\(String(describing: rolled)) \(figures)"))
         #expect(try largestStep(midway, from: (0, line.bottom), after, at: (0, line.bottom), wide: tile.left - 2, high: 760 - line.bottom) <= 1)
