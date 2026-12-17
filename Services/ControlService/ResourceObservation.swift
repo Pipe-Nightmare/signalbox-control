@@ -80,6 +80,9 @@ struct PoolReport: Decodable, Equatable {
         /// The waiting process (S-55). The report belongs to shared tooling, so it is never required: one that is
         /// missing, null or not an identity is nothing, and the rest of the ticket decodes as before.
         let identity: Lenient<HolderIdentity>?
+        /// The free text the waiting process gave its ticket, the same text a holder's `label` is (B-39). Never required:
+        /// one that is missing, null or not text is nothing, and the ticket is still named by `ticket`.
+        let label: Lenient<String>?
     }
     struct ResourceWaits: Decodable, Equatable { let lanes: [Lane]; let tickets: [Ticket] }
     let schemaVersion: Int

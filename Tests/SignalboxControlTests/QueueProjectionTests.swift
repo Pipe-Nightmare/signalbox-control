@@ -2283,8 +2283,8 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         let gate = try #require(line.entries.last)
         #expect(line.entries.dropLast().allSatisfy { $0.pool == nil })
         #expect(gate.pool == ResourceText.pool("gate") && gate.pool == "Landing gates")
-        #expect(gate.spoken == "1796760778-0086611, Landing gates, waited 50 s")
-        #expect(line.entries[0].spoken == "1796760798-0086606, waited 30 s")
+        #expect(gate.spoken == "harbour-merge-queue-runner, 1796760778-0086611, Landing gates, waited 50 s")
+        #expect(line.entries[0].spoken == "harbour-mac, 1796760798-0086606, waited 30 s")
         // The tickets of a pool's ghosts are the same tickets, so the line and the compact meter cannot disagree.
         let numbered = try #require(content(report).headlinePool)
         let ghostIDs = ResourceRows.ghosts(numbered, waits: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []).waits)
@@ -2355,6 +2355,82 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         #expect(then.entries.count - now.entries.count == 1 && then.heading == "6 waiting" && now.heading == "5 waiting")
         // Every other entry keeps its name and pool in the same order; only its age and its place in the lane move on.
         #expect(then.entries.filter { $0.id != admitted.ticket }.map { [$0.title, $0.pool ?? "-"] } == now.entries.map { [$0.title, $0.pool ?? "-"] })
+    }
+    // MARK: A waiting ticket's label (B-39)
+
+    /// The full pools fixture with its first ticket's `label` set to `value`, or taken out where `value` is nil.
+    private func firstTicket(label value: Any?) throws -> PoolReport {
+        try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            var tickets = try rows(waits, "tickets")
+            if let value { tickets[0]["label"] = value } else { tickets[0].removeValue(forKey: "label") }
+            waits["tickets"] = tickets
+            object["resource_waits"] = waits
+        })
+    }
+    @Test func aTicketsLabelIsDecodedWhenTextAndIsNothingWhenNullAbsentOrNotText() throws {
+        let present = try firstTicket(label: "verify-app.sh orchard-ios S-12")
+        #expect(present.resourceWaits.tickets[0].label?.value == "verify-app.sh orchard-ios S-12")
+        // Null, absent and a number each decode, as nothing, and the rest of the ticket and report decode as before.
+        for value in [NSNull(), nil, 42] as [Any?] {
+            let report = try firstTicket(label: value)
+            #expect(report.resourceWaits.tickets[0].label?.value == nil, Comment(rawValue: String(describing: value)))
+            #expect(report.resourceWaits.tickets.map(\.ticket) == present.resourceWaits.tickets.map(\.ticket))
+            #expect(QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []).waits[0].label == nil)
+        }
+        // The queues carry each ticket's label to the line beside its ticket name.
+        let waits = QueuesContent(pools: present, poolFailure: nil, poolAgeSeconds: nil, runners: []).waits
+        #expect(waits[0].id == "1796760798-0086606" && waits[0].label == "verify-app.sh orchard-ios S-12")
+        #expect(waits.map(\.label) == present.resourceWaits.tickets.map { $0.label?.value })
+    }
+    @Test func aLabelledTicketIsTitledByItsProjectAndAnUnlabelledOneByItsName() throws {
+        func first(_ value: Any?) throws -> WaitingLine.Entry { try #require(waitingLine(try firstTicket(label: value)).entries.first) }
+        // A label naming a project titles the ticket with that project, as a tile's heading does.
+        let project = try first("verify-app.sh orchard-ios S-12")
+        #expect(project.title == "orchard-ios" && project.title == WorkLabel("verify-app.sh orchard-ios S-12").heading)
+        #expect(project.names == ["verify-app.sh orchard-ios S-12", "1796760798-0086606"])
+        // A label of no known shape is its own title, whole, and its ticket name still stands beside it.
+        let whole = try first("coverage sweep")
+        #expect(whole.title == "coverage sweep" && whole.label == "coverage sweep" && whole.names == ["1796760798-0086606"])
+        // A ticket with no label, a null one, one that is not text or one that is only spaces is titled by its own name.
+        for value in [nil, NSNull(), 42, "", "  "] as [Any?] {
+            let entry = try first(value)
+            #expect(entry.title == "1796760798-0086606" && entry.label == nil && entry.names.isEmpty, Comment(rawValue: String(describing: value)))
+        }
+        // The fixture's own tickets read like the study: a project and an age, in the owner's order.
+        let report = try pools()
+        let line = waitingLine(report)
+        #expect(line.entries.map(\.title) == ["harbour-mac", "coast-ios", "tidepool-mac", "orchard-mac", "coast-mac", "harbour-merge-queue-runner"])
+        #expect(line.entries.map(\.id) == report.resourceWaits.tickets.map(\.ticket))
+    }
+    @Test func aLabelledTicketIsStillHeardAndKnownByItsTicketName() throws {
+        let line = waitingLine(try firstTicket(label: "verify-app.sh orchard-ios S-12"))
+        let entry = try #require(line.entries.first)
+        // Its identity is the owner's ticket name, never the project another ticket may share (D-26).
+        #expect(entry.id == "1796760798-0086606")
+        #expect(entry.spoken == "orchard-ios, 1796760798-0086606, waited 30 s")
+        #expect(line.spoken(showing: 1).contains("1796760798-0086606"))
+        // An unlabelled ticket is heard by its name once, as before.
+        let unlabelled = try #require(waitingLine(try firstTicket(label: NSNull())).entries.first)
+        #expect(unlabelled.spoken == "1796760798-0086606, waited 30 s")
+        // Two tickets of one project stay two entries, each known by its own name.
+        let shared = try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            var tickets = try rows(waits, "tickets")
+            for index in tickets.indices { tickets[index]["label"] = "verify-app.sh orchard-ios" }
+            waits["tickets"] = tickets
+            object["resource_waits"] = waits
+        })
+        let same = waitingLine(shared)
+        #expect(Set(same.entries.map(\.title)) == ["orchard-ios"] && Set(same.entries.map(\.id)).count == same.entries.count)
+        #expect(Set(same.entries.map(\.spoken)).count == same.entries.count)
+        // The admission that takes a labelled ticket off the line still names it by its ticket (S-55 fixtures, now labelled).
+        func reading(_ name: String) throws -> ResourceReading {
+            let report = try pools(name)
+            return ResourceReading(resources: content(report), queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []))
+        }
+        let admitted = try #require(PoolMotion.changes(from: try reading("pools-partial.json"), to: try reading("pools-admitted.json")).admissions.first)
+        #expect(admitted.ticket == "1796760798-0086606")
     }
     @Test func theWaitingLinesWordsArePluralCorrectAndSpokenInFiveLanguages() throws {
         let forms: [String: (count: [String], more: [String], spoken: [String], none: String)] = [

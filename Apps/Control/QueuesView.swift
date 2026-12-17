@@ -199,6 +199,9 @@ struct QueuesContent: Codable, Equatable {
         /// to the place it is admitted to (`PoolMotion.admissions`) and are never shown.
         var processID: Int32? = nil
         var processStart: String? = nil
+        /// The free text the waiting process gave its ticket, as the owner reported it, or nil where it gave none (B-39).
+        /// Read as a holder's label is (`WorkLabel`); it titles the ticket on the board and never replaces its name.
+        var label: String? = nil
     }
     struct Lane: Codable, Equatable, Identifiable {
         let id: String
@@ -261,7 +264,7 @@ struct QueuesContent: Codable, Equatable {
                  workload: ticket.workload, alsoNeeds: ticket.alsoNeeds, admission: ticket.admission, state: ticket.state,
                  liveness: ticket.liveness, reason: ticket.blocker?.value, reasonSource: ticket.blockerSource ?? "not_recorded",
                  holders: holders[ticket.waitsFor] ?? [], processID: ticket.identity?.value?.pid,
-                 processStart: ticket.identity?.value?.processStart?.value)
+                 processStart: ticket.identity?.value?.processStart?.value, label: ticket.label?.value)
         }
         unrecordedPools = (pools?.pools ?? []).filter { !$0.waits.recorded }.map(\.id)
     }
@@ -294,7 +297,8 @@ struct QueuesContent: Codable, Equatable {
 /// that records no waiters for the numbered pool each say so in their own words, and none of them is "none".
 ///
 /// Each entry keeps its owner's ticket name as its identity, so a ticket admitted to a place (D-26, `PoolMotion.admissions`)
-/// leaves the line as exactly that one entry. Its position and reason are the queue section's own words: a reason the owner
+/// leaves the line as exactly that one entry. A ticket whose waiting process labelled it is titled by that label's project,
+/// as a tile is (B-39): "harbour-mac 30 s". Its full label and its ticket name stay in its spoken words, hover and full list. Its position and reason are the queue section's own words: a reason the owner
 /// does not record is said to be not recorded, never guessed.
 struct WaitingLine: Equatable {
     enum State: String, Equatable {
@@ -312,8 +316,11 @@ struct WaitingLine: Equatable {
     struct Entry: Equatable, Identifiable {
         /// The owner's ticket name: the entry's identity, and what an admission names.
         let id: String
-        /// What the line shows for the ticket. The owner's report names no project for a ticket, so it is the ticket's own name.
+        /// What the line shows for the ticket: its label's heading, the project where the label names one (B-39), or the
+        /// ticket's own name where the waiting process gave no label.
         let title: String
+        /// The ticket's label as its waiting process wrote it, or nil where it gave none.
+        let label: String?
         /// The pool a ticket for a reserved pool waits for, by name. Nil for the numbered pool's tickets.
         let pool: String?
         /// The observed wait age, or nil where the owner gives none.
@@ -328,6 +335,12 @@ struct WaitingLine: Equatable {
         let spoken: String
         /// What the full list shows under the entry: its position, then its reason.
         var detail: [String] { [place, reason] }
+        /// What names the ticket beyond its title, for the hover and the full list: its whole label where that says more than
+        /// the title, then its ticket name. Empty for a ticket titled by its own name.
+        var names: [String] {
+            guard title != id else { return [] }
+            return ([label == title ? nil : label, id] as [String?]).compactMap { $0 }
+        }
     }
     let state: State
     /// "6 waiting", "No builds waiting" and so on: the line's first words.
@@ -360,8 +373,12 @@ struct WaitingLine: Equatable {
     static func entry(_ wait: QueuesContent.Wait, numbered: String?, language: String = "en") -> Entry {
         let pool = wait.pool == numbered ? nil : ResourceText.pool(wait.pool, language: language)
         let age = wait.ageSeconds.map { ResourceText.age($0, language: language) }
-        let spoken = ([wait.id, pool, age.map { ResourceText.named(waitedKey, $0, language: language) }] as [String?]).compactMap { $0 }
-        return Entry(id: wait.id, title: wait.id, pool: pool, age: age, place: QueuesView.place(wait, language: language),
+        let label = wait.label.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        let title = label.map { WorkLabel($0).heading } ?? wait.id
+        // A labelled ticket is heard by its title and then its ticket name, so it is never known only by its project.
+        let spoken = ([title, title == wait.id ? nil : wait.id, pool, age.map { ResourceText.named(waitedKey, $0, language: language) }]
+                      as [String?]).compactMap { $0 }
+        return Entry(id: wait.id, title: title, label: label, pool: pool, age: age, place: QueuesView.place(wait, language: language),
                      reason: QueuesView.waitReason(wait, language: language), unsure: wait.state != "waiting",
                      spoken: spoken.joined(separator: ", "))
     }
