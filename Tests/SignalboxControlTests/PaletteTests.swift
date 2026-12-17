@@ -193,13 +193,15 @@ struct Capture {
 
 @Suite(.serialized) @MainActor struct PaletteTests {
     @Test func everyRoleHasAColourSetWithADarkAndALightValue() throws {
-        #expect(Palette.allCases.count == 12 && Set(Palette.allCases.map(\.assetName)).count == 12)
+        #expect(Palette.allCases.count == 13 && Set(Palette.allCases.map(\.assetName)).count == 13)
         for role in Palette.allCases {
             #expect(role.value(in: .dark) != nil && role.value(in: .light) != nil, Comment(rawValue: role.rawValue))
         }
         // Dark is the design: the brand's two values, exactly.
         #expect(Palette.surface.value(in: .dark)?.hex == "#111315")
         #expect(Palette.held.value(in: .dark)?.hex == "#FFD400")
+        // The header's caution is the board study's orange (D-52).
+        #expect(Palette.caution.value(in: .dark)?.hex == "#FFAD71")
         #expect(Palette.surface.assetName == "PaletteSurface" && Palette.secondaryText.assetName == "PaletteSecondaryText")
         // A name the catalogue does not hold has no value in either appearance: nothing stands in for it.
         for appearance in CaptureAppearance.allCases {
@@ -300,7 +302,7 @@ struct Capture {
         for appearance in CaptureAppearance.allCases {
             let surface = try #require(Palette.surface.value(in: appearance)), held = try #require(Palette.held.value(in: appearance))
             // Every role that colours words, on the surface.
-            for role in [Palette.text, .secondaryText, .unconfirmed, .waste, .attention, .stale] {
+            for role in [Palette.text, .secondaryText, .unconfirmed, .waste, .attention, .stale, .caution] {
                 let ratio = try #require(role.value(in: appearance)).contrast(with: surface)
                 #expect(ratio >= Palette.minimumContrast, Comment(rawValue: "\(appearance) \(role) \(ratio)"))
             }
@@ -507,13 +509,13 @@ struct Capture {
         }
     }
 
-    @Test func theOuterMarginIs24PointsOnAllFourSidesOfTheDefaultCapture() throws {
+    @Test func theOuterMarginIs22PointsOnAllFourSidesOfTheDefaultCapture() throws {
         // The default capture of an overview that fits it: the full fixture's pools with no queue or device read.
         let content = overview(try pools("pools-full.json"))
         let png = try NativeCapture.png(content, appearance: .dark)
         Attachment.record(Attachment(png, named: "surface-margin-full-dark.png"))
         let capture = try Capture(png), margin = Int(CardLayout.margin)
-        #expect(capture.width == 1100 && capture.height == 760 && margin == 24)
+        #expect(capture.width == 1100 && capture.height == 760 && margin == 22)
         let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
         // Nothing is drawn in the margin: the band along each edge is the bare surface.
         let inner = margin..<(capture.width - margin), high = margin..<(capture.height - margin)

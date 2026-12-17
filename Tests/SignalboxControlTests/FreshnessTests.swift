@@ -1492,7 +1492,7 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(SourceState.failing(healthy).isEmpty && CardHeader(healthy).failing == 0 && CardHeader(healthy).spoken() == "Signalbox, Mac Studio, Live")
         // Every source unread at once is the whole: the header says Offline, in the attention role.
         let all = overview(aged(whole(f), Set(SourceAge.order), seconds: 61))
-        #expect(CardHeader(all).connection == .offline && CardHeader(all).reportsProblem && CardHeader(all).words()[2] == "Offline")
+        #expect(CardHeader(all).connection == .offline && CardHeader(all).reportsProblem && CardHeader(all).connectionRole == .caution && CardHeader(all).words()[2] == "Offline")
     }
 
     // MARK: Colour lost by degrees (S-60)

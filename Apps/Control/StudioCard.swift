@@ -340,9 +340,10 @@ struct CardHeader: Equatable {
         return .live
     }
     var connectionKey: String { connection.key }
-    /// The service could not be reached, or nothing it reads is current: the words keep the attention role.
+    /// The service could not be reached, or nothing it reads is current: the words are in the caution role (D-52). A failure
+    /// at a section keeps the attention role there.
     var reportsProblem: Bool { connection == .setup || connection == .offline }
-    var connectionRole: Palette { reportsProblem ? .attention : .secondaryText }
+    var connectionRole: Palette { reportsProblem ? .caution : .secondaryText }
     /// The name, the Studio and the connection, in the order they are drawn.
     func words(language: String = "en") -> [String] {
         [Self.nameKey, Self.studioKey, connectionKey].map { PreviewStrings.text($0, language: language) }
@@ -387,26 +388,33 @@ struct BoardHeader: View {
     static let height: CGFloat = 48, gap: CGFloat = 8
     /// Where the card's content starts below the top: unchanged from the slim line it replaces.
     static var contentTop: CGFloat { height + gap }
-    static let markGap: CGFloat = 7
+    /// The room between the mark and the name, and between the trailing items (D-52's 12-point header gap).
+    static let markGap: CGFloat = 12, spacing: CGFloat = 12
+    /// The Compact button's own room round its label, as the board's other plain buttons have.
+    static let buttonPadding = EdgeInsets(top: 6, leading: 9, bottom: 6, trailing: 9)
     @Environment(\.compactToggle) private var toggle
     @Environment(\.boardAttention) private var attention
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: Self.spacing) {
             HStack(spacing: Self.markGap) {
                 CardHeader.Mark()
-                if !compact { Text(text(CardHeader.nameKey)).typeStyle(.title).lineLimit(1).fixedSize() }
+                // The wordmark: the title style, bold and drawn tight, as the board's study has it.
+                if !compact { Text(text(CardHeader.nameKey)).fontWeight(.bold).tracking(-0.5).typeStyle(.title).lineLimit(1).fixedSize() }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(text(CardHeader.nameKey))
             Spacer(minLength: 12)
             // While notices are not delivered, what needs action marks the header too (S-73).
             if let attention { AttentionMark(model: attention).typeStyle(.body).lineLimit(1).fixedSize() }
-            Text(text(CardHeader.studioKey)).typeStyle(.title).lineLimit(1).fixedSize()
+            // The Studio's name: body text in the heading weight, between the wordmark and the secondary words.
+            Text(text(CardHeader.studioKey)).fontWeight(.semibold).typeStyle(.body).lineLimit(1).fixedSize()
             if !compact { connection }
             Button { toggle?() } label: {
                 Label(text(compact ? CardHeader.expandKey : CardHeader.compactKey), systemImage: compact ? CompactCommand.expandSymbol : CompactCommand.symbol)
                     .lineLimit(1).fixedSize()
+                    .padding(Self.buttonPadding)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(Palette.text.color)

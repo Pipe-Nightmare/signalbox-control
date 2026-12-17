@@ -39,8 +39,8 @@ struct CardLayout: Equatable {
     /// A width under this is compact. At 1000 points the pools column is 531 wide; under it both columns are squeezed.
     static let compactBelow: CGFloat = 1000
     static func sizeClass(width: CGFloat) -> SizeClass { width < compactBelow ? .compact : .wide }
-    /// The card's own margin, and the gap between its two columns.
-    static let margin: CGFloat = 24
+    /// The card's own margin, the header's with it (D-52's 22-point side margins), and the gap between its two columns.
+    static let margin: CGFloat = 22
     static let gap: CGFloat = 24
 
     /// The space the card is offered.

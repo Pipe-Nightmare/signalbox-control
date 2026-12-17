@@ -355,15 +355,15 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let content = CardContent.service(try await overviewReplay()).showing(.overview)
         let png = try NativeCapture.png(content, appearance: .dark)
         Attachment.record(Attachment(png, named: "header-board-dark.png"))
-        // The pools column, from 488: the header's Studio, connection and Compact, its hairline, then the first pool's title.
-        let bands = try bandStarts(png, columns: 488..<1076)
+        // The pools column, from 486: the header's Studio, connection and Compact, its hairline, then the first pool's title.
+        let bands = try bandStarts(png, columns: 486..<1078)
         try #require(bands.count >= 3, Comment(rawValue: "\(bands)"))
         #expect(bands[0] > 4 && bands[0] < 24 && bands[1] == Self.headerHairline, Comment(rawValue: "\(bands)"))
         #expect(bands[2] >= Int(BoardHeader.contentTop) && bands[2] - Int(BoardHeader.contentTop) <= Self.headerRoom, Comment(rawValue: "\(bands)"))
-        // Where the slim line put it: nothing under the header moved.
-        #expect(BoardHeader.contentTop == CardLayout.margin + 32 && bands[2] < 100, Comment(rawValue: "\(bands)"))
+        // Where the slim line put it, 56 points down: nothing under the header moved, though the side margins are 22 (D-52).
+        #expect(BoardHeader.contentTop == 56 && CardLayout.margin == 22 && bands[2] < 100, Comment(rawValue: "\(bands)"))
         // The host column too: the mark and the name, the hairline, then the host's name under it.
-        let host = try bandStarts(png, columns: 24..<464)
+        let host = try bandStarts(png, columns: 22..<462)
         #expect(host.count >= 3 && host[0] > 4 && host[0] < 24 && host[1] == Self.headerHairline
                 && host[2] - Int(BoardHeader.contentTop) <= Self.headerRoom, Comment(rawValue: "\(host)"))
     }
@@ -395,28 +395,29 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
             appearance.performAsCurrentDrawingAppearance { result = Result { try NativeCapture.encode(renderer.nsImage) } }
             scrolled = try result.get()
         }
-        let window = try bandStarts(scrolled, columns: 24..<464), picture = try bandStarts(render, columns: 24..<464)
+        let window = try bandStarts(scrolled, columns: 22..<462), picture = try bandStarts(render, columns: 22..<462)
         try #require(picture.count >= 3 && window.count >= 3, Comment(rawValue: "\(picture) \(window)"))
         #expect(Array(picture.prefix(3)) == Array(window.prefix(3)) && picture[1] == Self.headerHairline, Comment(rawValue: "\(picture) \(window)"))
     }
-    @Test func aServiceThatCannotBeReachedSaysSoInTheHeaderInTheAttentionRole() throws {
+    @Test func aServiceThatCannotBeReachedSaysSoInTheHeaderInTheCautionRole() throws {
         for setup in SetupState.allCases {
             let header = CardHeader(CardContent.service(.setup(setup)))
             #expect(header.words() == ["Signalbox", "Mac Studio", "Setup needed"], Comment(rawValue: setup.rawValue))
-            #expect(header.connection == .setup && header.reportsProblem && header.connectionRole == .attention)
+            #expect(header.connection == .setup && header.reportsProblem && header.connectionRole == .caution)
         }
         // Connecting is not yet a problem, and a fixture never is. Neither draws the live dot.
         #expect(!CardHeader(CardContent.service(.connecting)).reportsProblem && CardHeader(CardContent.service(.connecting)).connection == .connecting)
         #expect(CardHeader(FixturePresentation(.unreadable).content).connectionRole == .secondaryText)
-        // In the picture: the header holds the attention colour only while the service is unreachable.
-        let attention = try #require(Palette.attention.value(in: .dark))
-        func attentionInHeader(_ content: CardContent) throws -> Int {
+        // In the picture: the header holds the caution colour only while the service is unreachable (D-52's "#ffad71"), and
+        // never the attention colour, which a failure keeps at its own section.
+        func inHeader(_ role: Palette, _ content: CardContent) throws -> Int {
             let capture = try Capture(NativeCapture.png(content, appearance: .dark))
-            let matches = try capture.matcher(attention)
+            let matches = try capture.matcher(try #require(role.value(in: .dark)))
             return (0..<Int(BoardHeader.height)).reduce(0) { sum, y in sum + (0..<1100).filter { matches($0, y) }.count }
         }
-        #expect(try attentionInHeader(CardContent.service(.setup(.unreachable))) > 20)
-        #expect(try attentionInHeader(CardContent.service(.connecting)) == 0)
+        #expect(try inHeader(.caution, CardContent.service(.setup(.unreachable))) > 20)
+        #expect(try inHeader(.attention, CardContent.service(.setup(.unreachable))) == 0)
+        #expect(try inHeader(.caution, CardContent.service(.connecting)) == 0)
         // The live dot is drawn only beside Live: a fixture and a service still connecting have none.
         let live = try #require(Palette.live.value(in: .dark))
         func dotInHeader(_ content: CardContent) throws -> Int {
@@ -576,14 +577,14 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let noRunners = try merging(content, [])
         #expect(StudioCard.arrangement(noRunners, layout: CardLayout()) == nil)
         let none = try NativeCapture.png(noRunners, appearance: .dark)
-        #expect(try differingRows(png, none, columns: 488..<1076).isEmpty)
-        #expect(try !differingRows(png, none, columns: 24..<464).isEmpty)
+        #expect(try differingRows(png, none, columns: 486..<1078).isEmpty)
+        #expect(try !differingRows(png, none, columns: 22..<462).isEmpty)
         // The column uses the room the host leaves, down to where the pools column's room ends, and nothing of it runs off
         // the card. The host's column is as tall as that room.
-        let lowest = try #require(try lowestDrawnRow(png, columns: 24..<464))
+        let lowest = try #require(try lowestDrawnRow(png, columns: 22..<462))
         #expect(lowest > 300 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
         #expect(StudioCard(content: content).hostColumnHeight == 760 - BoardHeader.contentTop - CardLayout.margin - StudioCard.sectionSpacing)
-        #expect(StudioCard(content: content).hostColumnHeight == 760 - 2 * CardLayout.margin - 32 - StudioCard.sectionSpacing)
+        #expect(StudioCard(content: content).hostColumnHeight == 760 - 56 - 22 - 24)
     }
     @Test func noWaitingTicketIsBothAGhostAndInTheQueueColumn() async throws {
         let content = try await oneScreen()
@@ -620,10 +621,10 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         })
         // Wide: the queues change rows of the host's column that the pools' tiles also cross, and no row of the pools' column.
         let wide = try NativeCapture.png(content, appearance: .dark), wideFewer = try NativeCapture.png(fewer, appearance: .dark)
-        let besideRows = try differingRows(wide, wideFewer, columns: 24..<464)
-        let held = try rows(wide, .held, columns: 488..<1076)
+        let besideRows = try differingRows(wide, wideFewer, columns: 22..<462)
+        let held = try rows(wide, .held, columns: 486..<1078)
         try #require(!besideRows.isEmpty && !held.isEmpty)
-        #expect(try differingRows(wide, wideFewer, columns: 488..<1076).isEmpty)
+        #expect(try differingRows(wide, wideFewer, columns: 486..<1078).isEmpty)
         #expect(besideRows.min()! < held.max()!, Comment(rawValue: "queues from \(besideRows.min()!), tiles to \(held.max()!)"))
         // Compact: the queues come after the pools, every changed row below the last tile.
         let compact = try NativeCapture.png(content, appearance: .dark, size: compactSize)
@@ -636,8 +637,8 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         Attachment.record(Attachment(try NativeCapture.png(demonstrate, appearance: .dark, size: CaptureSize(width: 760, height: 900)),
                                      named: "s65-demonstrate-760x900-dark.png"))
         let compactFewer = try NativeCapture.png(fewer, appearance: .dark, size: compactSize)
-        let underRows = try differingRows(compact, compactFewer, columns: 24..<736)
-        let compactHeld = try rows(compact, .held, columns: 24..<736)
+        let underRows = try differingRows(compact, compactFewer, columns: 22..<738)
+        let compactHeld = try rows(compact, .held, columns: 22..<738)
         try #require(!compactHeld.isEmpty)
         #expect(!underRows.isEmpty && underRows.min()! > compactHeld.max()!,
                 Comment(rawValue: "queues \(underRows.min() ?? -1)…\(underRows.max() ?? -1), tiles to \(compactHeld.max()!)"))
@@ -708,10 +709,10 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         for size in [CaptureSize.standard, CaptureSize(width: 760, height: 1300)] {
             let png = try NativeCapture.png(full, appearance: .dark, size: size)
             Attachment.record(Attachment(png, named: "s65-crowded-\(size.width)x\(size.height)-dark.png"))
-            let lowest = try #require(try lowestDrawnRow(png, columns: 24..<(size.width - 24)))
+            let lowest = try #require(try lowestDrawnRow(png, columns: 22..<(size.width - 22)))
             #expect(lowest < size.height - Int(CardLayout.margin) / 2, Comment(rawValue: "\(size) \(lowest)"))
             if size == .standard {
-                let column = try #require(try lowestDrawnRow(png, columns: 24..<464))
+                let column = try #require(try lowestDrawnRow(png, columns: 22..<462))
                 #expect(column > 600, Comment(rawValue: "\(column)"))
             }
         }
