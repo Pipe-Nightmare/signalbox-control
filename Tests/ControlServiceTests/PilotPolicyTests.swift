@@ -356,10 +356,8 @@ struct PilotFixture {
     /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
     /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse 9ac17a2:scripts`, claude-config B-122, and the notes-only commit after it (B-123 filed) that the
-        // MacBook's `~/.claude` read on 2026-12-16: the same scripts.
-        let readings = ["9ac17a2085f17847b2732e2741e64153e2935161": "84752274255dc76872e82154592466104b7926df",
-                        "1d7ce8732ff7845d5b4967f98430534ede5aa10a": "84752274255dc76872e82154592466104b7926df"]
+        // `git rev-parse 8980eb8:scripts`, claude-config B-124 (B-32 here), read on both Macs' `~/.claude` on 2026-12-17.
+        let readings = ["8980eb8986f345fbf4f10a272e82b7bc41b8f12e": "0a6aafc15f76db346c18c9e5dce4bc36ee29e1d4"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -369,6 +367,11 @@ struct PilotFixture {
             installed.tooling = commit; active.observed = installed
             #expect(refusals(active) == [.revisionMismatch(["tooling"])], "commit read as \(commit)")
         }
+        // `scripts/` at 9ac17a2 and 1d7ce87, the B-30 pin, whose adapter asked the lease every quarter second and whose
+        // lease answered each poll through CoreSimulator (claude-config B-124): another verifier.
+        var paced = pins; paced.tooling = "84752274255dc76872e82154592466104b7926df"
+        var unpaced = accepted(); unpaced.observed = paced
+        #expect(refusals(unpaced) == [.revisionMismatch(["tooling"])])
         // `scripts/` at 55b0557 (B-103), whose scripts differ from 1f2295c's in 43 files: another verifier.
         var changed = pins; changed.tooling = "f06dcfabe73ebf7367d1c8c8fb96599c4c042bc9"
         var active = accepted(); active.observed = changed
