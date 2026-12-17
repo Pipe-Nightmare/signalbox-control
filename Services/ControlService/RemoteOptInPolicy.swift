@@ -53,8 +53,10 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // the MacBook on 2026-12-17.
         // Worker B-29 (B-32 here): pins the lease script and adapter of claude-config B-124 (8980eb8), so a status
         // question is never queued behind a simulator boot. Installed on the MacBook on 2026-12-17.
-        worker: "4113eadf99f6843ec469b1462db86823a66444cc",
-        workerService: "a76dd2cb90afe14be9247da904cb87d403b4675086eb312552ad3ca92fa3d2d5",
+        // Worker B-30 (B-33 here): the service agent runs as ProcessType Standard, so a unit's xcodebuild is not
+        // throttled through the simulator setup. Installed on the MacBook on 2026-12-17.
+        worker: "73c22031d8a131c46d087777f219b73e6e3ebb57",
+        workerService: "6ec2e5f40bcf754b15528f8383d50a3d891f3830f9daf626444b52a156b5cc84",
         // `scripts/` at claude-config 9ac17a2 (B-122, B-30 here): the unit adapter fingerprints a universal image's load
         // commands without that image's own folder, so the same Xcode under another name matches, and the runtime rewrite
         // leaves the host's own libRPAC entry as it is. It also holds B-121's identity match and checker rewrite, B-119's
