@@ -372,6 +372,12 @@ actor ControlServiceHost: ServiceEndpoint {
         return run
     }
 
+    /// Trusted Studio call: the run's owner is done with it, whatever its outcome (B-34). Its Worker's link stops
+    /// carrying the unit, so it neither renews nor journals into a finished run and the next product can be offered.
+    func endUnit(_ run: UnitRun) {
+        (link as? LiveLink)?.listener.release(run)
+    }
+
     /// Like dispatchUnit, this is a trusted Studio call, never an XPC viewer
     /// command. Raw decoding and aggregation must not block listener heartbeats.
     /// `aggregator` and `unpack` stand in for the pinned verifier scripts in tests; production passes neither.
@@ -653,6 +659,8 @@ final class LiveLink: LinkSource, @unchecked Sendable {
         registry.readiness(of: machine)
     }
     func isPrepared(_ digest: ArtifactDigest) -> Bool { registry.prepared(digest) }
+    /// Whether the paired Worker's link still carries a unit; while it does, nothing else is offered to it (B-34).
+    func carriesUnit(for machine: MachineIdentity) -> Bool { listener.carriesUnit(for: machine) }
     /// The readiness route's read (S-114): the requirement held, whether `machine` answered it, and its card.
     func answer(of machine: MachineIdentity) -> WorkerRegistry.Answer { registry.answer(of: machine) }
 

@@ -609,6 +609,7 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
         defer { worker.close() }
         let (ack, order) = try await worker.carry(bench)
         #expect(try assigned(bench.journal, partition: carve.identifier) == 1)
+        #expect(bench.live.carriesUnit(for: bench.worker))
         if scenario == "restart" {
             running.cancel()
             #expect(await running.value == nil && bench.result == nil)
@@ -634,6 +635,10 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
         let outcome = try #require(await running.value)
         #expect(bench.result == outcome && outcome.run == bench.run.uuidString.lowercased() && outcome.candidateTree == tree)
         #expect(try assigned(bench.journal, partition: carve.identifier) == 1)
+        // B-34: however the run ended, the still-linked Worker's link lets its unit go, so the next product is offered.
+        // On 2026-12-17 pilot run 6376c083 ended and its link kept the unit: the next run was refused `deliveryFailed`.
+        #expect(bench.live.snapshot().workers.workers.first?.link == "linked")
+        #expect(!bench.live.carriesUnit(for: bench.worker))
         let current = bench.authority.appendingPathComponent("current.json")
         switch scenario {
         case "passed":

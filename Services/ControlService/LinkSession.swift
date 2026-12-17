@@ -381,6 +381,21 @@ final class LinkSessions: @unchecked Sendable {
         delivery.report(.delivered(receipt))
     }
 
+    /// The owner is done with this run, however it ended (B-34). Until now nothing but a dropped link let a unit go, so
+    /// a link that had carried one unit went on journaling the Worker's contact into that finished run and refused
+    /// every later product for the Worker as `deliveryFailed`. Only the link carrying this run's own dispatcher lets go.
+    func release(_ run: UnitRun) {
+        for link in links.values where link.unit?.run.dispatcher === run.dispatcher {
+            link.unit = nil
+            link.intake = nil
+        }
+    }
+
+    /// Whether a Worker's link still carries a unit: while it does, no other product is offered to that Worker.
+    func carriesUnit(for worker: MachineIdentity) -> Bool {
+        links[worker.installationID.uuidString.lowercased()]?.unit != nil
+    }
+
     /// Consume a confirmed offer once, on the exact paired connection that received it.
     func assign(_ job: UnitJob, receipt: ProductAcknowledgement, policy: any RemoteOptInSource,
                 pending: PendingUnit? = nil) throws -> UnitRun {
