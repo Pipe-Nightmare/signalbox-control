@@ -278,10 +278,11 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(!grownTiles.isEmpty)
         // A report that fits keeps the default size: nothing grows that did not run off. Since S-116 the default replay's device
         // branch reaches the bottom margin, so the report that fits has no device read. Since S-117 the row of places stands
-        // above the columns, so it also lists the numbered pool alone: the replay with every other pool is 812 high.
+        // above the columns, so it also lists the numbered pool alone: the replay with every other pool is 812 high. Since S-118
+        // the 40-point waiting line under the places takes the 11 points above the pool's sentence: 841 high.
         var fits = CardContent.service(try await replayed()).showing(.overview)
         fits.devices = nil
-        #expect(NativeCapture.fitted(fits) == CaptureSize(width: 1100, height: 812))
+        #expect(NativeCapture.fitted(fits) == CaptureSize(width: 1100, height: 841))
         let numbered = try #require(fits.resources?.headlinePool?.id)
         fits.resources?.pools.removeAll { $0.id != numbered }
         #expect(NativeCapture.fitted(fits) == .standard)
@@ -327,13 +328,16 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // Since S-116 the side margins are 22 (D-52): the drawing runs from column 22 to 1077 and the gap is 462 to 485, and the
         // first ink is the header's mark. Since S-117 the row of places and the line under it stand above both columns, so the
         // columns start 230 points lower and run off the bottom of the picture; the gap is the same below the row.
+        // Since S-118 the waiting line stands under the places, 29 points lower than the pool's sentence began: the hairline
+        // under the board is at 302, the gap is read from 309, and the last ink the frame keeps ends at 752.
         #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
-                && picture.extent.bottom == 759, Comment(rawValue: "\(picture.extent)"))
-        #expect(picture.gap(around: 473, rows: 280..<690) == 462...485)
+                && picture.extent.bottom == 752, Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.gap(around: 473, rows: 309..<719) == 462...485)
         let column = picture.bandStarts(columns: 22..<462)
         // The host's name and its hairline, under the row. What follows in the host's column is the merge queues, not a device
         // row: the devices' own difference, below, is in the pools column alone.
-        #expect(column.contains(287) && column.contains(324), Comment(rawValue: "\(column)"))
+        // Since S-118 both are 29 points lower, under the waiting line.
+        #expect(column.contains(316) && column.contains(353), Comment(rawValue: "\(column)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
@@ -638,10 +642,10 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // box border crosses a column into the gap or the margin. Since S-49 no device row fills the host's column to its
         // last point, so the gap starts one point sooner. Since S-65 the merge queues' hairline does, so it starts at 592.
         // Since S-116 the margin is 22 (D-52): the gap is 590 to 613 and the drawing ends at 1377. Since S-117 the row of places
-        // crosses both columns above them, so the gap is read below the row.
+        // crosses both columns above them, so the gap is read below the row; since S-118 below its waiting line, from 309.
         let roomy = try capture("roomy.png", ["--capture-size", "1400x900", "--appearance", "dark"])
-        #expect(roomy.gap(around: 604, rows: 280..<790) == 590...613 && roomy.extent.right == 1377,
-                Comment(rawValue: "\(String(describing: roomy.gap(around: 604, rows: 280..<790))) \(roomy.extent)"))
+        #expect(roomy.gap(around: 604, rows: 309..<819) == 590...613 && roomy.extent.right == 1377,
+                Comment(rawValue: "\(String(describing: roomy.gap(around: 604, rows: 309..<819))) \(roomy.extent)"))
     }
 
     // MARK: The window
