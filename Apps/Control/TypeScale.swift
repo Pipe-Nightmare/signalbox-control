@@ -69,18 +69,8 @@ enum TypeStyle: String, CaseIterable {
 }
 
 enum TypeScale {
-    #if os(macOS)
-    /// The AppKit text style a style's text style is, for the size the system gives it.
-    static func systemStyle(_ style: Font.TextStyle) -> NSFont.TextStyle {
-        switch style {
-        case .largeTitle: .largeTitle
-        case .headline: .headline
-        default: .body
-        }
-    }
-    /// The size the system gives a text style at the default text size.
-    static func systemSize(_ style: Font.TextStyle) -> CGFloat { NSFont.preferredFont(forTextStyle: systemStyle(style)).pointSize }
-    #else
+    // The Mac draws each style at its reference size (D-52, S-116), so only the iPad asks the system for a text style's size.
+    #if !os(macOS)
     /// The UIKit text style a style's text style is, for the size the system gives it (S-89).
     static func systemStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
         switch style {
