@@ -584,7 +584,7 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let lowest = try #require(try lowestDrawnRow(png, columns: 22..<462))
         #expect(lowest > 300 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
         #expect(StudioCard(content: content).hostColumnHeight == 760 - BoardHeader.contentTop - CardLayout.margin - StudioCard.sectionSpacing)
-        #expect(StudioCard(content: content).hostColumnHeight == 760 - 56 - 22 - 24)
+        #expect(StudioCard(content: content).hostColumnHeight == CGFloat(760 - 56 - 22 - 24))
     }
     @Test func noWaitingTicketIsBothAGhostAndInTheQueueColumn() async throws {
         let content = try await oneScreen()
@@ -705,11 +705,14 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         }
         #expect(drawn != candidates[0], Comment(rawValue: "\(drawn)"))
         // Nothing runs off the card: wide and compact, the drawn content ends inside the bottom margin. Wide, the crowded
-        // queue fills the host's column down to the room's end.
+        // queue fills the host's column down to the room's end. Since S-116 the pools column beside it ends at row 750 at the
+        // default size, its devices' title in the bottom margin (WindowLayoutTests pins that, and a capture naming no size
+        // grows), so wide it is the queues' own column that is read here.
         for size in [CaptureSize.standard, CaptureSize(width: 760, height: 1300)] {
             let png = try NativeCapture.png(full, appearance: .dark, size: size)
             Attachment.record(Attachment(png, named: "s65-crowded-\(size.width)x\(size.height)-dark.png"))
-            let lowest = try #require(try lowestDrawnRow(png, columns: 22..<(size.width - 22)))
+            let read = size == .standard ? 22..<462 : 22..<(size.width - 22)
+            let lowest = try #require(try lowestDrawnRow(png, columns: read))
             #expect(lowest < size.height - Int(CardLayout.margin) / 2, Comment(rawValue: "\(size) \(lowest)"))
             if size == .standard {
                 let column = try #require(try lowestDrawnRow(png, columns: 22..<462))

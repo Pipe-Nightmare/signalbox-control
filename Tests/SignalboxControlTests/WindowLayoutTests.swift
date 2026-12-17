@@ -212,8 +212,17 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             try write(PreviewOptions.parse(source + ["--capture", plain.path]))
             try write(PreviewOptions.parse(source + ["--capture", asked.path, "--capture-size", "1100x760"]))
             let untold = try Drawn(Data(contentsOf: plain)), told = try Drawn(Data(contentsOf: asked))
-            #expect(untold.wide == 1100 && untold.high == 760 && told.wide == 1100 && told.high == 760, Comment(rawValue: name))
-            #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
+            #expect(told.wide == 1100 && told.high == 760, Comment(rawValue: name))
+            if name == "overview" {
+                // Since S-116 the headline is 36 points and each title 17 (D-52), so this replay's pools column reaches row 750,
+                // inside the bottom margin, at the default size: a capture that names no size grows to fit it (B-09), and one
+                // that names the default is drawn at it exactly.
+                let fitted = NativeCapture.fitted(CardContent.service(state).showing(.overview))
+                #expect(untold.wide == 1100 && untold.high == fitted.height && untold.high > 760, Comment(rawValue: "\(name) \(untold.wide)x\(untold.high)"))
+            } else {
+                #expect(untold.wide == 1100 && untold.high == 760, Comment(rawValue: name))
+                #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
+            }
         }
         // The renderer itself: with no size it is the default, and naming the default changes nothing.
         let content = CardContent.service(state).showing(.overview)
@@ -267,8 +276,12 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let grownTiles = try tiles("b-09-thirteen-default-dark.png")
         #expect(grownTiles == (try tiles("b-09-thirteen-1100x2000-dark.png")))
         #expect(!grownTiles.isEmpty)
-        // A report that fits keeps the default size: nothing grows that did not run off.
-        #expect(NativeCapture.fitted(CardContent.service(try await replayed()).showing(.overview)) == .standard)
+        // A report that fits keeps the default size: nothing grows that did not run off. Since S-116 the default replay's device
+        // branch reaches the bottom margin (its pools column ends at row 750), so the report that fits is the same replay with
+        // no device read, whose pools end above it.
+        var fits = CardContent.service(try await replayed()).showing(.overview)
+        fits.devices = nil
+        #expect(NativeCapture.fitted(fits) == .standard)
         // Only the overview grows: the queues are the default size.
         #expect(NativeCapture.fitted(CardContent.service(state).showing(.queues)) == .standard)
     }
@@ -289,7 +302,9 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let first = try #require(tiles.first)
         // Since S-49 the Studio's track begins with its head, the machine's name and the line, 22 points above the pools. Since S-53
         // the numbered pool's day stands under its headline, above its tiles: one line of body text, "No history yet", 18 points.
-        #expect(first.left == 486 && first.top == 168 - 64 + 22 + 18, Comment(rawValue: "\(first)"))
+        // Since S-116 the headline is 36 points where it was 26, and the titles above it 17 where they were 13 (D-52): the first
+        // tile is 15 points lower, at 159.
+        #expect(first.left == 486 && first.top == 168 - 64 + 22 + 18 + 15, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
         // beneath it from row 345, and the bare gap before the pools column, which begins at 488. The pools column
         // ends at 725 since S-32 stood the waiting work behind its pools (702 before), and at 735 since S-36 made its
@@ -309,14 +324,19 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // points lower, to 711. Since S-65 the merge queues stand in the host's column under a hairline of their own, which
         // crosses that column to its last point, so the gap starts at 464 again; they end above the pools column's end.
         // Since S-116 the side margins are 22 (D-52): the drawing runs from column 22 to 1077 and the gap is 462 to 485, and the
-        // first ink is the header's mark.
+        // first ink is the header's mark. Its 36-point headline and 17-point titles, and the simulator gate's second line of
+        // tiles, move the devices' title and count 39 points lower, to 750: inside the bottom margin, so a capture of this
+        // replay that names no size grows (B-09).
         #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
-                && picture.extent.bottom == 711, Comment(rawValue: "\(picture.extent)"))
+                && picture.extent.bottom == 750, Comment(rawValue: "\(picture.extent)"))
         #expect(picture.gap(around: 473) == 462...485)
         let column = picture.bandStarts(columns: 22..<462)
         // The host's name and its hairline where they were. What follows in the host's column is the merge queues, not a device
-        // row: the devices' own difference, below, is in the pools column alone.
-        #expect(column.contains(121 - 64) && column.contains(154 - 64), Comment(rawValue: "\(column)"))
+        // row: the devices' own difference, below, is in the pools column alone. Since S-116 the name is a 17-point title, so
+        // its hairline is 4 points lower, at 94.
+        #expect(column.contains(121 - 64) && column.contains(154 - 64 + 4), Comment(rawValue: "\(column)"))
+        let hostLines = try Capture(png).lines(try #require(Palette.hairline.value(in: .dark)), across: 22..<462)
+        #expect(hostLines.first { $0 > Int(BoardHeader.contentTop) } == 154 - 64 + 4, Comment(rawValue: "\(hostLines)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
@@ -422,7 +442,8 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let pairingGap = try Drawn(NativeCapture.png(pairing, appearance: .dark)).gap(around: 475)
         // S-39: the pairing rows have no box, so nothing is drawn at 487 where its border stood; the gap is the columns' own, as the overview's.
         // Since S-41 the host's hairline, which ends at 463, is above the rows the gap is read in, so the gap starts there.
-        #expect(pairingGap == 463...487, Comment(rawValue: "\(String(describing: pairingGap))"))
+        // Since S-116 the margin is 22 (D-52), so the hairline ends at 461 and the pools column starts at 486.
+        #expect(pairingGap == 461...485, Comment(rawValue: "\(String(describing: pairingGap))"))
         #expect(panel.gap(around: 24 + Int(CardLayout(size: narrow.size).hostColumn) + 12) == nil)
         #expect((119..<160).contains { panel.ink(700, $0) })
     }
@@ -602,13 +623,14 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             try write(PreviewOptions.parse(source + ["--capture", out.path, "--capture-size", "1400x900"]))
             let picture = try Drawn(Data(contentsOf: out))
             #expect(picture.wide == 1400 && picture.high == 900, Comment(rawValue: name))
-            #expect(!(1377..<1400).contains { picture.drawn(column: $0, rows: 0..<900) }, Comment(rawValue: name))
+            #expect(!(1400 - Int(CardLayout.margin)..<1400).contains { picture.drawn(column: $0, rows: 0..<900) }, Comment(rawValue: name))
         }
         // Wider than the default, the two columns keep their shares: the gap is where the host's 568 points end. Since S-37 no
         // box border crosses a column into the gap or the margin. Since S-49 no device row fills the host's column to its
         // last point, so the gap starts one point sooner. Since S-65 the merge queues' hairline does, so it starts at 592.
+        // Since S-116 the margin is 22 (D-52): the gap is 590 to 613 and the drawing ends at 1377.
         let roomy = try capture("roomy.png", ["--capture-size", "1400x900", "--appearance", "dark"])
-        #expect(roomy.gap(around: 604) == 592...615 && roomy.extent.right == 1375, Comment(rawValue: "\(String(describing: roomy.gap(around: 604))) \(roomy.extent)"))
+        #expect(roomy.gap(around: 604) == 590...613 && roomy.extent.right == 1377, Comment(rawValue: "\(String(describing: roomy.gap(around: 604))) \(roomy.extent)"))
     }
 
     // MARK: The window

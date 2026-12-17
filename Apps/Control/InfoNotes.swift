@@ -3,7 +3,7 @@ import SwiftUI
 
 // The disclaimers (S-42): that the view is read-only, and that nothing shown is gate or landing evidence. Each is
 // drawn in line only while something on screen invites the mistake it guards against. Since S-116 (D-52) nothing
-// lists them otherwise: the window has no notes popover and draws no standing disclaimer. The read-only note sits
+// lists them otherwise: the window has no notes control and draws no standing disclaimer. The read-only note sits
 // beside an unconfirmed holder or a branch on S-46's list, the moments a person looks for a button that is not there;
 // the not-evidence note sits beside a gate result, which is where "tests passed" is shown, the moment a row could be
 // read as proof. The window and a capture draw the same triggered notes and no others. A fixture or replay label is

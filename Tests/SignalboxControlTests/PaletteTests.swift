@@ -453,7 +453,10 @@ struct Capture {
                 // each two blocks exactly one hairline, one pixel high, crossing the pools column from edge to edge, and one more
                 // between the last block and the branch of devices beneath the track.
                 let track = MachineTrack.studio(resources, devices: devices)
-                let poolLines = try capture.lines(hairline, across: columns.pools)
+                // Since S-116 the header's own hairline crosses the whole width on its last row, above where the card begins.
+                let allLines = try capture.lines(hairline, across: columns.pools)
+                let poolLines = allLines.filter { $0 >= Int(BoardHeader.contentTop) }
+                #expect(allLines.filter { $0 < Int(BoardHeader.contentTop) } == [Int(BoardHeader.height) - 1], Comment(rawValue: "\(note) \(allLines)"))
                 #expect(poolLines.count == track.blocks.count, Comment(rawValue: "\(note) \(poolLines)"))
                 #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
                 // In the host's column the line under the host's name and, since S-65, the line that parts the merge queues from
@@ -462,7 +465,7 @@ struct Capture {
                 #expect(hostLines.count >= 2 && hostLines == hostLines.sorted(), Comment(rawValue: "\(note) \(hostLines)"))
                 // On the branch, inset by its line: one hairline between each two devices. Every device fits this frame.
                 let branch = (columns.pools.lowerBound + Int(MachineTrackView.branchIndent))..<columns.pools.upperBound
-                let deviceLines = try capture.lines(hairline, across: branch).filter { !poolLines.contains($0) }
+                let deviceLines = try capture.lines(hairline, across: branch).filter { !poolLines.contains($0) && $0 >= Int(BoardHeader.contentTop) }
                 #expect(deviceLines.count == devices.devices.count - 1 && deviceLines.allSatisfy { $0 > poolLines.last ?? 0 },
                         Comment(rawValue: "\(note) \(deviceLines)"))
                 // Where a row's border was drawn, a few points above and below its content, is the surface: every row of the gap
@@ -487,7 +490,8 @@ struct Capture {
             let png = try NativeCapture.png(try await replayed(name), appearance: .dark, size: Self.whole)
             let capture = try Capture(png), pools = Self.columns(Self.whole).pools
             let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
-            let lines = try capture.lines(try #require(Palette.hairline.value(in: .dark)), across: pools)
+            // The header's hairline (S-116) is above the card and parts no pool, so the lines are the card's own.
+            let lines = try capture.lines(try #require(Palette.hairline.value(in: .dark)), across: pools).filter { $0 >= Int(BoardHeader.contentTop) }
             // Since S-49: five between the track's six blocks, and the one above the branch of devices.
             try #require(lines.count == 6, Comment(rawValue: "\(name) \(lines)"))
             // The rows something is drawn on in the pools column, hairlines aside.
@@ -517,10 +521,14 @@ struct Capture {
         let capture = try Capture(png), margin = Int(CardLayout.margin)
         #expect(capture.width == 1100 && capture.height == 760 && margin == 22)
         let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
-        // Nothing is drawn in the margin: the band along each edge is the bare surface.
+        // Nothing is drawn in the margin: the band along each edge is the bare surface. Since S-116 the top band is the header's
+        // (D-52): its 48 points hold the mark, the name and Compact centred, so its ink starts above the margin's line, and only
+        // the rows above that ink are bare.
         let inner = margin..<(capture.width - margin), high = margin..<(capture.height - margin)
+        let headerInk = try #require((0..<margin).first { y in inner.contains { !bare($0, y) } })
+        #expect(headerInk >= 10 && headerInk < margin, Comment(rawValue: "header ink from row \(headerInk)"))
         for y in 0..<capture.height {
-            for x in 0..<capture.width where !inner.contains(x) || !high.contains(y) {
+            for x in 0..<capture.width where !inner.contains(x) || y < headerInk || y >= capture.height - margin {
                 if !bare(x, y) { Issue.record(Comment(rawValue: "drawn at \(x),\(y) inside the margin")); return }
             }
         }

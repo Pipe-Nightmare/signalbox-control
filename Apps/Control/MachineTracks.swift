@@ -331,11 +331,16 @@ struct MachineTrackView: View {
             }
         }
     }
-    /// The branch at its smallest: its title and how many devices it holds, in the words its own first line uses.
+    /// The branch at its smallest: its title and how many devices it holds, in the words its own first line uses. Since
+    /// S-116 a devices source that is not current says so here too, as the full rows' title line does: the header no
+    /// longer lists every source, so this is the one place the board names it.
     private func count(_ devices: PhysicalDeviceContent) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Label(text("devices.title"), systemImage: "ipad.and.iphone").typeStyle(.title)
             Spacer()
+            if let state = SourceState.devices(devices, language: language) {
+                SourceStateLabel(state: state, sectionKey: "devices.title", language: language)
+            }
             if !devices.devices.isEmpty {
                 Text(ResourceText.count("devices.count", devices.devices.count, language: language)).typeStyle(.body)
                     .foregroundStyle(Palette.secondaryText.color)
