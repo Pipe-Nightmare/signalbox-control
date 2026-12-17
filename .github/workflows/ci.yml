@@ -69,7 +69,69 @@ jobs:
           echo "docs only: build and tests skipped"
       - name: Show toolchain
         if: ${{ runner.os == 'macOS' }}
-        run: xcodebuild -version
+        id: cache
+        shell: bash
+        env:
+          CONFIG: ${{ hashFiles('SignalboxControl.xcodeproj/**', '**/Package.swift', '**/Package.resolved', '**/*.xcconfig', 'test/run.sh', '.github/workflows/ci.yml') }}
+        run: |
+          xcodebuild -version | tee "$RUNNER_TEMP/toolchain"
+          xcrun swiftc -version | tee -a "$RUNNER_TEMP/toolchain"
+          xcrun --sdk macosx --show-sdk-build-version | tee -a "$RUNNER_TEMP/toolchain"
+          tools=$(shasum -a 256 "$RUNNER_TEMP/toolchain" | cut -d' ' -f1)
+          echo "prefix=control-cas-v1-$RUNNER_ARCH-$tools-$CONFIG-" >> "$GITHUB_OUTPUT"
+          echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
+      # Restore compiler entries only. The checkout, build products and tests are always fresh.
+      - name: Restore compiler cache
+        id: restore
+        if: ${{ runner.os == 'macOS' && vars.SIGNALBOX_DISABLE_CACHE != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/control-cas
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}
+          restore-keys: ${{ steps.cache.outputs.prefix }}
       - name: Test
         if: ${{ runner.os == 'macOS' }}
-        run: ./test/run.sh
+        env:
+          DISABLED: ${{ vars.SIGNALBOX_DISABLE_CACHE }}
+        shell: bash
+        run: |
+          echo "test_start=$(date +%s)" >> "$GITHUB_ENV"
+          cache=()
+          if [[ "$DISABLED" != true ]]; then
+            cache=(COMPILATION_CACHE_ENABLE_CACHING=YES COMPILATION_CACHE_CAS_PATH="$RUNNER_TEMP/control-cas"
+                   SWIFT_ENABLE_COMPILE_CACHE=YES SWIFT_ENABLE_EXPLICIT_MODULES=YES CLANG_ENABLE_EXPLICIT_MODULES=YES)
+          fi
+          ./test/run.sh "${cache[@]}" | tee "$RUNNER_TEMP/control-test.log"
+      - name: Report cache experiment
+        id: report
+        if: ${{ !cancelled() && runner.os == 'macOS' && env.test_start != '' }}
+        env:
+          START: ${{ steps.cache.outputs.start }}
+          MATCH: ${{ steps.restore.outputs.cache-matched-key }}
+        run: |
+          end=$(date +%s)
+          {
+            echo "Restored ${MATCH:-none}"
+            echo "Restore and setup $((test_start - START))s, build and tests $((end - test_start))s, total $((end - START))s."
+            awk '/^Cache hit/ {h++} /^Cache miss/ {m++} END {print "Compiler hits", h+0, "and misses", m+0}' "$RUNNER_TEMP/control-test.log"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ -d "$RUNNER_TEMP/control-cas" ]]; then
+            kib=$(du -sk "$RUNNER_TEMP/control-cas" | cut -f1)
+            echo "Compiler cache size $kib KiB (save limit 1 GiB)." >> "$GITHUB_STEP_SUMMARY"
+            if ((kib > 0 && kib <= 1048576)); then echo "save=true" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - name: Check board plans and workflow failure handling
+        if: ${{ runner.os == 'macOS' }}
+        run: ruby test/landing_checks.rb
+      # The existing on-demand gate on protected master is the sole writer.
+      - name: Seed compiler cache
+        if: >-
+          ${{ success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'
+          && steps.report.outputs.save == 'true' && steps.restore.outcome == 'success'
+          && steps.restore.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/control-cas
+          key: ${{ steps.cache.outputs.prefix }}${{ github.sha }}

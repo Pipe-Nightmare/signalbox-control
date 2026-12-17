@@ -38,3 +38,21 @@ them describe machines you do not have. Ignore the build lease, `~/BuildDrive`,
 steps: `./test/run.sh` already does the right thing without them. The product rules in
 those files still apply, as do `SPEC.md`, `SLICES.md`, `DECISIONS.md` and `docs/`.
 Point your agent at this file first.
+
+## Measuring the hosted compiler cache
+
+The existing **CI** workflow on `master` seeds the cache after a successful manual
+run (`gh workflow run ci.yml --ref master`). Use it once after rollout, then
+after a toolchain or project change or an eviction if needed. The seed is limited
+to 1 GiB. There is no automatic post-merge build. Pull requests only restore.
+Xcode keys its compiler entries by input content. The outer key separates runner
+architecture, compiler, SDK, project, package pins and build settings. No build
+products, test results or credentials are in the cache.
+
+Check the job summary for the restored key, compiler hits and misses, and elapsed
+time from before restore through the test result. Compare similar successful
+pull requests on the same runner image. Include the cost of occasional seeds
+and compare full job durations as well. On a source change check `SwiftCompile`
+and the cache misses for the edited file in the log and confirm its tests ran.
+If hits are scarce or total time barely improves, set the Actions repository
+variable `SIGNALBOX_DISABLE_CACHE` to `true` to return to cold builds.
