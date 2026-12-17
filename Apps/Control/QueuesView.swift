@@ -416,6 +416,9 @@ struct QueuesView {
     static let renderedWaitLimit = 6
     /// What the resource waits' section says under its title: this Mac's waits, or the Studio's in the remote window (S-88).
     var resourceSubtitle = "queues.resource.subtitle"
+    /// Whether the merge queues' section is drawn beside the waits. The remote window draws its runners as the board's rows
+    /// (S-120) above the waits instead.
+    var showsMerge = true
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     /// How many branches each queue lists in a capture: up to three each, then the room that is left, in order.
@@ -626,8 +629,10 @@ struct QueuesView {
 extension QueuesView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
-            section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge",
-                    state: SourceState.merge(content, language: language)) { mergeRows }
+            if showsMerge {
+                section("queues.merge.title", "queues.merge.subtitle", symbol: "arrow.triangle.merge",
+                        state: SourceState.merge(content, language: language)) { mergeRows }
+            }
             section("queues.resource.title", resourceSubtitle, symbol: "hourglass",
                     state: SourceState.waits(content, language: language)) { resourceRows }
                 .frame(width: 430)

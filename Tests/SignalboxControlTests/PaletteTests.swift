@@ -492,7 +492,15 @@ struct Capture {
                 let track = MachineTrack.studio(resources, devices: devices)
                 // Since S-116 the header's own hairline crosses the whole width on its last row, above where the card begins.
                 let allLines = try capture.lines(hairline, across: columns.pools)
-                let poolLines = allLines.filter { $0 >= Int(BoardHeader.contentTop) }
+                // Since S-120 the merge queues are the board's foot: their rule crosses both columns under everything, so it is
+                // the last line across the pools column and across the host's. It parts no pool, so it is read on its own.
+                let hostLines = try capture.lines(hairline, across: columns.host)
+                var poolLines = allLines.filter { $0 >= Int(BoardHeader.contentTop) }
+                if !(content.queues?.merge.isEmpty ?? true) {
+                    let last = poolLines.popLast()
+                    let foot = try #require(last, note)
+                    #expect(hostLines.last == foot && allLines.last == foot, Comment(rawValue: "\(note) foot \(foot) \(hostLines)"))
+                }
                 #expect(allLines.filter { $0 < Int(BoardHeader.contentTop) } == [Int(BoardHeader.height) - 1], Comment(rawValue: "\(note) \(allLines)"))
                 // Since S-119 every pool but the numbered one is a meter in the host's column, so the track draws no block: the
                 // lines across the pools column are the board's, under its row, and the one above the branch of devices.
@@ -500,11 +508,11 @@ struct Capture {
                 #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
                 // In the host's column the line under the host's name and, since S-65, the line that parts the merge queues from
                 // the host and one between each two branches they list. Its devices are on the branch, not beside the track.
-                let hostLines = try capture.lines(hairline, across: columns.host)
                 #expect(hostLines.count >= 2 && hostLines == hostLines.sorted(), Comment(rawValue: "\(note) \(hostLines)"))
                 // On the branch, inset by its line: one hairline between each two devices. Every device fits this frame.
                 let branch = (columns.pools.lowerBound + Int(MachineTrackView.branchIndent))..<columns.pools.upperBound
-                let deviceLines = try capture.lines(hairline, across: branch).filter { !poolLines.contains($0) && $0 >= Int(BoardHeader.contentTop) }
+                let deviceLines = try capture.lines(hairline, across: branch)
+                    .filter { !poolLines.contains($0) && $0 >= Int(BoardHeader.contentTop) && $0 < allLines.last! }
                 #expect(deviceLines.count == devices.devices.count - 1 && deviceLines.allSatisfy { $0 > poolLines.last ?? 0 },
                         Comment(rawValue: "\(note) \(deviceLines)"))
                 // Where a row's border was drawn, a few points above and below its content, is the surface: every row of the gap
@@ -526,7 +534,10 @@ struct Capture {
         #expect(SlotTile.spacing < 2 * ResourceRows.poolGap + Hairline.thickness)
         #expect(PhysicalDeviceRows.rowGap == ResourceRows.poolGap)
         for name in ["pools-full.json", "pools-partial.json"] {
-            let png = try NativeCapture.png(try await replayed(name), appearance: .dark, size: Self.whole)
+            // Since S-120 the merge queues' rule is the board's foot, under every pool: this reads the pools without them.
+            var content = try await replayed(name)
+            content.queues?.merge = []
+            let png = try NativeCapture.png(content, appearance: .dark, size: Self.whole)
             let capture = try Capture(png), pools = Self.columns(Self.whole).pools
             let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
             // The header's hairline (S-116) is above the card and parts no pool, so the lines are the card's own.

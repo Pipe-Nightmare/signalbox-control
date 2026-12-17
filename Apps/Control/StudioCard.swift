@@ -67,9 +67,8 @@ struct StudioCard: View {
     }
     /// The room between the card's part and whatever follows it: the footer, or the space left.
     static let sectionSpacing: CGFloat = 24
-    /// The height a wide card's host column has (S-65): the card less the header and the room under it, the bottom margin,
-    /// and the room after the part. The merge queues take what the host leaves, so the column ends where the pools column's
-    /// room does. The proposal the column would be given is not that room.
+    /// The height a wide card's part has (S-65): the card less the header and the room under it, the bottom margin, and the
+    /// room after the part. Since S-120 the merge queues are a section across the card's foot, not the rest of a column.
     var hostColumnHeight: CGFloat {
         max(0, layout.size.height - BoardHeader.contentTop - CardLayout.margin - Self.sectionSpacing)
     }
@@ -133,7 +132,8 @@ struct StudioCard: View {
     /// taking its width from them, and over the tiles where it is compact. With no selection it takes no width at all.
     ///
     /// Since S-117 the numbered places lead the board at every width: the headline and one row of numbered tiles across the
-    /// card, and the host, the queues and the other pools below them, as they were.
+    /// card, and the host, the queues and the other pools below them, as they were. Since S-120 the merge queues are the
+    /// board's foot at every width: one row per runner across the card, under everything else (`RunnerRowsView`).
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
         let sidebar = selection?.sidebar(resources: resources, inspector: content.inspector, language: language)
         let queues = content.queues.flatMap { $0.merge.isEmpty ? nil : $0 }
@@ -155,41 +155,38 @@ struct StudioCard: View {
                 Hairline()
                 tracks
                 if let queues {
-                    Hairline()
-                    // The pools take the room first; the queues list what is left and say how many are below.
-                    MergeQueueColumn(content: queues, language: language, scrolling: scrolling,
-                                     width: layout.size.width - 2 * CardLayout.margin).layoutPriority(-1)
+                    // One row per runner across the card under its own rule (S-120), each opening its detail.
+                    RunnerRowsView(content: queues, language: language)
                 }
             }
             // The arrow keys move the selection over the tiles in a window (S-70): the row's and the other pools' alike.
             .slotKeys(headline: resources.headlinePool?.id)
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                // Command-1 focuses the places (S-71).
-                board.focusRegion(.pools)
-                Hairline()
-                HStack(alignment: .top, spacing: CardLayout.gap) {
-                    // The meters and the host are never cut to give the queues room: where they need more than the column's
-                    // height the column is as tall as they are, and a fitted capture grows to hold it (B-09, S-119).
-                    LowerColumnLayout(height: queues == nil ? nil : lowerColumnHeight(below: resources), spacing: 12) {
-                        // The other pools of places, each its own meter at the top of the column (S-119), above the host.
-                        meters(resources)
-                        Hairline()
-                        overview
-                        machines
-                        if let queues {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Command-1 focuses the places (S-71).
+                    board.focusRegion(.pools)
+                    Hairline()
+                    HStack(alignment: .top, spacing: CardLayout.gap) {
+                        // The meters and the host, each at its own height (S-119). Since S-120 the merge queues are not in this column.
+                        LowerColumnLayout(height: nil, spacing: 12) {
+                            // The other pools of places, each its own meter at the top of the column (S-119), above the host.
+                            meters(resources)
                             Hairline()
-                            // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
-                            MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
-                                .focusRegion(.queue)
-                                .layoutValue(key: LowerColumnLayout.TakesWhatIsLeft.self, value: true)
+                            overview
+                            machines
                         }
+                        .frame(width: layout.hostColumn, alignment: .top)
+                        // A sidebar takes its width from the track: its devices are then their title and count (S-119).
+                        tracks(counted: sidebar != nil)
+                        // Command-3 focuses the sidebar (S-71).
+                        if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
                     }
-                    .frame(width: layout.hostColumn, alignment: .top)
-                    // A sidebar takes its width from the track: its devices are then their title and count (S-119).
-                    tracks(counted: sidebar != nil)
-                    // Command-3 focuses the sidebar (S-71).
-                    if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
+                }
+                if let queues {
+                    // The merge queues across the card's foot under their own rule (S-120), one row per runner, the study's
+                    // 8 points under the columns. Command-2 focuses them in a wide window (S-71); a capture has no focus.
+                    RunnerRowsView(content: queues, language: language).padding(.top, RunnerRowsView.ruleGap).focusRegion(.queue)
                 }
             }
             .slotKeys(headline: resources.headlinePool?.id)
@@ -199,10 +196,6 @@ struct StudioCard: View {
     /// theirs: it stays the numbered pool's alone.
     private func meters(_ resources: ResourceRowsContent) -> some View {
         ResourceMetersView(content: resources, waits: ResourceRows.waits(content.queues), history: content.history, language: language)
-    }
-    /// The host column's height under the board's places (S-117): what the card leaves below the row and its hairline.
-    func lowerColumnHeight(below resources: ResourceRowsContent) -> CGFloat {
-        max(0, hostColumnHeight - BoardSlots.height(resources, width: layout.size.width - 2 * CardLayout.margin, size: size) - 12 - Hairline.thickness - 12)
     }
     /// Machines on the board (S-115): where a running Worker link's setup is one selection away. A card with no link has none.
     @ViewBuilder private var machines: some View {
@@ -341,8 +334,8 @@ struct StudioCard: View {
 /// capacity and is never a zero for what could not be read. The row's tiles say the same as the small tiles did; the
 /// waiting stands under the row in words, never beside the last place: since S-118 as the waiting line, every resource
 /// ticket in the owner's order, and then the pool's own sentence without its waiting.
-/// The wide board's lower-left column (S-119): its parts top down, each at its own height, `spacing` apart, leading. The part
-/// marked `TakesWhatIsLeft` (the merge queues) is given what `height` leaves after the others. Where the others need more than
+/// The wide board's lower-left column (S-119): its parts top down, each at its own height, `spacing` apart, leading. A part
+/// marked `TakesWhatIsLeft` is given what `height` leaves after the others (the merge queues were, until S-120 moved them). Where the others need more than
 /// `height`, the column is as tall as they need and that part gets its least, so nothing above it is cut. With no `height` every
 /// part is its own height.
 struct LowerColumnLayout: Layout {
@@ -563,6 +556,284 @@ struct WaitingListView: View {
         }
         .padding(16)
         .frame(width: Self.width, alignment: .leading)
+    }
+}
+
+// MARK: - Runner summaries below the board (S-120)
+
+/// One Lockkeeper runner as a single row at the foot of the board (S-120, STUDIO-BOARD.md § Work): its name, what its batch is
+/// doing in the runner's own words, the gate's observed elapsed time, the numbered slot the gate holds, and how many members
+/// wait and are held. A runner whose last batch went red has a second row of its own, naming that batch, so a previous failure
+/// is never read as the current batch. Both rows open the runner's whole detail: its batch, waiting and held members, what
+/// needs action, its prose lane and the last red batch's failing tests.
+///
+/// Each fact is shown only where the runner supplied it: no stage without a batch, no elapsed time without a gate, no slot the
+/// pools did not tie to this runner's batch (S-82). Nothing is worked out from a branch or a project name. A runner that could
+/// not be read says why, in the attention role, and counts nothing. The stage is the runner's word, so a gate running or a
+/// check passing never reads as landed. A resource ticket is a build waiting for a place, never a member, and is not counted.
+struct RunnerSummary: Equatable, Identifiable {
+    struct Failure: Equatable {
+        /// "Last check failed".
+        let words: String
+        /// The failed batch and how long ago, "batch-0 · 5 min ago".
+        let detail: String
+        let spoken: String
+    }
+    /// The runner's configured key.
+    let id: String
+    let name: String
+    /// The batch's stage in the runner's own word, else what is known of the runner: never empty.
+    let phase: String
+    let phaseRole: Palette
+    let elapsed: String?
+    /// The numbered places the gate holds, "Slot 03".
+    let slot: String?
+    /// How many members need action, in the attention role.
+    let attention: String?
+    /// "2 waiting · 1 held", nil where none wait and none are held or the runner published neither.
+    let members: String?
+    /// The stale mark of a runner shown from its last word.
+    let stale: String?
+    let failure: Failure?
+    let spoken: String
+
+    static let runningKey = "board.runners.running"
+    static let idleKey = "board.runners.idle"
+    static let noBatchKey = "board.runners.noBatch"
+    static let lastKnownKey = "board.runners.lastKnown"
+    static let slotKey = "board.runners.slot"
+    static let waitingKey = "board.runners.waiting"
+    static let heldKey = "board.runners.held"
+    static let failedKey = "board.runners.failed"
+    static let seeFailureKey = "board.runners.seeFailure"
+    static let openKey = "board.runners.open"
+    static let pluralKeys: Set<String> = [runningKey, waitingKey, heldKey]
+    /// Every catalog key the rows read of their own. The section's title and the words the detail shares are the queues'.
+    static let keys = [runningKey, idleKey, noBatchKey, lastKnownKey, slotKey, waitingKey, heldKey, failedKey, seeFailureKey, openKey]
+
+    init(_ queue: QueuesContent.MergeQueue, language: String = "en") {
+        let text = { PreviewStrings.text($0, language: language) }
+        id = queue.owner
+        name = QueuesView.ownerName(queue.owner)
+        let read = queue.state == "observed" || queue.lastKnown
+        var elapsed: String?
+        var slot: String?
+        if !read {
+            phase = QueuesView.reason(queue.reason ?? "adapterFailed", language: language)
+            phaseRole = .attention
+        } else if let batch = queue.batch {
+            phaseRole = queue.lastKnown ? .stale : .text
+            if let gate = batch.gate {
+                phase = gate.stage
+                elapsed = ResourceText.running(gate.seconds(publicationAge: queue.lastKnown ? nil : queue.ageSeconds), language: language)
+                let numbers = (queue.heldPlaces ?? []).compactMap(SlotName.ordinal).map(PlaceRow.number)
+                if !numbers.isEmpty { slot = ResourceText.named(Self.slotKey, numbers.joined(separator: ", "), language: language) }
+            } else {
+                phase = text("queues.batch.notGating")
+            }
+        } else if let word = queue.runnerState {
+            phaseRole = queue.lastKnown ? .stale : word == "running" ? .text : .secondaryText
+            // A running runner with no batch: idle where it lists no member, else members and no batch. Any other word is its own.
+            phase = word != "running" ? word : text(queue.items.isEmpty ? Self.idleKey : Self.noBatchKey)
+        } else {
+            phase = text("queues.runner.unknown")
+            phaseRole = .secondaryText
+        }
+        self.elapsed = elapsed
+        self.slot = slot
+        attention = read ? QueuesView.attentionCount(queue, language: language) : nil
+        let rows = queue.rows
+        var counts: [String] = []
+        if read, queue.waiting != nil, !rows.waiting.isEmpty { counts.append(ResourceText.count(Self.waitingKey, rows.waiting.count, language: language)) }
+        if read, queue.held != nil, !rows.held.isEmpty { counts.append(ResourceText.count(Self.heldKey, rows.held.count, language: language)) }
+        members = counts.isEmpty ? nil : counts.joined(separator: " · ")
+        stale = QueuesView.staleMark(queue, language: language)
+        failure = read ? queue.lastRed.map { red in
+            let age = queue.lastRedAgeSeconds.map { ResourceText.named("queues.red.age", ResourceText.age($0, language: language), language: language) }
+            let lines = QueuesView.lastRedLines(queue, language: language)
+            return Failure(words: text(Self.failedKey), detail: ([red.batch] + [age].compactMap { $0 }).joined(separator: " · "),
+                           spoken: ([QueuesView.ownerName(queue.owner), text(Self.failedKey)] + (lines?.spoken ?? [])).joined(separator: ", "))
+        } : nil
+        spoken = ([name] + [stale, phase, elapsed, slot, attention, members].compactMap { $0 }).joined(separator: ", ")
+    }
+
+    /// Every runner, in the order the queues are configured.
+    static func summaries(_ content: QueuesContent, language: String = "en") -> [RunnerSummary] {
+        content.merge.map { RunnerSummary($0, language: language) }
+    }
+    /// What the section's heading says at its trailing edge where the queue source was read: how many gates are running, else
+    /// "Idle", or "Last known" where every runner shown is its last word. Nil where no runner could be read now or kept.
+    static func heading(_ content: QueuesContent, language: String = "en") -> (text: String, role: Palette)? {
+        let current = content.merge.filter { $0.state == "observed" && !$0.lastKnown }
+        guard !current.isEmpty else {
+            return content.merge.contains(where: \.lastKnown) ? (PreviewStrings.text(lastKnownKey, language: language), .stale) : nil
+        }
+        let gating = current.filter { $0.batch?.gate != nil }.count
+        return gating > 0 ? (ResourceText.count(runningKey, gating, language: language), .secondaryText)
+                          : (PreviewStrings.text(idleKey, language: language), .secondaryText)
+    }
+}
+
+/// The merge queues at the foot of the board (S-120): a ruled section across the card's whole width, "Merge queues" with how
+/// many gates run at its trailing edge, then one 26-point row per runner in configured order and, under a runner whose last
+/// batch went red, that failure's own row. The pools' columns stand above it; it takes no column of theirs.
+struct RunnerRowsView: View {
+    let content: QueuesContent
+    var language = "en"
+    /// Whether the section draws its own rule above its heading, as it does on the board.
+    var ruled = true
+    @Environment(\.dynamicTypeSize) private var size
+    /// The study's spacing at 1024 × 768: 8 points from the columns to the rule, 11 from the rule to the heading, 10 under the
+    /// heading (the study's 11 less the point its 17-point line is taller than ours), and rows 26 tall.
+    static let ruleGap: CGFloat = 8
+    static let headingTop: CGFloat = 11
+    static let headingBottom: CGFloat = 10
+    static let rowHeight: CGFloat = 26
+    /// The study's columns: the runner's name, then its phase, each at least this wide, 24 points apart.
+    static let nameWidth: CGFloat = 145
+    static let phaseWidth: CGFloat = 155
+    static let gap: CGFloat = 24
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if ruled {
+                Hairline().padding(.bottom, TypeScale.scaled(Self.headingTop, size))
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(text(MergeQueueColumn.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                // The source that could not be read is named once, here (S-44); else how many gates run.
+                if let state = SourceState.merge(content, language: language) {
+                    SourceStateLabel(state: state, sectionKey: MergeQueueColumn.titleKey, language: language)
+                } else if let heading = RunnerSummary.heading(content, language: language) {
+                    Text(verbatim: heading.text).typeStyle(.body).foregroundStyle(heading.role.color).lineLimit(1)
+                }
+            }
+            .padding(.bottom, TypeScale.scaled(Self.headingBottom, size))
+            ForEach(content.merge) { queue in
+                let summary = RunnerSummary(queue, language: language)
+                RunnerRow(summary: summary, queue: queue, language: language)
+                if summary.failure != nil {
+                    RunnerRow(summary: summary, queue: queue, language: language, failureRow: true)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text(MergeQueueColumn.titleKey))
+    }
+}
+
+/// A runner's row, or the row of its last failure: a button that opens the runner's detail beside it. Where the width cannot
+/// hold the study's one line, the facts after the phase go to a second line; none is dropped.
+struct RunnerRow: View {
+    let summary: RunnerSummary
+    let queue: QueuesContent.MergeQueue
+    var language = "en"
+    var failureRow = false
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var open = false
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        Button { open = true } label: {
+            // The study's one line where it fits; else the name, phase and trailing facts above the rest; else every fact on a
+            // line of its own, each cut to the width rather than any dropped.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: RunnerRowsView.gap) {
+                    lead
+                    ForEach(facts, id: \.self) { fact in Text(verbatim: fact).foregroundStyle(Palette.secondaryText.color) }
+                    Spacer(minLength: 8)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { trail; chevron }.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        lead
+                        Spacer(minLength: 8)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) { trail; chevron }.fixedSize()
+                    }
+                    if !facts.isEmpty { Text(verbatim: facts.joined(separator: " · ")).foregroundStyle(Palette.secondaryText.color) }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { name; Spacer(minLength: 8); chevron }
+                    phase
+                    if !facts.isEmpty { Text(verbatim: facts.joined(separator: " · ")).foregroundStyle(Palette.secondaryText.color) }
+                    trail
+                }
+            }
+            .typeStyle(.body)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(RunnerRowsView.rowHeight, size), alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(spoken)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityHint(text(RunnerSummary.openKey))
+        .accessibilityAddTraits(.isButton)
+        .popover(isPresented: $open, arrowEdge: .top) {
+            ScrollView { RunnerDetailView(queue: queue, language: language) }.frame(maxHeight: RunnerDetailView.mostHeight)
+        }
+    }
+    private var spoken: String { failureRow ? summary.failure?.spoken ?? summary.spoken : summary.spoken }
+    private var name: some View {
+        Text(verbatim: summary.name).fontWeight(.semibold).foregroundStyle((failureRow ? Palette.attention : Palette.text).color)
+    }
+    private var phase: some View {
+        Text(verbatim: failureRow ? summary.failure?.words ?? "" : summary.phase)
+            .foregroundStyle((failureRow ? Palette.attention : summary.phaseRole).color)
+    }
+    /// The name and the phase, each in its column.
+    private var lead: some View {
+        HStack(alignment: .firstTextBaseline, spacing: RunnerRowsView.gap) {
+            name.frame(minWidth: TypeScale.scaled(RunnerRowsView.nameWidth, size), alignment: .leading)
+            phase.frame(minWidth: TypeScale.scaled(RunnerRowsView.phaseWidth, size), alignment: .leading)
+        }
+        .fixedSize()
+    }
+    /// What follows the phase in the secondary role: the elapsed time and the slot, or the failed batch and its age.
+    private var facts: [String] {
+        failureRow ? [summary.failure?.detail].compactMap { $0 } : [summary.elapsed, summary.slot].compactMap { $0 }
+    }
+    /// The trailing facts: the stale mark, what needs action and the members, or the way to the failure.
+    @ViewBuilder private var trail: some View {
+        if failureRow {
+            Text(verbatim: text(RunnerSummary.seeFailureKey)).foregroundStyle(Palette.attention.color)
+        } else {
+            if let stale = summary.stale {
+                Label(stale, systemImage: QueuesView.staleSymbol).foregroundStyle(Palette.stale.color)
+            }
+            if let attention = summary.attention {
+                Label(attention, systemImage: QueuesView.attentionSymbol).foregroundStyle(Palette.attention.color)
+            }
+            if let members = summary.members { Text(verbatim: members) }
+        }
+    }
+    private var chevron: some View {
+        Image(systemName: "chevron.right").imageScale(.small)
+            .foregroundStyle((failureRow ? Palette.attention : Palette.secondaryText).color).accessibilityHidden(true)
+    }
+}
+
+/// What a runner's row opens (S-120): the runner's whole detail as the queues have always drawn it, its state, batch, gate and
+/// slots, prose lane, last red batch with its failing tests and the member it rejected, and every member, the waiting in their
+/// published places and the held with what each is held behind.
+struct RunnerDetailView: View {
+    let queue: QueuesContent.MergeQueue
+    var language = "en"
+    static let width: CGFloat = 440
+    /// The tallest the popover grows before it scrolls.
+    static let mostHeight: CGFloat = 520
+    var body: some View {
+        MergeQueueRows(queues: [queue], language: language, scrolling: true, limits: [queue.branchCount], moreKey: MergeQueueColumn.moreKey)
+            .padding(16)
+            .frame(width: Self.width, alignment: .leading)
+            .foregroundStyle(Palette.text.color)
+            .background(Palette.surface.color)
     }
 }
 

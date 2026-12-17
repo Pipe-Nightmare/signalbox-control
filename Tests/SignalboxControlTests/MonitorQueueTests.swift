@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SignalboxCore
+import SwiftUI
 import Testing
 @testable import SignalboxControl
 
@@ -129,6 +130,48 @@ private func remote(_ bytes: Data, studio configured: MonitorStudio = studio) ->
         // Nothing is ever drawn for another Studio, its queues included.
         let other = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0088-4000-8000-0000000000FF")!, name: "Other")
         #expect(remote(try wire(PublishedReading(generation: life, revision: 1, resources: resources, queues: queues)), studio: other).queues == nil)
+    }
+
+    @Test func theRemoteWindowSaysOfEachRunnerWhatTheBoardsRowSays() throws {
+        // S-120: the remote window draws each runner as the board's one row. It says of each, in every language, what the
+        // Studio's own row says: phase, elapsed time, linked slot, members and the last failure, in the Studio's order.
+        let (resources, queues) = try studioQueues()
+        let shown = try #require(remote(try wire(PublishedReading(generation: life, revision: 1, resources: resources, queues: queues))).queues)
+        let studioSide = local(resources, queues)
+        for language in languages {
+            #expect(RunnerSummary.summaries(shown, language: language) == RunnerSummary.summaries(studioSide, language: language),
+                    Comment(rawValue: language))
+            #expect(RunnerSummary.heading(shown, language: language)?.text == RunnerSummary.heading(studioSide, language: language)?.text)
+        }
+        let rows = RunnerSummary.summaries(shown)
+        #expect(rows.map(\.id) == ["example", "lvla"] && RunnerSummary.heading(shown)?.text == "1 running")
+        #expect(rows[0].phase == "run" && rows[0].slot == "Slot 03" && rows[0].members == "1 held" && rows[0].failure == nil)
+        // The stopped runner's red batch is its own row, never its batch now: it has none.
+        #expect(rows[1].phase == "stopped" && rows[1].elapsed == nil && rows[1].slot == nil)
+        #expect(rows[1].failure?.detail.hasPrefix("batch-1") == true && rows[1].failure?.words == "Last check failed")
+
+        // A configured runner whose publication is missing is unknown and counts nothing; no runner configured is no row at all.
+        var missing = queues
+        missing.merge[1] = QueuesContent(pools: nil, poolFailure: nil, poolAgeSeconds: nil, runners: [
+            RunnerObservation(owner: "lvla", publication: nil, reason: "publication_missing", ageSeconds: nil)]).merge[0]
+        let unread = try #require(remote(try wire(PublishedReading(generation: life, revision: 2, resources: resources, queues: missing))).queues)
+        let lvla = RunnerSummary(unread.merge[1])
+        #expect(lvla.phase == QueuesView.reason("publication_missing") && lvla.phaseRole == .attention)
+        #expect(lvla.members == nil && lvla.slot == nil && lvla.elapsed == nil && lvla.failure == nil && lvla.attention == nil)
+        var noRunners = queues; noRunners.merge = []
+        let unconfigured = try #require(remote(try wire(PublishedReading(generation: life, revision: 3, resources: resources, queues: noRunners))).queues)
+        #expect(RunnerSummary.summaries(unconfigured).isEmpty && RunnerSummary.heading(unconfigured) == nil && SourceState.merge(unconfigured) != nil)
+
+        // The remote window draws the rows above the waits.
+        let renderer = ImageRenderer(content: MonitorQueueView(queues: shown).frame(width: 1000, height: 700)
+            .foregroundStyle(Palette.text.color).background(Palette.surface.color).environment(\.colorScheme, .dark))
+        renderer.scale = 1
+        var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+        NSAppearance(named: .darkAqua)?.performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+        let png = try encoded.get()
+        Attachment.record(Attachment(png, named: "s120-remote-queues-dark.png"))
+        let picture = try #require(NSBitmapImageRep(data: png))
+        #expect(picture.pixelsWide == 1000 && picture.pixelsHigh == 700)
     }
 
     @Test func lastRedAndTheProseLaneFollowTheSuppliedPublications() throws {
