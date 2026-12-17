@@ -90,6 +90,8 @@ private func bundled(_ name: String) throws -> SecIdentity {
     let value = try #require((items as? [[String: Any]])?.first?[kSecImportItemIdentity as String])
     return value as! SecIdentity
 }
+/// The time limit of a case that drives a linked Worker; the bench's reads wait most of it (B-37).
+private let linkedCaseMinutes = 1
 @MainActor private func eventually(_ what: String, within seconds: TimeInterval = 10, _ condition: () -> Bool) async {
     let deadline = Date().addingTimeInterval(seconds)
     while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
@@ -324,10 +326,22 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
                     peer: PresentedController(identity: control.controller, fingerprint: control.fingerprint))
     }
     func close() { control.close(); bulk.close() }
+    /// B-37: a read gives up only after most of the case's own limit, not the lane's fixed 10 s, so a frame that is
+    /// merely slow on a loaded runner still arrives; one that never comes still fails here, before the limit would
+    /// end the case without saying where.
+    nonisolated static let deadline = TimeInterval(linkedCaseMinutes * 60) * 3 / 4
+    /// A read that gave up, and the step of the exchange it was waiting for (B-37).
+    struct Unanswered: Error, CustomStringConvertible {
+        let wait: String, error: any Error
+        var description: String { "no \(wait) within \(Int(Peer.deadline)) s: \(error)" }
+    }
+    private static func waiting<T>(for wait: String, _ read: () async throws -> T) async throws -> T {
+        do { return try await read() } catch { throw Unanswered(wait: wait, error: error) }
+    }
     /// The next frame that is not a heartbeat.
-    func next() async throws -> ControlFrame {
+    func next(_ wait: String) async throws -> ControlFrame {
         while true {
-            let incoming = try await control.frame()
+            let incoming = try await Self.waiting(for: wait) { try await control.frame(within: Self.deadline) }
             if case .heartbeat = incoming.operation { continue }
             return incoming
         }
@@ -341,29 +355,29 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
             advice: .blocked, blockers: [.leaseUnavailable, .requirementsUnknown])))
         await eventually("the product was set for this Worker") { bench.live.isPrepared(bench.product.product.manifestDigest) }
         bench.ticker.fire()
-        guard case .readinessContext(let context) = try await next().operation else { throw LinkStandIn.Failure.unanswered }
-        let ask = try await next()
+        guard case .readinessContext(let context) = try await next("readiness context").operation else { throw LinkStandIn.Failure.unanswered }
+        let ask = try await next("snapshot request")
         let report = ReadinessReport(requirements: context.requirements, capabilities: TransferFixture.capabilities,
             runtimeInventoryComplete: true, externalPower: true, pressureNormal: true, awake: true, executionUserAvailable: true,
             lease: .available, advice: .ready)
         try await control.send(frame(report, sequence: 2, reply: ask.requestID))
-        let presentation = try await next()
+        let presentation = try await next("controller presentation")
         let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
-        let offer = try await next()
+        let offer = try await next("product offer")
         var transfer = try ProductTransfer(request: ControlFrameCodec.encode(offer), paired: paired, worker: worker, approval: approval, peer: peer)
         while transfer.offset < transfer.offer.byteCount {
-            let bytes = try await bulk.chunk()
+            let bytes = try await Self.waiting(for: "product chunk at \(transfer.offset)") { try await bulk.chunk(within: Self.deadline) }
             try transfer.append(at: transfer.offset, bytes: bytes)
         }
         let ack = try transfer.acknowledgement(for: bench.product.product.manifestDigest, source: .received)
         try await control.send(ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(), operation: .productAcknowledgement(ack)))
-        let acquire = try await next()
+        let acquire = try await next("admission request")
         guard case .admissionRequest(let request) = acquire.operation else { throw LinkStandIn.Failure.unanswered }
         let response = AdmissionResponse(binding: request.binding, inReplyTo: acquire.requestID, requestSequence: request.sequence,
             action: request.action.kind, source: SourceIdentity(machine: worker, localSourceID: "admission"), generation: generation,
             sequence: request.sequence, state: .admitted, ticket: UUID(), order: 7, position: nil)
         try await control.send(ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(), operation: .admissionResponse(response)))
-        let order = try await next()
+        let order = try await next("unit order")
         guard case .unitOrder = order.operation else { throw LinkStandIn.Failure.unanswered }
         return (ack, order)
     }
@@ -380,19 +394,19 @@ private func scratch(_ name: String, mode: Int = 0o700) throws -> URL {
             result: EvidenceStream(path: "remote/result.xcresult", byteCount: UInt64(raw.count), digest: ArtifactDigest(content: raw)),
             log: EvidenceStream(path: "remote/worker.log", byteCount: UInt64(log.count), digest: ArtifactDigest(content: log)))
         let bytes = try ControlFrameCodec.encode(ControlFrame(version: ProtocolVersion(minor: 6), requestID: UUID(), operation: .evidenceOffer(offer)))
-        func checkpoint() async throws {
-            guard case .evidenceAcknowledgement(let reply) = try await next().operation, reply.session == ack.session else {
+        func checkpoint(_ wait: String) async throws {
+            guard case .evidenceAcknowledgement(let reply) = try await next(wait).operation, reply.session == ack.session else {
                 throw LinkStandIn.Failure.unanswered
             }
         }
         try await control.send(bytes)
-        try await checkpoint()
+        try await checkpoint("acknowledgement of the evidence offer")
         try await bulk.send(LinkWire.framed(raw))
-        try await checkpoint()
+        try await checkpoint("acknowledgement of the result")
         try await bulk.send(LinkWire.framed(log))
-        try await checkpoint()
+        try await checkpoint("acknowledgement of the log")
         try await control.send(bytes)
-        try await checkpoint()
+        try await checkpoint("acknowledgement of the repeated offer")
     }
 }
 
@@ -598,7 +612,7 @@ private func assigned(_ file: URL, partition: String) throws -> Int {
 
     /// The whole caller: one granted request reaches one assignment and one return, and every way short of that
     /// stays short of it.
-    @Test(.timeLimit(.minutes(1)), arguments: ["passed", "failed", "residual", "revoked", "expired", "restart"])
+    @Test(.timeLimit(.minutes(linkedCaseMinutes)), arguments: ["passed", "failed", "residual", "revoked", "expired", "restart"])
     func oneGrantedRequestIsCarriedToTheWorkerAndBackToTheVerifier(_ scenario: String) async throws {
         guard let bench = try await Bench.make() else { return }
         defer { bench.remove() }
