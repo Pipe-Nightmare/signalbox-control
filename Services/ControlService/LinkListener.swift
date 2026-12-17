@@ -420,6 +420,16 @@ final class LinkListener: @unchecked Sendable {
         }
     }
 
+    /// Called only by the service actor once the run's owner is done with it (B-34): the link lets its unit go.
+    func release(_ run: UnitRun) {
+        queue.sync { sessions?.release(run) }
+    }
+
+    /// Whether the Worker's link still carries a unit (B-34).
+    func carriesUnit(for worker: MachineIdentity) -> Bool {
+        queue.sync { sessions?.carriesUnit(for: worker) ?? false }
+    }
+
     /// Call after preparing the package off the listener queue. No admission or order is implied.
     func deliver(_ package: PairedPackage, to worker: MachineIdentity,
                  report: @escaping @Sendable (DeliveryEvent) -> Void) {

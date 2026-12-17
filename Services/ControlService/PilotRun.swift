@@ -669,36 +669,42 @@ final class PilotRunner: @unchecked Sendable {
             }
             return .refused(reason, request: digest, request, carried: true)
         }
-        do {
-            _ = try await wait(request) { () -> Bool? in
-                if !run.collector.received.isEmpty { return true }
-                // An attempt that ended without evidence will never deliver any.
-                let attempt = run.dispatcher.snapshot().attempts.first { $0.assignment.identity == run.assignment.identity }
-                if attempt?.isActive == false { throw PilotRefusal.evidenceAbsent }
-                return nil
+        // However the owner is done with the run, short of a stop kept for recovery, its link lets the unit go (B-34).
+        func carried() async throws -> PilotOutcome {
+            do {
+                _ = try await wait(request) { () -> Bool? in
+                    if !run.collector.received.isEmpty { return true }
+                    // An attempt that ended without evidence will never deliver any.
+                    let attempt = run.dispatcher.snapshot().attempts.first { $0.assignment.identity == run.assignment.identity }
+                    if attempt?.isActive == false { throw PilotRefusal.evidenceAbsent }
+                    return nil
+                }
+                let generation = (run.dispatcher.snapshot().attempts.filter {
+                    $0.assignment.identity.partitionID == PartitionPlanner.residualIdentifier
+                }.map(\.assignment.identity.generation).max() ?? 0) + 1
+                let handBack = try await wait(request) { try PilotHandBack.read(request, verifier, generation: generation) }
+                let residual = try handBack.record(in: run, job: job, request: request, boot: verifier.registration.owner.boot_session_id)
+                let intake = studioIntake(request, verifier)
+                guard now < request.deadline else { throw PilotRefusal.expired }
+                let evidence = await host.returnUnit(run, job: job, residual: residual, to: intake, scripts: scripts,
+                                                     aggregator: aggregator, unpack: unpack)
+                let state: PilotOutcome.State = evidence.verdict == .complete && evidence.handoff == .returned ? .returned
+                    : evidence.verdict == .failed && evidence.handoff != .failed ? .failed : .incomplete
+                return PilotOutcome(state: state, reason: nil, request: digest, run: request.run.uuidString.lowercased(),
+                                    candidateTree: request.candidateTree, verdict: evidence.verdict.name, handoff: evidence.handoff.rawValue,
+                                    issues: evidence.issues.map(\.code), recovery: nil)
+            } catch let reason as PilotRefusal {
+                return incomplete(reason)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // The dispatcher refused to enter the Studio's share as handed back.
+                return incomplete(.residualMismatch)
             }
-            let generation = (run.dispatcher.snapshot().attempts.filter {
-                $0.assignment.identity.partitionID == PartitionPlanner.residualIdentifier
-            }.map(\.assignment.identity.generation).max() ?? 0) + 1
-            let handBack = try await wait(request) { try PilotHandBack.read(request, verifier, generation: generation) }
-            let residual = try handBack.record(in: run, job: job, request: request, boot: verifier.registration.owner.boot_session_id)
-            let intake = studioIntake(request, verifier)
-            guard now < request.deadline else { throw PilotRefusal.expired }
-            let evidence = await host.returnUnit(run, job: job, residual: residual, to: intake, scripts: scripts,
-                                                 aggregator: aggregator, unpack: unpack)
-            let state: PilotOutcome.State = evidence.verdict == .complete && evidence.handoff == .returned ? .returned
-                : evidence.verdict == .failed && evidence.handoff != .failed ? .failed : .incomplete
-            return PilotOutcome(state: state, reason: nil, request: digest, run: request.run.uuidString.lowercased(),
-                                candidateTree: request.candidateTree, verdict: evidence.verdict.name, handoff: evidence.handoff.rawValue,
-                                issues: evidence.issues.map(\.code), recovery: nil)
-        } catch let reason as PilotRefusal {
-            return incomplete(reason)
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch {
-            // The dispatcher refused to enter the Studio's share as handed back.
-            return incomplete(.residualMismatch)
         }
+        let outcome = try await carried()
+        await host.endUnit(run)
+        return outcome
     }
 
     /// The verifier's challenge, with a check of the run that holds until the hand-back is published.
