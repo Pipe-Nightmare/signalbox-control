@@ -258,7 +258,35 @@ struct WindowSeamReader: NSViewRepresentable {
         let seam: AppKitWindowSeam
         init(seam: AppKitWindowSeam) { self.seam = seam; super.init(frame: .zero) }
         required init?(coder: NSCoder) { nil }
-        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); seam.window = window }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            seam.window = window
+            if let window { WindowChrome.apply(to: window) }
+        }
+    }
+}
+// MARK: - One continuous window (S-116, D-52)
+/// The window's frame as the Poison Powder apps draw it: the board's surface runs on behind a transparent native titlebar,
+/// with no title and no toolbar, so nothing but the board's own header sits above the board. The titlebar itself is the
+/// system's: the real traffic lights, dragging by it, double-click to zoom (or whatever the person set), and the window
+/// menus. The scene asks for it with `style`; `apply` says the same of the window itself, so a test can hold one to it.
+enum WindowChrome {
+    static let style = HiddenTitleBarWindowStyle()
+    /// What a titled window keeps (close, minimise, zoom, resize) with its content running under the titlebar.
+    static let mask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+    static func apply(to window: NSWindow) {
+        window.styleMask.formUnion(mask)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.isMovable = true
+    }
+    /// Whether a window is drawn this way: the native buttons there and shown, the titlebar transparent with no title, the
+    /// window movable and zoomable, and no toolbar to hold a gear, a view title or a notes control.
+    static func isContinuous(_ window: NSWindow) -> Bool {
+        let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
+        return window.styleMask.isSuperset(of: mask) && window.titlebarAppearsTransparent && window.titleVisibility == .hidden
+            && window.isMovable && window.toolbar == nil
+            && buttons.allSatisfy { window.standardWindowButton($0).map { !$0.isHidden && $0.isEnabled } == true }
     }
 }
 /// The compact meter: the Studio's headline figure and its tile rows, and nothing else. No queue column, no sidebar, no host
@@ -302,7 +330,9 @@ struct CompactCommand {
     static let titleKey = "window.compact"
     /// The toolbar button's label.
     static let buttonKey = "window.compact.button"
-    static let symbol = "rectangle.compress.vertical"
+    static let symbol = "pip"
+    /// The header's Expand, which gives the window back (S-116).
+    static let expandSymbol = "pip.exit"
 }
 struct CompactCommands: Commands {
     @FocusedValue(\.compactCommand) private var command: CompactCommand?

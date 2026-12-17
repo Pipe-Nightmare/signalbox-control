@@ -31,18 +31,18 @@ struct StudioCard: View {
         layer = true
     }
     private var scrolling: Bool { layout.scrolling }
-    /// What the slim line says, and what the window's toolbar says for the same content (S-41).
+    /// What the board's header says (S-116): the same in the window and in a render.
     var header: CardHeader { CardHeader(content) }
-    /// Which standing notes this card draws in line; the window's info control lists them all (S-42).
+    /// Which standing notes this card draws in line: only those something shown calls for (S-42). No control lists the rest.
     var notes: InfoNotes { InfoNotes(content) }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
         if layer { VStack(alignment: .leading, spacing: Self.sectionSpacing) { sections } } else { card }
     }
     private var card: some View {
-        VStack(alignment: .leading, spacing: SlimLine.spacing) {
-            // A window says these facts in its toolbar (S-41). A render has no toolbar, so it keeps them in one slim line.
-            if !scrolling { SlimLine(header: header, language: language) }
+        VStack(alignment: .leading, spacing: 0) {
+            // One header for the window and a render (S-116). The window draws it under the native titlebar on the same surface.
+            BoardHeader(header: header, language: language)
             // The part of the window shown, or during a change of view in a compact card both parts, one fading out as the
             // other fades in (S-61). Each layer is drawn from this card's own reading.
             ZStack(alignment: .topLeading) {
@@ -50,28 +50,28 @@ struct StudioCard: View {
                     StudioCard(layer: layer.content, language: language, layout: layout).opacity(layer.opacity)
                 }
             }
+            .padding(.top, BoardHeader.gap)
+            .padding([.horizontal, .bottom], CardLayout.margin)
         }
-        .padding(CardLayout.margin)
         // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
         // fit a render runs off the bottom: the header and the title above it stay in the picture.
         // A capture being fitted to its pools (B-09) asks for the card's own height instead.
         .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
                minHeight: 0, idealHeight: fitting ? nil : CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
         // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
-        // named for is body text (S-36).
+        // named for is body text (S-36). The surface runs on behind the window's transparent titlebar (S-116).
         .foregroundStyle(Palette.text.color)
         .typeStyle(.body)
-        .background(Palette.surface.color)
+        .background { Palette.surface.color.ignoresSafeArea() }
         .accessibilityLabel(text(content.accessibilityKey))
     }
     /// The room between the card's part and whatever follows it: the footer, or the space left.
     static let sectionSpacing: CGFloat = 24
-    /// The height a wide card's host column has (S-65): the card less its margins, in a render the slim line (one line as
-    /// tall as the mark) and the room under it, and the room after the part. The merge queues take what the host leaves,
-    /// so the column ends where the pools column's room does. The proposal the column would be given is not that room.
+    /// The height a wide card's host column has (S-65): the card less the header and the room under it, the bottom margin,
+    /// and the room after the part. The merge queues take what the host leaves, so the column ends where the pools column's
+    /// room does. The proposal the column would be given is not that room.
     var hostColumnHeight: CGFloat {
-        let header = scrolling ? 0 : CardHeader.Mark.side + SlimLine.spacing
-        return max(0, layout.size.height - 2 * CardLayout.margin - header - Self.sectionSpacing)
+        max(0, layout.size.height - BoardHeader.contentTop - CardLayout.margin - Self.sectionSpacing)
     }
     /// What the card shows under its header: one part of the window, then the footer.
     @ViewBuilder private var sections: some View {
@@ -292,100 +292,165 @@ struct StudioCard: View {
     }
 }
 
-/// The facts above the content (S-41): the mark and the name, the connection label, the view title and each source's
-/// age. The window's toolbar and a render's slim line are both drawn from this one value, so they cannot disagree.
-/// The connection label is also what says a fixture or a replay is one ("Fixture preview", "Freshness replay").
+/// The board's header (S-116, D-52): the mark and the name, the one Studio the window shows, its connection and Compact.
+/// The window and a render draw it from this one value, so they cannot disagree. It names no view and carries no source's
+/// age: a source that fails says so once, at its own section (`SourceState`). A fixture or a replay says it is one where the
+/// connection would be ("Fixture preview", "Freshness replay"), so nothing that is not live is ever called live.
 struct CardHeader: Equatable {
     static let nameKey = "Signalbox"
-    let connectionKey: String
-    let connectionSymbol: String
-    /// The service could not be reached or set up. The label then keeps its symbol and words in the attention role,
-    /// never a quiet grey word.
-    let reportsProblem: Bool
-    let titleKey: String
-    let freshness: [SourceAge]
-    init(_ content: CardContent) {
-        connectionKey = content.headerKey; connectionSymbol = content.headerSymbol
-        reportsProblem = content.statusKey == "Setup needed"
-        titleKey = content.destination == .queues && content.queues != nil ? "queues.title" : "Overview"
-        freshness = content.freshness ?? []
-    }
-    /// The name, the connection label and the view title, in the order they are drawn.
-    func words(language: String = "en") -> [String] {
-        [Self.nameKey, connectionKey, titleKey].map { PreviewStrings.text($0, language: language) }
-    }
-    var connectionRole: Palette { reportsProblem ? .attention : .secondaryText }
-    /// The mark and the name, as the toolbar's leading item and the slim line's start.
-    struct Mark: View {
-        var language = "en"
-        static let side: CGFloat = 20
-        var body: some View {
-            HStack(spacing: 8) {
-                Image("SignalboxLogo").resizable().scaledToFit()
-                    .frame(width: Self.side, height: Self.side).clipShape(RoundedRectangle(cornerRadius: 5))
-                    .accessibilityHidden(true)
-                Text(PreviewStrings.text(CardHeader.nameKey, language: language)).typeStyle(.title)
+    /// The Studio the window shows: this Mac, by its catalog name.
+    static let studioKey = "Mac Studio"
+    static let compactKey = "board.header.compact", expandKey = "board.header.expand"
+    static let sourcesKey = "board.header.sources"
+    /// What the header says of the connection.
+    enum Connection: Equatable {
+        /// The service answers and at least one source is current: a dot and "Live".
+        case live
+        /// The service answers and no source is current: the Studio is offline.
+        case offline
+        /// The first answer has not come yet.
+        case connecting
+        /// The service could not be reached or set up.
+        case setup
+        /// Not a live service at all: the fixture's or replay's own label, said as it always was.
+        case label(String)
+        var key: String {
+            switch self {
+            case .live: "board.header.live"
+            case .offline: "board.header.offline"
+            case .connecting: "board.header.connecting"
+            case .setup: "board.header.setup"
+            case .label(let key): key
             }
         }
     }
-    /// The connection label with its symbol.
-    struct Connection: View {
-        let header: CardHeader
-        var language = "en"
+    let connection: Connection
+    /// The sources the service says are not current. Each is named at its own section; the header only counts them, and
+    /// only aloud.
+    let failing: Int
+    init(_ content: CardContent) {
+        connection = Self.connection(content)
+        failing = SourceState.failing(content).count
+    }
+    static func connection(_ content: CardContent) -> Connection {
+        guard content.headerKey == ServiceHeader.key else { return .label(content.headerKey) }
+        if content.statusKey == "Setup needed" { return .setup }
+        if content.detailKey == "service.connecting" { return .connecting }
+        if let ages = content.freshness, !ages.isEmpty, ages.allSatisfy({ $0.state != SourceAge.current }) { return .offline }
+        return .live
+    }
+    var connectionKey: String { connection.key }
+    /// The service could not be reached, or nothing it reads is current: the words keep the attention role.
+    var reportsProblem: Bool { connection == .setup || connection == .offline }
+    var connectionRole: Palette { reportsProblem ? .attention : .secondaryText }
+    /// The name, the Studio and the connection, in the order they are drawn.
+    func words(language: String = "en") -> [String] {
+        [Self.nameKey, Self.studioKey, connectionKey].map { PreviewStrings.text($0, language: language) }
+    }
+    /// The header as it is heard: "Signalbox, Mac Studio, Live", and how many sources are not current where any are not.
+    func spoken(language: String = "en") -> String {
+        (words(language: language) + (failing > 0 ? [ResourceText.count(Self.sourcesKey, failing, language: language)] : []))
+            .joined(separator: ", ")
+    }
+    /// The yellow mark (D-52): three rails, each with its knob, drawn in the held role on the surface.
+    struct Mark: View {
+        static let side: CGFloat = 21
         var body: some View {
-            Label(PreviewStrings.text(header.connectionKey, language: language), systemImage: header.connectionSymbol)
-                .foregroundStyle(header.connectionRole.color)
+            Canvas { context, area in
+                let unit = area.width / 24
+                for (row, knob) in [(5.0, 16.0), (12.0, 8.0), (19.0, 16.0)] {
+                    var rail = Path()
+                    rail.move(to: CGPoint(x: 3 * unit, y: row * unit)); rail.addLine(to: CGPoint(x: 21 * unit, y: row * unit))
+                    context.stroke(rail, with: .color(Palette.held.color), style: StrokeStyle(lineWidth: 3 * unit, lineCap: .round))
+                    let circle = Path(ellipseIn: CGRect(x: (knob - 3) * unit, y: (row - 3) * unit, width: 6 * unit, height: 6 * unit))
+                    context.fill(circle, with: .color(Palette.held.color))
+                    context.stroke(circle, with: .color(Palette.surface.color), lineWidth: unit)
+                }
+            }
+            .frame(width: Self.side, height: Self.side)
+            .accessibilityHidden(true)
         }
     }
 }
+/// The service's own header label, which the board header reads as a live connection rather than a label to repeat.
+enum ServiceHeader { static let key = "Background service" }
 
-/// A render's header (S-41): the toolbar's facts in one line at the top margin, then the content.
-struct SlimLine: View {
+/// The board's one header row (S-116): the mark and the name leading; the Studio, its connection and Compact trailing; a
+/// hairline under it. The window draws it under the native titlebar's traffic lights, on the same surface, and a render
+/// draws it at its top. Compact draws the mark, the Studio and Expand. No gear, view title, notes control or tick strip.
+struct BoardHeader: View {
     let header: CardHeader
     var language = "en"
-    /// The room between the line and the content under it.
-    static let spacing: CGFloat = 12
+    /// The compact window's header: no wordmark and no connection, and Expand in place of Compact.
+    var compact = false
+    /// The row's height and the room under it before the card's content.
+    static let height: CGFloat = 48, gap: CGFloat = 8
+    /// Where the card's content starts below the top: unchanged from the slim line it replaces.
+    static var contentTop: CGFloat { height + gap }
+    static let markGap: CGFloat = 7
+    @Environment(\.compactToggle) private var toggle
+    @Environment(\.boardAttention) private var attention
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 16) {
-                Facts(header: header, language: language)
-                Spacer(minLength: 16)
-                // Each source's own state and age, at the line's end so the card below keeps all its room.
-                ages
+        HStack(alignment: .center, spacing: 14) {
+            HStack(spacing: Self.markGap) {
+                CardHeader.Mark()
+                if !compact { Text(text(CardHeader.nameKey)).typeStyle(.title).lineLimit(1).fixedSize() }
             }
-            // Where the ages cannot fit beside the facts, they take a line of their own rather than cut any word short.
-            VStack(alignment: .leading, spacing: 6) {
-                Facts(header: header, language: language)
-                ages
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text(CardHeader.nameKey))
+            Spacer(minLength: 12)
+            // While notices are not delivered, what needs action marks the header too (S-73).
+            if let attention { AttentionMark(model: attention).typeStyle(.body).lineLimit(1).fixedSize() }
+            Text(text(CardHeader.studioKey)).typeStyle(.title).lineLimit(1).fixedSize()
+            if !compact { connection }
+            Button { toggle?() } label: {
+                Label(text(compact ? CardHeader.expandKey : CardHeader.compactKey), systemImage: compact ? CompactCommand.expandSymbol : CompactCommand.symbol)
+                    .lineLimit(1).fixedSize()
             }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.text.color)
+            .help(text(compact ? CardHeader.expandKey : CardHeader.compactKey))
         }
+        .typeStyle(.body)
+        .padding(.horizontal, CardLayout.margin)
+        .frame(height: Self.height)
+        .overlay(alignment: .bottom) { Hairline().padding(.horizontal, CardLayout.margin) }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(header.spoken(language: language))
     }
-    @ViewBuilder private var ages: some View {
-        if !header.freshness.isEmpty { FreshnessStrip(ages: header.freshness, language: language) }
-    }
-    /// The mark and the name, the connection label and the view title, each at its whole width.
-    struct Facts: View {
-        let header: CardHeader
-        var language = "en"
-        var body: some View {
-            HStack(alignment: .center, spacing: 16) {
-                CardHeader.Mark(language: language)
-                CardHeader.Connection(header: header, language: language).lineLimit(1).fixedSize()
-                Text(PreviewStrings.text(header.titleKey, language: language)).typeStyle(.title).lineLimit(1).fixedSize()
-            }
+    /// "● Live", or the connection's words in their role, with no dot where nothing is live.
+    @ViewBuilder private var connection: some View {
+        HStack(spacing: 6) {
+            if header.connection == .live { Circle().fill(Palette.live.color).frame(width: 7, height: 7).accessibilityHidden(true) }
+            Text(text(header.connectionKey)).foregroundStyle(header.connectionRole.color).lineLimit(1).fixedSize()
         }
     }
 }
+private struct CompactToggleKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }
+extension EnvironmentValues {
+    /// What the header's Compact / Expand button does: the window's compact mode. A render sets none, so it is drawn and
+    /// does nothing.
+    var compactToggle: (() -> Void)? {
+        get { self[CompactToggleKey.self] }
+        set { self[CompactToggleKey.self] = newValue }
+    }
+}
+private struct BoardAttentionKey: EnvironmentKey { static let defaultValue: AttentionModel? = nil }
+extension EnvironmentValues {
+    /// The notices whose mark the header carries while they are not delivered (S-73). Nil in a render.
+    var boardAttention: AttentionModel? {
+        get { self[BoardAttentionKey.self] }
+        set { self[BoardAttentionKey.self] = newValue }
+    }
+}
 
-// Each observed source's own state and age (S-15): one short label a source, in the service's own
-// order. Only `current` reads as current; a source gone unread says so and says for how long, and
-// one whose age cannot be told shows no age rather than a made-up one. A current source shows its
-// name and state alone (S-43): its age appears once it is stale or unavailable, and last-known data
-// always keeps its age, however young.
-struct FreshnessStrip: View {
-    let ages: [SourceAge]
-    var language = "en"
+// Each observed source's own state and age in words (S-15): one short label a source. Only `current` reads as current; a
+// source gone unread says so and says for how long, and one whose age cannot be told shows no age rather than a made-up
+// one. A current source is said by its name and state alone (S-43): its age appears once it is stale or unavailable, and
+// last-known data always keeps its age, however young. Since S-116 no strip of these is drawn in the header: a source that
+// fails says so once, at its own section (`SourceState`), and these words serve the exports and what is spoken.
+enum FreshnessStrip {
     static let sources: Set<String> = [SourceAge.studio, SourceAge.pools, SourceAge.queues, SourceAge.devices]
     static let states: Set<String> = [SourceAge.current, SourceAge.stale, SourceAge.unavailable, SourceAge.unknown]
 
@@ -437,18 +502,6 @@ struct FreshnessStrip: View {
         case SourceAge.stale: .stale
         default: .attention
         }
-    }
-    var body: some View {
-        HStack(spacing: 14) {
-            ForEach(ages) { age in
-                Label(Self.label(age, language: language), systemImage: Self.symbol(age.state))
-                    // A long language shrinks a little before any age is cut short.
-                    .typeStyle(.body).lineLimit(1).minimumScaleFactor(0.8)
-                    .foregroundStyle(Self.role(age.state).color)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.summary(ages, language: language))
     }
 }
 
@@ -524,6 +577,31 @@ struct SourceState: Equatable {
         guard content.resourceState != "observed" else { return nil }
         return SourceState(kind: content.resourceLastKnown ? .lastKnown : .unread, ageSeconds: content.resourceLastKnown ? content.resourceAgeSeconds : nil,
                            reason: reason(content.resourceReason, sentences: "pools.reason.", language: language))
+    }
+    /// One source that is not current, and the section that names it (S-116): its only mention on the board. The header
+    /// draws none of them; it counts them only aloud.
+    struct Failure: Equatable {
+        let source: String
+        let sectionKey: String
+        let state: SourceState
+    }
+    /// Every section whose source is not current, in the board's order: the Studio's jobs, the pools, the merge queues and
+    /// the devices. Each source is here once whatever else it feeds: the waits come from the pool report and are the pools'.
+    static func failing(_ content: CardContent, language: String = "en") -> [Failure] {
+        var failures: [Failure] = []
+        if let state = studio(content, language: language) {
+            failures.append(Failure(source: SourceAge.studio, sectionKey: "freshness.source.studio", state: state))
+        }
+        if let resources = content.resources, let state = pools(resources, language: language) {
+            failures.append(Failure(source: SourceAge.pools, sectionKey: "pools.title", state: state))
+        }
+        if let queues = content.queues, let state = merge(queues, language: language) {
+            failures.append(Failure(source: SourceAge.queues, sectionKey: MergeQueueColumn.titleKey, state: state))
+        }
+        if let devices = content.devices, let state = self.devices(devices, language: language) {
+            failures.append(Failure(source: SourceAge.devices, sectionKey: "devices.title", state: state))
+        }
+        return failures
     }
     /// The Studio's jobs, where the service says that source is not current and the card can say nothing current of them.
     /// A partial read whose jobs are still shown, and a card with no source ages, say nothing here.

@@ -347,42 +347,43 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let drawn = (0..<capture.height).map { y in columns.contains { !bare($0, y) } }
         return (0..<capture.height).filter { drawn[$0] && ($0 == 0 || !drawn[$0 - 1]) }
     }
-    /// The most the first pool's title may start below the top margin: the slim line and the room under it.
-    static let slimLineRoom = 40
-    @Test func inACaptureTheFirstPoolsTitleStartsJustBelowTheSlimLine() async throws {
+    /// The most the first pool's title may start below where the content starts, under the header and its hairline.
+    static let headerRoom = 8
+    /// The row the header's hairline is drawn on: the last of its 48 points (S-116).
+    static let headerHairline = Int(BoardHeader.height) - 1
+    @Test func inACaptureTheFirstPoolsTitleStartsJustBelowTheHeader() async throws {
         let content = CardContent.service(try await overviewReplay()).showing(.overview)
         let png = try NativeCapture.png(content, appearance: .dark)
-        Attachment.record(Attachment(png, named: "header-slim-line-dark.png"))
-        // The pools column, from 488: the slim line's ages, then the first pool's title.
+        Attachment.record(Attachment(png, named: "header-board-dark.png"))
+        // The pools column, from 488: the header's Studio, connection and Compact, its hairline, then the first pool's title.
         let bands = try bandStarts(png, columns: 488..<1076)
-        try #require(bands.count >= 2, Comment(rawValue: "\(bands)"))
-        #expect(bands[0] >= Int(CardLayout.margin) && bands[0] < 30, Comment(rawValue: "\(bands)"))
-        #expect(bands[1] - Int(CardLayout.margin) <= Self.slimLineRoom, Comment(rawValue: "\(bands)"))
-        // Before S-41 the mark, a title row and their spacing put it more than a hundred points down.
-        #expect(bands[1] < 100, Comment(rawValue: "\(bands)"))
-        // The host column too: the mark, then the host's name under the line.
+        try #require(bands.count >= 3, Comment(rawValue: "\(bands)"))
+        #expect(bands[0] > 4 && bands[0] < 24 && bands[1] == Self.headerHairline, Comment(rawValue: "\(bands)"))
+        #expect(bands[2] >= Int(BoardHeader.contentTop) && bands[2] - Int(BoardHeader.contentTop) <= Self.headerRoom, Comment(rawValue: "\(bands)"))
+        // Where the slim line put it: nothing under the header moved.
+        #expect(BoardHeader.contentTop == CardLayout.margin + 32 && bands[2] < 100, Comment(rawValue: "\(bands)"))
+        // The host column too: the mark and the name, the hairline, then the host's name under it.
         let host = try bandStarts(png, columns: 24..<464)
-        #expect(host.count >= 2 && host[0] == Int(CardLayout.margin) && host[1] - Int(CardLayout.margin) <= Self.slimLineRoom,
-                Comment(rawValue: "\(host)"))
+        #expect(host.count >= 3 && host[0] > 4 && host[0] < 24 && host[1] == Self.headerHairline
+                && host[2] - Int(BoardHeader.contentTop) <= Self.headerRoom, Comment(rawValue: "\(host)"))
     }
-    @Test func theSlimLineCarriesTheNameTheConnectionTheTitleAndTheFixtureOrReplayLabel() throws {
-        // Three fixtures: each says it is one in its connection label, under the name and beside the view's title.
+    @Test func theHeaderNamesTheStudioAndCarriesTheFixtureOrReplayLabel() throws {
+        // Three fixtures: each says it is one where the connection would be, after the name and the Studio. No view title.
         for fixture in StudioFixture.allCases {
             let card = StudioCard(presentation: FixturePresentation(fixture))
-            #expect(card.header.words() == ["Signalbox", "Fixture preview", "Overview"], Comment(rawValue: fixture.rawValue))
-            #expect(card.header.connectionSymbol == "photo" && !card.header.reportsProblem)
+            #expect(card.header.words() == ["Signalbox", "Mac Studio", "Fixture preview"], Comment(rawValue: fixture.rawValue))
+            #expect(card.header.connection == .label("Fixture preview") && !card.header.reportsProblem)
         }
-        // A replay says so the same way, and a destination's title is its own.
+        // A replay says so the same way, and whichever view is shown the header says the same: no repeated title.
         let freshness = try FreshnessReplay.run(fixtureFile("freshness-stale.jsonl"))
         let replay = CardContent.freshnessReplay(freshness)
-        #expect(CardHeader(replay).words() == ["Signalbox", "Freshness replay", "Overview"])
-        #expect(CardHeader(replay).freshness == replay.freshness && !CardHeader(replay).freshness.isEmpty)
+        #expect(CardHeader(replay).words() == ["Signalbox", "Mac Studio", "Freshness replay"])
         var queues = replay
         queues.queues = QueuesContent.notObserved
         queues.destination = .queues
-        #expect(CardHeader(queues).words()[2] == "Queues")
+        #expect(CardHeader(queues) == CardHeader(replay) && !CardHeader(queues).words().contains("Queues") && !CardHeader(queues).words().contains("Overview"))
         #expect(CardHeader(queues).words(language: "de")[0] == PreviewStrings.text("Signalbox", language: "de"))
-        // A render draws the line; a window, which scrolls, leaves it to its toolbar and draws the same card without it.
+        // A render and a window draw the same header: the card that scrolls starts its content where the render does.
         let fixture = FixturePresentation(.active).content
         let render = try NativeCapture.png(fixture, appearance: .dark)
         let renderer = ImageRenderer(content: StudioCard(content: fixture, layout: CardLayout(scrolling: true))
@@ -394,97 +395,97 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
             appearance.performAsCurrentDrawingAppearance { result = Result { try NativeCapture.encode(renderer.nsImage) } }
             scrolled = try result.get()
         }
-        let withoutLine = try bandStarts(scrolled, columns: 24..<464)
-        let withLine = try bandStarts(render, columns: 24..<464)
-        // The window's content starts where the render's line does, and the render's content one line lower.
-        try #require(withLine.count >= 2 && !withoutLine.isEmpty, Comment(rawValue: "\(withLine) \(withoutLine)"))
-        #expect(withLine[0] == 24 && withoutLine[0] < 30 && withLine[1] - withoutLine[0] >= 20, Comment(rawValue: "\(withLine) \(withoutLine)"))
+        let window = try bandStarts(scrolled, columns: 24..<464), picture = try bandStarts(render, columns: 24..<464)
+        try #require(picture.count >= 3 && window.count >= 3, Comment(rawValue: "\(picture) \(window)"))
+        #expect(Array(picture.prefix(3)) == Array(window.prefix(3)) && picture[1] == Self.headerHairline, Comment(rawValue: "\(picture) \(window)"))
     }
-    @Test func aDisconnectedServiceKeepsItsSymbolAndWordsInTheAttentionRole() throws {
+    @Test func aServiceThatCannotBeReachedSaysSoInTheHeaderInTheAttentionRole() throws {
         for setup in SetupState.allCases {
             let header = CardHeader(CardContent.service(.setup(setup)))
-            #expect(header.words() == ["Signalbox", "Background service", "Overview"], Comment(rawValue: setup.rawValue))
-            #expect(header.connectionSymbol == "gearshape.2" && header.reportsProblem && header.connectionRole == .attention)
+            #expect(header.words() == ["Signalbox", "Mac Studio", "Setup needed"], Comment(rawValue: setup.rawValue))
+            #expect(header.connection == .setup && header.reportsProblem && header.connectionRole == .attention)
         }
-        // Connecting is not yet a problem, and a fixture never is.
-        #expect(!CardHeader(CardContent.service(.connecting)).reportsProblem)
+        // Connecting is not yet a problem, and a fixture never is. Neither draws the live dot.
+        #expect(!CardHeader(CardContent.service(.connecting)).reportsProblem && CardHeader(CardContent.service(.connecting)).connection == .connecting)
         #expect(CardHeader(FixturePresentation(.unreadable).content).connectionRole == .secondaryText)
-        // In the picture: the slim line holds the attention colour only while the service is unreachable.
+        // In the picture: the header holds the attention colour only while the service is unreachable.
         let attention = try #require(Palette.attention.value(in: .dark))
-        func attentionInLine(_ content: CardContent) throws -> Int {
+        func attentionInHeader(_ content: CardContent) throws -> Int {
             let capture = try Capture(NativeCapture.png(content, appearance: .dark))
             let matches = try capture.matcher(attention)
-            return (24..<48).reduce(0) { sum, y in sum + (0..<1100).filter { matches($0, y) }.count }
+            return (0..<Int(BoardHeader.height)).reduce(0) { sum, y in sum + (0..<1100).filter { matches($0, y) }.count }
         }
-        #expect(try attentionInLine(CardContent.service(.setup(.unreachable))) > 20)
-        #expect(try attentionInLine(CardContent.service(.connecting)) == 0)
+        #expect(try attentionInHeader(CardContent.service(.setup(.unreachable))) > 20)
+        #expect(try attentionInHeader(CardContent.service(.connecting)) == 0)
+        // The live dot is drawn only beside Live: a fixture and a service still connecting have none.
+        let live = try #require(Palette.live.value(in: .dark))
+        func dotInHeader(_ content: CardContent) throws -> Int {
+            let capture = try Capture(NativeCapture.png(content, appearance: .dark))
+            let matches = try capture.matcher(live)
+            return (0..<Int(BoardHeader.height)).reduce(0) { sum, y in sum + (0..<1100).filter { matches($0, y) }.count }
+        }
+        #expect(try dotInHeader(CardContent.service(.connecting)) == 0 && dotInHeader(FixturePresentation(.active).content) == 0)
     }
-    @Test func theToolbarAndTheSlimLineSayTheSameThingsFromOneFunction() async throws {
+    @Test func theWindowAndARenderSayTheSameHeaderFromOneFunction() async throws {
         let service = CardContent.service(try await overviewReplay())
         for picked in [nil, Destination.overview, .queues, .inspector] {
-            let toolbar = ServiceStudioView.header(service, requested: .overview, picked: picked)
+            let said = ServiceStudioView.header(service, requested: .overview, picked: picked)
             let shown = ServiceStudioView.shown(service, requested: .overview, picked: picked)
-            #expect(toolbar == StudioCard(content: shown).header, Comment(rawValue: "\(String(describing: picked))"))
-            #expect(toolbar == CardHeader(shown))
+            #expect(said == StudioCard(content: shown).header, Comment(rawValue: "\(String(describing: picked))"))
+            #expect(said == CardHeader(shown))
+            // The header names no view: the same whichever is picked.
+            #expect(said == ServiceStudioView.header(service, requested: .overview, picked: nil))
         }
-        #expect(ServiceStudioView.header(service, requested: .overview, picked: .queues).titleKey == "queues.title")
-        #expect(ServiceStudioView.header(service, requested: .overview, picked: nil).titleKey == "Overview")
-        #expect(!ServiceStudioView.header(service, requested: .overview, picked: nil).freshness.isEmpty)
+        let live = ServiceStudioView.header(service, requested: .overview, picked: nil)
+        #expect(live.connection == .live && live.words() == ["Signalbox", "Mac Studio", "Live"])
+        // The live dot is drawn beside Live, in the header and nowhere under it.
+        let dot = try #require(Palette.live.value(in: .dark))
+        let capture = try Capture(NativeCapture.png(service.showing(.overview), appearance: .dark, size: CaptureSize(width: 1024, height: 768)))
+        let matches = try capture.matcher(dot)
+        let rows = (0..<capture.height).filter { y in (0..<capture.width).contains { matches($0, y) } }
+        #expect(!rows.isEmpty && rows.allSatisfy { $0 < Int(BoardHeader.height) }, Comment(rawValue: "\(rows)"))
     }
-    @Test func theSlimLineFitsAnElevenHundredPointCaptureInEveryLanguage() async throws {
+    @Test func theHeaderFitsTheBoardInEveryLanguage() async throws {
         /// A view's own ideal width, nothing cut and nothing scaled: if that fits the room, nothing in it is truncated.
         func idealWidth(_ view: some View) throws -> CGFloat {
             let renderer = ImageRenderer(content: view.fixedSize())
             renderer.scale = 1
             return try #require(renderer.nsImage).size.width
         }
-        let room = CaptureSize.standard.size.width - 2 * CardLayout.margin
-        // What the launcher's captures show: the overview replay with its four sources, a replayed stale journal and a
-        // service that cannot be reached. Each line's facts and ages fit beside each other, or, where a language's ages are
-        // too long for that, each fits the whole width on a line of its own.
+        // What the launcher's captures show: the overview replay, a replayed stale journal and a service that cannot be
+        // reached, at the board's 1024 points; and the compact header at the meter's 480.
         let freshness = try FreshnessReplay.run(fixtureFile("freshness-stale.jsonl"))
         let contents = [CardContent.service(try await overviewReplay()).showing(.overview), CardContent.freshnessReplay(freshness),
-                        CardContent.service(.setup(.unreachable))]
-        // The longest line there is: a problem, the longer title and four sources each stale with an age.
-        var longest = CardContent.service(.setup(.unreachable))
-        longest.queues = QueuesContent.notObserved
-        longest.destination = .queues
-        longest.freshness = SourceAge.order.map {
-            SourceAge(source: $0, state: SourceAge.stale, reason: SourceAge.stale, ageSeconds: 3_599, generation: UUID(), sequence: 1)
-        }
+                        CardContent.service(.setup(.unreachable)), CardContent.service(.connecting)]
         for language in ["en", "es", "de", "fr", "ja"] {
             for content in contents {
-                let header = CardHeader(content)
-                let facts = try idealWidth(SlimLine.Facts(header: header, language: language))
-                let ages = try header.freshness.isEmpty ? 0 : idealWidth(FreshnessStrip(ages: header.freshness, language: language))
-                #expect(facts > 200 && facts <= room && ages <= room, Comment(rawValue: "\(language) \(content.headerKey) \(facts) and \(ages) of \(room)"))
+                let width = try idealWidth(BoardHeader(header: CardHeader(content), language: language))
+                #expect(width > 200 && width <= 1024, Comment(rawValue: "\(language) \(content.headerKey) \(width)"))
+                let compact = try idealWidth(BoardHeader(header: CardHeader(content), language: language, compact: true))
+                #expect(compact < width && compact <= WindowLayout.meter.size.width, Comment(rawValue: "\(language) compact \(compact)"))
             }
-            // In English the overview replay's line is one line.
-            if language == "en" {
-                let line = try idealWidth(SlimLine(header: CardHeader(contents[0]), language: language))
-                #expect(line <= room, Comment(rawValue: "\(line) of \(room)"))
-            }
-            // The longest facts there are fit in half the width, so the facts are never what is cut.
-            let facts = try idealWidth(SlimLine.Facts(header: CardHeader(longest), language: language))
-            #expect(facts <= room / 2, Comment(rawValue: "\(language) \(facts)"))
         }
     }
-    @Test func theHeaderAddsNoString() throws {
-        // Every word the header says is a key the catalog held before S-41: the name, each connection label, the two titles.
-        let existing: Set<String> = ["Signalbox", "Overview", "queues.title", "Fixture preview", "Live observation", "Background service",
-                                     "Worker pairing", "Worker readiness", "Product transfer", "Unit partitions", "Recovery",
-                                     "Gate evidence", "link.export.header", "freshness.replay.header"]
-        let freshness = try FreshnessReplay.run(fixtureFile("freshness-stale.jsonl"))
-        let contents = [FixturePresentation(.active).content, CardContent.service(.connecting), CardContent.service(.setup(.unreachable)),
-                        CardContent.freshnessReplay(freshness), CardContent.live(.notObserved)]
-        for content in contents {
-            let header = CardHeader(content)
-            #expect(existing.isSuperset(of: [CardHeader.nameKey, header.connectionKey, header.titleKey]), Comment(rawValue: header.connectionKey))
-        }
+    @Test func theHeadersWordsAndSpokenLabelsExistInEveryLanguage() throws {
+        let keys = ["board.header.live", "board.header.offline", "board.header.connecting", "board.header.setup",
+                    CardHeader.compactKey, CardHeader.expandKey]
         for language in ["en", "es", "de", "fr", "ja"] {
             let bundle = PreviewStrings.bundle(language)
-            for key in existing { #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: key)) }
+            for key in keys + [CardHeader.nameKey, CardHeader.studioKey] {
+                let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && (value != key || key == CardHeader.nameKey || key == CardHeader.studioKey), Comment(rawValue: "\(language) \(key)"))
+            }
+            // The spoken count takes the language's plural, with the number in it.
+            let one = ResourceText.count(CardHeader.sourcesKey, 1, language: language), two = ResourceText.count(CardHeader.sourcesKey, 2, language: language)
+            #expect(one.contains("1") && two.contains("2") && one != CardHeader.sourcesKey, Comment(rawValue: "\(language) \(one) \(two)"))
+            // Each connection is said in this language's words, and the spoken header starts with the drawn words.
+            let setup = CardHeader(CardContent.service(.setup(.unreachable)))
+            #expect(setup.words(language: language)[2] == PreviewStrings.text("board.header.setup", language: language))
+            #expect(setup.spoken(language: language).hasPrefix(setup.words(language: language).joined(separator: ", ")))
         }
+        #expect(ResourceText.count(CardHeader.sourcesKey, 1) == "1 source not current" && ResourceText.count(CardHeader.sourcesKey, 2) == "2 sources not current")
+        #expect(PreviewStrings.text(CardHeader.compactKey) == "Compact" && PreviewStrings.text(CardHeader.expandKey) == "Expand")
+        #expect(PreviewStrings.text("board.header.live") == "Live" && PreviewStrings.text("board.header.offline") == "Offline")
     }
 
     // MARK: The pools and the queue share one screen (S-65)
@@ -581,8 +582,8 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         // the card. The host's column is as tall as that room.
         let lowest = try #require(try lowestDrawnRow(png, columns: 24..<464))
         #expect(lowest > 300 && lowest < 760 - Int(CardLayout.margin), Comment(rawValue: "\(lowest)"))
-        #expect(StudioCard(content: content).hostColumnHeight == 760 - 2 * CardLayout.margin - CardHeader.Mark.side - SlimLine.spacing
-                - StudioCard.sectionSpacing)
+        #expect(StudioCard(content: content).hostColumnHeight == 760 - BoardHeader.contentTop - CardLayout.margin - StudioCard.sectionSpacing)
+        #expect(StudioCard(content: content).hostColumnHeight == 760 - 2 * CardLayout.margin - 32 - StudioCard.sectionSpacing)
     }
     @Test func noWaitingTicketIsBothAGhostAndInTheQueueColumn() async throws {
         let content = try await oneScreen()
@@ -670,7 +671,8 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let alone = try Data(contentsOf: picture)
         #expect(try Pixels.distance(alone, NativeCapture.png(service.showing(.queues))).largest <= 1)
         #expect(try Pixels.distance(alone, NativeCapture.png(service.showing(.overview))).pixels > 10_000)
-        #expect(CardHeader(service.showing(.queues)).titleKey == "queues.title" && CardHeader(service.showing(.overview)).titleKey == "Overview")
+        // The header names no view (S-116): the same over the queues as over the board.
+        #expect(CardHeader(service.showing(.queues)) == CardHeader(service.showing(.overview)))
     }
     @Test func aQueueWithMoreBranchesThanFitSaysHowManyAreBelowInEveryLanguage() async throws {
         let content = try await oneScreen()

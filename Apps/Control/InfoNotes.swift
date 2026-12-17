@@ -1,12 +1,12 @@
 import SignalboxCore
 import SwiftUI
 
-// The standing disclaimers (S-42): that the view is read-only, and that nothing shown is gate or landing evidence.
-// Both are true of every view and both stay reachable: the window's info control lists them all. Each is drawn in
-// line only while something on screen invites the mistake it guards against. The read-only note sits beside an
-// unconfirmed holder or a branch on S-46's list, the moments a person looks for a button that is not there; the
-// not-evidence note sits beside a gate result, which is where "tests passed" is shown, the moment a row could be read
-// as proof. A capture has no info control, so it draws the triggered notes and no others. A fixture or replay label is
+// The disclaimers (S-42): that the view is read-only, and that nothing shown is gate or landing evidence. Each is
+// drawn in line only while something on screen invites the mistake it guards against. Since S-116 (D-52) nothing
+// lists them otherwise: the window has no notes popover and draws no standing disclaimer. The read-only note sits
+// beside an unconfirmed holder or a branch on S-46's list, the moments a person looks for a button that is not there;
+// the not-evidence note sits beside a gate result, which is where "tests passed" is shown, the moment a row could be
+// read as proof. The window and a capture draw the same triggered notes and no others. A fixture or replay label is
 // not a disclaimer and is never hidden: a panel replay's footer is the one thing on its face that says it is a replay
 // ([D-13](DECISIONS.md)), so that card keeps it ([D-17](DECISIONS.md)). State notes such as "The link ends when
 // Control quits" are the card's own and are left as they are.
@@ -14,18 +14,8 @@ struct InfoNotes: Equatable {
     enum Note: String, CaseIterable, Equatable, Hashable {
         case readOnly, notEvidence
     }
-    /// One note and the sentence that says it for this card.
-    struct Entry: Equatable, Hashable {
-        let note: Note
-        let key: String
-    }
     /// The read-only sentence. Every view of Control is read-only, whatever the card's own note says.
     static let readOnlyKey = "Read-only observation of the Studio lease source."
-    /// The toolbar control's label, and the title of the popover it opens.
-    static let controlKey = "info.control", titleKey = "info.title"
-    static let symbol = "info.circle"
-    /// Every note, triggered or not, in the order the info control lists them.
-    let all: [Entry]
     /// The notes something on screen calls for.
     let triggered: Set<Note>
     /// The card's own note under the host's state: a state note or a fixture or replay label. Never the read-only note.
@@ -37,7 +27,6 @@ struct InfoNotes: Equatable {
     private let footerKey: String
 
     init(_ content: CardContent) {
-        all = [Entry(note: .readOnly, key: Self.readOnlyKey), Entry(note: .notEvidence, key: content.footerKey)]
         triggered = Set(Note.allCases.filter { Self.calls(for: $0, content) })
         hostNote = content.noteKey == Self.readOnlyKey ? nil : content.noteKey
         showsHost = !(content.destination == .queues && content.queues != nil)
@@ -55,7 +44,7 @@ struct InfoNotes: Equatable {
     var footerLines: [String] {
         (shows(.readOnly) && !showsHost ? [Self.readOnlyKey] : []) + (shows(.notEvidence) || footerIsLabel ? [footerKey] : [])
     }
-    /// Every sentence the card draws in line, in the order it draws them. A capture draws these and no other note.
+    /// Every sentence the card draws in line, in the order it draws them. Nothing draws any other note.
     var inline: [String] { hostLines + footerLines }
 
     /// Whether what this card draws calls for `note`.
@@ -81,39 +70,5 @@ struct InfoNotes: Equatable {
     /// A card that shows a replayed panel beside the host: pairing, readiness, transfer, partition or recovery, or gate.
     static func isPanelReplay(_ content: CardContent) -> Bool {
         content.pairing != nil || content.workers != nil || content.transfer != nil || content.partition != nil || content.gate != nil
-    }
-}
-
-/// The window's info control (S-42): one button in the toolbar that opens a popover listing every note.
-struct InfoControl: View {
-    let notes: InfoNotes
-    var language = "en"
-    @State private var open = false
-    var body: some View {
-        Button { open.toggle() } label: {
-            Label(PreviewStrings.text(InfoNotes.controlKey, language: language), systemImage: InfoNotes.symbol)
-        }
-        .help(PreviewStrings.text(InfoNotes.controlKey, language: language))
-        .popover(isPresented: $open, arrowEdge: .bottom) { InfoPopover(notes: notes, language: language) }
-    }
-}
-
-/// What the info control opens: its title, then every note, triggered or not.
-struct InfoPopover: View {
-    let notes: InfoNotes
-    var language = "en"
-    static let width: CGFloat = 320
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(PreviewStrings.text(InfoNotes.titleKey, language: language)).typeStyle(.title)
-            ForEach(notes.all, id: \.self) { entry in
-                Text(PreviewStrings.text(entry.key, language: language)).typeStyle(.body)
-                    .foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(16)
-        .frame(width: Self.width, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(PreviewStrings.text(InfoNotes.titleKey, language: language))
     }
 }

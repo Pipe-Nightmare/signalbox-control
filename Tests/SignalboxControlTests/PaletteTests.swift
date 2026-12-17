@@ -193,7 +193,7 @@ struct Capture {
 
 @Suite(.serialized) @MainActor struct PaletteTests {
     @Test func everyRoleHasAColourSetWithADarkAndALightValue() throws {
-        #expect(Palette.allCases.count == 11 && Set(Palette.allCases.map(\.assetName)).count == 11)
+        #expect(Palette.allCases.count == 12 && Set(Palette.allCases.map(\.assetName)).count == 12)
         for role in Palette.allCases {
             #expect(role.value(in: .dark) != nil && role.value(in: .light) != nil, Comment(rawValue: role.rawValue))
         }
@@ -399,7 +399,7 @@ struct Capture {
         if let panel = card.range(of: "struct LinkPanel: View {"), let after = card.range(of: "private extension CaptureAppearance") {
             card.removeSubrange(panel.lowerBound..<after.lowerBound)
         }
-        #expect(card.contains("struct StudioCard: View {") && card.contains("struct FreshnessStrip: View {"))
+        #expect(card.contains("struct StudioCard: View {") && card.contains("struct BoardHeader: View {"))
         let inline = try Regex(#"\.(orange|green|blue|accentColor|red|yellow|purple|pink|separator)\b|Color\.(primary|secondary)\b|\.foregroundStyle\(\.(primary|secondary)\)|windowBackgroundColor"#)
         for (name, text) in [("StudioCard.swift", card), ("ResourceRows.swift", try source("ResourceRows.swift")),
                              ("PhysicalDeviceRows.swift", try source("PhysicalDeviceRows.swift")), ("SlotTile.swift", try source("SlotTile.swift"))] {

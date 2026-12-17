@@ -401,7 +401,7 @@ import SwiftUI
                     else if let gate { StudioCard(content: CardContent.gate(gate), layout: CardLayout(size: size)) }
                     else if let freshness {
                         let content = CardContent.freshnessReplay(freshness).showing(options.destination?.windowed)
-                        StudioCard(content: content, layout: WindowLayout.card(size)).headerToolbar(CardHeader(content)).infoToolbar(InfoNotes(content))
+                        StudioCard(content: content, layout: WindowLayout.card(size))
                     }
                     else if let model { ServiceStudioView(model: model, requested: options.destination, attention: attention, size: size, compact: compact, compacted: compact.on) }
                     else { StudioCard(content: FixturePresentation(options.fixture).content, layout: CardLayout(size: size)) }
@@ -415,6 +415,9 @@ import SwiftUI
         }
         .defaultSize(width: WindowLayout.first.size.width, height: WindowLayout.first.size.height)
         .windowResizability(.contentMinSize)
+        // One continuous surface behind the native titlebar (S-116): the system draws no title bar of its own above the
+        // board's header, and keeps the traffic lights, dragging, double-click zoom and the window menus.
+        .windowStyle(WindowChrome.style)
         // Command-1 to Command-3 in the View menu (S-71).
         .commands { ViewShortcutCommands(); CompactCommands() }
         Settings {
@@ -460,15 +463,22 @@ struct ServiceStudioView: View {
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
         content.showing(picked ?? Destination.initial(content, requested: requested))
     }
-    /// What the toolbar says: the header of the card shown, as a render's slim line would say it (S-41).
+    /// What the header says: the header of the card shown, as a render of it would say it (S-41, S-116).
     static func header(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardHeader {
         CardHeader(shown(content, requested: requested, picked: picked))
     }
     var body: some View {
         let content = model.content
         Group {
-            // Compact (S-69): the headline and the tile rows alone, scrolling what does not fit.
-            if compacted { CompactMeter(content: content, scrolling: true, size: size) }
+            // Compact (S-69): the header with Expand, then the headline and the tile rows alone, scrolling what does not fit.
+            if compacted {
+                VStack(alignment: .leading, spacing: 0) {
+                    BoardHeader(header: CardHeader(content), compact: true)
+                    CompactMeter(content: content, scrolling: true, size: size)
+                }
+                .foregroundStyle(Palette.text.color)
+                .background { Palette.surface.color.ignoresSafeArea() }
+            }
             else { StudioCard(content: Self.shown(content, requested: requested, picked: picked), layout: WindowLayout.card(size)) }
         }
             // What changed since the reading before (S-29). The point stays at rest until a view animates it.
@@ -489,23 +499,11 @@ struct ServiceStudioView: View {
             // Command-1 to Command-3 (S-71): a wide card's regions take focus, and the View menu acts on this window.
             .environment(\.focusRegion, $region)
             .focusedSceneValue(\.viewShortcut, choose)
-            // The mark, name, connection label, view title and ages, from the card's own header (S-41).
-            .headerToolbar(Self.header(content, requested: requested, picked: picked))
-            // Every standing note behind one control; the card draws in line only those something shown calls for (S-42).
-            .infoToolbar(InfoNotes(Self.shown(content, requested: requested, picked: picked)))
-            // While notices are not delivered, what needs action marks the window too (S-73).
-            .toolbar { if let attention { ToolbarItem(placement: .status) { AttentionMark(model: attention) } } }
-            // Compact, in the toolbar and the View menu (S-69). Choosing it again gives back the frame, the layout and the level.
-            .toolbar {
-                if let compact {
-                    ToolbarItem(placement: .primaryAction) {
-                        Button { compact.toggle() } label: {
-                            Label(PreviewStrings.text(CompactCommand.buttonKey), systemImage: CompactCommand.symbol)
-                        }
-                        .help(PreviewStrings.text(CompactCommand.buttonKey))
-                    }
-                }
-            }
+            // The header's Compact / Expand (S-116) and the View menu's Compact (S-69) are one command. Choosing it again gives
+            // back the frame, the layout and the level.
+            .environment(\.compactToggle, compact.map { mode in { mode.toggle() } })
+            // While notices are not delivered, what needs action marks the header too (S-73).
+            .environment(\.boardAttention, attention)
             .focusedSceneValue(\.compactCommand, CompactCommand(on: compacted, toggle: { compact?.toggle() }))
             // No view switch (S-66): the inspector is the sidebar a selected place opens. S-71's shortcuts pick views by `pick`.
             .onAppear { Self.opened(model) }
@@ -562,25 +560,6 @@ enum ControlLaunch: Equatable {
 extension PreviewOptions {
     /// The options of a launch that names none: no service, observation, replay or capture.
     static var local: PreviewOptions { try! PreviewOptions.parse([]) }
-}
-extension View {
-    /// The card's header in the window's toolbar (S-41): the mark and the name leading, the connection label beside them,
-    /// the view title as the window's title and each source's age. A render has no toolbar and draws `SlimLine` instead.
-    func headerToolbar(_ header: CardHeader) -> some View {
-        navigationTitle(PreviewStrings.text(header.titleKey))
-            .toolbar {
-                ToolbarItem(placement: .navigation) { CardHeader.Mark() }
-                ToolbarItem(placement: .navigation) { CardHeader.Connection(header: header) }
-                if !header.freshness.isEmpty {
-                    ToolbarItem(placement: .status) { FreshnessStrip(ages: header.freshness) }
-                }
-            }
-    }
-    /// The info control in the window's toolbar (S-42): a popover listing every standing note, triggered or not.
-    /// A render has no toolbar and draws only the notes its content calls for.
-    func infoToolbar(_ notes: InfoNotes) -> some View {
-        toolbar { ToolbarItem(placement: .primaryAction) { InfoControl(notes: notes) } }
-    }
 }
 enum LiveCapture {
     /// Blocks the launching thread until one read finishes; the read itself runs off the main actor.

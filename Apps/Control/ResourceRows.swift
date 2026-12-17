@@ -664,6 +664,10 @@ struct ResourceRows: View {
     static func unreadRole(_ content: ResourceRowsContent) -> Palette { content.lastKnown ? .stale : .attention }
     /// How much colour the pools keep: their source's own age, when what is shown is kept as last known (S-60).
     static func saturation(_ content: ResourceRowsContent) -> Double { SlotTile.saturation(lastKnown: content.lastKnown, ageSeconds: content.ageSeconds) }
+    /// How strongly the pools are drawn (S-116): a reading kept as last known is muted at once, on the first failure, so
+    /// yesterday's yellow is never shown as live. Its colour then fades with its age as before (S-60).
+    static func emphasis(_ content: ResourceRowsContent) -> Double { content.lastKnown ? retainedEmphasis : 1 }
+    static let retainedEmphasis = 0.58
 
     /// How a place is drawn: only a free place is hollow. An unread one is tinted through in the colour
     /// of the unconfirmed, so a place nothing current vouches for is never taken for an empty one. A wasted
@@ -696,7 +700,7 @@ struct ResourceRows: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             // The pools lose their colour as their source ages (S-60); the title's stale mark and the status line keep theirs.
-            Group { if scrolling { ScrollView { rows } } else { rows } }.grayscale(1 - Self.saturation(content))
+            Group { if scrolling { ScrollView { rows } } else { rows } }.grayscale(1 - Self.saturation(content)).opacity(Self.emphasis(content))
             Text(text("pools.note")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

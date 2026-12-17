@@ -111,8 +111,11 @@ private struct Drawn {
         Box(left: (0..<wide).first { drawn(column: $0, rows: 0..<high) } ?? -1, top: (0..<high).first { drawn(row: $0, columns: 0..<wide) } ?? -1,
             right: (0..<wide).last { drawn(column: $0, rows: 0..<high) } ?? -1, bottom: (0..<high).last { drawn(row: $0, columns: 0..<wide) } ?? -1)
     }
-    /// The first column of the name's own ink in the slim line, after the 20-point mark that ends at 44 (S-41).
-    var titleStart: Int? { (46..<min(wide, 400)).first { drawn(column: $0, rows: 24..<48) } }
+    /// The first column of the name's own ink in the header, after the 21-point mark that ends at 45 and its 7 points (S-116),
+    /// above the header's hairline. It is where the slim line's name was (S-41).
+    var titleStart: Int? { (46..<min(wide, 400)).first { drawn(column: $0, rows: 8..<40) } }
+    /// The rows the header's first ink is on: its mark, centred in its 48 points (S-116), where the slim line's was 24.
+    static let headerInk = 10...20
     /// The bare columns around `probe`, between the title row and the footer: the gap between two columns of the card.
     func gap(around probe: Int) -> ClosedRange<Int>? {
         let rows = 110..<(high - 70)
@@ -343,7 +346,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(picture.extent.left == 24 && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it,
         // where the height leaves the room under the pools it had before the ghosts.
-        #expect(picture.titleStart == 52 && picture.extent.top == 24)
+        #expect(picture.titleStart == 52 && Drawn.headerInk.contains(picture.extent.top))
         let roomy = try Drawn(NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark, size: roomyNarrow))
         let bottom = roomyNarrow.size.height
         #expect(roomy.extent.bottom < Int(bottom) - 12 && !(Int(bottom) - 12..<Int(bottom)).contains { roomy.drawn(row: $0, columns: 0..<760) },
@@ -374,7 +377,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         }
         for language in languages {
             let other = try Drawn(NativeCapture.png(content, language: language, appearance: .dark, size: narrow))
-            #expect(!(margin + 1..<760).contains { other.drawn(column: $0, rows: 0..<900) } && other.extent.top == 24, Comment(rawValue: language))
+            #expect(!(margin + 1..<760).contains { other.drawn(column: $0, rows: 0..<900) } && Drawn.headerInk.contains(other.extent.top), Comment(rawValue: language))
         }
     }
 
@@ -444,7 +447,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let wideLines = try lines(standard), compactLines = try lines(compact)
         #expect(wideLines == [6, 6] && compactLines == [7, 5], Comment(rawValue: "\(wideLines) \(compactLines)"))
         let picture = try Drawn(compact), margin = 760 - Int(CardLayout.margin)
-        #expect(picture.wide == 760 && picture.high == 900 && picture.extent.top == 24 && picture.titleStart == 52)
+        #expect(picture.wide == 760 && picture.high == 900 && Drawn.headerInk.contains(picture.extent.top) && picture.titleStart == 52)
         #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) } && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         let tiles = try Capture(compact).tiles(held)
         #expect(tiles.allSatisfy { $0.left >= 24 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
@@ -506,7 +509,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1400))
         let held = try #require(Palette.held.value(in: .dark))
         #expect(try Capture(short).tiles(held).count == Capture(all).tiles(held).count)
-        #expect(try Drawn(short).extent.top == 24 && Drawn(short).titleStart == 52)
+        #expect(try Drawn.headerInk.contains(Drawn(short).extent.top) && Drawn(short).titleStart == 52)
         let fewer = try devices(roomyNarrow), every = try devices(CaptureSize(width: 760, height: 1400))
         #expect(fewer.top == every.top && fewer.bottom - fewer.top < every.bottom - every.top, Comment(rawValue: "\(fewer) \(every)"))
         // What moves with the section (its rows, the line that says how many were left out, and the footer after it) ends
@@ -701,7 +704,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
                 let note = Comment(rawValue: "\(size) \(selection == nil ? "plain" : "selected") \(picture.extent)")
                 #expect(picture.wide == size.width && picture.high == size.height, note)
                 #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) } && picture.extent.right <= margin - 1, note)
-                #expect(picture.extent.left == 24 && picture.extent.top == 24, note)
+                #expect(picture.extent.left == 24 && Drawn.headerInk.contains(picture.extent.top), note)
             }
         }
     }
@@ -956,6 +959,52 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(states == [.unread, .unconfirmed])
     }
 
+    // MARK: One continuous window (S-116)
+
+    @Test func aHostedWindowHasAContinuousTitlebarNativeButtonsAndTheBoardsOwnHeader() throws {
+        // The scene asks for no system title bar; the window itself is held to the same: a titled window whose content runs
+        // under a transparent titlebar with no title, its real close, minimise and zoom buttons shown, movable by its titlebar.
+        #expect(type(of: WindowChrome.style) == HiddenTitleBarWindowStyle.self)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: 1024, height: 768)),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        #expect(!WindowChrome.isContinuous(window))
+        let content = FixturePresentation(.active).content
+        window.contentView = NSHostingView(rootView: StudioCard(content: content, layout: WindowLayout.card(CGSize(width: 1024, height: 768))))
+        WindowChrome.apply(to: window)
+        #expect(WindowChrome.isContinuous(window))
+        #expect(window.styleMask.contains(.fullSizeContentView) && window.titlebarAppearsTransparent && window.titleVisibility == .hidden)
+        // Native buttons, drag and zoom: the system's own, enabled and shown. Nothing stands in for them.
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let control = try #require(window.standardWindowButton(button), Comment(rawValue: "\(button.rawValue)"))
+            #expect(!control.isHidden && control.isEnabled, Comment(rawValue: "\(button.rawValue)"))
+        }
+        #expect(window.isMovable && window.styleMask.contains(.resizable))
+        // No toolbar, so no gear, no repeated view title and no notes control; the board's header names the brand, the
+        // Studio and Compact, and the scene's source asks for no toolbar item of any kind.
+        #expect(window.toolbar == nil)
+        let header = CardHeader(content)
+        #expect(header.words().prefix(2) == ["Signalbox", "Mac Studio"] && PreviewStrings.text(CardHeader.compactKey) == "Compact")
+        let app = try String(contentsOf: repository.appendingPathComponent("Apps/Control/ControlApp.swift"), encoding: .utf8)
+        let notes = try String(contentsOf: repository.appendingPathComponent("Apps/Control/InfoNotes.swift"), encoding: .utf8)
+        #expect(!app.contains("ToolbarItem") && !app.contains("headerToolbar") && !app.contains("infoToolbar") && app.contains(".windowStyle(WindowChrome.style)"))
+        #expect(!notes.contains("popover") && !notes.contains("struct InfoControl"))
+        // A window a capture never raises: it was made, held to the chrome and let go without being shown.
+        #expect(!window.isVisible)
+        window.close()
+    }
+    @Test func theHeadersCompactAndTheViewMenusCompactAreOneCommand() {
+        // The header's button runs the window's compact mode, and its label is Expand while compact, so the way back is visible.
+        let earlier = CGRect(x: 40, y: 60, width: 1024, height: 796)
+        let seam = RecordingSeam(frame: earlier)
+        let mode = CompactMode(seam: seam)
+        let toggle: () -> Void = { mode.toggle() }
+        toggle()
+        #expect(mode.on && seam.levels == [true] && seam.frame != earlier)
+        toggle()
+        #expect(!mode.on && seam.levels == [true, false] && seam.frame == earlier)
+        #expect(CardHeader.expandKey != CardHeader.compactKey && CompactCommand.expandSymbol != CompactCommand.symbol)
+    }
     @Test func theCompactCommandAndTheButtonsLabelExistInEveryLanguage() {
         for language in languages {
             for key in [CompactCommand.titleKey, CompactCommand.buttonKey] {
