@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import SignalboxCore
 import SwiftUI
 import Testing
 @testable import SignalboxControl
@@ -643,9 +644,10 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
     @Test func theSwitchOffersTheOneScreenAndTheInspectorAndTheQueuesAreACaptureRegion() async throws {
         // The switch had two entries, neither a separate overview nor a separate queues; S-66 removed it.
         #expect(Destination.offered.isEmpty)
-        #expect(Destination.captured == [.overview, .queues, .inspector])
-        // The launcher still takes each capture region, and nothing else, whatever the window offers.
-        for word in ["overview", "queues", "inspector"] {
+        #expect(Destination.captured == [.overview, .queues, .inspector, .machines])
+        // The launcher still takes each capture region, and nothing else, whatever the window offers. Since S-115 that
+        // includes the link's setup as Machines opens it.
+        for word in ["overview", "queues", "inspector", "machines"] {
             #expect(try PreviewOptions.parse(["--service", "live", "--capture", "/o.png", "--destination", word]).destination?.rawValue == word)
         }
         for word in ["automatic", "Queues", "pools", ""] {
@@ -720,5 +722,166 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
             #expect([1, 2].map { MergeQueueColumn.more($0, language: language) } == forms, Comment(rawValue: language))
             #expect(MergeQueueColumn.more(26, language: language).contains("26"))
         }
+    }
+
+    // MARK: The board first (S-115)
+
+    /// A running Worker link as the service reports it: listening, or in the state and with the requests given.
+    private func link(state: String = "listening", error: String? = nil, requests: [String] = []) throws -> LinkPanelContent {
+        let identity = LinkIdentityContent(.ready(LinkIdentity(
+            fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32)),
+            machine: MachineIdentity(installationID: try #require(UUID(uuidString: "5a1d0c0e-0000-4000-8000-000000000115"))),
+            instanceID: try #require(UUID(uuidString: "5a1d0c0e-0000-4000-8000-000000001150")), startCounter: 1, certificate: Data())))
+        var pairing = PairingContent(records: [], events: [], now: Date(timeIntervalSince1970: 42))
+        pairing.workers = requests.map {
+            PairingContent.Row(host: $0, state: "pending", hasCredentialReference: false, fingerprint: "abababababab", codeLapsesInSeconds: 90)
+        }
+        return LinkPanelContent(link: LinkSnapshot(state: state, port: 4433, startCounter: 1, error: error, identity: identity, pairing: pairing,
+                                                   workers: WorkerContent(workers: [], capacity: CapacityGrouping(studioPlaces: nil, rows: []))))
+    }
+    /// A service reading with the link beside it, as the window holds it before anyone picks.
+    private func linked(_ state: ConnectionState, _ panel: LinkPanelContent) -> CardContent {
+        var content = CardContent.service(state)
+        content.link = panel
+        return content
+    }
+    /// The overview replay's read with every numbered place free: a fresh pool that holds nothing yet.
+    private func emptyPools() async throws -> ConnectionState {
+        var snapshot = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: fixtureFile("pools-full.json"))) as? [String: Any])
+        var pools = try #require(snapshot["pools"] as? [[String: Any]])
+        let numbered = try #require(pools.firstIndex { $0["id"] as? String == "numbered" })
+        let slots = try #require(pools[numbered]["slots"] as? [[String: Any]])
+        pools[numbered]["slots"] = slots.map { ["holder": NSNull(), "id": $0["id"] ?? "", "state": "idle"] }
+        pools[numbered]["held"] = 0; pools[numbered]["free"] = slots.count
+        snapshot["pools"] = pools
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("pools-empty.json")
+        try JSONSerialization.data(withJSONObject: snapshot).write(to: file)
+        let options = try PreviewOptions.parse(["--observe-snapshot", fixtureFile("studio-full.json").path, "--pools-snapshot", file.path])
+        let host = try #require(options.observe).isolatedService()
+        let state = await ServiceConnection(endpoint: host).fetch()
+        await host.stopObserving()
+        guard case .connected = state else { throw PreviewError.renderingFailed }
+        return state
+    }
+
+    @Test func aLinkedLaunchOpensOnTheSixPlacesAndStaysThereAfterAReconnect() async throws {
+        let state = try await overviewReplay(pools: "pools-full.json")
+        let card = linked(state, try link())
+        // The board, not the link panel: the six numbered places, every one of them read.
+        let shown = ServiceStudioView.shown(card, requested: nil, picked: nil)
+        #expect(Destination.initial(card, requested: nil) == .overview && shown.destination == .overview)
+        let numbered = try #require(shown.resources?.pools.first { $0.id == "numbered" })
+        #expect(ResourceRowsContent.places(numbered).count == 6 && shown.resources == CardContent.service(state).resources)
+        #expect(shown.link == card.link)
+        // A reconnect drops the reading and the link for a while: the window still shows the board, with nothing read.
+        let reconnecting = ServiceStudioView.shown(CardContent.service(.connecting), requested: nil, picked: nil)
+        #expect(reconnecting.destination == .overview && reconnecting.resources == .notObserved)
+        // A Worker connection can arrive before the pools reading: the board stands, saying the places are not read.
+        var early = CardContent.service(.connecting)
+        early.link = try link(requests: ["a0000001"])
+        #expect(ServiceStudioView.shown(early, requested: nil, picked: nil).destination == .overview)
+        #expect(ServiceStudioView.shown(early, requested: nil, picked: nil).resources == .notObserved)
+        // Read again, the board is still first.
+        #expect(ServiceStudioView.shown(card, requested: nil, picked: nil) == shown)
+        // A launch that names its view still gets it, as a replay does.
+        #expect(ServiceStudioView.shown(card, requested: .inspector, picked: nil).destination == .inspector)
+        #expect(ServiceStudioView.shown(card, requested: .queues, picked: nil).destination == .overview)
+        #expect(ServiceStudioView.shown(card, requested: .machines, picked: nil).destination == .machines)
+    }
+    @Test func beforeAReadTheBoardSaysUnavailableAndAFreshEmptyPoolShowsFreePlaces() async throws {
+        // Nothing read yet: the places are unread, drawn broken, never free.
+        let unread = ServiceStudioView.shown(CardContent.service(.connecting), requested: nil, picked: nil)
+        #expect(unread.destination == .overview && MachineTrack.broken(unread.resources))
+        #expect(SourceState.pools(try #require(unread.resources))?.kind == .unread)
+        #expect(MachineTrack.tracks(unread).first?.blocks.isEmpty == true)
+        // A pool read now that holds nothing: every place is a free tile, and none is unknown.
+        let empty = ServiceStudioView.shown(linked(try await emptyPools(), try link()), requested: nil, picked: nil)
+        #expect(empty.destination == .overview && !MachineTrack.broken(empty.resources))
+        let numbered = try #require(empty.resources?.pools.first { $0.id == "numbered" })
+        let tiles = SlotTile.contents(numbered)
+        #expect(tiles.count == 6 && tiles.allSatisfy { $0.state == .free }, Comment(rawValue: "\(tiles.map(\.state))"))
+        // The two pictures differ: unavailable is not drawn as six free places.
+        #expect(try Pixels.distance(NativeCapture.png(unread, appearance: .dark), NativeCapture.png(empty, appearance: .dark)).pixels > 10_000)
+    }
+    @Test func machinesOpensAPendingApprovalOrABindErrorAndReturnsToTheSameBoard() async throws {
+        let state = try await overviewReplay(pools: "pools-full.json")
+        // What the row in Machines says the link needs.
+        let waiting = try link(requests: ["a0000001"]), unbound = try link(state: "setup", error: "credentialUnavailable"), quiet = try link()
+        #expect(MachinesEntry.summary(waiting.link) == "1 request waiting for approval" && MachinesEntry.role(waiting.link) == .attention)
+        #expect(MachinesEntry.summary(unbound.link) == "Setup needed" && MachinesEntry.role(unbound.link) == .attention)
+        #expect(MachinesEntry.summary(quiet.link) == LinkPanel.listener(quiet.link) && !MachinesEntry.needsSetup(quiet.link))
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        for (name, panel) in [("pending", waiting), ("bind-error", unbound)] {
+            let card = linked(state, panel)
+            let board = ServiceStudioView.shown(card, requested: nil, picked: nil)
+            // One selection opens the existing link panel beside the host, with the same link: nothing is closed.
+            let setup = ServiceStudioView.shown(card, requested: nil, picked: .machines)
+            #expect(setup.destination == .machines && setup.link == panel)
+            // Back is the same board.
+            #expect(ServiceStudioView.shown(card, requested: nil, picked: .overview) == board)
+            let boardPNG = try NativeCapture.png(board, appearance: .dark), setupPNG = try NativeCapture.png(setup, appearance: .dark)
+            #expect(try Pixels.distance(boardPNG, setupPNG).pixels > 10_000)
+            #expect(try samePicture(NativeCapture.png(ServiceStudioView.shown(card, requested: nil, picked: .overview), appearance: .dark), boardPNG))
+            // The board with a link draws Machines; the same board without one does not.
+            #expect(try Pixels.distance(boardPNG, NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark)).pixels > 0)
+            Attachment.record(Attachment(boardPNG, named: "s115-board-\(name)-dark.png"))
+            Attachment.record(Attachment(setupPNG, named: "s115-machines-\(name)-dark.png"))
+            // A link-state capture is the window's route: the board unless it names the link's setup.
+            let picture = directory.appendingPathComponent("\(name).png"), opened = directory.appendingPathComponent("\(name)-machines.png")
+            try NativeCapture.write(try PreviewOptions.parse(["--link-state", "/s.json", "--capture", picture.path, "--capture-size", "1100x760"]),
+                                    link: panel, studio: state)
+            try NativeCapture.write(try PreviewOptions.parse(["--link-state", "/s.json", "--capture", opened.path, "--capture-size", "1100x760",
+                                                              "--destination", "machines"]), link: panel, studio: state)
+            let file = CardContent.linkState(panel, studio: state)
+            #expect(try samePicture(Data(contentsOf: picture), NativeCapture.png(file.showing(.overview))))
+            #expect(try samePicture(Data(contentsOf: opened), NativeCapture.png(file.showing(.machines))))
+        }
+        // Without a link there is no setup to open: the link's setup is the board.
+        #expect(CardContent.service(state).showing(.machines).destination == .overview)
+    }
+    @Test func aLinkUpdateLeavesTheChosenViewTheSelectedPlaceAndTheServiceAsTheyWere() async throws {
+        let state = try await overviewReplay(pools: "pools-full.json")
+        let before = linked(state, try link()), after = linked(state, try link(requests: ["a0000001", "a0000002"]))
+        // The view picked stays picked through a link update, and shows the link as it is now.
+        #expect(ServiceStudioView.shown(after, requested: nil, picked: .machines).destination == .machines)
+        #expect(ServiceStudioView.shown(after, requested: nil, picked: .machines).link == after.link)
+        #expect(ServiceStudioView.shown(after, requested: nil, picked: .overview).destination == .overview)
+        // A reconnect that drops the link shows the board for that reading, and the setup again once the link is read.
+        #expect(ServiceStudioView.shown(CardContent.service(.connecting), requested: nil, picked: .machines).destination == .overview)
+        #expect(ServiceStudioView.shown(before, requested: nil, picked: .machines).destination == .machines)
+        // A place selected on the board stays selected with the same holder: the update changed the link alone.
+        let key = SlotSelection.key(pool: "numbered", place: "slot-2")
+        let selected = try #require(SlotSelection.select(key, in: ServiceStudioView.shown(before, requested: nil, picked: nil).resources))
+        #expect(selected.following(ServiceStudioView.shown(after, requested: nil, picked: nil).resources) == selected)
+        // The window's service stays attached: one loop, still running, whatever the window shows.
+        let model = ServiceModel(connection: ServiceConnection(endpoint: try #require(try PreviewOptions.parse(
+            ["--observe-snapshot", fixtureFile("studio-full.json").path, "--pools-snapshot", fixtureFile("pools-full.json").path]).observe).isolatedService()))
+        ServiceStudioView.opened(model)
+        ServiceStudioView.opened(model)
+        ServiceStudioView.closed(model)
+        #expect(model.isRunning && model.loopsStarted == 1)
+        model.stop()
+    }
+    @Test func machinesSaysItsWordsAndSpokenLabelsInEveryLanguage() throws {
+        let one = try link(requests: ["a0000001"]), two = try link(requests: ["a0000001", "a0000002"])
+        let expected = ["en": ("Machines", "1 request waiting for approval", "2 requests waiting for approval"),
+                        "es": ("Máquinas", "1 solicitud pendiente de aprobación", "2 solicitudes pendientes de aprobación"),
+                        "de": ("Rechner", "1 Anfrage wartet auf Freigabe", "2 Anfragen warten auf Freigabe"),
+                        "fr": ("Machines", "1 demande en attente d’approbation", "2 demandes en attente d’approbation"),
+                        "ja": ("マシン", "承認待ちの要求 1 件", "承認待ちの要求 2 件")]
+        for (language, words) in expected {
+            #expect(PreviewStrings.text(MachinesEntry.titleKey, language: language) == words.0)
+            #expect(MachinesEntry.summary(one.link, language: language) == words.1, Comment(rawValue: language))
+            #expect(MachinesEntry.summary(two.link, language: language) == words.2, Comment(rawValue: language))
+            // Every word is translated, none is its key, and the spoken label names the section, the link and what it needs.
+            for key in [MachinesEntry.titleKey, MachinesEntry.linkKey, MachinesEntry.setupKey, MachinesEntry.openKey, MachinesEntry.backKey] {
+                let word = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(word != "MISSING" && word != key, Comment(rawValue: "\(language) \(key)"))
+            }
+            let spoken = MachinesEntry.spoken(one.link, language: language)
+            #expect(spoken == [words.0, PreviewStrings.text(MachinesEntry.linkKey, language: language), words.1].joined(separator: ", "))
+        }
+        #expect(MachinesEntry.spoken(one.link) == "Machines, Worker link, 1 request waiting for approval")
     }
 }

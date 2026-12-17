@@ -25951,6 +25951,60 @@
         "fr": { "stringUnit": { "state": "translated", "value": "Emplacement %@" } },
         "ja": { "stringUnit": { "state": "translated", "value": "スロット%@" } }
       }
+    },
+    "board.machines": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Machines" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Máquinas" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Rechner" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Machines" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "マシン" } }
+      }
+    },
+    "board.machines.link": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Worker link" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Enlace de Workers" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Worker-Link" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Liaison des Workers" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Workerリンク" } }
+      }
+    },
+    "board.machines.setup": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Setup needed" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Configuración necesaria" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Einrichtung nötig" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Configuration requise" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "設定が必要です" } }
+      }
+    },
+    "board.machines.requests": {
+      "localizations": {
+        "en": { "variations": { "plural": { "one": { "stringUnit": { "state": "translated", "value": "%d request waiting for approval" } }, "other": { "stringUnit": { "state": "translated", "value": "%d requests waiting for approval" } } } } },
+        "es": { "variations": { "plural": { "one": { "stringUnit": { "state": "translated", "value": "%d solicitud pendiente de aprobación" } }, "other": { "stringUnit": { "state": "translated", "value": "%d solicitudes pendientes de aprobación" } } } } },
+        "de": { "variations": { "plural": { "one": { "stringUnit": { "state": "translated", "value": "%d Anfrage wartet auf Freigabe" } }, "other": { "stringUnit": { "state": "translated", "value": "%d Anfragen warten auf Freigabe" } } } } },
+        "fr": { "variations": { "plural": { "one": { "stringUnit": { "state": "translated", "value": "%d demande en attente d’approbation" } }, "other": { "stringUnit": { "state": "translated", "value": "%d demandes en attente d’approbation" } } } } },
+        "ja": { "variations": { "plural": { "other": { "stringUnit": { "state": "translated", "value": "承認待ちの要求 %d 件" } } } } }
+      }
+    },
+    "board.machines.open": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Opens the Worker link’s setup" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abre la configuración del enlace de Workers" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Öffnet die Einrichtung des Worker-Links" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvre la configuration de la liaison des Workers" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Workerリンクの設定を開きます" } }
+      }
+    },
+    "board.machines.back": {
+      "localizations": {
+        "en": { "stringUnit": { "state": "translated", "value": "Back to the board" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Volver al tablero" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Zurück zur Tafel" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Retour au tableau" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ボードに戻る" } }
+      }
     }
   },
   "version": "1.0"

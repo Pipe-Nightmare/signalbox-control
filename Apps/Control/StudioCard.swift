@@ -79,6 +79,14 @@ struct StudioCard: View {
                 QueuesView(content: queues, language: language, scrolling: scrolling)
             } else if content.destination == .overview, let resources = content.resources {
                 pools(resources)
+            } else if content.destination == .machines, let link = content.link {
+                // The link's setup, opened from Machines on the board (S-115): the same link panel, with the way back.
+                beside {
+                    VStack(alignment: .leading, spacing: 10) {
+                        MachinesEntry.Back(language: language)
+                        LinkPanel(content: link, language: language)
+                    }
+                }
             } else if let link = content.link {
                 beside { LinkPanel(content: link, language: language) }
             } else if let pairing = content.pairing {
@@ -129,6 +137,7 @@ struct StudioCard: View {
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 overview
+                machines
                 Hairline()
                 // The arrow keys move the selection over the tiles in a window (S-70).
                 tracks.slotKeys(headline: resources.headlinePool?.id).overlay(alignment: .topTrailing) {
@@ -148,6 +157,7 @@ struct StudioCard: View {
             HStack(alignment: .top, spacing: CardLayout.gap) {
                 VStack(alignment: .leading, spacing: 12) {
                     overview
+                    machines
                     if let queues {
                         Hairline()
                         // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
@@ -160,6 +170,13 @@ struct StudioCard: View {
                 tracks.slotKeys(headline: resources.headlinePool?.id).focusRegion(.pools)
                 if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
             }
+        }
+    }
+    /// Machines on the board (S-115): where a running Worker link's setup is one selection away. A card with no link has none.
+    @ViewBuilder private var machines: some View {
+        if let link = content.link {
+            Hairline()
+            MachinesEntry(link: link, language: language)
         }
     }
     private func inspector(_ sidebar: SlotSelection.Sidebar) -> some View {
@@ -559,6 +576,79 @@ struct HostTitle: Equatable {
     }
 }
 
+/// Machines on the board (S-115): where the Worker link's setup is reached from while the board stays the window's first view.
+/// One heading and one row for the link, with what it needs at the trailing edge: the pairing requests waiting for the owner's
+/// approval, or a listener that could not bind, else the listener's own words. Selecting the row opens the existing link panel
+/// beside the host in the window's `machines` view, without touching the link; its Back, or Escape, returns to the same board.
+/// S-125 gives each machine its own selectable track; until then this row stands for the link's setup.
+struct MachinesEntry: View {
+    static let titleKey = "board.machines"
+    static let linkKey = "board.machines.link"
+    static let setupKey = "board.machines.setup"
+    static let requestsKey = "board.machines.requests"
+    static let openKey = "board.machines.open"
+    static let backKey = "board.machines.back"
+    let link: LinkPanelContent
+    var language = "en"
+    @Environment(\.pickView) private var pick
+    private static func text(_ key: String, _ language: String) -> String { PreviewStrings.text(key, language: language) }
+    /// The pairing requests still waiting for the owner's approval. A lapsed, refused or revoked one needs nothing of him.
+    static func waiting(_ link: LinkSnapshot) -> Int { link.pairing.workers.filter { $0.state == "pending" }.count }
+    /// Whether the link needs the owner: a request to approve, or a listener that could not bind (`setup`).
+    static func needsSetup(_ link: LinkSnapshot) -> Bool { waiting(link) > 0 || link.state == "setup" }
+    /// What the row says the link needs, or the listener's own words when it needs nothing.
+    static func summary(_ link: LinkSnapshot, language: String = "en") -> String {
+        let waiting = waiting(link)
+        if waiting > 0 { return ResourceText.count(requestsKey, waiting, language: language) }
+        if link.state == "setup" { return text(setupKey, language) }
+        return LinkPanel.listener(link, language: language)
+    }
+    static func role(_ link: LinkSnapshot) -> Palette { needsSetup(link) ? .attention : LinkPanel.listenerRole(link) }
+    /// The row as it is spoken: "Machines, Worker link, 1 request waiting for approval".
+    static func spoken(_ link: LinkSnapshot, language: String = "en") -> String {
+        [text(titleKey, language), text(linkKey, language), summary(link, language: language)].joined(separator: ", ")
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Self.text(Self.titleKey, language)).typeStyle(.title).accessibilityAddTraits(.isHeader)
+            Button { pick?(.machines) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Label(Self.text(Self.linkKey, language), systemImage: SymbolMotion.antennaSymbol).lineLimit(1).fixedSize()
+                    Spacer(minLength: 8)
+                    Text(Self.summary(link.link, language: language)).foregroundStyle(Self.role(link.link).color).lineLimit(1)
+                    Image(systemName: "chevron.right").foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Self.spoken(link.link, language: language))
+            .accessibilityHint(Self.text(Self.openKey, language))
+        }
+    }
+    /// The way back from the link's setup to the board it was opened from: a button, and Escape.
+    struct Back: View {
+        var language = "en"
+        @Environment(\.pickView) private var pick
+        var body: some View {
+            Button { pick?(.overview) } label: {
+                Label(PreviewStrings.text(MachinesEntry.backKey, language: language), systemImage: "chevron.left")
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Palette.secondaryText.color)
+            .keyboardShortcut(.cancelAction)
+        }
+    }
+}
+private struct PickViewKey: EnvironmentKey { static let defaultValue: ((Destination) -> Void)? = nil }
+extension EnvironmentValues {
+    /// How a window changes its view (S-115): Machines opens the link's setup and its Back returns to the board. A render
+    /// sets none, so its buttons are drawn and do nothing.
+    var pickView: ((Destination) -> Void)? {
+        get { self[PickViewKey.self] }
+        set { self[PickViewKey.self] = newValue }
+    }
+}
+
 // The Worker link beside the Studio card (S-23): whether this Mac is listening and on which port,
 // its own identity, one machine card per paired Worker and one row per pairing request. It renders
 // `LinkPanelContent`, which is also what a state-file capture exports, so a picture and its JSON
@@ -829,7 +919,8 @@ private extension CaptureAppearance {
     /// file backs, or that panel's JSON with the file's age and whether it is too old to be live.
     static func write(_ options: PreviewOptions, link panel: LinkPanelContent, studio: ConnectionState) throws {
         guard let destination = options.capture else { return }
-        let card = CardContent.linkState(panel, studio: studio)
+        // The card the window would open on (S-115): the board, or the part `--destination` names, such as the link's setup.
+        let card = ServiceStudioView.shown(CardContent.linkState(panel, studio: studio), requested: options.destination, picked: nil)
         let data = options.captureFormat == .inspectorJSON ? try panel.json()
             : options.captureFormat == .motionJSON ? try symbols(card) : try picture(card, for: options)
         try emit(data, to: destination)

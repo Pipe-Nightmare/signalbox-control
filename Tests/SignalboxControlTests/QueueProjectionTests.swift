@@ -1803,8 +1803,9 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         guard case .connected(let without) = await ServiceConnection(endpoint: plain).fetch() else { Issue.record("not connected"); return }
         let plainCard = CardContent.service(.connected(without))
         #expect(without.resources == nil && plainCard.resources == nil && plainCard.queues == nil)
-        #expect(plainCard.showing(nil) == plainCard && Destination.initial(plainCard, requested: nil) == .automatic)
-        #expect(ServiceStudioView.shown(plainCard, requested: nil, picked: nil) == plainCard)
+        // Since S-115 its window still opens on the board, which says the places are not observed.
+        #expect(plainCard.showing(nil) == plainCard && Destination.initial(plainCard, requested: nil) == .overview)
+        #expect(ServiceStudioView.shown(plainCard, requested: nil, picked: nil).resources == .notObserved)
         await plain.stopObserving()
 
         // The wire round-trips the reading and still reads what a service built before this slice sends.
@@ -1819,7 +1820,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         // Which part the window shows first: what was asked for, else the pools when they are observed.
         #expect(Destination.initial(card, requested: nil) == .overview && Destination.initial(card, requested: .queues) == .overview)
         #expect(Destination.initial(plainCard, requested: .inspector) == .inspector)
-        // A window that runs the Worker link keeps its link panel in front until someone picks.
+        // A window that runs the Worker link opens on the board too (S-115): the link's setup is one selection away in Machines.
         var linked = card
         let identity = LinkIdentityContent(.ready(LinkIdentity(fingerprint: try PublicKeyFingerprint(sha256: String(repeating: "ab", count: 32)),
                                                                machine: MachineIdentity(installationID: machineID), instanceID: bootID,
@@ -1827,12 +1828,12 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         linked.link = LinkPanelContent(link: LinkSnapshot(state: "stopped", port: 0, startCounter: nil, error: nil, identity: identity,
                                                           pairing: PairingContent(records: [], events: [], now: Date(timeIntervalSince1970: 0)),
                                                           workers: WorkerContent(workers: [], capacity: CapacityGrouping(studioPlaces: nil, rows: []))))
-        #expect(Destination.initial(linked, requested: nil) == .automatic && Destination.initial(linked, requested: .overview) == .overview)
-        #expect(ServiceStudioView.shown(linked, requested: nil, picked: nil) == linked)
+        #expect(Destination.initial(linked, requested: nil) == .overview && Destination.initial(linked, requested: .overview) == .overview)
+        #expect(ServiceStudioView.shown(linked, requested: nil, picked: nil) == linked.showing(.overview))
         #expect(ServiceStudioView.shown(linked, requested: nil, picked: .overview).destination == .overview)
         // Since S-66 the window offers no switch: the inspector is the sidebar a selected place opens.
         #expect(Destination.offered.isEmpty)
-        #expect(Destination.allCases.map(\.titleKey) == ["Overview", "Overview", "queues.title", "inspector.title"])
+        #expect(Destination.allCases.map(\.titleKey) == ["Overview", "Overview", "queues.title", "inspector.title", "Overview"])
         // Asking for a part the source does not observe shows an honest unknown, never another panel.
         #expect(plainCard.showing(.queues).queues == .notObserved && plainCard.showing(.overview).resources == .notObserved)
         #expect(plainCard.showing(.inspector).queues == nil && card.showing(.queues).queues == reading.queues)

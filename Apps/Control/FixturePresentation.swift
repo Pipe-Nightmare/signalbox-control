@@ -181,10 +181,11 @@ struct PreviewOptions: Equatable {
     /// observed source or the live link, which keeps it beside its identity record when this is not given. Nothing
     /// else reads or writes one.
     var historyFile: URL? = nil
-    /// `--destination overview|queues|inspector`: which part of the window a live source shows first,
+    /// `--destination overview|queues|inspector|machines`: which part of the window a live source shows first,
     /// and which a capture renders or exports. Without it a capture is the card as it was before S-04. Since S-65
     /// `overview` is the one screen, pools and merge queues together, and `queues` is a capture region only: a window
-    /// asked for it opens the one screen.
+    /// asked for it opens the one screen. Since S-115 `machines` is the Worker link's setup as Machines opens it, and a
+    /// `--link-state` capture takes a destination too: without one it is the board the window opens on.
     var destination: Destination? = nil
     /// `--appearance light|dark`: the appearance a `--capture` picture is drawn in. Without it a capture is
     /// `CaptureAppearance.unspecified`. It is a capture option only: it does not choose the window's appearance.
@@ -489,8 +490,9 @@ struct PreviewOptions: Equatable {
         if format == .motionJSON && motionFrom == nil && !linkSymbols { throw PreviewError.invalidArguments }
         // A fixture and a live source are different claims; never combine them.
         if observe != nil && fixtureGiven { throw PreviewError.invalidArguments }
-        // A destination is a part of the live window: it needs an observed source, the service or a replayed journal.
-        if destination != nil && observe == nil && !service && freshnessReplay == nil { throw PreviewError.invalidArguments }
+        // A destination is a part of the live window: it needs an observed source, the service, a replayed journal or the
+        // link's state file, which is drawn as the window would draw it (S-115).
+        if destination != nil && observe == nil && !service && freshnessReplay == nil && linkState == nil { throw PreviewError.invalidArguments }
         // A replayed journal is its own source, with its own clock: nothing else is read beside it.
         if freshnessReplay != nil && (observe != nil || service || fixtureGiven || pairingReplay != nil || readinessReplay != nil
                                       || transferFixture != nil || partitionFixture != nil || recoveryFixture != nil || gateFixture != nil

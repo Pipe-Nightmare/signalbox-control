@@ -1877,3 +1877,31 @@ scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-partial.jso
 ```
 
 Not done here: the physical MacBook (S-91), and Greg's look at the item in a real menu bar.
+
+# The window opens on the Studio board — S-115
+
+`Destination.initial` (`Apps/Control/QueuesView.swift`) is the board (`overview`) for every window that names no view, whatever
+the reading holds: a running Worker link, its pairing requests and a listener that could not bind no longer put the link panel
+in front. Before the first successful read, and while a reconnect has dropped the reading, the board says its places are not
+observed rather than showing another panel; a pool read now that holds nothing shows its free places. A launch that names its
+view still gets it (`--destination`, replays), and `queues` still opens the board.
+
+The link's setup is one selection away. A card that carries a link draws Machines under the host on the board
+(`MachinesEntry`, `Apps/Control/StudioCard.swift`): one row for the Worker link that says, at its trailing edge, how many
+pairing requests wait for approval, `Setup needed` for a listener in `setup`, or else the listener's own words. Selecting it
+picks the new `machines` destination, which is the existing `LinkPanel` beside the host with a Back button (also Escape) that
+picks the board again. The window passes its `pick` to both through the `pickView` environment value; neither touches the
+service, the model's one loop or the link. A link update or a reconnect leaves the picked view and the selected place as they
+were; `machines` with no link in the reading shows the board until the link is read again.
+
+`--destination machines` joins the capture regions, and a `--link-state <abs file> --capture <out>` render now takes a
+destination and is drawn as the window opens: the board by default, the link's setup with `--destination machines`.
+Six strings were added (`board.machines`, `.link`, `.setup`, `.requests` with plural forms, `.open`, `.back`; five languages).
+
+```sh
+scripts/run-control.sh --link-state <abs state file> --observe-snapshot <abs>/Tests/Fixtures/studio-full.json \
+  --pools-snapshot <abs>/Tests/Fixtures/pools-full.json --capture <abs out.png> --capture-size 1024x768 --appearance dark
+# the same with --destination machines draws the link's setup
+```
+
+Not done here: the board's restyle (S-116 onwards), a selectable track per machine (S-125), and Greg's look at the real window.
