@@ -137,6 +137,33 @@ Use touch-sized controls and ordinary native navigation on iPad. No Mac window
 buttons. At narrow widths let a detail replace the board, then restore focus on return.
 Share presentation where values agree. Keep native app targets and permissions separate.
 
+## First board check
+
+In an owned worktree run `scripts/check-board.sh history` for the chart, or
+choose a row below. Append any additional Mac suite names from the brief.
+Use `--plan` before the row name to print the selection without building.
+Every row includes WindowLayout, SlotTile, Freshness, Motion, Fixture and
+QueueProjection tests in the same scoped run.
+
+| Row | Additional tests | Dark and light replays |
+|---|---|---|
+| layout | MachineTrack | Partial, full and unavailable pools |
+| runners | RunnerObservation and MonitorQueue | Lockkeeper with mixed runners |
+| history | HoldHistory and HistoryStrip | A day of recorded holds |
+| devices | PhysicalDevice and MachineTrack | Mixed, blocked and no lease |
+| selection | Selection and MenuBarMeter | Selected slot at three widths and the compact overview |
+
+Use a dedicated arena throughout. Set `SIGNALBOX_ARENA` to its absolute path
+if reusing one. The script prints a fresh evidence folder, exports failed test
+attachments together on failure, and reuses the tested product for the replays
+on success. Inspect the full images. The thumbnails only check decoding.
+The brief's remaining demonstrations, platform checks and full gate still apply.
+
+When measuring a moving element, find its actual parent in the same render
+and check the spacing between them. For example, compare device rows against
+the lowest visible tile. Retain independent assertions for required window
+sizes, margins and tile widths. Attach the rendered image before the assertions.
+
 ## Review
 
 Check idle, mixed, full, one free, long labels, blocked device, pending setup, failed

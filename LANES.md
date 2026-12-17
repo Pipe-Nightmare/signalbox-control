@@ -63,6 +63,34 @@ S-124 and S-126 also serialize because each needs the catalog.
 Recheck actual paths, hubs, dependencies, worktrees and leases before
 pairing. At most two workers in different lanes, one when ownership overlaps.
 
+### One chart pull request
+
+[Activity totals](docs/slices/v1.1.1/S-121.md) and
+[slot comparison](docs/slices/v1.1.1/S-122.md) share the history chart.
+For [this pair only](docs/landing-pairs.json), make one assignment keyed by S-121
+when both are in scope, open and unclaimed, S-121 is next and ready, and only
+S-121 blocks S-122 (including a check that S-52 landed). Reserve both Observation
+and Presentation for that owner, including the union of their named paths and
+hub handoffs. The lane records keep their original owners for separate work.
+
+1. Implement S-121 first. Run its tests and demonstrations, including all three
+   ranges. Keep its commit and evidence separately. Only then use those results
+   for S-122 in this same worktree.
+2. Check S-122 separately, including By slot, gaps and cursor alignment. Recheck
+   both on the final tree. Keep separate acceptance, accessibility, localization,
+   screenshot and coverage evidence for each. Use [the history check](docs/STUDIO-BOARD.md#first-board-check)
+   to run overlapping suites together.
+3. Mark both records in one pull request ending in `(S-121, S-122)`. Run one full
+   local gate on the final tree and the usual required GitHub check. Follow
+   [Landing](CLAUDE.md#landing) and verify the same squash commit for both.
+   Count both as pending until then. Record time per item and the shared wait.
+
+Use ordinary single assignments when a prerequisite or reservation fails. If either
+item cannot pass independently or the review grows unwieldy, preserve the work,
+split at the first commit and land separately in dependency order. Release both
+reservations when the assignment ends. Never mark the second item complete with
+only the first one's evidence.
+
 ## Assignment and readiness
 
 The following snapshot at `2d482dd` records earlier ownership. Use the order above

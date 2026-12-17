@@ -32,6 +32,7 @@ satisfy a standard with a no-op test. Later use the narrowest meaningful suite, 
 `~/.claude/scripts/verify-app.sh --repo <owned-worktree>` gate after the final source edit
 before a code push. A package pass does not prove the app/service. Standalone Swift/Xcode
 commands use `~/.claude/scripts/build-lease.sh --reason verify --label <purpose> -- ...`.
+For board changes use the [focused Mac checks](docs/STUDIO-BOARD.md#first-board-check) early.
 GitHub Actions (`.github/workflows/ci.yml`) runs `test/run.sh` on pull requests: a filter, not the gate.
 
 Before a macOS UI/capture run, inspect `~/.claude/scripts/build-lease-status.sh`; take the
@@ -60,7 +61,8 @@ Every change lands by pull request: `master` is protected, refuses direct and fo
 merges only a pull request whose CI `test` check has passed. No approving review is required. After
 the authorized change and its proportionate checks, commit only owned paths on a branch in the
 owned worktree, fetch, rebase onto `origin/master` and push the branch. Open one pull request per
-slice or issue against `master`, titled as a Conventional Commit ending in its ID, listing the
+slice or issue against `master` (sole exception: the [two chart slices](LANES.md#one-chart-pull-request)
+in [the pair list](docs/landing-pairs.json)), titled as a Conventional Commit ending in its ID, listing the
 checks run, then merge it yourself with `gh pr merge <n> --squash --auto`, which squash-merges once
 the check passes. A change has landed when its pull request shows merged and its merge commit is on
 `origin/master`; a queued auto-merge is not landed. If CI fails, fix the branch and push again.
