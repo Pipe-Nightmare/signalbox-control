@@ -356,8 +356,8 @@ struct PilotFixture {
     /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
     /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse 8980eb8:scripts`, claude-config B-124 (B-32 here), read on both Macs' `~/.claude` on 2026-12-17.
-        let readings = ["8980eb8986f345fbf4f10a272e82b7bc41b8f12e": "0a6aafc15f76db346c18c9e5dce4bc36ee29e1d4"]
+        // `git rev-parse 86be92b:scripts`, claude-config B-125 (B-36 here), landed 2026-12-17.
+        let readings = ["86be92b8fb763367209f1e16b2cdcf489f27ab9a": "825adeac41ed477e4826504e7578472b66c154b4"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
@@ -367,6 +367,11 @@ struct PilotFixture {
             installed.tooling = commit; active.observed = installed
             #expect(refusals(active) == [.revisionMismatch(["tooling"])], "commit read as \(commit)")
         }
+        // `scripts/` at 8980eb8, the B-32 pin, whose red intake run exits before Control can return its combined report
+        // (claude-config B-125): another verifier.
+        var exiting = pins; exiting.tooling = "0a6aafc15f76db346c18c9e5dce4bc36ee29e1d4"
+        var early = accepted(); early.observed = exiting
+        #expect(refusals(early) == [.revisionMismatch(["tooling"])])
         // `scripts/` at 9ac17a2 and 1d7ce87, the B-30 pin, whose adapter asked the lease every quarter second and whose
         // lease answered each poll through CoreSimulator (claude-config B-124): another verifier.
         var paced = pins; paced.tooling = "84752274255dc76872e82154592466104b7926df"
