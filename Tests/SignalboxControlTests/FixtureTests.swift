@@ -623,13 +623,15 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
                                      ageSeconds: $0.ageSeconds, membershipComplete: $0.membershipComplete, memberCount: $0.memberCount,
                                      items: $0.items.filter(\.needsAttention), ownerErrors: $0.ownerErrors)
         })
-        // Wide: the queues change rows of the host's column that the pools' tiles also cross, and no row of the pools' column.
+        // Wide: the queues change rows of the host's column, and no row of the pools' column. Since S-119 the other pools are
+        // meters at the top of the host's column, and the queues follow them there: every changed row is under the meters'
+        // last held segment, which is the lowest of the held colour in that column.
         let wide = try NativeCapture.png(content, appearance: .dark), wideFewer = try NativeCapture.png(fewer, appearance: .dark)
         let besideRows = try differingRows(wide, wideFewer, columns: 22..<462)
-        let held = try rows(wide, .held, columns: 486..<1078)
+        let held = try rows(wide, .held, columns: 22..<462)
         try #require(!besideRows.isEmpty && !held.isEmpty)
         #expect(try differingRows(wide, wideFewer, columns: 486..<1078).isEmpty)
-        #expect(besideRows.min()! < held.max()!, Comment(rawValue: "queues from \(besideRows.min()!), tiles to \(held.max()!)"))
+        #expect(besideRows.min()! > held.max()!, Comment(rawValue: "queues from \(besideRows.min()!), meters to \(held.max()!)"))
         // Compact: the queues come after the pools, every changed row below the last tile.
         let compact = try NativeCapture.png(content, appearance: .dark, size: compactSize)
         Attachment.record(Attachment(compact, named: "s65-one-screen-compact-dark.png"))

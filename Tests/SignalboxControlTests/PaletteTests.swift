@@ -398,8 +398,11 @@ struct Capture {
                 // One filled tile a held place, a pixel of it clear of its label the held colour, and likewise the unconfirmed. A
                 // closed pool's places are one track (S-35), one patch of the held colour.
                 let heldTiles = try capture.tiles(held), unconfirmedTiles = try capture.tiles(unconfirmed)
+                // Since S-119 the other pools' places are their meters' segments (17 × 9): a holder nothing confirms there is a
+                // segment in its own colour.
+                let unconfirmedSegments = try capture.patches(unconfirmed).filter { (7...10).contains($0.high) && (3...18).contains($0.wide) }
                 #expect(heldTiles.count == boardPatches(content), note)
-                #expect(unconfirmedTiles.count == count(content, .unconfirmed), note)
+                #expect(unconfirmedTiles.count + unconfirmedSegments.count == count(content, .unconfirmed), note)
                 for tile in heldTiles {
                     let inside = try capture.colour(tile.inside.x, tile.inside.y)
                     #expect(Capture.steps(inside, held) <= 1, note)
@@ -423,8 +426,9 @@ struct Capture {
         // A capture that names no appearance is now the dark one, in the dark values (S-40).
         let plain = try Capture(NativeCapture.png(overview(full)))
         let plainHeld = try plain.tiles(value("#FFD400")), plainLight = try plain.tiles(try #require(Palette.held.value(in: .light)))
-        // Since S-117 the numbered pool's six are the board's row, apart: fifteen patches where the closed track made ten.
-        #expect(plainHeld.count == boardPatches(full) && plainHeld.count == 15 && plainLight.isEmpty)
+        // Since S-117 the numbered pool's six are the board's row, apart; since S-119 the other pools are meters, whose
+        // segments are no tile: six patches.
+        #expect(plainHeld.count == boardPatches(full) && plainHeld.count == 6 && plainLight.isEmpty)
     }
 
     @Test func theConvertedViewsNameNoInlineColour() throws {
@@ -490,7 +494,9 @@ struct Capture {
                 let allLines = try capture.lines(hairline, across: columns.pools)
                 let poolLines = allLines.filter { $0 >= Int(BoardHeader.contentTop) }
                 #expect(allLines.filter { $0 < Int(BoardHeader.contentTop) } == [Int(BoardHeader.height) - 1], Comment(rawValue: "\(note) \(allLines)"))
-                #expect(poolLines.count == track.blocks.count, Comment(rawValue: "\(note) \(poolLines)"))
+                // Since S-119 every pool but the numbered one is a meter in the host's column, so the track draws no block: the
+                // lines across the pools column are the board's, under its row, and the one above the branch of devices.
+                #expect(track.blocks.count == 6 && poolLines.count == 2, Comment(rawValue: "\(note) \(poolLines)"))
                 #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
                 // In the host's column the line under the host's name and, since S-65, the line that parts the merge queues from
                 // the host and one between each two branches they list. Its devices are on the branch, not beside the track.
@@ -525,8 +531,10 @@ struct Capture {
             let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
             // The header's hairline (S-116) is above the card and parts no pool, so the lines are the card's own.
             let lines = try capture.lines(try #require(Palette.hairline.value(in: .dark)), across: pools).filter { $0 >= Int(BoardHeader.contentTop) }
-            // Since S-49: five between the track's six blocks, and the one above the branch of devices.
-            try #require(lines.count == 6, Comment(rawValue: "\(name) \(lines)"))
+            // Since S-49: five between the track's six blocks, and the one above the branch of devices. Since S-119 the track
+            // draws no block (the other pools are meters in the host's column): the board's line under its row, and the one
+            // above the branch. Between them the track's head and its allowance notes sit closer than either line's gap.
+            try #require(lines.count == 2, Comment(rawValue: "\(name) \(lines)"))
             // The rows something is drawn on in the pools column, hairlines aside.
             let drawn = (0..<capture.height).filter { y in !lines.contains(y) && pools.contains { !bare($0, y) } }
             // Each pool with a hairline on either side: the widest run of bare rows between two drawn ones within it.

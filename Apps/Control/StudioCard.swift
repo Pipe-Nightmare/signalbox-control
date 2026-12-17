@@ -148,6 +148,8 @@ struct StudioCard: View {
                     }
                 }
                 Hairline()
+                meters(resources)
+                Hairline()
                 overview
                 machines
                 Hairline()
@@ -167,7 +169,12 @@ struct StudioCard: View {
                 board.focusRegion(.pools)
                 Hairline()
                 HStack(alignment: .top, spacing: CardLayout.gap) {
-                    VStack(alignment: .leading, spacing: 12) {
+                    // The meters and the host are never cut to give the queues room: where they need more than the column's
+                    // height the column is as tall as they are, and a fitted capture grows to hold it (B-09, S-119).
+                    LowerColumnLayout(height: queues == nil ? nil : lowerColumnHeight(below: resources), spacing: 12) {
+                        // The other pools of places, each its own meter at the top of the column (S-119), above the host.
+                        meters(resources)
+                        Hairline()
                         overview
                         machines
                         if let queues {
@@ -175,16 +182,23 @@ struct StudioCard: View {
                             // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
                             MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
                                 .focusRegion(.queue)
+                                .layoutValue(key: LowerColumnLayout.TakesWhatIsLeft.self, value: true)
                         }
                     }
-                    .frame(width: layout.hostColumn, height: queues == nil ? nil : lowerColumnHeight(below: resources), alignment: .top)
-                    tracks
+                    .frame(width: layout.hostColumn, alignment: .top)
+                    // A sidebar takes its width from the track: its devices are then their title and count (S-119).
+                    tracks(counted: sidebar != nil)
                     // Command-3 focuses the sidebar (S-71).
                     if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
                 }
             }
             .slotKeys(headline: resources.headlinePool?.id)
         }
+    }
+    /// Every pool of places but the numbered one, each its own aligned meter that opens its places (S-119). The headline is not
+    /// theirs: it stays the numbered pool's alone.
+    private func meters(_ resources: ResourceRowsContent) -> some View {
+        ResourceMetersView(content: resources, waits: ResourceRows.waits(content.queues), history: content.history, language: language)
     }
     /// The host column's height under the board's places (S-117): what the card leaves below the row and its hairline.
     func lowerColumnHeight(below resources: ResourceRowsContent) -> CGFloat {
@@ -211,20 +225,25 @@ struct StudioCard: View {
     /// rows as fit it and the line that says how many were left out, and where not even one fits, the branch is its title
     /// and how many devices there are, so the footer stays in the picture.
     /// Each paired Worker's track goes under the Studio's, parted from the one above by a hairline (S-50).
-    private var tracks: some View {
+    /// `counted` draws the Studio's devices as their title and count: where a sidebar narrows the track (S-66), a device row's
+    /// words would be wider than it. Since S-119 the track has the height for the rows, which before it had none to spare.
+    private var tracks: some View { tracks(counted: false) }
+    private func tracks(counted: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(MachineTrack.tracks(content).map(Self.belowTheRow)) { track in
                 if track.worker != nil { Hairline() }
                 MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues),
                                  simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
-                                 deviceRooms: track.branch.map { CardLayout.deviceRooms($0.devices, within: layout.size.height, language: language) } ?? [])
+                                 deviceRooms: counted ? [] : track.branch.map { CardLayout.deviceRooms($0.devices, within: layout.size.height, language: language) } ?? [])
             }
         }
     }
-    /// The Studio's track under the board's places (S-117): its numbered pool is the row above, so the track draws the rest.
+    /// The Studio's track under the board's places (S-117): its numbered pool is the row above, and since S-119 every other pool
+    /// of places is its meter under "Other resources", so the track draws its head, its allowances and its devices.
     static func belowTheRow(_ track: MachineTrack) -> MachineTrack {
         var track = track
         track.numberedAbove = track.worker == nil
+        track.metersElsewhere = track.worker == nil
         return track
     }
     /// Both branches must speak about the same current host to place a simulator wait by its devices.
@@ -322,6 +341,39 @@ struct StudioCard: View {
 /// capacity and is never a zero for what could not be read. The row's tiles say the same as the small tiles did; the
 /// waiting stands under the row in words, never beside the last place: since S-118 as the waiting line, every resource
 /// ticket in the owner's order, and then the pool's own sentence without its waiting.
+/// The wide board's lower-left column (S-119): its parts top down, each at its own height, `spacing` apart, leading. The part
+/// marked `TakesWhatIsLeft` (the merge queues) is given what `height` leaves after the others. Where the others need more than
+/// `height`, the column is as tall as they need and that part gets its least, so nothing above it is cut. With no `height` every
+/// part is its own height.
+struct LowerColumnLayout: Layout {
+    var height: CGFloat?
+    var spacing: CGFloat = 12
+    struct TakesWhatIsLeft: LayoutValueKey { static let defaultValue = false }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(width: proposal.width, subviews)
+        let used = frames.last?.maxY ?? 0
+        return CGSize(width: proposal.width ?? frames.map(\.maxX).max() ?? 0, height: max(height ?? 0, used))
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(width: bounds.width, height: frame.height))
+        }
+    }
+    private func frames(width: CGFloat?, _ subviews: Subviews) -> [CGRect] {
+        let own = subviews.map { $0[TakesWhatIsLeft.self] ? nil : $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+        let gaps = spacing * CGFloat(max(0, subviews.count - 1))
+        let left = height.map { max(0, $0 - own.compactMap { $0?.height }.reduce(0, +) - gaps) }
+        var y: CGFloat = 0
+        return subviews.indices.map { index in
+            let size = own[index] ?? subviews[index].sizeThatFits(ProposedViewSize(width: width, height: left))
+            defer { y += size.height + spacing }
+            return CGRect(x: 0, y: y, width: size.width, height: size.height)
+        }
+    }
+}
+
 struct BoardSlots: View {
     let resources: ResourceRowsContent
     var language = "en"

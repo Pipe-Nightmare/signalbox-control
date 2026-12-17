@@ -301,14 +301,12 @@ func heldPatches(_ content: ResourceRowsContent) -> Int {
     content.pools.map { ResourceRowsContent.closed($0) ? 1 : ResourceRowsContent.places($0).filter { $0.state == .held }.count }.reduce(0, +)
 }
 /// The held patches the board draws (S-117): the numbered pool is its row of places, which stand apart even when the pool is
-/// closed, and every other pool is drawn in the rows as `heldPatches` counts. Since S-117 the rows of small tiles for the
-/// numbered pool, with the tickets standing behind them and the closed track, are the compact meter's (`layout: .compact`),
-/// and the tests of those rows read that capture.
+/// closed. Since S-117 the rows of small tiles for the numbered pool, with the tickets standing behind them and the closed
+/// track, are the compact meter's (`layout: .compact`), and the tests of those rows read that capture. Since S-119 every other
+/// pool is its meter under "Other resources", whose segments are too small to be a tile: the board's tiles are the numbered
+/// pool's alone.
 func boardPatches(_ content: ResourceRowsContent) -> Int {
-    content.pools.map { pool in
-        let held = ResourceRowsContent.places(pool).filter { $0.state == .held }.count
-        return pool.id != content.headlinePool?.id && ResourceRowsContent.closed(pool) ? 1 : held
-    }.reduce(0, +)
+    content.headlinePool.map { ResourceRowsContent.places($0).filter { $0.state == .held }.count } ?? 0
 }
 /// A service that hands out the readings it was given, one a fetch, and then has none left.
 private final class Readings: ServiceEndpoint, @unchecked Sendable {
@@ -508,19 +506,25 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let first = held.filter { $0.top == tops.first }.map(\.left).sorted(), second = held.filter { $0.top == tops.last }.map(\.left).sorted()
             #expect(first == second, note)
         }
-        // Tiles fill their row: a pool of two is two equal tiles as wide together as a line of six, and one holder is one tile.
-        let mixed = try Capture(NativeCapture.png(overview(shown([twelve, pool([claim("g-1", "a"), claim("g-2", "b")], id: "gate", capacity: 3),
-                                                                  pool([claim("u-1", "c")], id: "ui", capacity: 2)])), appearance: .dark))
-        let all = try mixed.tiles(try #require(Palette.held.value(in: .dark)))
+        // Tiles fill their row. On the board the other pools are their meters' segments since S-119, too small to be a tile, so
+        // its tiles are the numbered twelve alone, on their two lines.
+        let mixedContent = shown([twelve, pool([claim("g-1", "a"), claim("g-2", "b")], id: "gate", capacity: 3),
+                                  pool([claim("u-1", "c")], id: "ui", capacity: 2)])
+        let board = try Capture(NativeCapture.png(overview(mixedContent), appearance: .dark)).tiles(try #require(Palette.held.value(in: .dark)))
+        #expect(board.count == 12 && Set(board.map(\.top)).count == 2, Comment(rawValue: "\(board)"))
+        // In the rows the pools are still drawn in (a pool's own places, the iPad), at the width the board's pools column had: a
+        // pool of two is two equal tiles as wide together as a line of six, and one holder is one tile as wide.
+        let rows = try drawn(ResourceRows(content: mixedContent), width: SlotTile.maximumWidth)
+        let all = try rows.tiles(try #require(Palette.held.value(in: .light)))
         let lineTops = Set(all.map(\.top)).sorted()
         #expect(all.count == 15 && lineTops.count == 4, Comment(rawValue: "\(all)"))
+        try #require(lineTops.count == 4)
         let six = all.filter { $0.top == lineTops[0] }, pair = all.filter { $0.top == lineTops[2] }, single = all.filter { $0.top == lineTops[3] }
         try #require(six.count == 6 && pair.count == 2 && single.count == 1)
         func span(_ line: [Capture.Patch]) -> Int { (line.map(\.right).max() ?? 0) - (line.map(\.left).min() ?? 0) + 1 }
         let across = span(six), pairAcross = span(pair), singleAcross = span(single)
-        // The pair and the single fill the pools column alike; the numbered six span the board's row, which is wider (S-117).
         #expect(abs(pair[0].wide - pair[1].wide) <= 1 && pair[0].wide > six[0].wide, Comment(rawValue: "\(pair)"))
-        #expect(abs(pairAcross - singleAcross) <= 1 && across > pairAcross, Comment(rawValue: "\(across) \(pairAcross) \(singleAcross)"))
+        #expect(abs(pairAcross - singleAcross) <= 1 && abs(across - pairAcross) <= 1, Comment(rawValue: "\(across) \(pairAcross) \(singleAcross)"))
 
         // A row too narrow for six wraps to more lines before any tile is narrower than its least width.
         let narrow = try drawn(ResourceRows(content: shown([pool([claim("a", "one"), claim("b", "two"), claim("c", "three"), claim("d", "four"),
@@ -535,7 +539,10 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let places = content.pools.flatMap(ResourceRowsContent.places)
             let capture = try Capture(NativeCapture.png(overview(content), appearance: .dark))
             let heldDrawn = try capture.tiles(try #require(Palette.held.value(in: .dark))).count
-            let unconfirmedDrawn = try capture.tiles(try #require(Palette.unconfirmed.value(in: .dark))).count
+            let unconfirmed = try #require(Palette.unconfirmed.value(in: .dark))
+            // Since S-119 a holder nothing confirms in another pool is its meter's segment, too small to be a tile.
+            let unconfirmedDrawn = try capture.tiles(unconfirmed).count
+                + capture.patches(unconfirmed).filter { (7...10).contains($0.high) && (3...18).contains($0.wide) }.count
             #expect(heldDrawn == boardPatches(content), Comment(rawValue: name))
             #expect(unconfirmedDrawn == places.filter { $0.state == .unconfirmed }.count, Comment(rawValue: name))
             let said = content.pools.map { SlotTile.contents($0).count }.reduce(0, +)
@@ -2347,5 +2354,53 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
                 .environment(\.colorScheme, appearance == .dark ? .dark : .light)).nsImage)
             Attachment.record(Attachment(png, named: "s118-full-list-\(appearance).png"))
         }
+    }
+
+    // MARK: Other resources' words (S-119)
+
+    @Test func theOtherResourcesWordsAndSpokenRowsReadInFiveLanguagesWithTheirPlurals() throws {
+        // Every key the block reads is in the catalog in each language, and translated.
+        for key in ResourceMeters.keys {
+            var seen = Set<String>()
+            for language in languages {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: "\(language) \(key)"))
+                // A plural's entry is its format, the same in every language: what it says is its count's forms, read below.
+                seen.insert(ResourceMeters.pluralKeys.contains(key) ? ResourceText.count(key, 2, language: language) : value)
+            }
+            // The count is figures and a slash in every language; everything else is translated.
+            #expect(key == ResourceMeters.countKey || seen.count > 1, Comment(rawValue: "\(key) is translated"))
+        }
+        // The board's names, as the study has them.
+        #expect(ResourceMeters.named.map { ResourceMeters.name($0) } == ["Landing checks", "UI builds", "Interactive builds", "Mac UI tests", "Simulators"])
+        #expect(ResourceMeters.name("zeta-farm", language: "de") == "zeta-farm" && ResourceMeters.name("render") == ResourceText.pool("render"))
+        // Plural forms where the language has them: one free place and two, one waiting and two.
+        let free = languages.map { (ResourceText.count(ResourceMeters.freeKey, 1, language: $0), ResourceText.count(ResourceMeters.freeKey, 2, language: $0)) }
+        #expect(free.map(\.0) == ["1 free", "1 libre", "1 frei", "1 libre", "空き 1 件"] && free.map(\.1) == ["2 free", "2 libres", "2 frei", "2 libres", "空き 2 件"],
+                Comment(rawValue: "\(free)"))
+        let waiting = languages.map { ResourceText.count(ResourceMeters.waitingKey, 1, language: $0) + " | " + ResourceText.count(ResourceMeters.waitingKey, 3, language: $0) }
+        #expect(waiting == ["1 waiting | 3 waiting", "1 en espera | 3 en espera", "1 wartet | 3 warten", "1 en attente | 3 en attente", "待機 1 件 | 待機 3 件"],
+                Comment(rawValue: "\(waiting)"))
+        // A row is heard as its name, its use, full where it is, what is free and who waits, in each language.
+        let content = try quietPartial()
+        let numbered = try #require(content.headlinePool)
+        let gate = pool([claim("slot-gate-1", "Gate · east")], id: "gate", poolClass: "reserved", slots: ["slot-gate-1", "slot-gate-2"], free: 1)
+        let ui = Pool(id: "ui", poolClass: "reserved", claimKind: "physical", owner: "build-lease", state: "available", capacity: 1,
+                      capacityOrigin: "owner_fixed", held: 1, unknown: 0, free: 0, claims: [claim("slot-ui", "ui")], slots: ["slot-ui"], members: [],
+                      waitsRecorded: false, waiting: nil)
+        let rows = { (language: String) in ResourceMeters(shown([numbered, gate, ui]), language: language).rows }
+        #expect(rows("en").map(\.spoken) == ["Landing checks, 1 of 2 in use, 1 free", "UI builds, 1 of 1 in use, Full, Waits not recorded"],
+                Comment(rawValue: "\(rows("en").map(\.spoken))"))
+        #expect(rows("de").map(\.spoken) == ["Landing-Prüfungen, 1 von 2 belegt, 1 frei", "UI-Builds, 1 von 1 belegt, Voll, Wartende nicht erfasst"],
+                Comment(rawValue: "\(rows("de").map(\.spoken))"))
+        for language in languages {
+            for row in rows(language) {
+                #expect(row.spoken.hasPrefix(ResourceMeters.name(row.id, language: language)), Comment(rawValue: "\(language) \(row.spoken)"))
+                #expect(row.count == "\(row.segments.filter { $0.state != .free }.count) / \(row.segments.count)", Comment(rawValue: "\(language) \(row.count)"))
+            }
+            // The heading and the hint that a row opens its places.
+            #expect(PreviewStrings.text(ResourceMeters.titleKey, language: language) != ResourceMeters.titleKey)
+        }
+        #expect(PreviewStrings.text(ResourceMeters.titleKey) == "Other resources" && PreviewStrings.text(ResourceMeters.openKey) == "Shows its places")
     }
 }

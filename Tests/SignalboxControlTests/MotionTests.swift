@@ -410,11 +410,12 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             return try Picture(Data(contentsOf: out))
         }
         // A capture that names no size grows to fit the card (B-09): since S-117 the row of places stands above the columns,
-        // so this replay's card is taller than 760 and every capture of it is the fitted height.
+        // so this replay's card was taller than 760. Since S-119 the other pools are 26-point meter rows in the host's column,
+        // so it fits the default: every capture of it is the fitted height, 760.
         let content = CardContent.service(now).showing(.overview)
         let fit = NativeCapture.fitted(content)
         let plain = try capture("plain.png", [])
-        #expect(plain.wide == 1100 && plain.high == fit.height && fit.width == 1100 && fit.height > 760, Comment(rawValue: "\(fit)"))
+        #expect(plain.wide == 1100 && plain.high == fit.height && fit == .standard, Comment(rawValue: "\(fit)"))
         let from = ["--motion-from", fixture("pools-partial.json").path]
         for (name, options) in [("at-1", ["--motion-at", "1"]), ("from", from), ("from-at-1", from + ["--motion-at", "1"]), ("elapsed-0", ["--motion-elapsed", "0"])] {
             let told = try capture(name + ".png", options)
@@ -437,13 +438,13 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path, "--motion-from", fixture("pools-partial.json").path] + options), service: now)
             return try Picture(Data(contentsOf: out))
         }
-        // A capture that names no size is the card's fitted height (B-09), taller than 760 since S-117's row of places: each
-        // frame of a strip is that high.
+        // A capture that names no size is the card's fitted height (B-09), taller than 760 from S-117's row of places until
+        // S-119 made the other pools meters, 760 again: each frame of a strip is that high.
         let content = CardContent.service(now).showing(.overview)
         let high = NativeCapture.fitted(content).height
         let plain = try capture("plain.png", ["--appearance", "dark"])
         let strip = try capture("strip.png", ["--appearance", "dark", "--motion-strip", "5"])
-        #expect(plain.high == high && high > 760 && strip.wide == 5 * 1100 && strip.high == high + band, Comment(rawValue: "\(high) \(plain.high) \(strip.high)"))
+        #expect(plain.high == high && high == 760 && strip.wide == 5 * 1100 && strip.high == high + band, Comment(rawValue: "\(high) \(plain.high) \(strip.high)"))
         Attachment.record(Attachment(try Data(contentsOf: directory.appendingPathComponent("strip.png")), named: "motion-strip-five-dark.png"))
         // Each frame is the whole card, beneath the band that holds its label. The last is at the end of the change.
         #expect(try strip.largestStep(from: (4 * 1100, band), to: plain, from: (0, 0), wide: 1100, high: high) <= 1)

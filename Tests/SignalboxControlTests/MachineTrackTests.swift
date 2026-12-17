@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import SignalboxCore
+import SwiftUI
 import Testing
 @testable import SignalboxControl
 // The Studio and its devices are one track with block sections (S-49): one track per machine whose blocks are its pools
@@ -62,13 +63,13 @@ private struct Picture {
         }
         return right < 0 ? nil : (left, top, right, bottom)
     }
-    /// The lowest row with a pixel of this colour, within one step.
-    func lowest(_ colour: Palette.Value) -> Int? {
+    /// The lowest row with a pixel of this colour, within one step, at or right of a column.
+    func lowest(_ colour: Palette.Value, from left: Int = 0) -> Int? {
         defer { withExtendedLifetime(bitmap) {} }
         let red = Int((colour.red * 255).rounded()), green = Int((colour.green * 255).rounded()), blue = Int((colour.blue * 255).rounded())
         for y in (0..<height).reversed() {
             let row = data + y * stride
-            for x in 0..<width {
+            for x in max(0, left)..<width {
                 let pixel = row + x * samples
                 if abs(Int(pixel[0]) - red) <= 1 && abs(Int(pixel[1]) - green) <= 1 && abs(Int(pixel[2]) - blue) <= 1 { return y }
             }
@@ -168,10 +169,12 @@ private struct Picture {
             Attachment.record(Attachment(with, named: "track-\(size.width)x\(size.height)-dark.png"))
             let drawn = try Picture(with), empty = try Picture(without)
             let shown = try #require(try drawn.difference(from: empty))
-            let lowestTile = try #require(empty.lowest(held))
+            // Wide, the other pools' meters stand in the host's column (S-119): the devices are below what is held in the track's.
+            let wide = CardLayout.sizeClass(width: size.size.width) == .wide
+            let trackColumn = Int(CardLayout.margin + CardLayout(size: size.size).hostColumn + CardLayout.gap)
+            let lowestTile = try #require(empty.lowest(held, from: wide ? trackColumn : 0) ?? empty.lowest(held))
             #expect(shown.top > lowestTile, Comment(rawValue: "\(size.width): devices from \(shown.top), tiles to \(lowestTile)"))
-            if CardLayout.sizeClass(width: size.size.width) == .wide {
-                let trackColumn = Int(CardLayout.margin + CardLayout(size: size.size).hostColumn + CardLayout.gap)
+            if wide {
                 #expect(shown.left >= trackColumn - 1, Comment(rawValue: "wide: devices from x \(shown.left), track column from \(trackColumn)"))
             }
         }
@@ -238,5 +241,227 @@ private struct Picture {
             // The track is spoken as its label and then each block in order.
             #expect(track.spoken(language: language) == ([track.label(language: language)] + track.blocks.map { $0.spoken(language: language) }).joined(separator: ", "))
         }
+    }
+
+    // MARK: Other resources (S-119)
+
+    /// A pool of places for the other-resources tests: these claims held, in these slots, with this capacity, read now.
+    private func place(_ id: String, poolClass: String = "reserved", held: [String], idle: [String] = [], capacity: Int?,
+                       claimKind: String = "physical", waiting: Int? = 0, recorded: Bool = true) -> ResourceRowsContent.Pool {
+        let claims = held.map { ResourceRowsContent.Claim(id: $0, lease: "occupied", label: "verify-app.sh " + $0, liveness: "live", ageSeconds: 60,
+                                                          workload: nil, reason: nil, exclusive: false, processID: nil, runnerPID: nil) }
+        return ResourceRowsContent.Pool(id: id, poolClass: poolClass, claimKind: claimKind, owner: "build-lease", state: "available", capacity: capacity,
+                                        capacityOrigin: "configuration", held: held.count, unknown: 0,
+                                        free: capacity.map { _ in idle.count }, claims: claims, slots: held + idle, members: [],
+                                        waitsRecorded: recorded, waiting: recorded ? waiting : nil)
+    }
+    private func shown(_ pools: [ResourceRowsContent.Pool], lastKnown: Bool = false) -> ResourceRowsContent {
+        ResourceRowsContent(state: lastKnown ? "unknown" : "observed", reason: lastKnown ? "adapterFailed" : nil, lastKnown: lastKnown,
+                            ageSeconds: lastKnown ? 40 : nil, pools: pools)
+    }
+    /// The block as the board draws it, on the surface, at the host column's width.
+    private func meters(_ content: ResourceRowsContent, appearance: CaptureAppearance = .dark, selection: SlotSelection? = nil) throws -> Data {
+        let view = ResourceMetersView(content: content).frame(width: CardLayout().hostColumn).background(Palette.surface.color)
+            .environment(\.slotSelection, selection).environment(\.colorScheme, appearance == .dark ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+        NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+        return try encoded.get()
+    }
+    /// The meters' segments in a picture of the block, one line of them per row: each a small patch of one colour, nine high.
+    private func segments(_ capture: Capture, _ colours: [Palette.Value]) throws -> [[Capture.Patch]] {
+        let found = try colours.flatMap { try capture.patches($0) }
+            .filter { (7...10).contains($0.high) && (3...Int(ResourceMeters.segmentWidth) + 1).contains($0.wide) }
+        var lines: [[Capture.Patch]] = []
+        for patch in found.sorted(by: { ($0.top, $0.left) < ($1.top, $1.left) }) {
+            if let last = lines.indices.last, abs(lines[last][0].top - patch.top) <= 1 { lines[last].append(patch) } else { lines.append([patch]) }
+        }
+        return lines.map { $0.sorted { $0.left < $1.left } }
+    }
+    /// The first and last column, in a band of rows, at which anything is drawn on the surface.
+    private func inked(_ capture: Capture, rows: ClosedRange<Int>, from: Int = 0, to: Int? = nil) throws -> (left: Int, right: Int)? {
+        let read = try capture.sRGBReader(), surface = try #require(Palette.surface.value(in: .dark))
+        var left: Int?, right: Int?
+        for x in from..<(to ?? capture.width) {
+            for y in rows where y >= 0 && y < capture.height {
+                if Capture.steps(try read(x, y), surface) > 60 { left = left ?? x; right = x; break }
+            }
+        }
+        guard let left, let right else { return nil }
+        return (left, right)
+    }
+
+    @Test func aNumberedHoldBesideAReservedHoldIsStillOneNumberedHold() throws {
+        // One job holds a numbered place and a landing gate: the headline counts the numbered hold once, over the numbered cap.
+        let numbered = place("numbered", poolClass: "numbered", held: ["slot-1"], idle: ["slot-2", "slot-3", "slot-4", "slot-5", "slot-6"], capacity: 6)
+        let gate = place("gate", held: ["slot-gate-1"], idle: ["slot-gate-2"], capacity: 2)
+        let both = shown([gate, numbered]), alone = shown([numbered])
+        #expect(both.headline.occupied == 1 && both.headline.capacity == 6 && both.headline == alone.headline)
+        #expect(ResourceRows.headline(both) == ResourceRows.headline(alone) && !ResourceRows.atCapacity(both))
+        // The gate is its own row with its own count; the numbered pool is never a row of its own here.
+        let rows = ResourceMeters(both).rows
+        #expect(rows.map(\.id) == ["gate"] && rows[0].count == "1 / 2" && rows[0].counted)
+        #expect(rows[0].segments.map(\.state) == [.held, .free] && rows[0].segments.map(\.key) == ["gate:slot-gate-1", "gate:slot-gate-2"])
+        #expect(ResourceMeters(alone).rows.isEmpty && ResourceMeters(alone).empty == "No other resources")
+        // A full gate beside a numbered pool with room does not make the board say "At capacity".
+        let fullGate = place("gate", held: ["slot-gate-1", "slot-gate-2"], capacity: 2)
+        #expect(!ResourceRows.atCapacity(shown([numbered, fullGate])) && shown([numbered, fullGate]).headline == alone.headline)
+        #expect(ResourceMeters(shown([numbered, fullGate])).rows.first?.full == true)
+    }
+
+    @Test func reorderedPoolsKeepTheirRowsAndTheirMetersAndCountsInOneColumn() throws {
+        // The full report and a pool this app has no name for: gate, UI, interactive, the two allowances, the Mac and simulator
+        // gates, and "zeta-farm" with one of three places held.
+        func withUnfamiliar(_ data: Data) throws -> ResourceRowsContent {
+            var content = try pools(data)
+            content.pools.insert(place("zeta-farm", held: ["farm-1"], idle: ["farm-2", "farm-3"], capacity: 3), at: 2)
+            return content
+        }
+        let listed = try withUnfamiliar(try fixture("pools-full.json"))
+        let expected = ["gate", "ui", "interactive", "ui-gate-macos", "ui-gate-ios", "zeta-farm"]
+        let first = ResourceMeters(listed)
+        #expect(first.rows.map(\.id) == expected, Comment(rawValue: "\(first.rows.map(\.id))"))
+        #expect(first.rows.map(\.name) == ["Landing checks", "UI builds", "Interactive builds", "Mac UI tests", "Simulators", "zeta-farm"])
+        #expect(first.rows.map(\.count) == ["2 / 2", "1 / 1", "1 / 1", "1 / 1", "6 / 6", "1 / 3"])
+        let picture = try meters(listed)
+        Attachment.record(Attachment(picture, named: "s119-meters-full-dark.png"))
+        let orders: [([Any]) -> [Any]] = [{ $0.reversed() }, { Array($0.dropFirst(3) + $0.prefix(3)) }]
+        for (index, order) in orders.enumerated() {
+            let other = try withUnfamiliar(try reordered("pools-full.json", order))
+            #expect(other.pools.map(\.id) != listed.pools.map(\.id))
+            // The same rows, the same segments and the same picture, whatever order the report listed its pools in.
+            #expect(ResourceMeters(other) == first, Comment(rawValue: "order \(index)"))
+            #expect(try samePicture(meters(other), picture), Comment(rawValue: "order \(index)"))
+        }
+        // In the picture: every row's first segment stands in one column, and every count ends at one edge.
+        let capture = try Capture(picture)
+        let colours = try [Palette.held, .unconfirmed, .freeEdge].map { try #require($0.value(in: .dark)) }
+        let lines = try segments(capture, colours)
+        #expect(lines.map(\.count) == [2, 1, 1, 1, 6, 3], Comment(rawValue: "\(lines.map(\.count))"))
+        let starts = Set(lines.map { $0[0].left })
+        #expect(starts.count == 1, Comment(rawValue: "meters start at \(starts.sorted())"))
+        let meterEnd = try #require(starts.first) + Int(ResourceMeters.width)
+        let ends = try lines.map { line in try #require(try inked(capture, rows: (line[0].top - 4)...(line[0].bottom + 4), from: meterEnd)).right }
+        #expect((ends.max() ?? 0) - (ends.min() ?? 0) <= 2, Comment(rawValue: "counts end at \(ends)"))
+        // The names start at the margin, the counts end at the column's edge, and nothing reaches past it.
+        let names = try lines.map { line in try #require(try inked(capture, rows: (line[0].top - 4)...(line[0].bottom + 4), to: 60)).left }
+        #expect(names.allSatisfy { $0 <= 3 } && ends.allSatisfy { $0 >= capture.width - 4 && $0 < capture.width }, Comment(rawValue: "\(names) \(ends)"))
+        // Each segment is the study's: 17 by 9, 4 apart, and the unfamiliar pool's two free places in the free fill.
+        let simulators = lines[4]
+        #expect(simulators.allSatisfy { $0.wide == 17 && $0.high == 9 } && zip(simulators, simulators.dropFirst()).allSatisfy { $1.left - $0.right - 1 == 4 },
+                Comment(rawValue: "\(simulators)"))
+        let free = try capture.patches(colours[2]).filter { $0.high == 9 && $0.wide == 17 }
+        #expect(free.count == 2, Comment(rawValue: "\(free)"))
+        // A meter of more places than fit the column narrows its segments and its gaps and keeps to it.
+        #expect(ResourceMeters.segments(6) == (17, 4) && ResourceMeters.segments(12).width * 12 + 2 * 11 <= ResourceMeters.width + 0.001)
+        #expect(ResourceMeters.segments(12).gap == 2)
+    }
+
+    @Test func unknownCapacityDrawsNoFreeSegmentAndAFullPoolReadsFullAndOpensItsHoldersAndWaits() throws {
+        // Not read: every configured pool keeps its row and says so, with no segment at all.
+        let unavailable = ResourceMeters(try pools("pools-unavailable.json"))
+        #expect(unavailable.rows.map(\.id) == ["gate", "ui", "interactive", "ui-gate-macos", "ui-gate-ios"])
+        #expect(unavailable.rows.allSatisfy { !$0.counted && $0.segments.isEmpty && $0.count == "Not read" }, Comment(rawValue: "\(unavailable.rows.map(\.count))"))
+        // Read, but its capacity unknown: its holder is no figure, and no free segment is made up for it.
+        let uncapped = ResourceMeters(shown([place("gate", held: ["slot-gate-1"], idle: ["slot-gate-2"], capacity: nil)]))
+        let row = try #require(uncapped.rows.first)
+        #expect(!row.counted && row.count == "Capacity unknown" && !row.segments.contains { $0.state == .free })
+        #expect(!row.spoken.contains("free"), Comment(rawValue: row.spoken))
+        // Nothing observed at all: one line that says so.
+        #expect(ResourceMeters(.notObserved).rows.isEmpty && ResourceMeters(.notObserved).empty == "Not read")
+        // Kept as last known: the figures stay, marked, and an idle place is never drawn free.
+        let kept = ResourceMeters(try pools(try fixture("pools-full.json"), failure: "adapterFailed"))
+        #expect(kept.rows.map(\.count) == ["2 / 2", "1 / 1", "1 / 1", "1 / 1", "6 / 6"] && kept.rows.allSatisfy { $0.spoken.contains("Last known") })
+        #expect(!kept.rows.contains { $0.segments.contains { $0.state == .free } } && !kept.rows.contains(where: \.full))
+        // Drawn: the unread block has no segment of any colour.
+        let blank = try Capture(meters(try pools("pools-unavailable.json")))
+        let colours = try [Palette.held, .unconfirmed, .freeEdge].map { try #require($0.value(in: .dark)) }
+        #expect(try segments(blank, colours).isEmpty)
+
+        // A known full pool: the landing gate, both its places held by live holders, reads full.
+        let resources = try pools("pools-full.json")
+        let queues = QueuesContent(pools: try PoolReport.decode(try fixture("pools-full.json")), poolFailure: nil, poolAgeSeconds: nil, runners: [])
+        let gate = try #require(ResourceMeters(resources).rows.first { $0.id == "gate" })
+        #expect(gate.full && gate.count == "2 / 2" && gate.segments.allSatisfy { $0.state == .held })
+        #expect(gate.spoken == "Landing checks, 2 of 2 in use, Full, 1 waiting", Comment(rawValue: gate.spoken))
+        // It opens its holders, by their places' own ids, and the ticket waiting for it, in the owner's order.
+        let detail = ResourceMeters.detail(gate.pool, in: resources, waits: queues.waits)
+        #expect(detail.title == "Landing checks" && detail.count == "2 / 2")
+        #expect(detail.tiles.map(\.id) == ["slot-gate-86593", "slot-gate-86594"] && detail.tiles.allSatisfy { $0.state == .held && $0.title != nil })
+        #expect(detail.ghosts.map(\.id) == ["1796760778-0086611"] && detail.ghosts.allSatisfy { $0.kind == .ticket })
+        // And the allowance its second place uses, in one line.
+        #expect(detail.notes.count == 1 && detail.notes[0].hasPrefix(ResourceText.pool("gate-render")) && detail.notes[0].contains("slot-gate-86594"))
+        // A full pool whose owner records no waiters opens that mark, never "none".
+        let ui = try #require(resources.pools.first { $0.id == "ui" })
+        #expect(ResourceMeters.detail(ui, in: resources, waits: queues.waits).ghosts.map(\.kind) == [.unrecorded])
+        // The detail is drawn, dark and light: its places as tiles in the held colour.
+        for appearance in CaptureAppearance.allCases {
+            let view = ResourceMeterDetailView(pool: gate.pool, content: resources, waits: queues.waits).environment(\.colorScheme, appearance == .dark ? .dark : .light)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+            NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance { encoded = Result { try NativeCapture.encode(renderer.nsImage) } }
+            let data = try encoded.get()
+            Attachment.record(Attachment(data, named: "s119-detail-gate-\(appearance.rawValue).png"))
+            let tiles = try Capture(data).tiles(try #require(Palette.held.value(in: appearance)))
+            #expect(tiles.count >= 1, Comment(rawValue: "\(appearance) \(tiles.count)"))
+        }
+    }
+
+    @Test func anAllowanceAddsNoSegmentAndNoNumberedCapacity() throws {
+        let resources = try pools("pools-full.json")
+        let meters = ResourceMeters(resources)
+        // The two allowances are no row, and their members are counted where they stand.
+        #expect(!meters.rows.contains { MachineTrack.isAllowance($0.pool) } && !meters.rows.contains { ["render", "gate-render"].contains($0.id) })
+        let segments = meters.rows.flatMap(\.segments).count
+        let places = resources.pools.filter { !MachineTrack.isAllowance($0) && $0.poolClass != "numbered" }.map { ResourceRowsContent.places($0).count }.reduce(0, +)
+        #expect(segments == places && segments == 11, Comment(rawValue: "\(segments) \(places)"))
+        // Without them the rows and the headline are the same: an allowance adds no segment and no capacity.
+        var bare = resources
+        bare.pools.removeAll(where: MachineTrack.isAllowance)
+        #expect(ResourceMeters(bare).rows.map(\.segments) == meters.rows.map(\.segments) && bare.headline == resources.headline)
+        // The shared simulator gate, which follows the build lease's cap, is its own meter and never the numbered capacity.
+        let simulators = try #require(meters.rows.first { $0.id == "ui-gate-ios" })
+        #expect(simulators.pool.poolClass == "shared" && simulators.segments.count == 6 && resources.headline.capacity == 6)
+        // An allowance alone gives no row: the block says there is nothing besides the numbered pool.
+        let numbered = try #require(resources.headlinePool)
+        let alone = ResourceMeters(shown([numbered] + resources.pools.filter(MachineTrack.isAllowance)))
+        #expect(alone.rows.isEmpty && alone.empty == "No other resources")
+        // On the board the track no longer draws the pools as blocks: they are the meters, and its allowances stay as notes.
+        let track = StudioCard.belowTheRow(MachineTrack.studio(resources, devices: nil))
+        #expect(track.metersElsewhere && track.allowances.map(\.id) == ["render", "gate-render"])
+    }
+
+    @Test func aReservePlaceIsSelectedOnItsMeterAndTheKeysReachEverySegment() throws {
+        let resources = try pools("pools-full.json")
+        let selection = try #require(SlotSelection.select("gate:slot-gate-86593", in: resources))
+        let plain = try Capture(meters(resources)), selected = try Capture(meters(resources, selection: selection))
+        let ring = try #require(Palette.text.value(in: .dark)), held = try #require(Palette.held.value(in: .dark))
+        let first = try #require(try segments(plain, [held]).first?.first)
+        func ringed(_ capture: Capture, _ segment: Capture.Patch) throws -> Int {
+            try (segment.left...segment.right).filter { x in try (2...3).contains { Capture.steps(try capture.colour(x, segment.top - $0), ring) <= 60 } }.count
+        }
+        #expect(try ringed(selected, first) * 10 >= first.wide * 6 && ringed(plain, first) == 0)
+        // Its place's detail is the sidebar's, as a tile's is: no job is linked to this landing gate in the replay.
+        let sidebar = try #require(selection.sidebar(resources: resources, inspector: nil))
+        #expect(sidebar.kind == .noJob && sidebar.facts?.contains("slot-gate-86593") == true)
+        // Every segment is a cell the arrow keys move over, in the rows' order, keyed as its place.
+        final class Box { var items: [String] = [] }
+        let box = Box()
+        let view = ResourceMetersView(content: resources).frame(width: CardLayout().hostColumn)
+            .overlayPreferenceValue(SlotCells.self) { items in
+                let _ = { box.items = items.map(\.key) }()
+                Color.clear
+            }
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        _ = renderer.nsImage
+        #expect(box.items == ResourceMeters(resources).rows.flatMap { $0.segments.map(\.key) } && box.items.count == 11, Comment(rawValue: "\(box.items)"))
+        // The board, selected on that place: ringed on its meter, its sidebar beside the board (the demonstration).
+        let card = overview(resources, devices: try devices("devices-mixed.json"))
+        let png = try NativeCapture.png(card, appearance: .dark, size: .standard, selection: selection)
+        Attachment.record(Attachment(png, named: "s119-select-gate-dark.png"))
+        #expect(try Capture(png).height == CaptureSize.standard.height)
     }
 }
