@@ -962,28 +962,37 @@ private extension CaptureAppearance {
     /// A capture supplies the card's frame (S-31): `size`, which is 1100×760 unless one is named.
     ///
     /// `from` is the view a change of view left (`--motion-from-view`, S-61): the card is drawn that far through the crossfade.
+    ///
+    /// `layout` `.compact` draws the compact meter at `size` instead (S-69, `--capture-layout compact`): since S-117 the pools'
+    /// rows of small tiles, with what waits behind them, are drawn for the numbered pool there and not on the board.
     static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                     point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
-                    from: Destination? = nil, selection: SlotSelection? = nil) throws -> Data {
-        try render(card(content, language: language, size: size, from: from, selection: selection).environment(\.motionPoint, point)
+                    from: Destination? = nil, selection: SlotSelection? = nil, layout: CaptureLayout? = nil) throws -> Data {
+        try render(card(content, language: language, size: size, from: from, selection: selection, layout: layout).environment(\.motionPoint, point)
                     .environment(\.poolChanges, changes), appearance: appearance)
     }
     /// The card as a capture draws it: laid out for the capture's size, never scrolling, in a frame of exactly that size.
     /// `selection` is the place `--select` names (S-66): ringed, with its job in the sidebar.
-    private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil,
-                             selection: SlotSelection? = nil) -> some View {
-        StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
-            .frame(width: size.size.width, height: size.size.height)
-            .environment(\.viewFade, from.map { ViewFade(from: $0) })
-            .environment(\.slotSelection, selection)
+    @ViewBuilder private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil,
+                                          selection: SlotSelection? = nil, layout: CaptureLayout? = nil) -> some View {
+        if layout == .compact {
+            CompactMeter(content: content, language: language, size: size.size).frame(width: size.size.width, height: size.size.height)
+                .environment(\.slotSelection, selection)
+        } else {
+            StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
+                .frame(width: size.size.width, height: size.size.height)
+                .environment(\.viewFade, from.map { ViewFade(from: $0) })
+                .environment(\.slotSelection, selection)
+        }
     }
     /// The card drawn once at each of `points`, side by side in that order, each frame labelled with its point
     /// in a band above it. Every frame is the whole card: the strip is as many cards wide as it has points.
     static func strip(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                       points: [MotionPoint], changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
-                      from: Destination? = nil, selection: SlotSelection? = nil) throws -> Data {
-        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size, from: from, selection: selection) },
-                   appearance: appearance)
+                      from: Destination? = nil, selection: SlotSelection? = nil, layout: CaptureLayout? = nil) throws -> Data {
+        try render(MotionStrip(points: points, changes: changes) {
+            card(content, language: language, size: size, from: from, selection: selection, layout: layout)
+        }, appearance: appearance)
     }
     private static func render(_ view: some View, appearance: CaptureAppearance) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, appearance.colorScheme))

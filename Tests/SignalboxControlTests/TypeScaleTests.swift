@@ -135,31 +135,36 @@ private struct Ink {
         let capture = try Capture(png)
         let text = try #require(Palette.text.value(in: .dark)), held = try #require(Palette.held.value(in: .dark))
         let heldText = try #require(Palette.heldText.value(in: .dark))
-        // Where the pools column starts in the default capture: the host column and the gap are left of it.
-        let column = Int(CardLayout.margin + CardLayout().hostColumn + CardLayout.gap)
+        // Where the board's row starts in the default capture (S-117): at the card's margin, across the whole width.
+        let column = Int(CardLayout.margin)
 
-        // The headline, as it is drawn alone at that size on the row's own background, is found whole in the capture,
-        // inside the pools column.
-        let figure = try #require(ResourceRows.headline(try partialOverview().resources!).figure)
-        let alone = try Capture(try picture(Text(verbatim: figure).typeStyle(.numeral).foregroundStyle(Palette.text.color).fixedSize()
+        // The headline's count, as it is drawn alone at that size on the row's own background, is found whole in the
+        // capture, at the start of the board.
+        let figure = String(try #require(try partialOverview().resources!.headline.occupied))
+        let alone = try Capture(try picture(Text(verbatim: figure).tracking(-2).typeStyle(.numeral).foregroundStyle(Palette.text.color).fixedSize()
             .padding(2).background(Color(nsColor: .controlBackgroundColor)), size: largest))
         let headline = try Ink(alone, text)
         let found = try Ink(capture, text).find(headline, cornerIn: (column - 8..<column + 40, 40..<500))
         #expect(found.off <= 0.25 && found.x >= column - 2 && found.x + headline.width <= capture.width - Int(CardLayout.margin) + 2,
                 Comment(rawValue: "headline \(figure) at \(found)"))
 
-        // The tiles grew with the text: every held tile is as high as two lines of it need.
+        // The tiles grew with the text: every held tile is as high as two lines of it need, and the board's places (S-117)
+        // as high as their face scaled to that size.
         // A render runs off the bottom where the card is taller than the capture (B-09): only whole tiles are read.
         let tiles = try capture.tiles(held).filter { $0.bottom < capture.height - 3 }
-        let tall = Int(SlotTile.height(largest))
-        #expect(!tiles.isEmpty && tiles.allSatisfy { abs($0.high - tall) <= 2 }, Comment(rawValue: "\(tiles.map(\.high)) against \(tall)"))
+        let tall = Int(SlotTile.height(largest)), place = Int(PlaceRow.height(largest))
+        #expect(!tiles.isEmpty && tiles.allSatisfy { abs($0.high - tall) <= 2 || abs($0.high - place) <= 2 },
+                Comment(rawValue: "\(tiles.map(\.high)) against \(tall) and \(place)"))
         // A short label ("S-140", the partial fixture's slot-2) is drawn whole inside its tile: the label drawn alone in its
-        // tile's colours is found there.
-        let label = try Capture(try picture(Text(verbatim: "S-140").typeStyle(.body).foregroundStyle(Palette.heldText.color).fixedSize()
+        // tile's colours is found there. Since S-117 slot-2 is a place on the board, whose project name is set in the name
+        // style, at the place's left padding, anywhere down its face.
+        let label = try Capture(try picture(Text(verbatim: "S-140").tracking(-0.45).typeStyle(.name).foregroundStyle(Palette.heldText.color).fixedSize()
             .padding(2).background(Palette.held.color), size: largest))
         let labelInk = try Ink(label, heldText)
         let ink = try Ink(capture, heldText)
-        let inTile = tiles.map { tile in (tile, ink.find(labelInk, cornerIn: (tile.left - 2..<tile.left + 12, tile.top - 2..<tile.top + tall / 2))) }
+        let inTile = tiles.filter { abs($0.high - place) <= 2 }.map { tile in
+            (tile, ink.find(labelInk, cornerIn: (tile.left - 2..<tile.left + 16, tile.top - 2..<tile.bottom - labelInk.height + 3)))
+        }
         #expect(inTile.contains { $0.1.off <= 0.25 }, Comment(rawValue: "\(inTile.map(\.1))"))
         // No tile's words spill above or below it. In dark the held text is as dark as the surface, so this is read in light,
         // where the words are dark and what is around a tile is not.
@@ -185,8 +190,10 @@ private struct Ink {
             Attachment.record(Attachment(tallPNG, named: "type-overview-partial-\(name)-tall-dark.png"))
             #expect(try Capture(tallPNG).tiles(held).count == standard.count, Comment(rawValue: name))
         }
-        // The default size keeps the tiles as they were: the slice changes their words, not their room.
-        #expect(!standard.isEmpty && standard.allSatisfy { abs($0.high - Int(SlotTile.height)) <= 1 }, Comment(rawValue: "\(standard.map(\.high))"))
+        // The default size keeps the tiles as they were: the slice changes their words, not their room. The board's places
+        // are their own height (S-117).
+        #expect(!standard.isEmpty && standard.allSatisfy { abs($0.high - Int(SlotTile.height)) <= 1 || abs($0.high - Int(PlaceRow.tileHeight)) <= 1 },
+                Comment(rawValue: "\(standard.map(\.high))"))
     }
 
     @Test func aSlotIdIsDrawnInMonospaceAndAJobLabelIsNot() throws {

@@ -370,7 +370,7 @@ struct Capture {
                 // One filled tile a held place, a pixel of it clear of its label the held colour, and likewise the unconfirmed. A
                 // closed pool's places are one track (S-35), one patch of the held colour.
                 let heldTiles = try capture.tiles(held), unconfirmedTiles = try capture.tiles(unconfirmed)
-                #expect(heldTiles.count == heldPatches(content), note)
+                #expect(heldTiles.count == boardPatches(content), note)
                 #expect(unconfirmedTiles.count == count(content, .unconfirmed), note)
                 for tile in heldTiles {
                     let inside = try capture.colour(tile.inside.x, tile.inside.y)
@@ -395,7 +395,8 @@ struct Capture {
         // A capture that names no appearance is now the dark one, in the dark values (S-40).
         let plain = try Capture(NativeCapture.png(overview(full)))
         let plainHeld = try plain.tiles(value("#FFD400")), plainLight = try plain.tiles(try #require(Palette.held.value(in: .light)))
-        #expect(plainHeld.count == heldPatches(full) && plainHeld.count == 10 && plainLight.isEmpty)
+        // Since S-117 the numbered pool's six are the board's row, apart: fifteen patches where the closed track made ten.
+        #expect(plainHeld.count == boardPatches(full) && plainHeld.count == 15 && plainLight.isEmpty)
     }
 
     @Test func theConvertedViewsNameNoInlineColour() throws {

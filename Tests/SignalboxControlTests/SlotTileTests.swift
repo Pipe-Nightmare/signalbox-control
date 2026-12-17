@@ -137,6 +137,9 @@ private func wait(_ id: String, for pool: String = "numbered", age: Int? = 30, s
 /// dashes. So a ghost is a top edge and a bottom edge about a tile's height apart, each a row of short dashes with the
 /// bare surface between them, joined by a dashed side at each end. A held tile is filled and a free one's outline is
 /// solid, so neither is a ghost. The patch spans the outline, its edge rows included; its pixel count is not counted.
+/// The compact meter as wide as the board's pools column was before S-117 (its 22-point margins about a 592-point column),
+/// where a numbered row of six places puts the tickets waiting for it on the line beneath.
+let poolsColumn = CaptureSize(width: 636, height: 760)
 private func ghostsDrawn(_ capture: Capture, _ appearance: CaptureAppearance) throws -> [Capture.Patch] {
     let surface = try #require(Palette.surface.value(in: appearance))
     let target = try capture.colour(0, 0), data = try #require(capture.bitmap.bitmapData)
@@ -297,6 +300,16 @@ private func fifth(_ capture: Capture, _ colour: Palette.Value) throws -> Captur
 func heldPatches(_ content: ResourceRowsContent) -> Int {
     content.pools.map { ResourceRowsContent.closed($0) ? 1 : ResourceRowsContent.places($0).filter { $0.state == .held }.count }.reduce(0, +)
 }
+/// The held patches the board draws (S-117): the numbered pool is its row of places, which stand apart even when the pool is
+/// closed, and every other pool is drawn in the rows as `heldPatches` counts. Since S-117 the rows of small tiles for the
+/// numbered pool, with the tickets standing behind them and the closed track, are the compact meter's (`layout: .compact`),
+/// and the tests of those rows read that capture.
+func boardPatches(_ content: ResourceRowsContent) -> Int {
+    content.pools.map { pool in
+        let held = ResourceRowsContent.places(pool).filter { $0.state == .held }.count
+        return pool.id != content.headlinePool?.id && ResourceRowsContent.closed(pool) ? 1 : held
+    }.reduce(0, +)
+}
 /// A service that hands out the readings it was given, one a fetch, and then has none left.
 private final class Readings: ServiceEndpoint, @unchecked Sendable {
     private let lock = NSLock()
@@ -389,7 +402,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(unconfirmed == SlotTile.Content(id: "ios-6", pool: "ui-gate-ios", state: .unconfirmed, title: "ghost", titleIsIdentifier: false,
                                                 symbol: "person.fill.questionmark", status: "Not confirmed",
                                                 spoken: "ios-6, holder not confirmed, verify-app.sh ghost, 50 min",
-                                                menu: [TileMenu.Entry(action: .copyProcessID, title: "Copy Process ID", value: "999999")]))
+                                                menu: [TileMenu.Entry(action: .copyProcessID, title: "Copy Process ID", value: "999999")],
+                                                activity: "verify-app.sh"))
         // Unread: the unknown symbol, its word and the slot's name; no holder's label, because nothing current names one.
         let kept = partial.lastKnown(reason: "adapterFailed", ageSeconds: 90)
         let unread = SlotTile.contents(kept.pools[0])[4]
@@ -480,7 +494,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             #expect(tops.count == 2 && held.filter { $0.top == tops.first }.count == 6 && held.filter { $0.top == tops.last }.count == 6, note)
             let widths = held.map(\.wide), heights = held.map(\.high)
             #expect((widths.max() ?? 0) - (widths.min() ?? 0) <= 1 && (widths.min() ?? 0) >= Int(SlotTile.minimumWidth), note)
-            #expect(heights.allSatisfy { abs($0 - Int(SlotTile.height)) <= 1 }, note)
+            // Since S-117 the numbered places are the board's large tiles.
+            #expect(heights.allSatisfy { abs($0 - Int(PlaceRow.tileHeight)) <= 1 }, note)
             // The second line sits under the first, column for column.
             let first = held.filter { $0.top == tops.first }.map(\.left).sorted(), second = held.filter { $0.top == tops.last }.map(\.left).sorted()
             #expect(first == second, note)
@@ -495,8 +510,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         try #require(six.count == 6 && pair.count == 2 && single.count == 1)
         func span(_ line: [Capture.Patch]) -> Int { (line.map(\.right).max() ?? 0) - (line.map(\.left).min() ?? 0) + 1 }
         let across = span(six), pairAcross = span(pair), singleAcross = span(single)
-        #expect(abs(pair[0].wide - pair[1].wide) <= 1 && pair[0].wide > 2 * six[0].wide, Comment(rawValue: "\(pair)"))
-        #expect(abs(pairAcross - across) <= 1 && abs(singleAcross - across) <= 1, Comment(rawValue: "\(across) \(pairAcross) \(singleAcross)"))
+        // The pair and the single fill the pools column alike; the numbered six span the board's row, which is wider (S-117).
+        #expect(abs(pair[0].wide - pair[1].wide) <= 1 && pair[0].wide > six[0].wide, Comment(rawValue: "\(pair)"))
+        #expect(abs(pairAcross - singleAcross) <= 1 && across > pairAcross, Comment(rawValue: "\(across) \(pairAcross) \(singleAcross)"))
 
         // A row too narrow for six wraps to more lines before any tile is narrower than its least width.
         let narrow = try drawn(ResourceRows(content: shown([pool([claim("a", "one"), claim("b", "two"), claim("c", "three"), claim("d", "four"),
@@ -512,7 +528,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let capture = try Capture(NativeCapture.png(overview(content), appearance: .dark))
             let heldDrawn = try capture.tiles(try #require(Palette.held.value(in: .dark))).count
             let unconfirmedDrawn = try capture.tiles(try #require(Palette.unconfirmed.value(in: .dark))).count
-            #expect(heldDrawn == heldPatches(content), Comment(rawValue: name))
+            #expect(heldDrawn == boardPatches(content), Comment(rawValue: name))
             #expect(unconfirmedDrawn == places.filter { $0.state == .unconfirmed }.count, Comment(rawValue: name))
             let said = content.pools.map { SlotTile.contents($0).count }.reduce(0, +)
             #expect(said == places.count && places.count == 17)
@@ -669,8 +685,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(changes == Changes(filled: [PoolMotion.Place(pool: "numbered", place: "slot-5")], drained: []))
         let held = try #require(Palette.held.value(in: .dark))
         // Where slot-5's tile is, from the reading in which it is held; and the same card before it was taken.
-        let after = try Capture(NativeCapture.png(overview(full), appearance: .dark))
-        let before = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
+        let after = try Capture(NativeCapture.png(overview(full), appearance: .dark, layout: .compact))
+        let before = try Capture(NativeCapture.png(overview(partial), appearance: .dark, layout: .compact))
         let tile = try fifth(after, held)
         let x = tile.left + 3, lower = tile.bottom - 3, upper = tile.top + 3
         // What is behind a hollow tile: the same pixel of the free tile the reading before drew.
@@ -678,7 +694,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let hollowBelow = try away(before, x, lower, behind)
         #expect(Capture.steps(behind, held) > 20 && hollowBelow <= 1)
 
-        let midwayPng = try NativeCapture.png(overview(full), appearance: .dark, point: at(0.5), changes: changes)
+        let midwayPng = try NativeCapture.png(overview(full), appearance: .dark, point: at(0.5), changes: changes, layout: .compact)
         Attachment.record(Attachment(midwayPng, named: "slot-fill-midway-dark.png"))
         let midway = try Capture(midwayPng)
         let lowerPixel = try midway.colour(x, lower), upperPixel = try midway.colour(x, upper)
@@ -739,7 +755,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(apartNow.count == 4 && apartNow.allSatisfy { $0.wide <= tile.wide + Int(SlotTile.spacing) + 1 }, Comment(rawValue: "\(apartNow)"))
 
         // Frame by frame it rises, and it ends full with its label: the strip the demonstration makes.
-        let strip = try NativeCapture.strip(overview(full), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: changes)
+        let strip = try NativeCapture.strip(overview(full), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: changes, layout: .compact)
         Attachment.record(Attachment(strip, named: "slot-fill-strip-five-dark.png"))
         let frames = try Capture(strip), band = Int(MotionStripMetrics.labelHeight)
         #expect(frames.width == 5 * 1100 && frames.height == 760 + band)
@@ -768,9 +784,9 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let now = shown([pool([claim("ios-1", "job"), claim("ios-2", "ghost", confirmed: false)], id: "ui-gate-ios")])
         let arrived = PoolMotion.changes(from: was, to: now)
         #expect(arrived == Changes(filled: [PoolMotion.Place(pool: "ui-gate-ios", place: "ios-2")], drained: []))
-        let ghost = try #require(try Capture(NativeCapture.png(overview(now), appearance: .dark)).tiles(unconfirmed).first)
-        let arriving = try Capture(NativeCapture.png(overview(now), appearance: .dark, point: at(0.5), changes: arrived))
-        let ghostWhole = try filled(try Capture(NativeCapture.png(overview(now), appearance: .dark)), x: ghost.left + 3, from: ghost.top - 1, through: ghost.bottom + 1, unconfirmed)
+        let ghost = try #require(try Capture(NativeCapture.png(overview(now), appearance: .dark, layout: .compact)).tiles(unconfirmed).first)
+        let arriving = try Capture(NativeCapture.png(overview(now), appearance: .dark, point: at(0.5), changes: arrived, layout: .compact))
+        let ghostWhole = try filled(try Capture(NativeCapture.png(overview(now), appearance: .dark, layout: .compact)), x: ghost.left + 3, from: ghost.top - 1, through: ghost.bottom + 1, unconfirmed)
         let ghostHigh = try filled(arriving, x: ghost.left + 3, from: ghost.top - 1, through: ghost.bottom + 1, unconfirmed)
         let ghostLower = try away(arriving, ghost.left + 3, ghost.bottom - 3, unconfirmed)
         let ghostInHeld = try filled(arriving, x: ghost.left + 3, from: ghost.top, through: ghost.bottom, held)
@@ -787,8 +803,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // The frame at the end of a change is the plain capture of the later reading, in both appearances and both directions.
         for appearance in CaptureAppearance.allCases {
             for (reading, changes) in [(full, taken), (partial, released)] {
-                let plain = try Capture(NativeCapture.png(overview(reading), appearance: appearance))
-                let end = try Capture(NativeCapture.png(overview(reading), appearance: appearance, point: at(1), changes: changes))
+                let plain = try Capture(NativeCapture.png(overview(reading), appearance: appearance, layout: .compact))
+                let end = try Capture(NativeCapture.png(overview(reading), appearance: appearance, point: at(1), changes: changes, layout: .compact))
                 let apart = try largestStep(end, plain, wide: 1100, high: 760)
                 #expect(apart <= 1, Comment(rawValue: "\(appearance) \(changes) \(apart)"))
             }
@@ -803,15 +819,15 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
 
         // A drain, frame by frame: full of the held colour, part-filled midway, and hollow with its words at the end.
         let held = try #require(Palette.held.value(in: .dark)), outline = try #require(Palette.waste.value(in: .dark))
-        let tile = try fifth(try Capture(NativeCapture.png(overview(full), appearance: .dark)), held)
+        let tile = try fifth(try Capture(NativeCapture.png(overview(full), appearance: .dark, layout: .compact)), held)
         let x = tile.left + 3
-        let strip = try NativeCapture.strip(overview(partial), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: released)
+        let strip = try NativeCapture.strip(overview(partial), appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: released, layout: .compact)
         Attachment.record(Attachment(strip, named: "slot-drain-strip-five-dark.png"))
         let frames = try Capture(strip), band = Int(MotionStripMetrics.labelHeight)
         let heights = try (0..<5).map { try filled(frames, x: $0 * 1100 + x, from: band + tile.top - 1, through: band + tile.bottom + 1, held) }
         // How high a held tile at rest is at that column, on slot-6 of the reading in which the pool is open: in the full reading
         // the pool is a closed track (S-35), whose joints fill the rounded corners a moving tile keeps.
-        let open = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
+        let open = try Capture(NativeCapture.png(overview(partial), appearance: .dark, layout: .compact))
         let sixth = try #require(try open.tiles(held).filter { abs($0.top - tile.top) <= 1 }.max { $0.left < $1.left })
         let whole = try filled(open, x: sixth.left + 3, from: tile.top - 1, through: tile.bottom + 1, held)
         let falling = (0..<5).map { SlotTile.drainFraction(Double($0) / 4) }
@@ -820,7 +836,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(zip(heights, falling).allSatisfy { about($0, $1, of: whole) } && heights[2] > 0 && heights[2] < whole - 4, Comment(rawValue: "\(heights) \(whole)"))
         // The last frame is the plain capture of the reading in which the place is free, and its outline is the free tile's,
         // in the waste role while work waits for the pool (S-33).
-        let plain = try Capture(NativeCapture.png(overview(partial), appearance: .dark))
+        let plain = try Capture(NativeCapture.png(overview(partial), appearance: .dark, layout: .compact))
         let lastApart = try largestStep(frames, from: (4 * 1100, band), plain, wide: 1100, high: 760)
         let freeEdge = try away(plain, x + 20, tile.top, outline)
         #expect(lastApart <= 1 && freeEdge <= 1, Comment(rawValue: "\(lastApart) \(freeEdge)"))
@@ -992,21 +1008,21 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // The last of the four leaves a place the reading now has no tile for: the next one along its line.
         #expect(SlotTile.cell(10, in: gridCells(10)) == CGRect(x: 4 * 92, y: SlotTile.height + SlotTile.spacing, width: 88, height: SlotTile.height))
 
-        // Drawn, dark: midway one ghost stands strictly between the first ghost of the reading before and slot-5 of the reading now.
+        // Drawn, dark, in the compact meter's rows (since S-117 the board's row draws no ghosts): midway one ghost stands strictly between the first ghost of the reading before and slot-5 of the reading now.
         let content = overview(pair.now.resources, queues: pair.now.queues)
-        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark))
-        let after = try Capture(NativeCapture.png(content, appearance: .dark))
+        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark, size: poolsColumn, layout: .compact))
+        let after = try Capture(NativeCapture.png(content, appearance: .dark, size: poolsColumn, layout: .compact))
         let held = try #require(Palette.held.value(in: .dark))
         let slot5 = try fifth(after, held)
         let waited = try #require(try firstGhost(before, under: slot5))
-        let frame = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: pair.changes))
+        let frame = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: pair.changes, size: poolsColumn, layout: .compact))
         let found = try ghostsDrawn(frame, .dark)
         #expect(found.contains { strictlyBetween(centre($0), centre(waited), centre(slot5)) }, Comment(rawValue: "\(waited) \(slot5) \(found)"))
         // It arrives as the slot fills (S-30): midway slot-5's lower part is the held colour and its upper part is not yet.
         let lower = try away(frame, slot5.left + 3, slot5.bottom - 3, held), upper = try away(frame, slot5.left + 3, slot5.top + 3, held)
         #expect(lower <= 1 && upper > 20, Comment(rawValue: "\(lower) \(upper)"))
         // The demonstration: five frames from the reading before to the reading now.
-        let strip = try NativeCapture.strip(content, appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: pair.changes)
+        let strip = try NativeCapture.strip(content, appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: pair.changes, size: poolsColumn, layout: .compact)
         Attachment.record(Attachment(strip, named: "ticket-travel-strip-five-dark.png"))
     }
 
@@ -1014,20 +1030,20 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         let pair = try admittedPair()
         let content = overview(pair.now.resources, queues: pair.now.queues)
         for appearance in CaptureAppearance.allCases {
-            let plain = try Capture(NativeCapture.png(content, appearance: appearance))
-            let end = try Capture(NativeCapture.png(content, appearance: appearance, point: at(1), changes: pair.changes))
+            let plain = try Capture(NativeCapture.png(content, appearance: appearance, layout: .compact))
+            let end = try Capture(NativeCapture.png(content, appearance: appearance, point: at(1), changes: pair.changes, layout: .compact))
             let apart = try largestStep(end, plain, wide: 1100, high: 760)
             #expect(apart <= 1, Comment(rawValue: "\(appearance) \(apart)"))
             // Midway it is not: something is in mid-air.
-            let midway = try Capture(NativeCapture.png(content, appearance: appearance, point: at(0.5), changes: pair.changes))
+            let midway = try Capture(NativeCapture.png(content, appearance: appearance, point: at(0.5), changes: pair.changes, layout: .compact))
             #expect(try largestStep(midway, plain, wide: 1100, high: 760) > 20)
         }
         // The last frame of a strip is the same picture: slot-5 held and labelled, one ghost fewer, nothing in mid-air.
-        let strip = try Capture(NativeCapture.strip(content, appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: pair.changes))
-        let plain = try Capture(NativeCapture.png(content, appearance: .dark))
+        let strip = try Capture(NativeCapture.strip(content, appearance: .dark, points: PoolMotion.points(to: .rest, frames: 5), changes: pair.changes, layout: .compact))
+        let plain = try Capture(NativeCapture.png(content, appearance: .dark, layout: .compact))
         let lastApart = try largestStep(strip, from: (4 * 1100, Int(MotionStripMetrics.labelHeight)), plain, wide: 1100, high: 760)
         #expect(lastApart <= 1, Comment(rawValue: "\(lastApart)"))
-        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark))
+        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark, layout: .compact))
         #expect(try ghostsDrawn(plain, .dark).count == ghostsDrawn(before, .dark).count - 1)
     }
 
@@ -1071,11 +1087,11 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(ResourceRows.ghostMotion(pool, tiles: tiles, ghosts: [], waits: nil, changes: unmatched) == nil)
         // Drawn, midway nothing stands between where it waited and slot-5.
         let content = overview(pair.now.resources, queues: pair.now.queues)
-        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark))
+        let before = try Capture(NativeCapture.png(overview(pair.before.resources, queues: pair.before.queues), appearance: .dark, layout: .compact))
         let held = try #require(Palette.held.value(in: .dark))
-        let slot5 = try fifth(try Capture(NativeCapture.png(content, appearance: .dark)), held)
+        let slot5 = try fifth(try Capture(NativeCapture.png(content, appearance: .dark, layout: .compact)), held)
         let waited = try #require(try firstGhost(before, under: slot5))
-        let frame = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: unmatched))
+        let frame = try Capture(NativeCapture.png(content, appearance: .dark, point: at(0.5), changes: unmatched, layout: .compact))
         let found = try ghostsDrawn(frame, .dark)
         #expect(!found.contains { strictlyBetween(centre($0), centre(waited), centre(slot5)) }, Comment(rawValue: "\(found)"))
     }
@@ -1172,7 +1188,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // Drawn: the five stand in a line under the first five held tiles, column for column, and the gate's ghost
         // follows its two places on their line, as wide as they are.
         for appearance in [CaptureAppearance.dark, .light] {
-            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance)
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance, size: poolsColumn, layout: .compact)
             Attachment.record(Attachment(png, named: "ghost-tiles-full-\(appearance.rawValue).png"))
             let capture = try Capture(png)
             let held = try capture.tiles(try #require(Palette.held.value(in: appearance)))
@@ -1256,8 +1272,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
 
         // Drawn: the current read has ten tiles behind places, five, one and four marks; the kept read has none.
         for appearance in [CaptureAppearance.dark, .light] {
-            let current = try ghostsDrawn(try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance)), appearance)
-            let keptPng = try NativeCapture.png(overview(keptPools, queues: keptQueues), appearance: appearance)
+            let current = try ghostsDrawn(try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance, layout: .compact)), appearance)
+            let keptPng = try NativeCapture.png(overview(keptPools, queues: keptQueues), appearance: appearance, layout: .compact)
             Attachment.record(Attachment(keptPng, named: "ghost-tiles-kept-\(appearance.rawValue).png"))
             let kept = try ghostsDrawn(try Capture(keptPng), appearance)
             #expect(current.count == 10 && kept.isEmpty, Comment(rawValue: "\(appearance) \(current.count) \(kept)"))
@@ -1308,8 +1324,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
 
         for appearance in [CaptureAppearance.dark, .light] {
             let surface = try #require(Palette.surface.value(in: appearance)), heldColour = try #require(Palette.held.value(in: appearance))
-            let with = try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance))
-            let without = try Capture(NativeCapture.png(overview(full.pools), appearance: appearance))
+            let with = try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance, layout: .compact))
+            let without = try Capture(NativeCapture.png(overview(full.pools), appearance: appearance, layout: .compact))
             // The same held tiles and the same meters, mark for mark: the ghosts take no place and fill nothing. A meter's
             // mark is a patch of the held colour eight points high and at most the meter's width.
             func marks(_ capture: Capture) throws -> Int {
@@ -1462,7 +1478,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // gates' two places are one track and their ghost follows it, apart; an open pool's tiles stay apart.
         for appearance in [CaptureAppearance.dark, .light] {
             let colour = try #require(Palette.held.value(in: appearance))
-            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance)
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance, size: poolsColumn, layout: .compact)
             Attachment.record(Attachment(png, named: "closed-track-full-\(appearance.rawValue).png"))
             let capture = try Capture(png)
             let patches = try capture.tiles(colour), ghosts = try ghostsDrawn(capture, appearance)
@@ -1488,7 +1504,7 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         // A closed pool too large for one line is one track on each of its lines: twelve held places, six to a line.
         let twelve = pool((1...12).map { claim("ios-\($0)", "verify-app.sh job \($0)", age: 60 * $0) }, id: "ui-gate-ios")
         #expect(ResourceRowsContent.closed(twelve))
-        let lines = try Capture(NativeCapture.png(overview(shown([twelve])), appearance: .dark)).tiles(held)
+        let lines = try Capture(NativeCapture.png(overview(shown([twelve])), appearance: .dark, size: poolsColumn, layout: .compact)).tiles(held)
         #expect(lines.count == 2 && Set(lines.map(\.top)).count == 2 && lines.allSatisfy { $0.wide >= 6 * Int(SlotTile.minimumWidth) + 5 * Int(SlotTile.spacing) },
                 Comment(rawValue: "\(lines)"))
     }

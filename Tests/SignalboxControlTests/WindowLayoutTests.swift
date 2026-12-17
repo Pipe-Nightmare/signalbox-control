@@ -368,15 +368,18 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it,
         // where the height leaves the room under the pools it had before the ghosts.
         #expect(picture.titleStart == 55 && Drawn.headerInk.contains(picture.extent.top))
-        let roomy = try Drawn(NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark, size: roomyNarrow))
-        let bottom = roomyNarrow.size.height
+        // Since S-117 the board's row of places, two lines at 760, stands above the pools: that height is about 250 points more.
+        let roomyBoard = CaptureSize(width: 760, height: roomyNarrow.height + 250)
+        let roomy = try Drawn(NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark, size: roomyBoard))
+        let bottom = roomyBoard.size.height
         #expect(roomy.extent.bottom < Int(bottom) - 12 && !(Int(bottom) - 12..<Int(bottom)).contains { roomy.drawn(row: $0, columns: 0..<760) },
                 Comment(rawValue: "\(roomy.extent)"))
-        // The same content: every held tile of the default capture is in this one, each still wide enough to read.
+        // The same content: every held tile of a wide capture is in a narrow one, each still wide enough to read. Since S-117
+        // the board's row takes the top of both and the pools run off the bottom of the default sizes, so both are tall.
         let held = try #require(Palette.held.value(in: .dark))
         let content = CardContent.service(state).showing(.overview)
-        let before = try Capture(NativeCapture.png(content, appearance: .dark)).tiles(held)
-        let tiles = try Capture(png).tiles(held)
+        let before = try Capture(NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 1100, height: 1400))).tiles(held)
+        let tiles = try Capture(NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1700))).tiles(held)
         #expect(tiles.count == before.count && !tiles.isEmpty, Comment(rawValue: "\(tiles.count) of \(before.count)"))
         #expect(tiles.allSatisfy { $0.left >= 22 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
         // Every other card the launcher can capture keeps to the same margin at that size.
@@ -465,17 +468,18 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         }
         let standard = try NativeCapture.png(content, appearance: .dark), compact = try NativeCapture.png(content, appearance: .dark, size: narrow)
         Attachment.record(Attachment(compact, named: "layout-760x900-twelve-dark.png"))
-        // Beside the host column a line holds six tiles. Compact, the pool has the card's whole width and a line holds seven.
+        // Since S-117 the numbered pool is the board's row across the card's whole width in both: six of its places to a
+        // line at 1100, four at 760, wrapping in order.
         let wideLines = try lines(standard), compactLines = try lines(compact)
-        #expect(wideLines == [6, 6] && compactLines == [7, 5], Comment(rawValue: "\(wideLines) \(compactLines)"))
+        #expect(wideLines == [6, 6] && compactLines == [4, 4, 4], Comment(rawValue: "\(wideLines) \(compactLines)"))
         let picture = try Drawn(compact), margin = 760 - Int(CardLayout.margin)
         #expect(picture.wide == 760 && picture.high == 900 && Drawn.headerInk.contains(picture.extent.top) && picture.titleStart == 55)
         #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) } && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         let tiles = try Capture(compact).tiles(held)
         #expect(tiles.allSatisfy { $0.left >= 22 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
-        // The host card is above the pools, across the whole width: the first tile is lower than it is beside the host.
+        // The board's row stands at the top in both, under its headline: the first place is as high compact as wide.
         let firstWide = try #require(try Capture(standard).tiles(held).map(\.top).min()), firstCompact = try #require(tiles.map(\.top).min())
-        #expect(firstCompact > firstWide + 100, Comment(rawValue: "\(firstWide) \(firstCompact)"))
+        #expect(abs(firstCompact - firstWide) <= 1, Comment(rawValue: "\(firstWide) \(firstCompact)"))
         // `showing(.overview)` gives a card with no device read a device section that says so. It is drawn under
         // the last line of tiles, and taking it away moves nothing above it.
         #expect(content.devices != nil)
@@ -516,28 +520,33 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // No device read is one form with no row in it.
         #expect(CardLayout.deviceRooms(.notObserved, within: 900) == [900])
 
-        // In the pictures: a taller wide capture draws further down the device column than the default does.
+        // In the pictures: a taller wide capture draws further down the device column than a shorter one does. Since S-117
+        // the board's row stands above the lower regions, so the default capture's height has no room left for the device
+        // rows (they are below its bottom edge, drawn whole in a taller window); the two heights compared are both taller.
         let content = CardContent.service(try await replayed()).showing(.overview)
         var bare = content
         bare.devices = nil
         func devices(_ size: CaptureSize) throws -> Drawn.Box {
             try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: size)).difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: size))))
         }
-        let standard = try devices(wide), high = try devices(CaptureSize(width: 1100, height: 1100))
+        let standard = try devices(CaptureSize(width: 1100, height: 1100)), high = try devices(CaptureSize(width: 1100, height: 1400))
         #expect(high.top == standard.top && high.bottom > standard.bottom + 50, Comment(rawValue: "\(standard) \(high)"))
         // A compact capture too short for every row still draws the pools whole and the header where it is; the
-        // devices get what is left, and say how many rows they left out.
-        let short = try NativeCapture.png(content, appearance: .dark, size: roomyNarrow)
-        let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1400))
+        // devices get what is left, and say how many rows they left out. Since S-117 the board's row of six places, two lines
+        // of four and two at 760, stands above the pools: the capture is that much taller (about 250 points) to leave the
+        // devices the same room.
+        let roomyBoard = CaptureSize(width: 760, height: roomyNarrow.height + 250)
+        let short = try NativeCapture.png(content, appearance: .dark, size: roomyBoard)
+        let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1700))
         let held = try #require(Palette.held.value(in: .dark))
         #expect(try Capture(short).tiles(held).count == Capture(all).tiles(held).count)
         #expect(try Drawn.headerInk.contains(Drawn(short).extent.top) && Drawn(short).titleStart == 55)
-        let fewer = try devices(roomyNarrow), every = try devices(CaptureSize(width: 760, height: 1400))
+        let fewer = try devices(roomyBoard), every = try devices(CaptureSize(width: 760, height: 1700))
         #expect(fewer.top == every.top && fewer.bottom - fewer.top < every.bottom - every.top, Comment(rawValue: "\(fewer) \(every)"))
         // What moves with the section (its rows, the line that says how many were left out, and the footer after it) ends
         // above the bottom margin. Since S-49 an allowance is one line on the track and not a pool row, which leaves the
         // devices room here for one row where before there was room only for the section's title and count.
-        #expect(fewer.bottom < Int(roomyNarrow.size.height) - Int(CardLayout.margin), Comment(rawValue: "\(fewer)"))
+        #expect(fewer.bottom < Int(roomyBoard.size.height) - Int(CardLayout.margin), Comment(rawValue: "\(fewer)"))
     }
 
     // MARK: The option
