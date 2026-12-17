@@ -809,13 +809,13 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         #expect(drawn.link == old && drawn.headerKey == "link.export.header" && drawn.statusKey == "Idle" && drawn.serviceNotes == ["link.live.quit.note"])
         #expect(try NativeCapture.png(drawn) != NativeCapture.png(CardContent.linkState(fresh, studio: studio)))
 
-        // The second process's capture writes exactly that card, or the panel's own JSON.
+        // The second process's capture writes that card as the window opens on it, the board (S-115), or the panel's own JSON.
         let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("sbx-s23-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         let picture = root.appendingPathComponent("link.png"), json = root.appendingPathComponent("link.json")
         try NativeCapture.write(try PreviewOptions.parse(["--link-state", "/state.json", "--capture", picture.path]), link: old, studio: studio)
-        #expect(try samePicture(Data(contentsOf: picture), NativeCapture.png(drawn)))
+        #expect(try samePicture(Data(contentsOf: picture), NativeCapture.png(drawn.showing(.overview))))
         try NativeCapture.write(try PreviewOptions.parse(["--link-state", "/state.json", "--capture", json.path, "--capture-format", "inspector-json"]),
                                 link: old, studio: studio)
         #expect(try JSONDecoder().decode(LinkPanelContent.self, from: Data(contentsOf: json)) == old)

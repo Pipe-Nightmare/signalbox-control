@@ -11,15 +11,17 @@ import SwiftUI
 // waiting, a merge item's place in its queue, and who waits for the UI gate.
 
 /// Which part of the window a card shows. `automatic` is the card as it was before S-04.
-/// Since S-65 `overview` is the one screen: the pools, their waiting tickets and the merge queues together.
+/// Since S-65 `overview` is the one screen: the pools, their waiting tickets and the merge queues together. Since S-115 it
+/// is the Studio board every window opens on, and `machines` is the Worker link's setup: the link panel beside the host,
+/// one selection away from the board's Machines entry and one back.
 enum Destination: String, Equatable, CaseIterable {
-    case automatic, overview, queues, inspector
+    case automatic, overview, queues, inspector, machines
     /// The places a person can pick between in the window's view switch: none since S-66, where the inspector became the
     /// sidebar a selected place opens and the switch went. S-71's shortcuts reach the views without it.
     static let offered: [Destination] = []
     /// What `--destination` may name for a capture: every place offered, and the queues alone, which is a capture
-    /// region and no longer a place in the app (S-65).
-    static let captured: [Destination] = [.overview, .queues, .inspector]
+    /// region and no longer a place in the app (S-65), and the link's setup as Machines opens it (S-115).
+    static let captured: [Destination] = [.overview, .queues, .inspector, .machines]
     /// Where a window goes for a destination. The queues are no longer a place in the app, so a window asked for
     /// them opens the one screen, which holds them.
     var windowed: Destination { self == .queues ? .overview : self }
@@ -30,12 +32,13 @@ enum Destination: String, Equatable, CaseIterable {
         default: "Overview"
         }
     }
-    /// What a window shows before anyone picks: what the launch asked for, else the pools when they
-    /// are observed. A window that runs the Worker link keeps its link panel in front, as before.
+    /// What a window shows before anyone picks: what the launch asked for, else the Studio board (S-115), whatever the
+    /// reading holds. A Worker link, its pairing requests and a listener that could not bind never displace the board: their
+    /// setup is one selection away in Machines. Before the first successful read, and after a reconnect, the board says its
+    /// places are unavailable rather than showing another panel in their place.
     #if os(macOS)
     static func initial(_ content: CardContent, requested: Destination?) -> Destination {
-        if let requested { return requested.windowed }
-        return content.link == nil && content.resources != nil ? .overview : .automatic
+        requested?.windowed ?? .overview
     }
     #endif
 }
@@ -887,6 +890,9 @@ extension CardContent {
     func showing(_ destination: Destination?) -> CardContent {
         var content = self
         content.destination = destination ?? .automatic
+        // The link's setup with no link to show is the board (S-115): a reconnect that drops the link for a reading keeps
+        // the window's choice, and the board stands in until the link is read again.
+        if content.destination == .machines && content.link == nil { content.destination = .overview }
         if content.destination == .overview && content.resources == nil { content.resources = .notObserved }
         if content.destination == .overview && content.devices == nil { content.devices = .notObserved }
         if content.destination == .queues && content.queues == nil { content.queues = .notObserved }

@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-16
+  updated: 2026-12-17
   milestone: "v1.0.0 — Studio verification control"
   state: in-progress
   target: null
@@ -91,7 +91,7 @@ Keep the pilot and installed viewers first. This schedules construction only.
 
 | Feature | Notes | Progress |
 | --- | --- | --- |
-| One board on launch | F-35. Open on the Studio, keep source failures local and bring the compact meter back to full size. | F-35: 0/3 slices; open: S-115, S-116, S-127; acceptance: not-required |
+| One board on launch | F-35. Open on the Studio, keep source failures local and bring the compact meter back to full size. | F-35: 1/3 slices; open: S-116, S-127; acceptance: not-required |
 | Numbered slots and waiting work | F-36. Keep all six places together in landscape, then show waits, secondary pools and merge runners separately. | F-36: 0/5 slices; open: S-117, S-118, S-119, S-120, S-126; acceptance: not-required |
 | Studio activity by time and slot | F-37. Inspect a covered interval in the total and per-slot views over one, six or 24 hours. | F-37: 0/2 slices; open: S-121, S-122; acceptance: not-required |
 | Current work on each machine and device | F-38. Show observed assignments beneath the right host with evidence, readiness and local pairing details. | F-38: 0/3 slices; open: S-123, S-124, S-125; acceptance: not-required |

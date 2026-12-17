@@ -456,7 +456,7 @@ struct ServiceStudioView: View {
     @State private var selection: SlotSelection?
     /// The region of a wide card that has keyboard focus, which a view shortcut moves (S-71).
     @FocusState private var region: ViewShortcut.Region?
-    /// The card this window shows: what was picked, else what the launch asked for, else its opening view.
+    /// The card this window shows: what was picked, else what the launch asked for, else its opening view, the board (S-115).
     static func shown(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardContent {
         content.showing(picked ?? Destination.initial(content, requested: requested))
     }
@@ -479,7 +479,13 @@ struct ServiceStudioView: View {
             .environment(\.slotSelection, selection)
             .environment(\.selectSlot, { key in selection = SlotSelection.select(key, in: model.content.resources) })
             .environment(\.dismissSlotSelection, { selection = nil })
+            // A link update moves nothing the person chose: the place stays selected while it is read, and the view picked stays.
             .onChange(of: model.content) { _, new in selection = selection?.following(new.resources) }
+            // Machines on the board opens the link's setup and its Back returns to the same board (S-115). Neither touches the
+            // service: the model, its one loop and the link carry on as they were.
+            .environment(\.pickView, { destination in
+                pick(destination, leaving: Self.shown(model.content, requested: requested, picked: picked).destination)
+            })
             // Command-1 to Command-3 (S-71): a wide card's regions take focus, and the View menu acts on this window.
             .environment(\.focusRegion, $region)
             .focusedSceneValue(\.viewShortcut, choose)
