@@ -137,7 +137,8 @@ struct StudioCard: View {
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
         let sidebar = selection?.sidebar(resources: resources, inspector: content.inspector, language: language)
         let queues = content.queues.flatMap { $0.merge.isEmpty ? nil : $0 }
-        let board = BoardSlots(resources: resources, language: language, waits: ResourceRows.waits(content.queues), history: content.history)
+        let board = BoardSlots(resources: resources, language: language, waits: ResourceRows.waits(content.queues), history: content.history,
+                               line: WaitingLine.line(content.queues, numbered: resources.headlinePool, language: language))
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
                 board.overlay(alignment: .topTrailing) {
@@ -319,12 +320,15 @@ struct StudioCard: View {
 /// numbered pool is full, then its places as one row across the board in slot order, then the pool's own sentence, its
 /// unconfirmed holders and its day, in secondary text. The headline counts the numbered pool alone over its discovered
 /// capacity and is never a zero for what could not be read. The row's tiles say the same as the small tiles did; the
-/// waiting stands under the row in words, never beside the last place.
+/// waiting stands under the row in words, never beside the last place: since S-118 as the waiting line, every resource
+/// ticket in the owner's order, and then the pool's own sentence without its waiting.
 struct BoardSlots: View {
     let resources: ResourceRowsContent
     var language = "en"
     var waits: [QueuesContent.Wait]? = nil
     var history: HoldHistory.Export? = nil
+    /// The waiting line under the places (S-118). Nil draws none, as before S-118.
+    var line: WaitingLine? = nil
     @Environment(\.poolChanges) private var changes
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     /// The room above and below the headline's line (STUDIO-BOARD.md: 11 points round each heading row).
@@ -339,7 +343,8 @@ struct BoardSlots: View {
     static func height(_ resources: ResourceRowsContent, width: CGFloat, size: DynamicTypeSize = .large) -> CGFloat {
         let count = resources.headlinePool.map { ResourceRowsContent.places($0).count } ?? 0
         let row = PlaceRow.rowHeight(count, width: width, size: size)
-        return TypeScale.scaled(headlineHeight, size) + 2 * padding + row + (row > 0 ? padding + TypeScale.scaled(16, size) : 0)
+        return TypeScale.scaled(headlineHeight, size) + 2 * padding + row
+            + (row > 0 ? WaitingLineView.height(size) + TypeScale.scaled(16, size) : 0)
     }
 
     var body: some View {
@@ -354,7 +359,9 @@ struct BoardSlots: View {
                              strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
                     // The places lose their colour as their source ages (S-60), as every pool's do.
                     .grayscale(1 - ResourceRows.saturation(resources)).opacity(ResourceRows.emphasis(resources))
-                details(pool, words).padding(.top, Self.padding)
+                // Directly under the places, every ticket that waits (S-118); the pool's own sentence follows it.
+                if let line { WaitingLineView(line: line, language: language) }
+                details(pool, words).padding(.top, line == nil ? Self.padding : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -395,14 +402,111 @@ struct BoardSlots: View {
         .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(Self.atCapacityKey)] : [])).joined(separator: ", "))
     }
     /// Under the row, in secondary text: who waits and where the capacity comes from, the holders nothing confirms, and the
-    /// pool's day (S-53), each as the pool's own line said them.
+    /// pool's day (S-53), each as the pool's own line said them. Under the waiting line (S-118) who waits is that line's.
     private func details(_ pool: ResourceRowsContent.Pool, _ words: ResourceRows.HeadlineWords) -> some View {
         let line = ([ResourceRows.headlineLine(pool, ResourceRows.HeadlineWords(figure: words.figure, unknown: nil, lastKnown: nil,
-                                                                                unconfirmed: nil, spoken: words.spoken), language: language)]
+                                                                                unconfirmed: nil, spoken: words.spoken),
+                                               waits: self.line == nil, language: language)]
                     + [words.unconfirmed] + (ResourceRows.figures(history, pool: pool, language: language)?.lines ?? []))
             .compactMap { $0 }.filter { !$0.isEmpty }
         return Text(verbatim: line.joined(separator: " · ")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The board's waiting line (S-118, STUDIO-BOARD.md § Work): directly under the places, on one line, "6 waiting" in the
+/// text role and semibold, then each ticket's name in the text role with its pool where it is reserved and its wait age in
+/// the secondary role, 12 points apart. As many entries as the width holds are drawn, in the owner's order, and the rest
+/// fold into "+2 more", which opens the full list with each ticket's position and reason. An empty, unrecorded, unread or
+/// kept line is its heading alone, in its own words and role.
+struct WaitingLineView: View {
+    let line: WaitingLine
+    var language = "en"
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var listShown = false
+    /// The line's least height at the default text size, its words centred in it (the study's 40-point waiting line).
+    static let minimumHeight: CGFloat = 40
+    /// The room between the heading and each entry, and between entries.
+    static let spacing: CGFloat = 12
+    /// The room between a ticket's name and what follows it.
+    static let ageGap: CGFloat = 6
+    /// The most entries the line tries to draw before it folds the rest, however wide the window.
+    static let mostEntries = 12
+    /// The line's height at a text size: what the board gives it under the places.
+    static func height(_ size: DynamicTypeSize = .large) -> CGFloat { TypeScale.scaled(minimumHeight, size) }
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        // The most entries that fit on the line: every one first, then one fewer each time, down to the heading and the fold.
+        ViewThatFits(in: .horizontal) {
+            ForEach(Array(stride(from: min(line.entries.count, Self.mostEntries), through: 0, by: -1)), id: \.self) { shown in
+                words(shown)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: Self.height(size), alignment: .leading)
+        .popover(isPresented: $listShown, arrowEdge: .bottom) {
+            ScrollView { WaitingListView(line: line, language: language) }.frame(width: WaitingListView.width).frame(maxHeight: WaitingListView.mostHeight)
+        }
+    }
+    private func words(_ shown: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Self.spacing) {
+            Text(verbatim: line.heading).fontWeight(line.state == .waiting ? .semibold : .regular).typeStyle(.body)
+                .foregroundStyle(line.headingRole.color)
+            ForEach(line.entries.prefix(shown)) { entry in
+                HStack(alignment: .firstTextBaseline, spacing: Self.ageGap) {
+                    if entry.unsure { Image(systemName: SlotTile.unsureTicketSymbol).accessibilityHidden(true) }
+                    Text(verbatim: entry.title).foregroundStyle((line.state == .lastKnown ? Palette.stale : Palette.text).color)
+                    ForEach([entry.pool, entry.age].compactMap { $0 }, id: \.self) { part in
+                        Text(verbatim: part).foregroundStyle(Palette.secondaryText.color)
+                    }
+                }
+                .typeStyle(.body)
+                // Resting on a ticket shows its position and reason, as the full list does.
+                .help(([entry.title] + entry.detail).joined(separator: "\n"))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(entry.spoken)
+                .accessibilityHint(entry.detail.joined(separator: ", "))
+            }
+            if let more = line.more(showing: shown, language: language) {
+                Button { listShown = true } label: {
+                    Text(verbatim: more).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(line.moreSpoken(language: language))
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+}
+
+/// Every ticket on the waiting line (S-118), as its fold opens it: each in the owner's order with its pool and wait age,
+/// then its position and its reason, a reason the owner does not record said to be not recorded. The popover scrolls it.
+struct WaitingListView: View {
+    let line: WaitingLine
+    var language = "en"
+    static let width: CGFloat = 360
+    /// The tallest the popover grows before it scrolls.
+    static let mostHeight: CGFloat = 420
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(verbatim: PreviewStrings.text(WaitingLine.listTitleKey, language: language)).typeStyle(.name)
+            Text(verbatim: line.heading).typeStyle(.body).foregroundStyle(line.headingRole.color)
+            ForEach(line.entries) { entry in
+                Hairline()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: ([entry.title] + [entry.pool, entry.age].compactMap { $0 }).joined(separator: " · ")).typeStyle(.body)
+                    ForEach(entry.detail, id: \.self) { part in
+                        Text(verbatim: part).typeStyle(.body)
+                            .foregroundStyle((entry.unsure && part == entry.reason ? Palette.attention : Palette.secondaryText).color)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(16)
+        .frame(width: Self.width, alignment: .leading)
     }
 }
 

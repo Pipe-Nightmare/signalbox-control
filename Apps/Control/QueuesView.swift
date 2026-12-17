@@ -283,6 +283,110 @@ struct QueuesContent: Codable, Equatable {
     }
 }
 
+// MARK: - The board's waiting line (S-118)
+
+/// The resource tickets as the board's one line under its places (S-118, STUDIO-BOARD.md § Work): "6 waiting", then each
+/// ticket in the owner's order with its observed wait age, a ticket for a reserved pool naming that pool. It is projected
+/// from the resource waits alone: a branch queued to land is merge work and is never a wait here, nor counted in it.
+///
+/// What the line says of an empty list is what was read: "No builds waiting" only where the pool report was read now and
+/// the numbered pool records its waiters. A pool report that could not be read, one kept from an earlier read, and an owner
+/// that records no waiters for the numbered pool each say so in their own words, and none of them is "none".
+///
+/// Each entry keeps its owner's ticket name as its identity, so a ticket admitted to a place (D-26, `PoolMotion.admissions`)
+/// leaves the line as exactly that one entry. Its position and reason are the queue section's own words: a reason the owner
+/// does not record is said to be not recorded, never guessed.
+struct WaitingLine: Equatable {
+    enum State: String, Equatable {
+        /// Read now, with at least one ticket.
+        case waiting
+        /// Read now, no ticket, and the numbered pool records its waiters: the one honest "No builds waiting".
+        case none
+        /// Read now, no ticket, but the owner records no waiters for the numbered pool: unknown, not none.
+        case unrecorded
+        /// The pool report could not be read and nothing earlier was kept.
+        case unread
+        /// The tickets of an earlier read, kept after a failed read.
+        case lastKnown
+    }
+    struct Entry: Equatable, Identifiable {
+        /// The owner's ticket name: the entry's identity, and what an admission names.
+        let id: String
+        /// What the line shows for the ticket. The owner's report names no project for a ticket, so it is the ticket's own name.
+        let title: String
+        /// The pool a ticket for a reserved pool waits for, by name. Nil for the numbered pool's tickets.
+        let pool: String?
+        /// The observed wait age, or nil where the owner gives none.
+        let age: String?
+        /// Its place in its lane and how many are served first, as the queue section says it.
+        let place: String
+        /// Why it waits, as the owner records it, or that the owner does not record it.
+        let reason: String
+        /// The owner cannot say this ticket is waiting (`state` is not `waiting`).
+        let unsure: Bool
+        /// The entry as it is heard: its name, its pool where it is reserved, and how long it has waited.
+        let spoken: String
+        /// What the full list shows under the entry: its position, then its reason.
+        var detail: [String] { [place, reason] }
+    }
+    let state: State
+    /// "6 waiting", "No builds waiting" and so on: the line's first words.
+    let heading: String
+    /// Every ticket, in the order the owner published them. The line draws as many as fit and folds the rest.
+    let entries: [Entry]
+
+    static let countKey = "board.waits.count", noneKey = "board.waits.none", unrecordedKey = "board.waits.unrecorded"
+    static let unreadKey = "board.waits.unread", lastKnownKey = "board.waits.lastKnown", waitedKey = "board.waits.waited"
+    static let moreKey = "board.waits.more", moreSpokenKey = "board.waits.more.spoken", listTitleKey = "board.waits.list.title"
+    /// Every catalog key the line reads.
+    static let keys = [countKey, noneKey, unrecordedKey, unreadKey, lastKnownKey, waitedKey, moreKey, moreSpokenKey, listTitleKey]
+
+    /// The line for one reading: the queues' resource waits and the numbered pool of the same read. Nil queues are no read.
+    static func line(_ queues: QueuesContent?, numbered: ResourceRowsContent.Pool?, language: String = "en") -> WaitingLine {
+        let text = { PreviewStrings.text($0, language: language) }
+        guard let queues else { return WaitingLine(state: .unread, heading: text(unreadKey), entries: []) }
+        let entries = queues.waits.map { entry($0, numbered: numbered?.id, language: language) }
+        if queues.resourceState != "observed" {
+            guard queues.resourceLastKnown else { return WaitingLine(state: .unread, heading: text(unreadKey), entries: []) }
+            return WaitingLine(state: .lastKnown, heading: ResourceText.count(lastKnownKey, entries.count, language: language), entries: entries)
+        }
+        guard entries.isEmpty else {
+            return WaitingLine(state: .waiting, heading: ResourceText.count(countKey, entries.count, language: language), entries: entries)
+        }
+        let recorded = numbered.map { $0.waitsRecorded && !queues.unrecordedPools.contains($0.id) } ?? false
+        return recorded ? WaitingLine(state: .none, heading: text(noneKey), entries: [])
+            : WaitingLine(state: .unrecorded, heading: text(unrecordedKey), entries: [])
+    }
+    static func entry(_ wait: QueuesContent.Wait, numbered: String?, language: String = "en") -> Entry {
+        let pool = wait.pool == numbered ? nil : ResourceText.pool(wait.pool, language: language)
+        let age = wait.ageSeconds.map { ResourceText.age($0, language: language) }
+        let spoken = ([wait.id, pool, age.map { ResourceText.named(waitedKey, $0, language: language) }] as [String?]).compactMap { $0 }
+        return Entry(id: wait.id, title: wait.id, pool: pool, age: age, place: QueuesView.place(wait, language: language),
+                     reason: QueuesView.waitReason(wait, language: language), unsure: wait.state != "waiting",
+                     spoken: spoken.joined(separator: ", "))
+    }
+    /// The fold after the first `shown` entries: "+2 more", or nil where every entry is shown.
+    func more(showing shown: Int, language: String = "en") -> String? {
+        entries.count > shown ? ResourceText.count(Self.moreKey, entries.count - shown, language: language) : nil
+    }
+    /// The fold as it is heard, where it opens the full list: "Show all 6 waiting".
+    func moreSpoken(language: String = "en") -> String { ResourceText.count(Self.moreSpokenKey, entries.count, language: language) }
+    /// The line as it is heard with the first `shown` entries drawn: its heading, those entries, then the fold.
+    func spoken(showing shown: Int, language: String = "en") -> String {
+        ([heading] + entries.prefix(shown).map(\.spoken) + [more(showing: shown, language: language)].compactMap { $0 }).joined(separator: ", ")
+    }
+    /// The role the heading is drawn in: text while tickets are read now, the secondary text of an empty or unrecorded line,
+    /// stale for a kept read and attention for none at all.
+    var headingRole: Palette {
+        switch state {
+        case .waiting: .text
+        case .none, .unrecorded: .secondaryText
+        case .unread: .attention
+        case .lastKnown: .stale
+        }
+    }
+}
+
 // The queue reading's words are shared with the iPad (S-89); the window's view of them is the Mac's (below).
 struct QueuesView {
     let content: QueuesContent

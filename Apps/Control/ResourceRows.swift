@@ -27,6 +27,8 @@ import SwiftUI
 // exact count. The overview hands the rows the tickets of the same read as the pools. A pool whose owner
 // records no waiters says so where its ghosts would stand, because unknown is never none; a pool that was
 // not read draws neither. Where ghosts stand, the pool's drawn sentence no longer counts its waiting.
+// On the board (S-118) the tickets stand in the waiting line under the places instead (`WaitingLine`): rows under it draw
+// no ticket and no fold behind any pool, and keep only the mark of a pool whose owner records no waiters.
 //
 // A free place while recorded work waits for its pool is waste (S-33), and it is marked: still hollow, but
 // outlined and worded in the waste role, with its own symbol and words that say what was seen ("Free while 5
@@ -394,7 +396,9 @@ struct ResourceRows: View {
     /// The day of holders, from the same service (S-52): a strip under each place it keeps. Nil draws no strip.
     var history: HoldHistory.Export? = nil
     /// The board draws the numbered pool and its headline above these rows (S-117), so the rows leave the headline's unknown
-    /// words to it as well.
+    /// words to it as well. Since S-118 the board's waiting line under its places reveals every resource ticket, so rows
+    /// under it draw no ticket behind a pool and no fold of them, and count none in a sentence: only the mark of a pool
+    /// whose owner records no waiters stays where its ghosts would stand, because unknown is never none.
     var headlineAbove = false
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
@@ -445,6 +449,11 @@ struct ResourceRows: View {
                                          symbol: SlotTile.ghostSymbol(.more), status: words, spoken: words, help: help([words])))
         }
         return ghosts
+    }
+    /// What a row draws behind a pool's last place: its ghosts, or under the board's waiting line (S-118), where every ticket
+    /// stands in the line, only the mark of a pool whose owner records no waiters. No ticket and no fold stands behind it there.
+    static func behind(_ pool: ResourceRowsContent.Pool, waits: [QueuesContent.Wait]?, lineAbove: Bool, language: String = "en") -> [SlotTile.Ghost] {
+        ghosts(pool, waits: waits, language: language).filter { !lineAbove || $0.kind == .unrecorded }
     }
     /// How what waits behind a pool moves since the reading before (S-56): its ghosts then are drawn from the tickets that
     /// waited then, as `ghosts` draws them now, and each ticket admitted to one of its places travels as its own ghost,
@@ -761,7 +770,7 @@ struct ResourceRows: View {
     }
     private func row(_ pool: ResourceRowsContent.Pool, headline: HeadlineWords?) -> some View {
         let tiles = SlotTile.contents(pool, waits: waits, language: language)
-        let ghosts = Self.ghosts(pool, waits: waits, language: language)
+        let ghosts = Self.behind(pool, waits: waits, lineAbove: headlineAbove, language: language)
         // Where the waiting stands behind the row it is not counted again in the sentence. What is spoken keeps it.
         let counted = !Self.standsBehind(pool, waits: waits)
         let unread = pool.state == "available" ? Palette.secondaryText : Self.unreadRole(content)
@@ -808,7 +817,7 @@ struct ResourceRows: View {
                 SlotTileRows(tiles: tiles, ghosts: ghosts, closed: ResourceRowsContent.closed(pool),
                              helps: SlotTile.helps(pool, reason: Self.unreadReason(content, pool, language: language), language: language),
                              strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language,
-                             motion: Self.ghostMotion(pool, tiles: tiles, ghosts: ghosts, waits: waits, changes: changes, language: language))
+                             motion: headlineAbove ? nil : Self.ghostMotion(pool, tiles: tiles, ghosts: ghosts, waits: waits, changes: changes, language: language))
             }
         }
         // Straight on the surface, the column's whole width: no box, no inset (S-37).

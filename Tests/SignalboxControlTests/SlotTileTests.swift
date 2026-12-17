@@ -2271,4 +2271,81 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             }
         }
     }
+
+    // MARK: A waiting line beneath the slots (S-118)
+
+    @Test func onTheBoardEveryTicketStandsInTheWaitingLineAndNoneBehindAPool() throws {
+        let full = try reading("pools-full.json")
+        let waits = ResourceRows.waits(full.queues)
+        let gate = try #require(full.pools.pools.first { $0.id == "gate" }), ui = try #require(full.pools.pools.first { $0.id == "ui" })
+        let numbered = try #require(full.pools.headlinePool)
+        // Under the board's line no pool has a ticket or a fold behind it: the landing gate's one ticket is in the line.
+        for pool in full.pools.pools {
+            #expect(!ResourceRows.behind(pool, waits: waits, lineAbove: true).contains { $0.kind != .unrecorded }, Comment(rawValue: pool.id))
+        }
+        let line = WaitingLine.line(full.queues, numbered: numbered)
+        #expect(line.entries.contains { $0.id == "1796760778-0086611" && $0.pool == "Landing gates" })
+        // A pool whose owner records no waiters keeps its mark there, because unknown is never none.
+        #expect(ResourceRows.behind(ui, waits: waits, lineAbove: true).map(\.kind) == [.unrecorded])
+        // Where no line stands above them (the compact meter) the rows still draw each ticket behind its pool.
+        #expect(ResourceRows.behind(gate, waits: waits, lineAbove: false).map(\.id) == ["1796760778-0086611"])
+        #expect(ResourceRows.behind(numbered, waits: waits, lineAbove: false).filter { $0.kind == .ticket }.count == 5)
+        // Drawn: the board at 1024 × 768 has no dashed ghost beside the landing gates' two places.
+        let board = try Capture(NativeCapture.png(overview(full.pools, queues: full.queues), appearance: .dark, size: CaptureSize(width: 1024, height: 768)))
+        let ghosts = try ghostsDrawn(board, .dark)
+        #expect(!ghosts.contains { $0.top < 420 && $0.left > 700 }, Comment(rawValue: "\(ghosts)"))
+    }
+    @Test func theLineStandsUnderThePlacesOnOneLineFromTheMargin() throws {
+        let full = try reading("pools-full.json")
+        for appearance in [CaptureAppearance.dark, .light] {
+            let png = try NativeCapture.png(overview(full.pools, queues: full.queues), appearance: appearance, size: CaptureSize(width: 1024, height: 768))
+            Attachment.record(Attachment(png, named: "s118-line-full-\(appearance).png"))
+            let capture = try Capture(png)
+            let places = try capture.tiles(try #require(Palette.held.value(in: appearance))).filter { $0.wide >= 150 && $0.top < 200 }
+            #expect(places.count == 6, Comment(rawValue: "\(appearance) \(places)"))
+            let bottom = try #require(places.map(\.bottom).max())
+            // The heading is text-role ink on one line starting at the side margin, within the line's 40 points under the strips.
+            let text = try capture.matcher(try #require(Palette.text.value(in: appearance)))
+            let rows = (bottom + 1..<bottom + 60).filter { y in (22..<1002).contains { text($0, y) } }
+            let first = try #require(rows.first), last = try #require(rows.last)
+            #expect(first >= bottom + 12 && last - first <= 14, Comment(rawValue: "\(appearance) rows \(rows) under \(bottom)"))
+            let left = try #require((0..<1024).first { x in rows.contains { text(x, $0) } })
+            #expect((22...24).contains(left), Comment(rawValue: "\(appearance) left \(left)"))
+        }
+    }
+    @Test func aFreedPlaceWithASamePoolWaitKeepsTheWasteMarker() throws {
+        let full = try reading("pools-full.json"), partial = try reading("pools-partial.json")
+        // Slot 5 is given back between the two readings, while tickets still wait for the numbered pool.
+        #expect(PoolMotion.changes(from: full.pools, to: partial.pools).drained.map(\.place) == ["slot-5"])
+        let numbered = try #require(partial.pools.headlinePool)
+        let tiles = SlotTile.contents(numbered, waits: ResourceRows.waits(partial.queues))
+        let freed = try #require(tiles.first { $0.id == "slot-5" })
+        #expect(freed.state == .free && freed.wasted && freed.status?.hasPrefix(ResourceText.count("pools.tile.wasted", 5)) == true)
+        // The board's tile is drawn in the waste role, and the line still says who waits for it.
+        #expect(PlaceRow.tile(.free, wasted: true).edge == Palette.waste.color)
+        let line = WaitingLine.line(partial.queues, numbered: numbered)
+        #expect(line.entries.filter { $0.pool == nil }.count == 5 && line.heading == "6 waiting")
+        // With nothing waiting for its pool the freed place is plainly free.
+        let quiet = try quietPartial()
+        #expect(SlotTile.contents(try #require(quiet.headlinePool), waits: []).first { $0.id == "slot-5" }?.wasted == false)
+    }
+    @Test func theFullListShowsEveryTicketWithItsPositionAndReason() throws {
+        let full = try reading("pools-full.json")
+        let line = WaitingLine.line(full.queues, numbered: full.pools.headlinePool)
+        let one = WaitingLine(state: line.state, heading: line.heading, entries: Array(line.entries.prefix(1)))
+        for appearance in [CaptureAppearance.dark, .light] {
+            let list = try drawn(WaitingListView(line: line).background(Palette.surface.color).fixedSize(horizontal: false, vertical: true),
+                                 width: WaitingListView.width, appearance: appearance)
+            let short = try drawn(WaitingListView(line: one).fixedSize(horizontal: false, vertical: true), width: WaitingListView.width, appearance: appearance)
+            // Six tickets, each with its own lines under it, take more room than one, and every one of them is drawn in words.
+            #expect(list.height > short.height + 5 * 40, Comment(rawValue: "\(appearance) \(list.height) \(short.height)"))
+            let read = try list.sRGBReader(), ground = try read(0, 0)
+            let inked = try (0..<list.height).filter { y in try (0..<list.width).contains { Capture.steps(try read($0, y), ground) > 60 } }
+            // Two lines of each ticket's words, at least, and words down to its last ticket's reason.
+            #expect(inked.count > 6 * 2 * 8 && (inked.last ?? 0) > list.height - 40, Comment(rawValue: "\(appearance) \(inked.count) rows to \(inked.last ?? 0)"))
+            let png = try NativeCapture.encode(ImageRenderer(content: WaitingListView(line: line).background(Palette.surface.color)
+                .environment(\.colorScheme, appearance == .dark ? .dark : .light)).nsImage)
+            Attachment.record(Attachment(png, named: "s118-full-list-\(appearance).png"))
+        }
+    }
 }

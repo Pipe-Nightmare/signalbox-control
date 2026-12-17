@@ -2144,11 +2144,12 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
         // The keys the view looks up are the ones it looked up before S-38; the dotted names it adds are symbols, not words.
         // S-45 adds the stale mark's two keys, and its status line no longer looks up `queues.lastKnown`. S-46 adds the attention gloss and count.
         // S-65 adds the count of branches below. S-78 adds the batch ID, member count and inactive gate.
+        // S-118 adds the board's waiting line (`WaitingLine.keys`).
         let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let source = try String(contentsOf: repository.appendingPathComponent("Apps/Control/QueuesView.swift"), encoding: .utf8)
         let literals = Set(source.matches(of: try Regex(#""([a-z][A-Za-z]*\.[A-Za-z.]*)""#)).map { String(source[$0.range]).trimmingCharacters(in: CharacterSet(charactersIn: "\"")) })
         let keys = literals.filter { NSImage(systemSymbolName: $0, accessibilityDescription: nil) == nil }
-        #expect(keys == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss",
+        #expect(keys.subtracting(WaitingLine.keys) == ["gate.more", "inspector.title", "pools.lastKnown", "queues.accessibility", "queues.attention.count", "queues.attention.gloss",
                          "queues.batch.id", "queues.batch.members", "queues.batch.notGating", "queues.batch.slots", "queues.branches.more", "queues.errors", "queues.held.behind", "queues.held.title",
                          "queues.lane.", "queues.lane.count",
                          "queues.members", "queues.members.incomplete", "queues.members.unknown", "queues.merge.subtitle",
@@ -2159,6 +2160,7 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                          "queues.wait.ahead.unrecorded", "queues.wait.alsoNeeds", "queues.wait.exclusive", "queues.wait.heldBy",
                          "queues.wait.heldBy.none", "queues.wait.position", "queues.wait.reason", "queues.wait.reason.unrecorded", "queues.wait.unknown", "queues.waiting.title"],
                 Comment(rawValue: "\(keys.sorted())"))
+        #expect(keys.isSuperset(of: WaitingLine.keys))
         #expect(literals.subtracting(keys) == ["arrow.triangle.merge", "exclamationmark.circle", "questionmark.circle", "xmark.circle"])
         // No word is written as a literal the catalog would be asked for.
         let literalWord = try Regex(#"(Text|Label)\(\s*""#)
@@ -2236,6 +2238,156 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
             if language != "en" {
                 #expect(one != ResourceRows.figures(partial, pool: numbered) && none != ResourceRows.figures(HoldHistory.Export(
                     clockNanoseconds: 0, windowSeconds: 86_400, places: []), pool: numbered), Comment(rawValue: language))
+            }
+        }
+    }
+
+    // MARK: The board's waiting line (S-118)
+
+    /// The line of one reading of a pools fixture and a runner, as the board draws it.
+    private func waitingLine(_ report: PoolReport?, runner: RunnerObservation? = nil, failure: String? = nil, age: Int? = nil,
+                             language: String = "en") -> WaitingLine {
+        let queues = QueuesContent(pools: report, poolFailure: failure, poolAgeSeconds: age, runners: runner.map { [$0] } ?? [])
+        return WaitingLine.line(queues, numbered: report.flatMap { content($0).headlinePool }, language: language)
+    }
+    /// The full pools fixture with its tickets cut to the first `count`.
+    private func ticketsCut(to count: Int) throws -> PoolReport {
+        try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            waits["tickets"] = Array(try rows(waits, "tickets").prefix(count))
+            object["resource_waits"] = waits
+        })
+    }
+    @Test func oneWaitingBranchAndOneWaitingBuildAreOneWaitingBuild() throws {
+        let report = try ticketsCut(to: 1)
+        let landing = RunnerObservation.read(fixtureURL("lockkeeper/prose-landing.json"))
+        let queues = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: [landing])
+        // The runner has one branch waiting to land, and the pool report one ticket waiting for a build place.
+        #expect(queues.merge.first?.waiting == ["slice/notes"] && queues.waits.count == 1)
+        let line = waitingLine(report, runner: landing)
+        #expect(line.state == .waiting && line.heading == "1 waiting")
+        #expect(line.entries.map(\.id) == ["1796760798-0086606"])
+        // No branch is a wait, in what is drawn or heard.
+        #expect(!line.spoken(showing: 1).contains("slice/") && !line.entries.contains { $0.title.contains("slice/") })
+        // Without the runner the line is the same: merge work never changes it.
+        #expect(waitingLine(report) == line)
+    }
+    @Test func theLineShowsEveryTicketWithItsAgeInOwnerOrderAndAReservedWaitKeepsItsPool() throws {
+        let report = try pools()
+        let line = waitingLine(report)
+        // Every ticket, the numbered pool's and the landing gate's, in the order the owner published them.
+        #expect(line.entries.map(\.id) == report.resourceWaits.tickets.map(\.ticket) && line.entries.count == 6)
+        #expect(line.heading == "6 waiting")
+        #expect(line.entries.map(\.age) == ["30 s", "3 min", "20 min", "10 min", "10 s", "50 s"])
+        // A numbered ticket names no pool; the reserved one names its own, and says it aloud.
+        let gate = try #require(line.entries.last)
+        #expect(line.entries.dropLast().allSatisfy { $0.pool == nil })
+        #expect(gate.pool == ResourceText.pool("gate") && gate.pool == "Landing gates")
+        #expect(gate.spoken == "1796760778-0086611, Landing gates, waited 50 s")
+        #expect(line.entries[0].spoken == "1796760798-0086606, waited 30 s")
+        // The tickets of a pool's ghosts are the same tickets, so the line and the compact meter cannot disagree.
+        let numbered = try #require(content(report).headlinePool)
+        let ghostIDs = ResourceRows.ghosts(numbered, waits: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []).waits)
+            .filter { $0.kind == .ticket }.map(\.id)
+        #expect(Array(line.entries.map(\.id).prefix(ghostIDs.count)) == ghostIDs)
+    }
+    @Test func theFoldCountsTheRestAndOpensEachTicketsPositionAndReasonEvenAnUnknownOne() throws {
+        let report = try PoolReport.decode(try changed("pools-full.json") { object in
+            var waits = try #require(object["resource_waits"] as? [String: Any])
+            var tickets = try rows(waits, "tickets")
+            tickets[5]["blocker"] = "waits for a simulator"
+            tickets[5]["blocker_source"] = "owner"
+            tickets[4]["state"] = "unreadable"
+            waits["tickets"] = tickets
+            object["resource_waits"] = waits
+        })
+        let line = waitingLine(report)
+        // Four drawn, two folded; all six drawn, nothing folded.
+        #expect(line.more(showing: 4) == "+2 more" && line.more(showing: 6) == nil && line.more(showing: 0) == "+6 more")
+        #expect(line.moreSpoken() == "Show all 6 waiting builds")
+        #expect(line.spoken(showing: 4) == (["6 waiting"] + line.entries.prefix(4).map(\.spoken) + ["+2 more"]).joined(separator: ", "))
+        // An entry behind the fold opens to its place in its lane and its reason: the owner's where it records one,
+        // "not recorded" where it does not.
+        let waits = QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []).waits
+        let folded = try #require(line.entries.last)
+        #expect(folded.detail == [QueuesView.place(waits[5]), "Reason: waits for a simulator"])
+        let unknown = line.entries[3]
+        #expect(unknown.detail == [QueuesView.place(waits[3]), "Reason not recorded by the build lease"])
+        #expect(unknown.place.contains(QueuesView.lane(waits[3].lane)))
+        // A ticket the owner cannot say is waiting keeps its place in the line, marked unsure; the others are not.
+        #expect(line.entries.map(\.unsure) == [false, false, false, false, true, false])
+    }
+    @Test func anEmptyListIsNoneButAnUnreadUnrecordedOrKeptReadIsNot() throws {
+        // Read now, the numbered pool records its waiters, and none wait: the one honest "No builds waiting".
+        let empty = waitingLine(try pools("pools-one-slot.json"))
+        #expect(empty.state == .none && empty.heading == "No builds waiting" && empty.entries.isEmpty && empty.headingRole == .secondaryText)
+        // The owner records no waiters for the numbered pool: unknown, not none.
+        let unrecorded = waitingLine(try PoolReport.decode(try changed("pools-one-slot.json") { object in
+            var pools = try rows(object, "pools")
+            pools[0]["waits"] = ["recorded": false, "reason": "the owner records no waiters for this pool"]
+            object["pools"] = pools
+        }))
+        #expect(unrecorded.state == .unrecorded && unrecorded.heading == "Waits not recorded" && unrecorded.entries.isEmpty)
+        // No pool report at all, or none read and nothing kept: unread, in the attention role.
+        let absent = WaitingLine.line(nil, numbered: nil)
+        let failed = waitingLine(nil, failure: "notObserved")
+        #expect(absent.state == .unread && failed == absent && absent.heading == "Waiting builds not read" && absent.headingRole == .attention)
+        // A read that failed after a good one keeps that one's tickets, said to be last known, in the stale role.
+        let kept = waitingLine(try pools(), failure: "stale", age: 40)
+        #expect(kept.state == .lastKnown && kept.heading == "6 waiting, last known" && kept.entries.count == 6 && kept.headingRole == .stale)
+        // Four different lines: none of the others is "No builds waiting".
+        #expect(Set([empty.heading, unrecorded.heading, absent.heading, kept.heading]).count == 4)
+        #expect(waitingLine(try pools()).headingRole == .text)
+    }
+    @Test func aMatchingAdmissionTakesExactlyOneTicketOffTheLine() throws {
+        func reading(_ name: String) throws -> ResourceReading {
+            let report = try pools(name)
+            return ResourceReading(resources: content(report), queues: QueuesContent(pools: report, poolFailure: nil, poolAgeSeconds: nil, runners: []))
+        }
+        let before = try reading("pools-partial.json"), after = try reading("pools-admitted.json")
+        let admissions = PoolMotion.changes(from: before, to: after).admissions
+        let admitted = try #require(admissions.first)
+        #expect(admissions.count == 1 && admitted.place == "slot-5")
+        let then = WaitingLine.line(before.queues, numbered: before.resources.headlinePool)
+        let now = WaitingLine.line(after.queues, numbered: after.resources.headlinePool)
+        // The line keeps the owner's ticket names, so the admitted ticket is the one that left, and only it.
+        #expect(then.entries.map(\.id).filter { $0 != admitted.ticket } == now.entries.map(\.id))
+        #expect(then.entries.count - now.entries.count == 1 && then.heading == "6 waiting" && now.heading == "5 waiting")
+        // Every other entry keeps its name and pool in the same order; only its age and its place in the lane move on.
+        #expect(then.entries.filter { $0.id != admitted.ticket }.map { [$0.title, $0.pool ?? "-"] } == now.entries.map { [$0.title, $0.pool ?? "-"] })
+    }
+    @Test func theWaitingLinesWordsArePluralCorrectAndSpokenInFiveLanguages() throws {
+        let forms: [String: (count: [String], more: [String], spoken: [String], none: String)] = [
+            "en": (["1 waiting", "2 waiting"], ["+1 more", "+2 more"], ["Show the 1 waiting build", "Show all 2 waiting builds"], "No builds waiting"),
+            "es": (["1 en espera", "2 en espera"], ["+1 más", "+2 más"], ["Mostrar la 1 compilación en espera", "Mostrar las 2 compilaciones en espera"],
+                   "No hay compilaciones en espera"),
+            "de": (["1 wartet", "2 warten"], ["+1 weiterer", "+2 weitere"], ["Den 1 wartenden Build zeigen", "Alle 2 wartenden Builds zeigen"],
+                   "Keine Builds warten"),
+            "fr": (["1 en attente", "2 en attente"], ["+1 autre", "+2 autres"], ["Afficher le 1 build en attente", "Afficher les 2 builds en attente"],
+                   "Aucun build en attente"),
+            "ja": (["待機 1 件", "待機 2 件"], ["ほか 1 件", "ほか 2 件"], ["待機中の 1 件をすべて表示", "待機中の 2 件をすべて表示"], "待機中のビルドはありません"),
+        ]
+        let english = waitingLine(try pools())
+        for language in languages {
+            let expected = try #require(forms[language])
+            #expect([1, 2].map { ResourceText.count(WaitingLine.countKey, $0, language: language) } == expected.count, Comment(rawValue: language))
+            #expect([1, 2].map { ResourceText.count(WaitingLine.moreKey, $0, language: language) } == expected.more, Comment(rawValue: language))
+            #expect([1, 2].map { ResourceText.count(WaitingLine.moreSpokenKey, $0, language: language) } == expected.spoken, Comment(rawValue: language))
+            #expect(waitingLine(try pools("pools-one-slot.json"), language: language).heading == expected.none, Comment(rawValue: language))
+            // Every line and every spoken label is in the language, with no key or format left in it.
+            let full = waitingLine(try pools(), language: language)
+            let lines = [full, waitingLine(try pools(), failure: "stale", age: 40, language: language), WaitingLine.line(nil, numbered: nil, language: language),
+                         waitingLine(try ticketsCut(to: 1), language: language)]
+            let words = lines.flatMap { [$0.heading, $0.spoken(showing: 2, language: language), $0.moreSpoken(language: language)] }
+                + full.entries.flatMap { [$0.spoken] + $0.detail } + [PreviewStrings.text(WaitingLine.listTitleKey, language: language)]
+            for word in words { #expect(!word.contains("board.") && !word.contains("%") && !word.contains("queues."), Comment(rawValue: "\(language): \(word)")) }
+            for key in WaitingLine.keys {
+                #expect(PreviewStrings.text(key, language: language) != key, Comment(rawValue: "\(language): \(key)"))
+            }
+            if language != "en" {
+                #expect(full.heading != english.heading || language == "ja" && full.heading == "待機 6 件", Comment(rawValue: language))
+                #expect(full.entries.last?.spoken != english.entries.last?.spoken, Comment(rawValue: language))
+                #expect(PreviewStrings.text(WaitingLine.unreadKey, language: language) != PreviewStrings.text(WaitingLine.unreadKey), Comment(rawValue: language))
             }
         }
     }
