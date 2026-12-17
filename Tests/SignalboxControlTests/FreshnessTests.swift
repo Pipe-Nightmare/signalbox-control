@@ -1086,7 +1086,9 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         let result = try FreshnessReplay.run(journal)
         let picture = directory.appendingPathComponent("stale.png"), exported = directory.appendingPathComponent("stale.json")
         try NativeCapture.write(try PreviewOptions.parse(["--freshness-replay", journal.path, "--destination", "overview", "--capture", picture.path]), freshness: result)
-        #expect(try samePicture(Data(contentsOf: picture), NativeCapture.png(CardContent.freshnessReplay(result).showing(.overview))))
+        // A capture that names no size is drawn at the card's fitted height (B-09), taller than 760 since S-117's row of places.
+        let card = CardContent.freshnessReplay(result).showing(.overview)
+        #expect(try samePicture(Data(contentsOf: picture), NativeCapture.png(card, size: NativeCapture.fitted(card))))
         try NativeCapture.write(try PreviewOptions.parse(["--freshness-replay", journal.path, "--capture", exported.path, "--capture-format", "inspector-json"]),
                                 freshness: result)
         #expect(try JSONDecoder.pairing.decode(FreshnessReplay.Report.self, from: Data(contentsOf: exported)) == result.report)
@@ -1388,17 +1390,21 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(Set([SourceAge.current, SourceAge.stale, SourceAge.unavailable, SourceAge.unknown].map(FreshnessStrip.symbol)).count == 4)
         #expect(FreshnessStrip.symbol("ebbing") == FreshnessStrip.symbol(SourceAge.unknown))
 
-        // The card: one render a language for the stale journal, and one for each other journal.
+        // The card: one render a language for the stale journal, and one for each other journal. Each is drawn whole, at the
+        // height a capture that names no size takes (B-09): since S-117 the row of places stands above the columns, and at
+        // 1100 × 760 the devices' title, all that tells the clock-skew card from another, is below the picture.
         var renders: [Data] = []
         let staleResult = try replay("stale")
         for language in languages {
-            let png = try NativeCapture.png(CardContent.freshnessReplay(staleResult).showing(.overview), language: language)
+            let card = CardContent.freshnessReplay(staleResult).showing(.overview)
+            let png = try NativeCapture.png(card, language: language, size: NativeCapture.fitted(card, language: language))
             #expect(png.count > 10_000, Comment(rawValue: language))
             Attachment.record(Attachment(png, named: "freshness-stale-\(language).png"))
             renders.append(png)
         }
         for name in ["dropped-event", "clock-skew", "reconnect"] {
-            let png = try NativeCapture.png(CardContent.freshnessReplay(try replay(name)).showing(.overview))
+            let card = CardContent.freshnessReplay(try replay(name)).showing(.overview)
+            let png = try NativeCapture.png(card, size: NativeCapture.fitted(card))
             Attachment.record(Attachment(png, named: "freshness-\(name)-en.png"))
             renders.append(png)
         }

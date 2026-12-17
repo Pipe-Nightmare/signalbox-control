@@ -373,7 +373,7 @@ struct BoardSlots: View {
                         .foregroundStyle((resources.lastKnown ? Palette.stale : Palette.text).color)
                     Text(String(format: text(Self.capacityKey), locale: Locale(identifier: language), capacity))
                         .fontWeight(.regular).tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
-                        .foregroundStyle(Palette.secondaryText.color)
+                        .foregroundStyle(Palette.capacityText.color)
                 }
                 // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
                 .padding(.vertical, -4)

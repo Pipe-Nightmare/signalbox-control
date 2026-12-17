@@ -485,17 +485,20 @@ struct SlotFace: View, Animatable {
     }
     private var faceHeight: CGFloat { number == nil ? SlotTile.height(size) : PlaceRow.height(size) }
     private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: number == nil ? SlotTile.corner : PlaceRow.corner) }
+    private func tileLook(_ state: ResourceRowsContent.Place.State, wasted: Bool = false) -> (fill: Color, edge: Color) {
+        number == nil ? ResourceRows.tile(state, wasted: wasted) : PlaceRow.tile(state, wasted: wasted)
+    }
 
     var body: some View {
         let progress = SlotTile.progress(given: given, position: position, target: target)
-        let look = ResourceRows.tile(content.state, wasted: content.wasted)
+        let look = tileLook(content.state, wasted: content.wasted)
         Group {
             if let travel, progress < 1 {
                 // Part of the way: the hollow tile, and over its lower part the occupied one. What fills is
                 // drawn as the tile will be; what drains is drawn as a held place, into the hollow it ends as.
                 let level = faceHeight * SlotTile.level(travel, progress)
-                let occupied = travel == .fill ? look : ResourceRows.tile(.held)
-                let hollow = content.state == .free ? look : ResourceRows.tile(.free)
+                let occupied = travel == .fill ? look : tileLook(.held)
+                let hollow = content.state == .free ? look : tileLook(.free)
                 face.opacity(SlotTile.labelOpacity(progress))
                     .background {
                         outline.fill(occupied.fill).mask(alignment: .bottom) { Rectangle().frame(height: level) }
@@ -1407,6 +1410,11 @@ enum PlaceRow {
     static func least(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(leastWidth, size) }
     static func most(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(mostWidth, size) }
     static func height(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(tileHeight, size) }
+    /// How a place is drawn on the row: as everywhere (`ResourceRows.tile`), except that a free place that wastes nothing is
+    /// filled and edged in the board's own free roles, as the study draws it, where a small tile is hollow.
+    static func tile(_ state: ResourceRowsContent.Place.State, wasted: Bool = false) -> (fill: Color, edge: Color) {
+        state == .free && !wasted ? (Palette.freeFill.color, Palette.freeEdge.color) : ResourceRows.tile(state, wasted: wasted)
+    }
     /// How many places stand on one line of a row `width` wide: as many as fit at their least width, never more than there
     /// are, never fewer than one. More places wrap onto the next line in order. No count of six is assumed.
     static func perLine(_ count: Int, width: CGFloat, size: DynamicTypeSize = .large) -> Int {

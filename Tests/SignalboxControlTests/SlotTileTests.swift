@@ -450,16 +450,20 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(SlotTile.textRole(.unconfirmed) == .surface && SlotTile.textRole(.free) == .secondaryText && SlotTile.textRole(.unread) == .text)
         #expect(laid(Palette.Value(red: 1, green: 0, blue: 0), over: Palette.Value(red: 0, green: 0, blue: 1), opacity: 0.25).hex == "#4000BF")
 
-        // Drawn: the partial fixture's free place, with nothing waiting, is a hollow tile the size of the held ones, and nothing fills it.
+        // Drawn: the partial fixture's free place, with nothing waiting, is a tile the size of the held ones. Since S-117 it is a
+        // place on the board's row, drawn as the study draws it: filled a step off the surface in the free fill, inside an edge
+        // in the free edge, and no outline of a small tile's is filled.
         let quiet = try quietPartial()
         for appearance in [CaptureAppearance.dark, .light] {
             let capture = try Capture(NativeCapture.png(overview(quiet), appearance: appearance))
             let held = try capture.tiles(try #require(Palette.held.value(in: appearance)))
-            let outline = try #require(Palette.freeOutline.value(in: appearance))
+            let outline = try #require(Palette.freeEdge.value(in: appearance))
             // Its outline is its edges; where a rounded corner blends into what is behind it they need not join up.
             let edges = try capture.patches(outline).filter { $0.wide >= 40 || $0.high >= 20 }
-            let filled = try capture.tiles(outline)
-            #expect(!edges.isEmpty && filled.isEmpty, Comment(rawValue: "\(appearance) \(edges)"))
+            let filled = try capture.tiles(try #require(Palette.freeFill.value(in: appearance)))
+            let small = try capture.tiles(try #require(Palette.freeOutline.value(in: appearance)))
+            #expect(!edges.isEmpty && filled.count == 1 && small.isEmpty,
+                    Comment(rawValue: "\(appearance) \(edges) \(filled)"))
             let ring = Capture.Patch(left: edges.map(\.left).min() ?? 0, top: edges.map(\.top).min() ?? 0, right: edges.map(\.right).max() ?? 0,
                                      bottom: edges.map(\.bottom).max() ?? 0, pixels: edges.map(\.pixels).reduce(0, +))
             // The fifth place of the first row: four held tiles to its left on its own line, one to its right.
@@ -467,6 +471,10 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             let beside = try #require(line.first)
             #expect(abs(ring.wide - beside.wide) <= 1 && abs(ring.high - beside.high) <= 1, Comment(rawValue: "\(appearance) \(ring) \(beside)"))
             #expect(ring.pixels * 4 < ring.wide * ring.high, Comment(rawValue: "\(appearance) \(ring)"))
+            // The fill is inside the edge, all but its one-point line.
+            let inside = try #require(filled.first)
+            #expect(inside.left > ring.left && inside.right < ring.right && inside.top > ring.top && inside.bottom < ring.bottom
+                    && ring.wide - inside.wide <= 4 && ring.high - inside.high <= 4, Comment(rawValue: "\(appearance) \(ring) \(inside)"))
             #expect(line.filter { $0.left < ring.left }.count == 4 && line.filter { $0.left > ring.left }.count == 1, Comment(rawValue: "\(appearance)"))
         }
     }

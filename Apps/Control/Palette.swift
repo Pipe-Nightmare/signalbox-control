@@ -21,6 +21,11 @@ enum Palette: String, CaseIterable {
     /// The header's words while the service cannot be reached or nothing it reads is current (D-52: "Offline", "Setup
     /// needed"): a caution, softer than the attention role a failure keeps.
     case caution
+    /// A free place on the board's row (S-117): filled a step off the surface and edged a step further, as the board's study
+    /// draws it (Greg, 2026-12-17: "Preserve the design's ... colours"). The hollow mark and the word say free; these do not.
+    case freeFill, freeEdge
+    /// The headline's capacity beside its count ("/ 6", S-117): words, quieter than secondary text, as the study has them.
+    case capacityText
 
     /// The least distance, as `Value.distance(to:)` measures it, between two roles that must never be taken
     /// for one another: unconfirmed from held, and unconfirmed from waste.

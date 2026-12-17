@@ -800,6 +800,9 @@ set. Dark is designed first: surface `#111315`, held `#FFD400`.
 | `waste` | `#FF6B3D` | `#C2410C` | capacity idle while work waits (first drawn by S-33) |
 | `attention` | `#FF5C7A` | `#C81E4A` | a source or device that needs a person |
 | `stale` | `#7F9BB5` | `#4E6680` | an earlier read that was kept |
+| `freeFill` | `#181C1E` | `#ECEDEA` | a free place on the board's row (S-117) |
+| `freeEdge` | `#363C3F` | `#80878C` | the edge of a free place on the board's row (S-117) |
+| `capacityText` | `#80898E` | `#6A7175` | the headline's "/ 6" (S-117) |
 
 - A role with no colour set has no value: `Palette.value(named:in:)` is nil and a test fails. SwiftUI would draw the missing
   colour as nothing and say so only in a log. The same test holds the catalogue to exactly one colour set a role, each with
@@ -813,6 +816,11 @@ set. Dark is designed first: surface `#111315`, held `#FFD400`.
   measures it (CIE L*a*b*, 100 from black to white): unconfirmed from held and from waste, in both appearances, in full
   sight and as simulated for protanopia and deuteranopia. The least of those twelve figures is 97. Unconfirmed keeps its
   word, and is violet because the common deficiencies leave the yellow-to-blue difference intact.
+- S-117 adds the board's three roles from the study (Greg, 2026-12-17: preserve the design's colours): dark values are the
+  study's. Light values are chosen: the free edge is 3.4 to 1 off the light surface and 3.1 to 1 off the free fill, the least
+  for a shape's edge; the fill is a step off the surface (1.09 to 1, as dark's is); "/ 6" is 4.58 to 1, quieter than secondary
+  text. In dark the free edge is 1.7 to 1 off the surface, as the study draws it: a free place is told by its hollow mark and
+  its word, never by its edge alone.
 - Converted: the card's surface and the text on it, the host card, the freshness strip, the pool rows and the device rows.
   `StudioCard` sets the surface and `text` together for whichever panel it shows, so no panel has one palette's surface
   under another's words. Queues and Inspector (S-38) and the link and replay panels, `LinkPanel` included (S-39), still

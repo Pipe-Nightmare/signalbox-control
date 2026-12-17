@@ -277,10 +277,13 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(grownTiles == (try tiles("b-09-thirteen-1100x2000-dark.png")))
         #expect(!grownTiles.isEmpty)
         // A report that fits keeps the default size: nothing grows that did not run off. Since S-116 the default replay's device
-        // branch reaches the bottom margin (its pools column ends at row 750), so the report that fits is the same replay with
-        // no device read, whose pools end above it.
+        // branch reaches the bottom margin, so the report that fits has no device read. Since S-117 the row of places stands
+        // above the columns, so it also lists the numbered pool alone: the replay with every other pool is 812 high.
         var fits = CardContent.service(try await replayed()).showing(.overview)
         fits.devices = nil
+        #expect(NativeCapture.fitted(fits) == CaptureSize(width: 1100, height: 812))
+        let numbered = try #require(fits.resources?.headlinePool?.id)
+        fits.resources?.pools.removeAll { $0.id != numbered }
         #expect(NativeCapture.fitted(fits) == .standard)
         // Only the overview grows: the queues are the default size.
         #expect(NativeCapture.fitted(CardContent.service(state).showing(.queues)) == .standard)
@@ -634,9 +637,11 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // Wider than the default, the two columns keep their shares: the gap is where the host's 568 points end. Since S-37 no
         // box border crosses a column into the gap or the margin. Since S-49 no device row fills the host's column to its
         // last point, so the gap starts one point sooner. Since S-65 the merge queues' hairline does, so it starts at 592.
-        // Since S-116 the margin is 22 (D-52): the gap is 590 to 613 and the drawing ends at 1377.
+        // Since S-116 the margin is 22 (D-52): the gap is 590 to 613 and the drawing ends at 1377. Since S-117 the row of places
+        // crosses both columns above them, so the gap is read below the row.
         let roomy = try capture("roomy.png", ["--capture-size", "1400x900", "--appearance", "dark"])
-        #expect(roomy.gap(around: 604) == 590...613 && roomy.extent.right == 1377, Comment(rawValue: "\(String(describing: roomy.gap(around: 604))) \(roomy.extent)"))
+        #expect(roomy.gap(around: 604, rows: 280..<790) == 590...613 && roomy.extent.right == 1377,
+                Comment(rawValue: "\(String(describing: roomy.gap(around: 604, rows: 280..<790))) \(roomy.extent)"))
     }
 
     // MARK: The window
