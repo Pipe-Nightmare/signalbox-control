@@ -19,3 +19,4 @@ B-26	2026-12-16T17:08:32Z	gregsMacStudio-64002-144426813	re-pin Worker B-22 (4cd
 B-27	2026-12-16T18:27:07Z	gregsMacStudio-80957-279529586	CLOCK: end a refused remote attempt; re-pin B-119 adapter and Worker
 B-28	2026-12-16T19:54:38Z	gregsMacStudio-98658-310727931	a product already in the Worker cache cannot be delivered (CLOCK step 4)
 B-34	2026-12-17T02:12:08Z	gregsMacStudio-28325-1645022620	pilot: a finished unit keeps its link, next delivery refused (S-12 pilot-4)
+B-35	2026-12-17T02:18:58Z	gregsMacStudio-67568-91141878	flaky: monitor oversize refusal reads unreachable (S-12 pilot-4 B-34 gate)
