@@ -131,21 +131,26 @@ struct StudioCard: View {
     ///
     /// A selected place opens the inspector as a trailing sidebar on its job (S-66): beside the pools where the card is wide,
     /// taking its width from them, and over the tiles where it is compact. With no selection it takes no width at all.
+    ///
+    /// Since S-117 the numbered places lead the board at every width: the headline and one row of numbered tiles across the
+    /// card, and the host, the queues and the other pools below them, as they were.
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
         let sidebar = selection?.sidebar(resources: resources, inspector: content.inspector, language: language)
         let queues = content.queues.flatMap { $0.merge.isEmpty ? nil : $0 }
+        let board = BoardSlots(resources: resources, language: language, waits: ResourceRows.waits(content.queues), history: content.history)
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
-                overview
-                machines
-                Hairline()
-                // The arrow keys move the selection over the tiles in a window (S-70).
-                tracks.slotKeys(headline: resources.headlinePool?.id).overlay(alignment: .topTrailing) {
+                board.overlay(alignment: .topTrailing) {
                     if let sidebar {
                         inspector(sidebar).frame(width: min(InspectorView.width, layout.size.width * 0.6), alignment: .top)
                             .background(Palette.surface.color)
                     }
                 }
+                Hairline()
+                overview
+                machines
+                Hairline()
+                tracks
                 if let queues {
                     Hairline()
                     // The pools take the room first; the queues list what is left and say how many are below.
@@ -153,24 +158,36 @@ struct StudioCard: View {
                                      width: layout.size.width - 2 * CardLayout.margin).layoutPriority(-1)
                 }
             }
+            // The arrow keys move the selection over the tiles in a window (S-70): the row's and the other pools' alike.
+            .slotKeys(headline: resources.headlinePool?.id)
         } else {
-            HStack(alignment: .top, spacing: CardLayout.gap) {
-                VStack(alignment: .leading, spacing: 12) {
-                    overview
-                    machines
-                    if let queues {
-                        Hairline()
-                        // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
-                        MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
-                            .focusRegion(.queue)
+            VStack(alignment: .leading, spacing: 12) {
+                // Command-1 focuses the places (S-71).
+                board.focusRegion(.pools)
+                Hairline()
+                HStack(alignment: .top, spacing: CardLayout.gap) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        overview
+                        machines
+                        if let queues {
+                            Hairline()
+                            // Command-2 focuses the queue column in a wide window (S-71); a capture has no focus.
+                            MergeQueueColumn(content: queues, language: language, scrolling: scrolling, width: layout.hostColumn)
+                                .focusRegion(.queue)
+                        }
                     }
+                    .frame(width: layout.hostColumn, height: queues == nil ? nil : lowerColumnHeight(below: resources), alignment: .top)
+                    tracks
+                    // Command-3 focuses the sidebar (S-71).
+                    if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
                 }
-                .frame(width: layout.hostColumn, height: queues == nil ? nil : hostColumnHeight, alignment: .top)
-                // Command-1 focuses the pools and Command-3 the sidebar (S-71).
-                tracks.slotKeys(headline: resources.headlinePool?.id).focusRegion(.pools)
-                if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
             }
+            .slotKeys(headline: resources.headlinePool?.id)
         }
+    }
+    /// The host column's height under the board's places (S-117): what the card leaves below the row and its hairline.
+    func lowerColumnHeight(below resources: ResourceRowsContent) -> CGFloat {
+        max(0, hostColumnHeight - BoardSlots.height(resources, width: layout.size.width - 2 * CardLayout.margin, size: size) - 12 - Hairline.thickness - 12)
     }
     /// Machines on the board (S-115): where a running Worker link's setup is one selection away. A card with no link has none.
     @ViewBuilder private var machines: some View {
@@ -195,13 +212,19 @@ struct StudioCard: View {
     /// Each paired Worker's track goes under the Studio's, parted from the one above by a hairline (S-50).
     private var tracks: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(MachineTrack.tracks(content)) { track in
+            ForEach(MachineTrack.tracks(content).map(Self.belowTheRow)) { track in
                 if track.worker != nil { Hairline() }
                 MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues),
                                  simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
                                  deviceRooms: track.branch.map { CardLayout.deviceRooms($0.devices, within: layout.size.height, language: language) } ?? [])
             }
         }
+    }
+    /// The Studio's track under the board's places (S-117): its numbered pool is the row above, so the track draws the rest.
+    static func belowTheRow(_ track: MachineTrack) -> MachineTrack {
+        var track = track
+        track.numberedAbove = track.worker == nil
+        return track
     }
     /// Both branches must speak about the same current host to place a simulator wait by its devices.
     static func simulatorWaitCount(_ resources: ResourceRowsContent?, devices: PhysicalDeviceContent) -> Int? {
@@ -288,6 +311,97 @@ struct StudioCard: View {
             // On the surface itself, with no card around it: where it is above the tracks, what parts it from them is a hairline (S-37).
             // Its sentences keep every line they need: a card too tall for its frame runs off the bottom, and no line of
             // the host's is given up to make room (S-36).
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The board's numbered places (S-117, D-52): the headline, "6 / 6 Studio build slots" with "At capacity" trailing where the
+/// numbered pool is full, then its places as one row across the board in slot order, then the pool's own sentence, its
+/// unconfirmed holders and its day, in secondary text. The headline counts the numbered pool alone over its discovered
+/// capacity and is never a zero for what could not be read. The row's tiles say the same as the small tiles did; the
+/// waiting stands under the row in words, never beside the last place.
+struct BoardSlots: View {
+    let resources: ResourceRowsContent
+    var language = "en"
+    var waits: [QueuesContent.Wait]? = nil
+    var history: HoldHistory.Export? = nil
+    @Environment(\.poolChanges) private var changes
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    /// The room above and below the headline's line (STUDIO-BOARD.md: 11 points round each heading row).
+    static let padding: CGFloat = 11
+    static let titleKey = "board.slots.title"
+    static let capacityKey = "board.slots.capacity"
+    static let atCapacityKey = "board.slots.atCapacity"
+    /// The headline's line height at the default text size: the numeral's line, less the room numerals leave empty.
+    static let headlineHeight: CGFloat = 36
+    /// The height the board's places take above the rest of the card, with the line of words under them: what a wide card's
+    /// host column gives up (S-65's column ends where the window does).
+    static func height(_ resources: ResourceRowsContent, width: CGFloat, size: DynamicTypeSize = .large) -> CGFloat {
+        let count = resources.headlinePool.map { ResourceRowsContent.places($0).count } ?? 0
+        let row = PlaceRow.rowHeight(count, width: width, size: size)
+        return TypeScale.scaled(headlineHeight, size) + 2 * padding + row + (row > 0 ? padding + TypeScale.scaled(16, size) : 0)
+    }
+
+    var body: some View {
+        let words = ResourceRows.headline(resources, language: language)
+        let pool = resources.headlinePool
+        VStack(alignment: .leading, spacing: 0) {
+            headline(words).padding(.vertical, Self.padding)
+            if let pool {
+                let tiles = SlotTile.contents(pool, waits: waits, language: language)
+                PlaceRowView(tiles: tiles,
+                             helps: SlotTile.helps(pool, reason: ResourceRows.unreadReason(resources, pool, language: language), language: language),
+                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
+                    // The places lose their colour as their source ages (S-60), as every pool's do.
+                    .grayscale(1 - ResourceRows.saturation(resources)).opacity(ResourceRows.emphasis(resources))
+                details(pool, words).padding(.top, Self.padding)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text(Self.titleKey))
+    }
+    /// "6 / 6  Studio build slots ... At capacity". A figure kept from an earlier read is drawn in the stale role with its mark;
+    /// with no figure the unknown words stand where it was, in body text with their symbol.
+    @ViewBuilder private func headline(_ words: ResourceRows.HeadlineWords) -> some View {
+        let headline = resources.headline
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if words.figure != nil, let occupied = headline.occupied, let capacity = headline.capacity {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    RollingCount(old: ResourceRows.previousOccupied(resources, changes: changes).map { String($0) }, new: String(occupied))
+                        .tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
+                        .foregroundStyle((resources.lastKnown ? Palette.stale : Palette.text).color)
+                    Text(String(format: text(Self.capacityKey), locale: Locale(identifier: language), capacity))
+                        .fontWeight(.regular).tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
+                        .foregroundStyle(Palette.capacityText.color)
+                }
+                // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
+                .padding(.vertical, -4)
+            }
+            Text(text(Self.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
+            if let unknown = words.unknown {
+                Label(unknown, systemImage: ResourceRows.unknownSymbol).typeStyle(.body).foregroundStyle(ResourceRows.unreadRole(resources).color)
+                    .lineLimit(1)
+            }
+            if let lastKnown = words.lastKnown {
+                Label(lastKnown, systemImage: ResourceRows.lastKnownSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            if ResourceRows.atCapacity(resources) {
+                Text(text(Self.atCapacityKey)).typeStyle(.name).lineLimit(1).fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(Self.atCapacityKey)] : [])).joined(separator: ", "))
+    }
+    /// Under the row, in secondary text: who waits and where the capacity comes from, the holders nothing confirms, and the
+    /// pool's day (S-53), each as the pool's own line said them.
+    private func details(_ pool: ResourceRowsContent.Pool, _ words: ResourceRows.HeadlineWords) -> some View {
+        let line = ([ResourceRows.headlineLine(pool, ResourceRows.HeadlineWords(figure: words.figure, unknown: nil, lastKnown: nil,
+                                                                                unconfirmed: nil, spoken: words.spoken), language: language)]
+                    + [words.unconfirmed] + (ResourceRows.figures(history, pool: pool, language: language)?.lines ?? []))
+            .compactMap { $0 }.filter { !$0.isEmpty }
+        return Text(verbatim: line.joined(separator: " · ")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -407,8 +521,8 @@ struct BoardHeader: View {
             Spacer(minLength: 12)
             // While notices are not delivered, what needs action marks the header too (S-73).
             if let attention { AttentionMark(model: attention).typeStyle(.body).lineLimit(1).fixedSize() }
-            // The Studio's name: body text in the heading weight, between the wordmark and the secondary words.
-            Text(text(CardHeader.studioKey)).fontWeight(.semibold).typeStyle(.body).lineLimit(1).fixedSize()
+            // The Studio's name in the names' 15-point semibold tier (S-117), between the wordmark and the secondary words.
+            Text(text(CardHeader.studioKey)).typeStyle(.name).lineLimit(1).fixedSize()
             if !compact { connection }
             Button { toggle?() } label: {
                 Label(text(compact ? CardHeader.expandKey : CardHeader.compactKey), systemImage: compact ? CompactCommand.expandSymbol : CompactCommand.symbol)
@@ -848,28 +962,37 @@ private extension CaptureAppearance {
     /// A capture supplies the card's frame (S-31): `size`, which is 1100×760 unless one is named.
     ///
     /// `from` is the view a change of view left (`--motion-from-view`, S-61): the card is drawn that far through the crossfade.
+    ///
+    /// `layout` `.compact` draws the compact meter at `size` instead (S-69, `--capture-layout compact`): since S-117 the pools'
+    /// rows of small tiles, with what waits behind them, are drawn for the numbered pool there and not on the board.
     static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                     point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
-                    from: Destination? = nil, selection: SlotSelection? = nil) throws -> Data {
-        try render(card(content, language: language, size: size, from: from, selection: selection).environment(\.motionPoint, point)
+                    from: Destination? = nil, selection: SlotSelection? = nil, layout: CaptureLayout? = nil) throws -> Data {
+        try render(card(content, language: language, size: size, from: from, selection: selection, layout: layout).environment(\.motionPoint, point)
                     .environment(\.poolChanges, changes), appearance: appearance)
     }
     /// The card as a capture draws it: laid out for the capture's size, never scrolling, in a frame of exactly that size.
     /// `selection` is the place `--select` names (S-66): ringed, with its job in the sidebar.
-    private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil,
-                             selection: SlotSelection? = nil) -> some View {
-        StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
-            .frame(width: size.size.width, height: size.size.height)
-            .environment(\.viewFade, from.map { ViewFade(from: $0) })
-            .environment(\.slotSelection, selection)
+    @ViewBuilder private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil,
+                                          selection: SlotSelection? = nil, layout: CaptureLayout? = nil) -> some View {
+        if layout == .compact {
+            CompactMeter(content: content, language: language, size: size.size).frame(width: size.size.width, height: size.size.height)
+                .environment(\.slotSelection, selection)
+        } else {
+            StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
+                .frame(width: size.size.width, height: size.size.height)
+                .environment(\.viewFade, from.map { ViewFade(from: $0) })
+                .environment(\.slotSelection, selection)
+        }
     }
     /// The card drawn once at each of `points`, side by side in that order, each frame labelled with its point
     /// in a band above it. Every frame is the whole card: the strip is as many cards wide as it has points.
     static func strip(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                       points: [MotionPoint], changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
-                      from: Destination? = nil, selection: SlotSelection? = nil) throws -> Data {
-        try render(MotionStrip(points: points, changes: changes) { card(content, language: language, size: size, from: from, selection: selection) },
-                   appearance: appearance)
+                      from: Destination? = nil, selection: SlotSelection? = nil, layout: CaptureLayout? = nil) throws -> Data {
+        try render(MotionStrip(points: points, changes: changes) {
+            card(content, language: language, size: size, from: from, selection: selection, layout: layout)
+        }, appearance: appearance)
     }
     private static func render(_ view: some View, appearance: CaptureAppearance) throws -> Data {
         let renderer = ImageRenderer(content: view.environment(\.colorScheme, appearance.colorScheme))

@@ -409,16 +409,19 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path] + options), service: now)
             return try Picture(Data(contentsOf: out))
         }
+        // A capture that names no size grows to fit the card (B-09): since S-117 the row of places stands above the columns,
+        // so this replay's card is taller than 760 and every capture of it is the fitted height.
+        let content = CardContent.service(now).showing(.overview)
+        let fit = NativeCapture.fitted(content)
         let plain = try capture("plain.png", [])
-        #expect(plain.wide == 1100 && plain.high == 760)
+        #expect(plain.wide == 1100 && plain.high == fit.height && fit.width == 1100 && fit.height > 760, Comment(rawValue: "\(fit)"))
         let from = ["--motion-from", fixture("pools-partial.json").path]
         for (name, options) in [("at-1", ["--motion-at", "1"]), ("from", from), ("from-at-1", from + ["--motion-at", "1"]), ("elapsed-0", ["--motion-elapsed", "0"])] {
             let told = try capture(name + ".png", options)
-            #expect(told.wide == 1100 && told.high == 760, Comment(rawValue: name))
-            #expect(try told.largestStep(from: (0, 0), to: plain, from: (0, 0), wide: 1100, high: 760) <= 1, Comment(rawValue: name))
+            #expect(told.wide == 1100 && told.high == plain.high, Comment(rawValue: "\(name) \(told.high)"))
+            #expect(try told.largestStep(from: (0, 0), to: plain, from: (0, 0), wide: 1100, high: plain.high) <= 1, Comment(rawValue: name))
         }
         // The same holds through the renderer itself, in either appearance.
-        let content = CardContent.service(now).showing(.overview)
         for appearance in CaptureAppearance.allCases {
             let untold = try Picture(NativeCapture.png(content, appearance: appearance))
             let rest = try Picture(NativeCapture.png(content, appearance: appearance, point: .rest, changes: Changes(filled: [moved("slot-5")], drained: [])))
@@ -434,29 +437,32 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path, "--motion-from", fixture("pools-partial.json").path] + options), service: now)
             return try Picture(Data(contentsOf: out))
         }
+        // A capture that names no size is the card's fitted height (B-09), taller than 760 since S-117's row of places: each
+        // frame of a strip is that high.
+        let content = CardContent.service(now).showing(.overview)
+        let high = NativeCapture.fitted(content).height
         let plain = try capture("plain.png", ["--appearance", "dark"])
         let strip = try capture("strip.png", ["--appearance", "dark", "--motion-strip", "5"])
-        #expect(strip.wide == 5 * 1100 && strip.high == 760 + band)
+        #expect(plain.high == high && high > 760 && strip.wide == 5 * 1100 && strip.high == high + band, Comment(rawValue: "\(high) \(plain.high) \(strip.high)"))
         Attachment.record(Attachment(try Data(contentsOf: directory.appendingPathComponent("strip.png")), named: "motion-strip-five-dark.png"))
         // Each frame is the whole card, beneath the band that holds its label. The last is at the end of the change.
-        #expect(try strip.largestStep(from: (4 * 1100, band), to: plain, from: (0, 0), wide: 1100, high: 760) <= 1)
+        #expect(try strip.largestStep(from: (4 * 1100, band), to: plain, from: (0, 0), wide: 1100, high: high) <= 1)
         // Every frame has a label written in its band, on the card's own dark surface, and the first is not the last.
         for frame in 0..<5 {
             #expect(try strip.marks(from: (frame * 1100, 0), wide: 200, high: band) > 20, Comment(rawValue: "frame \(frame)"))
-            let corners = [try strip.brightness(frame * 1100 + 2, 2), try strip.brightness(frame * 1100 + 1097, band + 757)]
+            let corners = [try strip.brightness(frame * 1100 + 2, 2), try strip.brightness(frame * 1100 + 1097, band + high - 3)]
             #expect(corners.allSatisfy { $0 < 0.5 }, Comment(rawValue: "frame \(frame) \(corners)"))
         }
         #expect(try strip.largestStep(from: (0, 0), to: strip, from: (4 * 1100, 0), wide: 200, high: band) > 1)
         // A light strip is light, a strip of one is one frame with its band, and twelve is the most.
         let light = try capture("light.png", ["--appearance", "light", "--motion-strip", "2", "--motion-at", "0.5"])
-        #expect(light.wide == 2 * 1100 && light.high == 760 + band)
-        let lightCorners = [try light.brightness(2, 2), try light.brightness(1100 + 2, band + 757)]
+        #expect(light.wide == 2 * 1100 && light.high == high + band, Comment(rawValue: "\(light.high)"))
+        let lightCorners = [try light.brightness(2, 2), try light.brightness(1100 + 2, band + high - 3)]
         #expect(lightCorners.allSatisfy { $0 > 0.5 }, Comment(rawValue: "\(lightCorners)"))
         let single = try capture("single.png", ["--motion-strip", "1"])
-        #expect(single.wide == 1100 && single.high == 760 + band)
+        #expect(single.wide == 1100 && single.high == high + band, Comment(rawValue: "\(single.high)"))
         #expect(MotionStripMetrics.mostFrames == 12)
-        // The renderer itself draws one frame a point, whatever the points are.
-        let content = CardContent.service(now).showing(.overview)
+        // The renderer itself draws one frame a point, whatever the points are, at the size it is given: 1100 × 760 by default.
         let three = try Picture(NativeCapture.strip(content, points: PoolMotion.points(to: .rest, frames: 3)))
         #expect(three.wide == 3 * 1100 && three.high == 760 + band)
     }

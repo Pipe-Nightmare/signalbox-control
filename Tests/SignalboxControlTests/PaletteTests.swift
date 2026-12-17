@@ -193,7 +193,7 @@ struct Capture {
 
 @Suite(.serialized) @MainActor struct PaletteTests {
     @Test func everyRoleHasAColourSetWithADarkAndALightValue() throws {
-        #expect(Palette.allCases.count == 13 && Set(Palette.allCases.map(\.assetName)).count == 13)
+        #expect(Palette.allCases.count == 16 && Set(Palette.allCases.map(\.assetName)).count == 16)
         for role in Palette.allCases {
             #expect(role.value(in: .dark) != nil && role.value(in: .light) != nil, Comment(rawValue: role.rawValue))
         }
@@ -202,6 +202,13 @@ struct Capture {
         #expect(Palette.held.value(in: .dark)?.hex == "#FFD400")
         // The header's caution is the board study's orange (D-52).
         #expect(Palette.caution.value(in: .dark)?.hex == "#FFAD71")
+        // Secondary text and the hairlines are the study's (S-117, Greg 2026-12-17), and both still read in light.
+        #expect(Palette.secondaryText.value(in: .dark)?.hex == "#A3AAAE" && Palette.hairline.value(in: .dark)?.hex == "#303538")
+        let paper = try #require(Palette.surface.value(in: .light)), quiet = try #require(Palette.secondaryText.value(in: .light))
+        #expect(quiet.contrast(with: paper) >= Palette.minimumContrast)
+        // A free place on the board and the headline's "/ 6" are the study's in dark (S-117, Greg 2026-12-17).
+        #expect(Palette.freeFill.value(in: .dark)?.hex == "#181C1E" && Palette.freeEdge.value(in: .dark)?.hex == "#363C3F"
+                && Palette.capacityText.value(in: .dark)?.hex == "#80898E")
         #expect(Palette.surface.assetName == "PaletteSurface" && Palette.secondaryText.assetName == "PaletteSecondaryText")
         // A name the catalogue does not hold has no value in either appearance: nothing stands in for it.
         for appearance in CaptureAppearance.allCases {
@@ -302,12 +309,29 @@ struct Capture {
         for appearance in CaptureAppearance.allCases {
             let surface = try #require(Palette.surface.value(in: appearance)), held = try #require(Palette.held.value(in: appearance))
             // Every role that colours words, on the surface.
-            for role in [Palette.text, .secondaryText, .unconfirmed, .waste, .attention, .stale, .caution] {
+            for role in [Palette.text, .secondaryText, .unconfirmed, .waste, .attention, .stale, .caution, .capacityText] {
                 let ratio = try #require(role.value(in: appearance)).contrast(with: surface)
                 #expect(ratio >= Palette.minimumContrast, Comment(rawValue: "\(appearance) \(role) \(ratio)"))
             }
             let onHeld = try #require(Palette.heldText.value(in: appearance)).contrast(with: held)
             #expect(onHeld >= Palette.minimumContrast, Comment(rawValue: "\(appearance) \(onHeld)"))
+            // A free place's word is secondary text on the free fill (S-117), and reads there as on the surface.
+            let freeFill = try #require(Palette.freeFill.value(in: appearance))
+            let onFree = try #require(Palette.secondaryText.value(in: appearance)).contrast(with: freeFill)
+            #expect(onFree >= Palette.minimumContrast, Comment(rawValue: "\(appearance) \(onFree)"))
+        }
+        // The light values are chosen, not the study's (it has no light board): the edge stands 3 to 1 off the light surface and
+        // off the fill inside it, the least for a shape's edge; the fill is a step off the surface the way dark's is, so a free
+        // place reads as a place and not as a filled one; and "/ 6" stays quieter than secondary text in both appearances.
+        let paper = try #require(Palette.surface.value(in: .light)), fill = try #require(Palette.freeFill.value(in: .light))
+        let edge = try #require(Palette.freeEdge.value(in: .light))
+        #expect(edge.contrast(with: paper) >= 3 && edge.contrast(with: fill) >= 3, Comment(rawValue: "\(edge.contrast(with: paper)) \(edge.contrast(with: fill))"))
+        #expect(fill.luminance < paper.luminance && fill.contrast(with: paper) < 1.2, Comment(rawValue: "\(fill.contrast(with: paper))"))
+        for appearance in CaptureAppearance.allCases {
+            let surface = try #require(Palette.surface.value(in: appearance))
+            let capacity = try #require(Palette.capacityText.value(in: appearance)).contrast(with: surface)
+            let secondary = try #require(Palette.secondaryText.value(in: appearance)).contrast(with: surface)
+            #expect(capacity < secondary, Comment(rawValue: "\(appearance) \(capacity) \(secondary)"))
         }
         // Why text on held is its own role: in dark the text colour cannot be read on the held colour.
         let text = try #require(Palette.text.value(in: .dark)), held = try #require(Palette.held.value(in: .dark))
@@ -328,6 +352,14 @@ struct Capture {
         #expect(held.fill == Palette.held.color && held.edge == Palette.held.color)
         #expect(unconfirmed.fill == Palette.unconfirmed.color && unconfirmed.edge == Palette.unconfirmed.color)
         #expect(free.fill == Color.clear && free.edge == Palette.freeOutline.color)
+        // On the board's row (S-117) a free place is filled and edged in the board's free roles; a wasted one keeps the waste
+        // edge, and every other state is drawn as anywhere else.
+        let board = PlaceRow.tile(.free), boardWaste = PlaceRow.tile(.free, wasted: true)
+        #expect(board.fill == Palette.freeFill.color && board.edge == Palette.freeEdge.color)
+        #expect(boardWaste.fill == Color.clear && boardWaste.edge == Palette.waste.color)
+        for state in [ResourceRowsContent.Place.State.held, .unconfirmed, .unread] {
+            #expect(PlaceRow.tile(state).fill == ResourceRows.tile(state).fill && PlaceRow.tile(state).edge == ResourceRows.tile(state).edge)
+        }
         #expect(unread.edge == Palette.unconfirmed.color && unread.fill != Color.clear && unread.fill != Palette.unconfirmed.color && unread.fill != Palette.held.color)
         // Pools that are not current: an earlier read that was kept is stale, one never read asks for attention.
         let kept = ResourceRowsContent(state: "unknown", reason: "adapterFailed", lastKnown: true, ageSeconds: 90, pools: [])
@@ -366,7 +398,7 @@ struct Capture {
                 // One filled tile a held place, a pixel of it clear of its label the held colour, and likewise the unconfirmed. A
                 // closed pool's places are one track (S-35), one patch of the held colour.
                 let heldTiles = try capture.tiles(held), unconfirmedTiles = try capture.tiles(unconfirmed)
-                #expect(heldTiles.count == heldPatches(content), note)
+                #expect(heldTiles.count == boardPatches(content), note)
                 #expect(unconfirmedTiles.count == count(content, .unconfirmed), note)
                 for tile in heldTiles {
                     let inside = try capture.colour(tile.inside.x, tile.inside.y)
@@ -391,7 +423,8 @@ struct Capture {
         // A capture that names no appearance is now the dark one, in the dark values (S-40).
         let plain = try Capture(NativeCapture.png(overview(full)))
         let plainHeld = try plain.tiles(value("#FFD400")), plainLight = try plain.tiles(try #require(Palette.held.value(in: .light)))
-        #expect(plainHeld.count == heldPatches(full) && plainHeld.count == 10 && plainLight.isEmpty)
+        // Since S-117 the numbered pool's six are the board's row, apart: fifteen patches where the closed track made ten.
+        #expect(plainHeld.count == boardPatches(full) && plainHeld.count == 15 && plainLight.isEmpty)
     }
 
     @Test func theConvertedViewsNameNoInlineColour() throws {
@@ -514,12 +547,14 @@ struct Capture {
     }
 
     @Test func theOuterMarginIs22PointsOnAllFourSidesOfTheDefaultCapture() throws {
-        // The default capture of an overview that fits it: the full fixture's pools with no queue or device read.
+        // The default capture of the full fixture's pools with no queue or device read: one that names no size, drawn at the
+        // height it fits (B-09). Since S-117 the row of places stands above the columns, so that is taller than 760.
         let content = overview(try pools("pools-full.json"))
-        let png = try NativeCapture.png(content, appearance: .dark)
+        let size = NativeCapture.fitted(content)
+        let png = try NativeCapture.png(content, appearance: .dark, size: size)
         Attachment.record(Attachment(png, named: "surface-margin-full-dark.png"))
         let capture = try Capture(png), margin = Int(CardLayout.margin)
-        #expect(capture.width == 1100 && capture.height == 760 && margin == 22)
+        #expect(capture.width == 1100 && capture.height == size.height && size.height >= 760 && margin == 22, Comment(rawValue: "\(size)"))
         let bare = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
         // Nothing is drawn in the margin: the band along each edge is the bare surface. Since S-116 the top band is the header's
         // (D-52): its 48 points hold the mark, the name and Compact centred, so its ink starts above the margin's line, and only

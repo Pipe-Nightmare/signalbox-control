@@ -393,6 +393,9 @@ struct ResourceRows: View {
     var waits: [QueuesContent.Wait]? = nil
     /// The day of holders, from the same service (S-52): a strip under each place it keeps. Nil draws no strip.
     var history: HoldHistory.Export? = nil
+    /// The board draws the numbered pool and its headline above these rows (S-117), so the rows leave the headline's unknown
+    /// words to it as well.
+    var headlineAbove = false
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     // MARK: Waiting work (S-32)
@@ -582,12 +585,25 @@ struct ResourceRows: View {
     /// not occupied before and one drained was, and a place listed in one reading only is a fill or a drain of it. A
     /// change in capacity is not in it, so the capacity is the one read now and never rolls.
     static func previousFigure(_ content: ResourceRowsContent, changes: PoolMotion.Changes, language: String = "en") -> String? {
+        guard let before = previousOccupied(content, changes: changes), let capacity = content.headline.capacity else { return nil }
+        return String(format: PreviewStrings.text("pools.headline", language: language), locale: Locale(identifier: language), before, capacity)
+    }
+    /// The headline's occupied count as the reading before had it, where it changed (S-58): what the board's count rolls from (S-117).
+    static func previousOccupied(_ content: ResourceRowsContent, changes: PoolMotion.Changes) -> Int? {
         let headline = content.headline
         guard headline.state == .current, let pool = content.headlinePool, let occupied = headline.occupied, let capacity = headline.capacity else { return nil }
         let filled = changes.filled.filter { $0.pool == pool.id }.count, drained = changes.drained.filter { $0.pool == pool.id }.count
         let before = occupied - filled + drained
         guard before != occupied, (0...capacity).contains(before) else { return nil }
-        return String(format: PreviewStrings.text("pools.headline", language: language), locale: Locale(identifier: language), before, capacity)
+        return before
+    }
+    /// Whether the board says "At capacity" (S-117): the numbered pool alone, read now, with every place of its discovered
+    /// capacity occupied. A holder nothing confirms still occupies its place, so it counts. Another pool's fullness, a figure
+    /// kept from an earlier read and an unknown figure never do.
+    static func atCapacity(_ content: ResourceRowsContent) -> Bool {
+        let headline = content.headline
+        guard headline.state == .current, let occupied = headline.occupied, let capacity = headline.capacity, capacity > 0 else { return false }
+        return occupied >= capacity
     }
     /// The numbered pool's line beside the headline. The figure replaces its count, so with a figure only
     /// who waits is left, after the mark of a figure that is last known; with none, the unknown words stand
@@ -715,7 +731,7 @@ struct ResourceRows: View {
         let words = Self.headline(content, language: language)
         return VStack(alignment: .leading, spacing: 4) {
             // With no numbered pool to stand above, the headline still says that it is unknown.
-            if content.headlinePool == nil, let unknown = words.unknown {
+            if !headlineAbove, content.headlinePool == nil, let unknown = words.unknown {
                 Label(unknown, systemImage: Self.unknownSymbol).typeStyle(.body).foregroundStyle(Self.unreadRole(content).color)
                     .fixedSize(horizontal: false, vertical: true)
             }

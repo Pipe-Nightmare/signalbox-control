@@ -347,25 +347,29 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
         let drawn = (0..<capture.height).map { y in columns.contains { !bare($0, y) } }
         return (0..<capture.height).filter { drawn[$0] && ($0 == 0 || !drawn[$0 - 1]) }
     }
-    /// The most the first pool's title may start below where the content starts, under the header and its hairline.
-    static let headerRoom = 8
+    /// Where the first things under the header start since S-117 (measured on this replay's capture): the board's headline,
+    /// 15 points below where the content starts (its section's 11 points and the numeral's own top), across the host column;
+    /// and the row of places under it, across the whole width.
+    static let headlineTop = 71, placesTop = 113
     /// The row the header's hairline is drawn on: the last of its 48 points (S-116).
     static let headerHairline = Int(BoardHeader.height) - 1
     @Test func inACaptureTheFirstPoolsTitleStartsJustBelowTheHeader() async throws {
         let content = CardContent.service(try await overviewReplay()).showing(.overview)
         let png = try NativeCapture.png(content, appearance: .dark)
         Attachment.record(Attachment(png, named: "header-board-dark.png"))
-        // The pools column, from 486: the header's Studio, connection and Compact, its hairline, then the first pool's title.
+        // The right of the board, from 486: the header's Studio, connection and Compact, its hairline, then, since S-117, the row
+        // of places, which leads the board under its headline. Nothing else stands between: this replay is not at capacity.
         let bands = try bandStarts(png, columns: 486..<1078)
         try #require(bands.count >= 3, Comment(rawValue: "\(bands)"))
         #expect(bands[0] > 4 && bands[0] < 24 && bands[1] == Self.headerHairline, Comment(rawValue: "\(bands)"))
-        #expect(bands[2] >= Int(BoardHeader.contentTop) && bands[2] - Int(BoardHeader.contentTop) <= Self.headerRoom, Comment(rawValue: "\(bands)"))
-        // Where the slim line put it, 56 points down: nothing under the header moved, though the side margins are 22 (D-52).
-        #expect(BoardHeader.contentTop == 56 && CardLayout.margin == 22 && bands[2] < 100, Comment(rawValue: "\(bands)"))
-        // The host column too: the mark and the name, the hairline, then the host's name under it.
+        #expect(bands[2] == Self.placesTop, Comment(rawValue: "\(bands)"))
+        // The content starts 56 points down, where the slim line put it, though the side margins are 22 (D-52).
+        #expect(BoardHeader.contentTop == 56 && CardLayout.margin == 22, Comment(rawValue: "\(bands)"))
+        // The left of the board: the mark and the name, the hairline, then the headline and the places under it.
         let host = try bandStarts(png, columns: 22..<462)
-        #expect(host.count >= 3 && host[0] > 4 && host[0] < 24 && host[1] == Self.headerHairline
-                && host[2] - Int(BoardHeader.contentTop) <= Self.headerRoom, Comment(rawValue: "\(host)"))
+        #expect(host.count >= 4 && host[0] > 4 && host[0] < 24 && host[1] == Self.headerHairline
+                && host[2] == Self.headlineTop && host[3] == Self.placesTop, Comment(rawValue: "\(host)"))
+        #expect(Self.headlineTop - Int(BoardHeader.contentTop) == 15)
     }
     @Test func theHeaderNamesTheStudioAndCarriesTheFixtureOrReplayLabel() throws {
         // Three fixtures: each says it is one where the connection would be, after the name and the Studio. No view title.

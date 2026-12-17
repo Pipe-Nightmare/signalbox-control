@@ -68,6 +68,8 @@ struct MachineTrack: Equatable, Identifiable {
     /// The Studio's day of holders, drawn as a strip under each of its tiles (S-52). Nil on a Worker's track and where the
     /// card carries no history.
     var history: HoldHistory.Export? = nil
+    /// The board draws the numbered pool as its row of places above the track (S-117): the track then draws the other blocks.
+    var numberedAbove = false
 
     static let studioID = "studio"
     /// A Worker's track is `worker.` and its host, so it is the same track from read to read.
@@ -164,7 +166,7 @@ struct MachineTrack: Equatable, Identifiable {
     /// The read the blocks are drawn from: the same read, its blocks alone and in the track's order.
     var drawn: ResourceRowsContent {
         var content = source
-        content.pools = blocks.map(\.pool)
+        content.pools = blocks.map(\.pool).filter { !numberedAbove || $0.id != source.headlinePool?.id }
         return content
     }
     /// The machine's name: the Studio's in each language, a Worker's host as it reported itself.
@@ -290,7 +292,8 @@ struct MachineTrackView: View {
     private var blocks: some View {
         VStack(alignment: .leading, spacing: 6) {
             head
-            ResourceRows(content: track.drawn, language: language, scrolling: scrolling, waits: waits, history: track.history)
+            ResourceRows(content: track.drawn, language: language, scrolling: scrolling, waits: waits, history: track.history,
+                         headlineAbove: track.numberedAbove)
             ForEach(track.allowances) { pool in
                 Text(verbatim: MachineTrack.note(pool, language: language)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                     .lineLimit(1).help(MachineTrack.note(pool, language: language))
