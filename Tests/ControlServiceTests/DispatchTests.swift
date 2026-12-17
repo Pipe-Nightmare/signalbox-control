@@ -263,6 +263,33 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         let third = try running.assignRemote(); try running.runRemote(third)
         #expect({ if case .failure(.authority(.alreadyRunning)) = running.dispatcher.refused(report(third), from: F.workerOwner) { true } else { false } }())
     }
+    /// B-31: an attempt that ended after its test process was launched and sends no evidence (signalbox-worker B-28)
+    /// is reported `inconclusive`. On 2026-12-16 pilot run `4ccd158b` was renewed until the Worker was re-registered.
+    @Test func aWorkersInconclusiveEndFinishesALaunchedAttemptAsInconclusive() throws {
+        func report(_ id: AttemptIdentity, confirmed: Bool = true) -> AttemptRefusalReport {
+            AttemptRefusalReport(orderID: UUID(), attempt: id, refusal: "inconclusive",
+                                 detail: "exit 2; verdict unableToVerify; cleanup confirmed", cleanupConfirmed: confirmed)
+        }
+        // From running (evidence had started it) and from assigned (the Worker started it, no evidence came).
+        for started in [true, false] {
+            let rig = try makeRig()
+            let attempt = try rig.assignRemote()
+            if started { try rig.runRemote(attempt) } else { try rig.event(.transfer(sent: 6, total: 6), attempt); try rig.event(rig.admitted, attempt) }
+            #expect({ if case .failure(.wrongOwner) = rig.dispatcher.refused(report(attempt), from: F.studioOwner) { true } else { false } }())
+            #expect({ if case .success = rig.dispatcher.refused(report(attempt), from: F.workerOwner) { true } else { false } }())
+            let shown = try #require(row(rig.dispatcher.content(), attempt.partitionID))
+            #expect(shown.stage == "unreadable" && shown.phase == "finished" && shown.cleanup == "confirmed", "\(started)")
+            #expect(shown.notice == .init(family: "inconclusive", detail: "inconclusive: exit 2; verdict unableToVerify; cleanup confirmed"))
+            // It ended: no renewal keeps it, and a second report ends nothing.
+            #expect({ if case .failure(.notActive) = rig.dispatcher.observe(.renewed, attempt: attempt, from: F.workerOwner) { true } else { false } }())
+            #expect({ if case .failure(.notActive) = rig.dispatcher.refused(report(attempt), from: F.workerOwner) { true } else { false } }())
+        }
+        // Unconfirmed cleanup quarantines the Worker's place, as any unconfirmed cleanup does.
+        let held = try makeRig()
+        let other = try held.assignRemote(); try held.runRemote(other)
+        #expect({ if case .success = held.dispatcher.refused(report(other, confirmed: false), from: F.workerOwner) { true } else { false } }())
+        #expect(held.dispatcher.snapshot().workers.first { $0.machine == F.workerOwner.machine }?.quarantined == true)
+    }
     // MARK: Residual selection
     @Test func theResidualRetainsEveryTestNotCarvedIncludingOnesAddedLater() throws {
         let selection = F.selection()

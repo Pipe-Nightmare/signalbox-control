@@ -363,6 +363,8 @@ struct AttemptAccount: Equatable, Sendable {
 /// One run's partitions. Core's `AttemptAuthority` owns generations, fencing and expiry; this class only
 /// adds the controller's own rules (what may be assigned) and keeps what each attempt reported.
 final class PartitionDispatcher: @unchecked Sendable {
+    /// The refusal a Worker sends for an attempt that ended after its test process was launched (B-31).
+    static let endedInconclusive = "inconclusive"
     private struct Entry {
         let assignment: AttemptAssignment
         let partition: PlannedPartition
@@ -570,21 +572,32 @@ final class PartitionDispatcher: @unchecked Sendable {
     /// No evidence will follow, so the attempt ends here as never started instead of being renewed until its
     /// deadline, the refusal stays readable on the partition, and the Worker's word on cleanup is recorded: confirmed
     /// frees its place, unconfirmed quarantines it, as for any other attempt.
+    ///
+    /// B-31: the Worker also sends it, with the refusal `inconclusive`, for an attempt that ended after its test process
+    /// was launched and will send no evidence (signalbox-worker B-28). That attempt may have run tests, so it ends as
+    /// infrastructure-inconclusive, from assigned or running, and never as a pass, a failure or never-started.
     func refused(_ report: AttemptRefusalReport, from owner: QualifiedProcessIdentity) -> Result<Void, EventRefusal> {
         lock.lock(); defer { lock.unlock() }
         _ = step(.tick)
         let identity = report.attempt
+        let launched = report.refusal == Self.endedInconclusive
         guard let index = entries.firstIndex(where: { $0.assignment.identity == identity }) else { return .failure(.unknownAttempt) }
         guard entries[index].assignment.owner == owner else { return .failure(.wrongOwner) }
         guard entries[index].location == .remote else { return .failure(.notRemote) }
         guard isCurrent(identity) else { return .failure(.notCurrent) }
         guard let record = record(identity), record.isActive else { return .failure(.notActive) }
-        guard record.phase == .assigned else { return .failure(.authority(.alreadyRunning)) }
-        guard entries[index].admission?.state == .admitted else { return .failure(.notAdmitted) }
-        if case .failure(let refusal) = settle(step(.complete(identity, .neverStarted))) { return .failure(refusal) }
+        if launched {
+            guard record.phase == .assigned || record.phase == .running else { return .failure(.authority(.alreadyRunning)) }
+        } else {
+            guard record.phase == .assigned else { return .failure(.authority(.alreadyRunning)) }
+            guard entries[index].admission?.state == .admitted else { return .failure(.notAdmitted) }
+        }
+        if case .failure(let refusal) = settle(step(.complete(identity, launched ? .infrastructureInconclusive : .neverStarted))) {
+            return .failure(refusal)
+        }
         let id = identity.partitionID
         let detail = [report.refusal, report.adapterRefusal, report.detail].compactMap { $0 }.joined(separator: ": ")
-        notices[id] = Recorded(notice: .init(family: "refused", detail: detail), entriesAtTheTime: count(id))
+        notices[id] = Recorded(notice: .init(family: launched ? Self.endedInconclusive : "refused", detail: detail), entriesAtTheTime: count(id))
         return settle(step(report.cleanupConfirmed ? .cleanupConfirmed(identity, owner) : .cleanupUnconfirmed(identity)))
     }
     // MARK: Collecting
@@ -747,7 +760,8 @@ final class PartitionDispatcher: @unchecked Sendable {
             case .workerDisconnected?: return .disconnected
             case .invalidated?: return .invalidated
             case .controllerChanged?: return .controllerChanged
-            default: return .neverStarted
+            // A launched attempt the Worker ended inconclusive with no evidence (B-31): it may have run, so not "never started".
+            default: return record.outcome == .infrastructureInconclusive ? .unreadable : .neverStarted
             }
         }
     }

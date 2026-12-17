@@ -47,10 +47,12 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // (`attemptRefused`). On B-22's adapter-accepted working folder, B-20's refusal reason and B-21's recovery.
         // Worker B-25 (PR #64, B-28 here): a re-export of a product the Worker holds, whose seal names a later intake,
         // replaces the held object once received and validated in full, unless an attempt is using it.
-        // Worker B-27 (PR #66, B-30 here): pins the adapter at claude-config 9ac17a2. Installed on the MacBook on
-        // 2026-12-16.
-        worker: "26476d5382ef9c841f5e6bd99b7633c560a6e8af",
-        workerService: "4ba08478831b7a67a9fe405efa0f342543713693e72f165fb39ea9ef5b143e73",
+        // Worker B-27 (PR #66, B-30 here): pins the adapter at claude-config 9ac17a2.
+        // Worker B-28 (PR #67, B-31 here): an attempt that ended inconclusive after launch is settled in the same
+        // service life, through a new lease backend when the old one failed, and reported `inconclusive`. Installed on
+        // the MacBook on 2026-12-17.
+        worker: "3cf7181e8fd4f3727347d89e6a9f694d1cbef737",
+        workerService: "68054444491666cd40f447d058b4ba18ac00e08eb7683009bb464030f93480f8",
         // `scripts/` at claude-config 9ac17a2 (B-122, B-30 here): the unit adapter fingerprints a universal image's load
         // commands without that image's own folder, so the same Xcode under another name matches, and the runtime rewrite
         // leaves the host's own libRPAC entry as it is. It also holds B-121's identity match and checker rewrite, B-119's
