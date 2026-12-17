@@ -117,8 +117,8 @@ private struct Drawn {
     /// The rows the header's first ink is on: its mark, centred in its 48 points (S-116), where the slim line's was 24.
     static let headerInk = 10...20
     /// The bare columns around `probe`, between the title row and the footer: the gap between two columns of the card.
-    func gap(around probe: Int) -> ClosedRange<Int>? {
-        let rows = 110..<(high - 70)
+    func gap(around probe: Int, rows given: Range<Int>? = nil) -> ClosedRange<Int>? {
+        let rows = given ?? 110..<(high - 70)
         guard probe < wide, !drawn(column: probe, rows: rows) else { return nil }
         var left = probe, right = probe
         while left > 0, !drawn(column: left - 1, rows: rows) { left -= 1 }
@@ -300,11 +300,9 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // points into one or padded three below its top (496,171 before).
         let tiles = try Capture(png).tiles(try #require(Palette.held.value(in: .dark))).sorted { ($0.top, $0.left) < ($1.top, $1.left) }
         let first = try #require(tiles.first)
-        // Since S-49 the Studio's track begins with its head, the machine's name and the line, 22 points above the pools. Since S-53
-        // the numbered pool's day stands under its headline, above its tiles: one line of body text, "No history yet", 18 points.
-        // Since S-116 the headline is 36 points where it was 26, and the titles above it 17 where they were 13 (D-52): the first
-        // tile is 15 points lower, at 159.
-        #expect(first.left == 486 && first.top == 168 - 64 + 22 + 18 + 15, Comment(rawValue: "\(first)"))
+        // Since S-117 the numbered places lead the board across its whole width, under the headline's line and its 11 points
+        // each side: the first tile is at the margin, from row 113 (measured on the launcher's capture of this replay).
+        #expect(first.left == 22 && first.top == 113, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
         // beneath it from row 345, and the bare gap before the pools column, which begins at 488. The pools column
         // ends at 725 since S-32 stood the waiting work behind its pools (702 before), and at 735 since S-36 made its
@@ -324,27 +322,26 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // points lower, to 711. Since S-65 the merge queues stand in the host's column under a hairline of their own, which
         // crosses that column to its last point, so the gap starts at 464 again; they end above the pools column's end.
         // Since S-116 the side margins are 22 (D-52): the drawing runs from column 22 to 1077 and the gap is 462 to 485, and the
-        // first ink is the header's mark. Its 36-point headline and 17-point titles, and the simulator gate's second line of
-        // tiles, move the devices' title and count 39 points lower, to 750: inside the bottom margin, so a capture of this
-        // replay that names no size grows (B-09).
+        // first ink is the header's mark. Since S-117 the row of places and the line under it stand above both columns, so the
+        // columns start 230 points lower and run off the bottom of the picture; the gap is the same below the row.
         #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
-                && picture.extent.bottom == 750, Comment(rawValue: "\(picture.extent)"))
-        #expect(picture.gap(around: 473) == 462...485)
+                && picture.extent.bottom == 759, Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.gap(around: 473, rows: 280..<690) == 462...485)
         let column = picture.bandStarts(columns: 22..<462)
-        // The host's name and its hairline where they were. What follows in the host's column is the merge queues, not a device
-        // row: the devices' own difference, below, is in the pools column alone. Since S-116 the name is a 17-point title, so
-        // its hairline is 4 points lower, at 94.
-        #expect(column.contains(121 - 64) && column.contains(154 - 64 + 4), Comment(rawValue: "\(column)"))
-        let hostLines = try Capture(png).lines(try #require(Palette.hairline.value(in: .dark)), across: 22..<462)
-        #expect(hostLines.first { $0 > Int(BoardHeader.contentTop) } == 154 - 64 + 4, Comment(rawValue: "\(hostLines)"))
+        // The host's name and its hairline, under the row. What follows in the host's column is the merge queues, not a device
+        // row: the devices' own difference, below, is in the pools column alone.
+        #expect(column.contains(287) && column.contains(324), Comment(rawValue: "\(column)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
         for lines in 0...8 { #expect(layout.deviceRoom(hostLines: lines) == PhysicalDeviceRows.renderHeight(hostLines: lines)) }
         // The devices are beneath the track and nowhere else (S-49): without them, nothing in the host's column or above them moves.
+        // Under the row the default capture has no room left for them, so this is read from a taller one (S-117).
         var bare = content
         bare.devices = nil
-        let devices = try #require(try picture.difference(from: Drawn(NativeCapture.png(bare, appearance: .dark))))
+        let tall = CaptureSize(width: 1100, height: 1100)
+        let devices = try #require(try Drawn(NativeCapture.png(content, appearance: .dark, size: tall))
+            .difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: tall))))
         // From the hairline that parts them from the blocks, which is drawn only where there are devices (S-37), below the last tile.
         let lowest = try #require(tiles.map(\.bottom).max())
         #expect(devices.left == 486 && devices.right <= 1077 && devices.top > lowest, Comment(rawValue: "\(devices) under \(lowest)"))
@@ -762,18 +759,17 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         func widths(_ content: CardContent, _ size: CaptureSize) throws -> [Int] {
             try Capture(NativeCapture.png(content, appearance: .dark, size: size)).tiles(held).map(\.wide)
         }
-        let one = onePool(1), two = onePool(2)
-        // A pool of one place fills the pools column in the default capture, which is exactly the maximum: it does not move.
-        #expect(try widths(one, .standard).allSatisfy { abs($0 - Int(SlotTile.maximumWidth)) <= 1 })
-        // Compact at 760 the column is 712 wide, and wide at 1400 it is 760: the tile stops at the maximum in both.
-        for size in [CaptureSize(width: 760, height: 900), CaptureSize(width: 1400, height: 900), CaptureSize(width: 2400, height: 900)] {
-            let shown = try widths(one, size)
-            #expect(shown.count == 1 && shown.allSatisfy { abs($0 - Int(SlotTile.maximumWidth)) <= 1 }, Comment(rawValue: "\(size) \(shown)"))
+        // Since S-117 the numbered places are the board's row: a lone place stops at the row's most and leaves the rest bare.
+        for size in [CaptureSize(width: 760, height: 900), CaptureSize.standard, CaptureSize(width: 1400, height: 900), CaptureSize(width: 2400, height: 900)] {
+            let shown = try widths(onePool(1), size)
+            #expect(shown.count == 1 && shown.allSatisfy { abs($0 - Int(PlaceRow.mostWidth)) <= 1 }, Comment(rawValue: "\(size) \(shown)"))
         }
-        // Under the maximum a wider window gives the tiles more room: two places are wider at 1400 than at 1100.
-        let at1100 = try widths(two, .standard), at1400 = try widths(two, CaptureSize(width: 1400, height: 900))
-        #expect(at1100.count == 2 && at1400.count == 2 && at1400.allSatisfy { $0 > at1100.max()! } && at1400.allSatisfy { $0 < Int(SlotTile.maximumWidth) },
+        // Under the most a wider window gives the tiles more room: six places are wider at 1400 than at 1100, and stop at 2400.
+        let at1100 = try widths(onePool(6), .standard), at1400 = try widths(onePool(6), CaptureSize(width: 1400, height: 900))
+        let at2400 = try widths(onePool(6), CaptureSize(width: 2400, height: 900))
+        #expect(at1100.count == 6 && at1400.count == 6 && at1400.allSatisfy { $0 > at1100.max()! } && at1400.allSatisfy { $0 < Int(PlaceRow.mostWidth) },
                 Comment(rawValue: "\(at1100) \(at1400)"))
+        #expect(at2400.count == 6 && at2400.allSatisfy { abs($0 - Int(PlaceRow.mostWidth)) <= 1 }, Comment(rawValue: "\(at2400)"))
     }
 
     @Test func aPoolsLineCountNeverRisesAsTheWindowWidensWithinEachLayout() throws {
@@ -785,16 +781,68 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         }
         // Each width gives one count, drawn twice the same: nothing flickers at a boundary.
         for width in [700, 760, 1000, 1180] { #expect(try lines(width) == lines(width), Comment(rawValue: "\(width)")) }
-        // Compact, from the minimum to the threshold, and wide, from the threshold up, the count only ever falls. The one place
-        // it rises is the threshold itself, once, where the host's column comes beside the pools.
-        let compact = try stride(from: WindowLayout.minimum.width, to: Int(CardLayout.compactBelow), by: 12).map { ($0, try lines($0)) }
-        let wide = try stride(from: Int(CardLayout.compactBelow), through: 1400, by: 12).map { ($0, try lines($0)) }
-        for run in [compact, wide] {
-            for (one, next) in zip(run, run.dropFirst()) {
-                #expect(next.1 <= one.1, Comment(rawValue: "\(one.0): \(one.1) lines, \(next.0): \(next.1)"))
-            }
+        // Since S-117 the numbered row spans the card at every width, so from the minimum up the count only ever falls: the
+        // host's column coming beside the other pools at the threshold takes nothing from the row.
+        let run = try stride(from: WindowLayout.minimum.width, through: 1400, by: 12).map { ($0, try lines($0)) }
+        for (one, next) in zip(run, run.dropFirst()) {
+            #expect(next.1 <= one.1, Comment(rawValue: "\(one.0): \(one.1) lines, \(next.0): \(next.1)"))
         }
-        #expect(compact.first!.1 >= compact.last!.1 && wide.first!.1 > wide.last!.1, Comment(rawValue: "\(compact) \(wide)"))
+        #expect(run.first!.1 > run.last!.1, Comment(rawValue: "\(run)"))
+        // The count drawn is the row's own arithmetic.
+        for (width, count) in run { #expect(count == PlaceRow.lines(12, width: CGFloat(width) - 2 * CardLayout.margin), Comment(rawValue: "\(width)")) }
+    }
+
+    // MARK: Six stable places across the window (S-117)
+
+    @Test func at1024SixOccupiedPlacesFormOneYellowRowAcrossTheBoardInSlotOrder() async throws {
+        let held = try #require(Palette.held.value(in: .dark))
+        let content = CardContent.service(try await replayed("pools-full.json")).showing(.overview)
+        let size = CaptureSize(width: 1024, height: 768)
+        let png = try NativeCapture.png(content, appearance: .dark, size: size)
+        Attachment.record(Attachment(png, named: "s117-full-1024-dark.png"))
+        let row = try Capture(png).tiles(held).filter { abs($0.top - 113) <= 1 }.sorted { $0.left < $1.left }
+        // Six tiles about 156 × 115, 9 points apart, from the left margin to the right one, on one line.
+        #expect(row.count == 6 && row.allSatisfy { (154...157).contains($0.wide) && (114...116).contains($0.high) }, Comment(rawValue: "\(row)"))
+        #expect(row.first?.left == 22 && (1000...1002).contains(row.last?.right ?? 0), Comment(rawValue: "\(row)"))
+        for (one, next) in zip(row, row.dropFirst()) { #expect((164...166).contains(next.left - one.left), Comment(rawValue: "\(one) \(next)")) }
+        // Nothing stands beside the sixth: no ghost, no queue, and nothing past the margin.
+        let picture = try Drawn(png)
+        let last = try #require(row.last)
+        #expect(!((last.right + 1)..<size.width).contains { picture.drawn(column: $0, rows: last.top..<(last.bottom + 1)) })
+        // In slot order: the tiles' keys, left to right, are the numbered pool's places in its owner's order.
+        let pool = try #require(content.resources?.headlinePool)
+        let grid = try drawn(StudioCard(content: content, layout: CardLayout(size: size.size)), size: size).grid
+        let cells = grid.cells.filter { $0.pool == pool.id }
+        #expect(cells.map(\.key) == ResourceRowsContent.places(pool).map { SlotSelection.key(pool: pool.id, place: $0.id) })
+        #expect(Set(cells.map { Int($0.frame.minY.rounded()) }).count == 1 && cells.map(\.frame.minX) == cells.map(\.frame.minX).sorted())
+        // The headline says the pool is full.
+        #expect(ResourceRows.atCapacity(try #require(content.resources)))
+    }
+
+    @Test func oneAndSixPlacesFitAcrossASeventhWrapsInOrderAndWiderRowsGrow() throws {
+        let width = CGFloat(1024) - 2 * CardLayout.margin
+        // At 1024 points one and six fit across, with no horizontal scroll; a seventh wraps onto a second line.
+        #expect(PlaceRow.perLine(1, width: width) == 1 && PlaceRow.perLine(6, width: width) == 6 && PlaceRow.perLine(7, width: width) == 6)
+        #expect(PlaceRow.lines(6, width: width) == 1 && PlaceRow.lines(7, width: width) == 2)
+        #expect(6 * PlaceRow.leastWidth + 5 * PlaceRow.gap <= width && abs(PlaceRow.tileWidth(perLine: 6, width: width) - 156) < 1)
+        // Wider rows respond to the space: at 1440 six tiles are wider, and thirteen places take two lines, not a count of six.
+        let wider = CGFloat(1440) - 2 * CardLayout.margin
+        #expect(PlaceRow.tileWidth(perLine: 6, width: wider) > PlaceRow.tileWidth(perLine: 6, width: width))
+        #expect(PlaceRow.perLine(13, width: wider) == 8 && PlaceRow.lines(13, width: wider) == 2 && PlaceRow.perLine(0, width: wider) == 0)
+        // A larger text size gives each tile more room, so fewer fit.
+        #expect(PlaceRow.perLine(6, width: width, size: .accessibility1) < 6)
+        // Drawn: seven places at 1024, the first six on one line in order and the seventh under the first.
+        let size = CaptureSize(width: 1024, height: 768)
+        let grid = try drawn(StudioCard(content: onePool(7), layout: CardLayout(size: size.size)), size: size).grid
+        let cells = grid.cells.filter { $0.pool == "numbered" }
+        #expect(cells.map(\.key) == (1...7).map { "numbered:slot-\($0)" }, Comment(rawValue: "\(cells.map(\.key))"))
+        let tops = cells.map { Int($0.frame.minY.rounded()) }
+        #expect(Set(tops.prefix(6)).count == 1 && tops[6] > tops[0] && abs(cells[6].frame.minX - cells[0].frame.minX) < 1, Comment(rawValue: "\(tops)"))
+        #expect(cells.allSatisfy { $0.frame.maxX <= CGFloat(size.width) - CardLayout.margin + 1 })
+        // At 1440 the six are wider than at 1024.
+        let wide = CaptureSize(width: 1440, height: 900)
+        let wideCells = try drawn(StudioCard(content: onePool(6), layout: CardLayout(size: wide.size)), size: wide).grid.cells.filter { $0.pool == "numbered" }
+        #expect(wideCells.count == 6 && wideCells.allSatisfy { $0.frame.width > cells[0].frame.width + 40 }, Comment(rawValue: "\(wideCells.map(\.frame))"))
     }
 
     // MARK: Command-1 to Command-3 (S-71)

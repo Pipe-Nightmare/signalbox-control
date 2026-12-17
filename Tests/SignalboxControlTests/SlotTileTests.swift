@@ -2156,4 +2156,95 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             #expect(revealer.folders.isEmpty && pasteboard.written.isEmpty)
         }
     }
+
+    // MARK: Six stable places across the window (S-117)
+
+    @Test func freeingTheThirdSlotKeepsEveryOtherPlacesOrderNumberSelectionAndRunningTime() throws {
+        let ids = (1...6).map { "slot-\($0)" }
+        // The sixth has run for over an hour, so its time is in two units ("1 h 5 min").
+        let ages = [272, 77, 526, 166, 38, 3_900]
+        let claims = zip(ids, ages).map { claim($0, "verify-app.sh orchard-ios S-\($1)", age: $1) }
+        let before = SlotTile.contents(pool(claims, slots: ids))
+        var released = claims
+        released.remove(at: 2)
+        let after = SlotTile.contents(pool(released, slots: ids, free: 1))
+        // The same places in the same order, so each keeps its number (its position) and its key.
+        #expect(before.map(\.id) == ids && after.map(\.id) == ids)
+        #expect(after.indices.map { PlaceRow.number($0 + 1) } == ["01", "02", "03", "04", "05", "06"])
+        // The third is free: hollow, and it says so. Every other tile is exactly what it was, running time and all.
+        #expect(after[2].state == .free && PlaceRow.face(after[2]) == PlaceRow.Face(mark: .hollow, heading: nil, activity: nil, foot: "Free", footSymbol: nil))
+        for index in [0, 1, 3, 4, 5] { #expect(after[index] == before[index], Comment(rawValue: ids[index])) }
+        #expect(after[5].elapsed == ResourceText.running(3_900) && after[5].elapsed == "1 h 5 min")
+        #expect(after[0].elapsed == ResourceText.running(272))
+        // A selection is by key, so the fourth place stays selected and the third is not taken for it.
+        let fourth = SlotSelection(key: SlotSelection.key(pool: "numbered", place: "slot-4"))
+        #expect(SlotTile.selected(after[3], fourth) && !SlotTile.selected(after[2], fourth))
+        // A tick moves each running time on by the same seconds; the freed place has none to tick.
+        #expect(SlotTile.ticked(after[5], elapsed: 3).elapsed == ResourceText.running(3_903) && SlotTile.ticked(after[2], elapsed: 3) == after[2])
+    }
+
+    @Test func aConfirmedHoldIsYellowWithDarkTypeAndFreeUnreadUnconfirmedAndLastKnownDifferWithoutColour() throws {
+        let held = SlotTile.content(Place(id: "slot-1", state: .held), in: pool([claim("slot-1", "verify-app.sh orchard-ios S-12")]))
+        let face = PlaceRow.face(held)
+        #expect(face.mark == .filled && face.heading == "orchard-ios" && face.activity == "S-12 · verify-app.sh" && face.foot == ResourceText.running(60))
+        #expect(SlotTile.textRole(.held) == .heldText)
+        // Drawn: the board's tile is the held colour, with the dark text role's ink on it.
+        for appearance in [CaptureAppearance.dark, .light] {
+            let yellow = try #require(Palette.held.value(in: appearance)), ink = try #require(Palette.heldText.value(in: appearance))
+            let capture = try drawn(SlotTile(content: held, number: 1).fixedSize(horizontal: false, vertical: true), width: 156, appearance: appearance)
+            let tiles = try capture.tiles(yellow)
+            #expect(tiles.count == 1 && tiles.allSatisfy { $0.wide >= 150 && $0.high >= Int(PlaceRow.tileHeight) - 1 }, Comment(rawValue: "\(appearance) \(tiles)"))
+            #expect(try capture.patches(ink).reduce(0) { $0 + $1.pixels } > 40, Comment(rawValue: "\(appearance)"))
+        }
+        // Each state that is not a confirmed hold carries its own mark or symbol and its own word, so none is told by colour.
+        let mixed = pool([claim("slot-2", "verify-app.sh ghost", confirmed: false)], slots: ["slot-1", "slot-2", "slot-3"], free: 1, capacity: 3)
+        let tiles = SlotTile.contents(mixed)
+        let free = try #require(tiles.first { $0.state == .free }), unconfirmed = try #require(tiles.first { $0.state == .unconfirmed })
+        let unread = SlotTile.content(Place(id: "slot-9", state: .unread), in: mixed)
+        let stale = SlotTile.ticked(held, elapsed: 0, stoppedAt: 61)
+        let faces = [held, free, unread, unconfirmed, stale].map(PlaceRow.face)
+        let marks = faces.map { "\($0.mark) \($0.footSymbol ?? "-")" }
+        #expect(Set(marks).count == faces.count, Comment(rawValue: "\(marks)"))
+        #expect(faces[1].foot == "Free" && faces[2].foot == "Not read" && faces[3].foot == "Not confirmed")
+        #expect(faces[2].mark == .symbol("questionmark.circle") && faces[3].mark == .symbol("person.fill.questionmark"))
+        #expect(faces[4].mark == .filled && faces[4].footSymbol == ResourceRows.lastKnownSymbol && stale.stale)
+        #expect(faces.allSatisfy { $0.foot?.isEmpty == false })
+    }
+
+    @Test func aLongProjectKeepsItsKindLegibleAndItsWholeTextReachable() throws {
+        let label = "verify-app.sh a-project-whose-name-is-far-longer-than-any-tile-has-room-for S-99 (unit tests)"
+        let shown = pool([claim("slot-1", label, age: 61)])
+        let tile = SlotTile.content(Place(id: "slot-1", state: .held), in: shown)
+        let face = PlaceRow.face(tile)
+        // The project heads the tile and gives way in the middle; the item and the kind are a line of their own.
+        #expect(face.heading == "a-project-whose-name-is-far-longer-than-any-tile-has-room-for" && face.activity == "S-99 · unit tests")
+        // The whole label is spoken and is in the resting text.
+        #expect(tile.spoken.contains(label) && SlotTile.help(Place(id: "slot-1", state: .held), in: shown).contains(label))
+        // Drawn at the board's width the tile holds its four lines and is no wider than it is given.
+        let capture = try drawn(SlotTile(content: tile, number: 1).fixedSize(horizontal: false, vertical: true), width: 156, appearance: .dark)
+        let tiles = try capture.tiles(try #require(Palette.held.value(in: .dark)))
+        #expect(tiles.count == 1 && tiles.allSatisfy { $0.wide <= 156 && $0.high <= Int(PlaceRow.tileHeight) + 1 }, Comment(rawValue: "\(tiles)"))
+    }
+
+    @Test func onlyAFullNumberedPoolSaysAtCapacity() throws {
+        // Every numbered place occupied: at capacity. A holder nothing confirms still occupies its place.
+        #expect(ResourceRows.atCapacity(try pools("pools-full.json")))
+        #expect(!ResourceRows.atCapacity(try pools("pools-partial.json")))
+        let dubious = pool([claim("slot-1", "verify-app.sh orchard-ios S-12"), claim("slot-2", "verify-app.sh ghost", confirmed: false)])
+        #expect(ResourceRows.atCapacity(shown([dubious])))
+        // A full reserved pool beside a numbered one with room is not.
+        let room = pool([claim("slot-1", "verify-app.sh orchard-ios S-12")], slots: ["slot-1", "slot-2"], free: 1)
+        let reserved = pool([claim("ui-1", "verify-app.sh harbour-ios --ui")], id: "ui", poolClass: "reserved")
+        #expect(!ResourceRows.atCapacity(shown([room, reserved])) && !ResourceRows.atCapacity(shown([reserved])))
+        // A figure kept from an earlier read is not said to be at capacity now, and neither is an unread pool.
+        var kept = shown([dubious])
+        kept.lastKnown = true
+        #expect(!ResourceRows.atCapacity(kept) && !ResourceRows.atCapacity(.notObserved))
+        // The board's words exist in every language.
+        for language in languages {
+            for key in [BoardSlots.titleKey, BoardSlots.atCapacityKey, BoardSlots.capacityKey] {
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+        }
+    }
 }

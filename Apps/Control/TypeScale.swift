@@ -5,16 +5,16 @@ import UIKit
 #endif
 import SwiftUI
 
-// The overview's text in four named styles and no others (S-36): one large numeral, titles, body text, and
+// The overview's text in five named styles and no others (S-36): one large numeral, titles, names, body text, and
 // monospace for identifiers. Lesser information is said in the secondary text role (S-26), never in smaller type.
 //
 // On the Mac each style starts from the Studio board's reference size (D-52, STUDIO-BOARD.md § Window): a 36-point
-// numeral, 17-point titles and 13-point body text and identifiers at the default text size, the board's section
-// headings and secondary text. The iPad keeps the system's text style for each (S-89) until its own slices restyle it.
+// numeral, 17-point titles, 15-point names and 13-point body text and identifiers at the default text size, the board's
+// section headings, project and Studio names, and secondary text (S-117 adds the names, Greg 2026-12-17). The iPad keeps the system's text style for each (S-89) until its own slices restyle it.
 // Either follows the text size the environment names. SwiftUI on the Mac draws a fixed size whatever
 // `dynamicTypeSize` says, so the scale is applied here: each style's default size, times the step the larger or
 // smaller text size takes its text style to. The steps are those of the system's own table for each style on iOS, so
-// a large numeral grows less than body text does. The four reference sizes are the only sizes named here.
+// a large numeral grows less than body text does. The five reference sizes are the only sizes named here.
 //
 // Counts and durations change while they are watched, so every style draws digits at one width: a changing number
 // never moves what stands beside it, and a running time that ticks keeps its place (S-57, S-58).
@@ -22,12 +22,15 @@ import SwiftUI
 // The room text is drawn in grows with it: `TypeScale.scaled` is a length at the default size made the length the
 // same text needs at another, by the body text's step.
 
-/// One of the four styles. Nothing on the overview is drawn in any other.
+/// One of the five styles. Nothing on the overview is drawn in any other.
 enum TypeStyle: String, CaseIterable {
     /// The headline figure ("5 of 6"), and nothing else at that size.
     case numeral
     /// Pool, machine and section names.
     case title
+    /// A project's name on a place's tile and the selected Studio's name in the header (S-117): proportional and semibold,
+    /// between a heading and body text.
+    case name
     /// Job labels, sentences, state words, counts and durations.
     case body
     /// Slot ids, process ids, commits and fingerprints, in monospace. Never prose.
@@ -37,14 +40,14 @@ enum TypeStyle: String, CaseIterable {
     var textStyle: Font.TextStyle {
         switch self {
         case .numeral: .largeTitle
-        case .title: .headline
+        case .title, .name: .headline
         case .body, .identifier: .body
         }
     }
     /// The weight the style draws in, where it is not its text style's own.
     var weight: Font.Weight? {
         switch self {
-        case .numeral: .semibold
+        case .numeral, .name: .semibold
         #if os(macOS)
         // The board's headings are semibold (D-52), where the Mac's headline text style is bold.
         case .title: .semibold
@@ -61,6 +64,7 @@ enum TypeStyle: String, CaseIterable {
         switch self {
         case .numeral: 36
         case .title: 17
+        case .name: 15
         case .body, .identifier: 13
         }
     }

@@ -80,6 +80,14 @@ import SwiftUI
 // or the project its holder's label names. That name is spoken after the raw id and written in the resting text beside
 // it; the label stays in both, and the tile is still keyed by the raw id. Every other place's tile is as before: it stands
 // in a row already named for its pool.
+//
+// The numbered pool's places are the board's one row across the window (S-117, `PlaceRow`): large tiles about 156 × 115 at
+// 1024 points, numbered from 01 in the owner's slot order, each with its state mark at the top and its project, activity and
+// running time at the bottom. A confirmed hold is the held colour with dark type; a free place is hollow and says "Free";
+// a holder nothing confirms, an unread place and a stopped time each carry their own symbol and word. As many fit on a line
+// as the width allows, never fewer than one, and more places wrap in order onto the next line: nothing counts six. Nothing
+// waits beside the last place. The same `SlotTile` draws it, so a place's selection, resting text, menu, ticking time and
+// travel are the same in either size.
 
 struct SlotTile: View {
     typealias Place = ResourceRowsContent.Place
@@ -112,6 +120,10 @@ struct SlotTile: View {
         var stale = false
         /// The tile's menu copies process IDs and can reveal a recorded worktree (S-64, S-67).
         var menu: [TileMenu.Entry] = []
+        /// On the board's row (S-117): the label's item and kind, under the project. Nil where the label names neither.
+        var activity: String? = nil
+        /// On the board's row (S-117): the running time and what follows it, on its own line. Nil where nothing has run.
+        var elapsed: String? = nil
     }
 
     /// No tile is drawn narrower than this at the default text size: a label cut shorter says nothing. A row wraps first.
@@ -193,10 +205,13 @@ struct SlotTile: View {
             // keeps the label as written.
             let work = label.map(WorkLabel.init)
             let shown = (work?.beneath ?? []) + facts
+            // On the board's row a gate tied to its work keeps the label's heading as its activity (S-117).
+            let beneath = (named == nil ? work?.beneath : work.map { [$0.heading] }) ?? []
             var tile = Content(id: place.id, pool: pool.id, state: .held, title: named ?? work?.heading ?? title, titleIsIdentifier: false, symbol: nil,
                                status: shown.isEmpty ? nil : shown.joined(separator: " · "),
                                spoken: ([place.id, named, title].compactMap { $0 } + facts).joined(separator: ", "), breathes: pool.state == "available",
-                               menu: menu)
+                               menu: menu, activity: beneath.isEmpty ? nil : beneath.joined(separator: " · "),
+                               elapsed: facts.isEmpty ? nil : facts.joined(separator: " · "))
             // The time and the words around it, so it can tick (S-57). As read, a pool read now shows exactly the words above.
             guard let age = claim?.ageSeconds else { return tile }
             tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [],
@@ -206,11 +221,12 @@ struct SlotTile: View {
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full. The second line is the word, so
             // the label's project heads the tile and its item and kind are in what is spoken and the resting text (S-47).
+            let beneath = named == nil ? (label.map { WorkLabel($0).beneath } ?? []) : []
             return Content(id: place.id, pool: pool.id, state: .unconfirmed, title: named ?? label.map { WorkLabel($0).heading } ?? place.id,
                            titleIsIdentifier: named == nil && label == nil,
                            symbol: symbol(.unconfirmed), status: word,
                            spoken: [place.id, named, text("pools.claim.unknown"), label, time, exclusive].compactMap { $0 }.joined(separator: ", "),
-                           menu: menu)
+                           menu: menu, activity: beneath.isEmpty ? nil : beneath.joined(separator: " · "))
         case .free:
             // An owner that names no slot for a free place has no name to show: the id is then this app's own key.
             let name = (pool.slots ?? []).contains(place.id) ? place.id : nil
@@ -305,6 +321,8 @@ struct SlotTile: View {
     var language = "en"
     /// The row's breath: what its one repeating animation moves from 0 to 1 over a period (S-59). At rest it is 0.
     var breath: Double = 0
+    /// The place's number in its pool's slot order, from 1, where it is drawn on the board's row (S-117). Nil draws the small tile.
+    var number: Int? = nil
     @Environment(\.motionPoint) private var point
     @Environment(\.poolChanges) private var changes
     /// The selected place and what a click does (S-66).
@@ -325,14 +343,14 @@ struct SlotTile: View {
         let shown = Self.travel(content, changes)
         TimelineView(TickSchedule(from: received, ticks: Self.ticks(content) && stopped == nil)) { context in
             SlotFace(content: Self.ticked(content, elapsed: elapsed(at: context.date), stoppedAt: stopped), travel: driven ?? shown,
-                     given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath)
+                     given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath, number: number)
         }
         .modifier(RestingText(text: help))
         .modifier(TileMenuModifier(entries: content.menu, language: language))
         // A selected place is ringed, outside its own shape, so its fill, words and outline are as they were (S-66).
         .overlay {
             if Self.selected(content, selection) {
-                RoundedRectangle(cornerRadius: Self.corner + Self.ringGap).strokeBorder(Palette.text.color, lineWidth: Self.ringWidth)
+                RoundedRectangle(cornerRadius: (number == nil ? Self.corner : PlaceRow.corner) + Self.ringGap).strokeBorder(Palette.text.color, lineWidth: Self.ringWidth)
                     .padding(-Self.ringGap).accessibilityHidden(true)
             }
         }
@@ -377,6 +395,8 @@ struct SlotFace: View, Animatable {
     /// Where a capture's point puts the breath, in seconds, and the row's animated breath (S-59).
     var breathAt: Double = 0
     var breath: Double = 0
+    /// The place's number on the board's row (S-117): the tile is drawn large. Nil draws the small tile.
+    var number: Int? = nil
     var animatableData: Double {
         get { position }
         set { position = newValue }
@@ -416,7 +436,55 @@ struct SlotFace: View, Animatable {
         .frame(minWidth: SlotTile.minimumWidth(size), idealWidth: SlotTile.minimumWidth(size), maxWidth: SlotTile.maximumWidth(size),
                minHeight: SlotTile.height(size), maxHeight: SlotTile.height(size), alignment: .leading)
     }
-    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: SlotTile.corner) }
+    /// The board's tile (S-117): the number and the state's mark along the top; the project, its activity and the running time,
+    /// or the state's word, along the bottom. The project is the names' tier; the rest is body text, the activity a little quieter.
+    private func board(_ number: Int) -> some View {
+        let face = PlaceRow.face(content)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 6) {
+                Text(verbatim: PlaceRow.number(number)).fontWeight(.medium).typeStyle(.body).lineLimit(1).fixedSize()
+                Spacer(minLength: 0)
+                mark(face.mark)
+            }
+            Spacer(minLength: 4)
+            if let heading = face.heading {
+                // The middle gives way: a label's start names the project and its end the work.
+                Text(verbatim: heading).tracking(-0.45).typeStyle(.name).lineLimit(1).truncationMode(.middle)
+            }
+            if let activity = face.activity {
+                // The kind is at the end of the line, so the middle gives way and the kind stays legible.
+                Text(verbatim: activity).typeStyle(.body).opacity(PlaceRow.activityOpacity).lineLimit(1).truncationMode(.middle)
+            }
+            if let foot = face.foot {
+                HStack(spacing: 4) {
+                    if let symbol = face.footSymbol { Image(systemName: symbol).accessibilityHidden(true) }
+                    Text(verbatim: foot).fontWeight(.medium).lineLimit(1).minimumScaleFactor(SlotTile.shrink)
+                }
+                .typeStyle(.body).padding(.top, face.heading == nil && face.activity == nil ? 0 : PlaceRow.footGap)
+            }
+        }
+        .foregroundStyle(SlotTile.textRole(content.state, wasted: content.wasted).color)
+        .padding(PlaceRow.padding)
+        .frame(minWidth: PlaceRow.least(size), idealWidth: PlaceRow.least(size), maxWidth: PlaceRow.most(size),
+               minHeight: PlaceRow.height(size), maxHeight: PlaceRow.height(size), alignment: .topLeading)
+    }
+    /// The state's mark at the top of a board tile: a filled bar for a place occupied, a hollow one for a free place, and
+    /// a symbol for every state that must not be read as either.
+    @ViewBuilder private func mark(_ mark: PlaceRow.Mark) -> some View {
+        switch mark {
+        case .filled:
+            RoundedRectangle(cornerRadius: 2).frame(width: PlaceRow.markWidth, height: 4).accessibilityHidden(true)
+        case .hollow:
+            RoundedRectangle(cornerRadius: 1.5).strokeBorder(lineWidth: 1).frame(width: PlaceRow.markWidth, height: 3).accessibilityHidden(true)
+        case .symbol(let name):
+            Image(systemName: name).typeStyle(.body).accessibilityHidden(true)
+        }
+    }
+    @ViewBuilder private var face: some View {
+        if let number { board(number) } else { words }
+    }
+    private var faceHeight: CGFloat { number == nil ? SlotTile.height(size) : PlaceRow.height(size) }
+    private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: number == nil ? SlotTile.corner : PlaceRow.corner) }
 
     var body: some View {
         let progress = SlotTile.progress(given: given, position: position, target: target)
@@ -425,10 +493,10 @@ struct SlotFace: View, Animatable {
             if let travel, progress < 1 {
                 // Part of the way: the hollow tile, and over its lower part the occupied one. What fills is
                 // drawn as the tile will be; what drains is drawn as a held place, into the hollow it ends as.
-                let level = SlotTile.height(size) * SlotTile.level(travel, progress)
+                let level = faceHeight * SlotTile.level(travel, progress)
                 let occupied = travel == .fill ? look : ResourceRows.tile(.held)
                 let hollow = content.state == .free ? look : ResourceRows.tile(.free)
-                words.opacity(SlotTile.labelOpacity(progress))
+                face.opacity(SlotTile.labelOpacity(progress))
                     .background {
                         outline.fill(occupied.fill).mask(alignment: .bottom) { Rectangle().frame(height: level) }
                     }
@@ -438,7 +506,7 @@ struct SlotFace: View, Animatable {
                     }
             } else {
                 // At rest, and at the end of every travel: the tile as it is always drawn, its fill breathing if it is held (S-59).
-                words
+                face
                     .background { BreathShade(breathes: content.breathes, seconds: breathAt, phase: breath) }
                     .background(look.fill, in: outline)
                     .overlay(outline.strokeBorder(look.edge, lineWidth: 1))
@@ -510,6 +578,7 @@ extension SlotTile {
         let mark = stale ? [PreviewStrings.text("source.state.lastKnown", language: running.language)] : []
         var tile = content
         tile.status = (running.beneath + [time] + running.after).joined(separator: " · ")
+        tile.elapsed = ([time] + running.after).joined(separator: " · ")
         tile.spoken = (running.spokenBefore + [time] + running.after + mark).joined(separator: ", ")
         tile.stale = stale
         return tile
@@ -1282,4 +1351,130 @@ struct TileMenuModifier: ViewModifier {
 extension SlotTile.Ghost {
     /// A ghost stands for a waiting ticket, which holds no place: it has no menu (S-64).
     var menu: [TileMenu.Entry] { [] }
+}
+
+// MARK: - The board's row of places (S-117)
+
+/// What a place's large tile on the board says and how the row is laid out (S-117). A pure function of the tile's content
+/// and the width it is given, so a test reads exactly what the view draws.
+enum PlaceRow {
+    /// The mark at the top right of a tile: filled for a place occupied by a confirmed holder, hollow for a free one, and a
+    /// symbol for a holder nothing confirms, a waste place and an unread one, so no state is told by colour alone.
+    enum Mark: Equatable { case filled, hollow, symbol(String) }
+    struct Face: Equatable {
+        let mark: Mark
+        /// The project, in the names' tier. Nil for a place nothing holds.
+        let heading: String?
+        /// The work item and kind under it, a little quieter.
+        let activity: String?
+        /// The last line: a held place's running time, or the state's word.
+        let foot: String?
+        /// Beside the last line: the last-known mark of a time that has stopped (S-57).
+        let footSymbol: String?
+    }
+    static func face(_ content: SlotTile.Content) -> Face {
+        switch content.state {
+        case .held:
+            Face(mark: .filled, heading: content.title, activity: content.activity, foot: content.elapsed,
+                 footSymbol: content.stale ? ResourceRows.lastKnownSymbol : nil)
+        case .unconfirmed:
+            Face(mark: .symbol(content.symbol ?? SlotTile.symbol(.unconfirmed) ?? ResourceRows.unknownSymbol), heading: content.title,
+                 activity: content.activity, foot: content.status, footSymbol: nil)
+        case .free:
+            Face(mark: content.wasted ? .symbol(content.symbol ?? ResourceRows.wasteSymbol) : .hollow, heading: nil, activity: nil,
+                 foot: content.status, footSymbol: nil)
+        case .unread:
+            Face(mark: .symbol(content.symbol ?? ResourceRows.unknownSymbol), heading: nil, activity: nil, foot: content.status, footSymbol: nil)
+        }
+    }
+    /// A place's number in its pool's slot order: "01" for the first. It is the place's position and never its id, which
+    /// stays the key.
+    static func number(_ position: Int) -> String { String(format: "%02d", locale: Locale(identifier: "en_US_POSIX"), position) }
+
+    /// The board's reference proportions at the default text size (STUDIO-BOARD.md § Window): 9-point gaps, 11-point corners,
+    /// 12 × 11 padding, a 17-point state mark, 6 points above the running time and the activity at 82 % of its colour.
+    static let gap: CGFloat = 9
+    static let corner: CGFloat = 11
+    static let padding = EdgeInsets(top: 11, leading: 12, bottom: 11, trailing: 12)
+    static let markWidth: CGFloat = 17
+    static let footGap: CGFloat = 6
+    static let activityOpacity = 0.82
+    /// A tile is never narrower than this, so six fit across the 980 points a 1024-point window leaves, and never wider than
+    /// the most, so a lone place does not become a billboard. Its height holds its four lines.
+    static let leastWidth: CGFloat = 148
+    static let mostWidth: CGFloat = 320
+    static let tileHeight: CGFloat = 115
+    static func least(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(leastWidth, size) }
+    static func most(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(mostWidth, size) }
+    static func height(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(tileHeight, size) }
+    /// How many places stand on one line of a row `width` wide: as many as fit at their least width, never more than there
+    /// are, never fewer than one. More places wrap onto the next line in order. No count of six is assumed.
+    static func perLine(_ count: Int, width: CGFloat, size: DynamicTypeSize = .large) -> Int {
+        guard count > 0 else { return 0 }
+        let fit = Int(((width + gap) / (least(size) + gap)).rounded(.down))
+        return max(1, min(count, fit, SlotTile.mostPerLine))
+    }
+    /// A tile's width on a line of `perLine` in a row `width` wide: the line's share, up to the most.
+    static func tileWidth(perLine: Int, width: CGFloat, size: DynamicTypeSize = .large) -> CGFloat {
+        let count = CGFloat(max(1, perLine))
+        return min(most(size), max(0, (width - gap * (count - 1)) / count))
+    }
+    /// The lines a row of `count` places takes `width` wide.
+    static func lines(_ count: Int, width: CGFloat, size: DynamicTypeSize = .large) -> Int {
+        let each = perLine(count, width: width, size: size)
+        return each == 0 ? 0 : (count + each - 1) / each
+    }
+    /// The height of the row's tiles, their lines and the gaps between them.
+    static func rowHeight(_ count: Int, width: CGFloat, size: DynamicTypeSize = .large) -> CGFloat {
+        let lines = lines(count, width: width, size: size)
+        return lines == 0 ? 0 : CGFloat(lines) * height(size) + CGFloat(lines - 1) * gap
+    }
+}
+
+/// The numbered pool's places as the board's row (S-117): numbered tiles in the owner's slot order, as many to a line as fit,
+/// the rest wrapping in order. A capture has no lazy container, so the arrangements are plain stacks and the one with the most
+/// tiles to a line that fits is chosen. A short last line is padded so its tiles are as wide as the others. Nothing waits
+/// beside the last place: the waiting is said under the row.
+struct PlaceRowView: View {
+    let tiles: [SlotTile.Content]
+    /// Each place's resting text, keyed by its id (S-63).
+    var helps: [String: String] = [:]
+    /// Each place's last 24 hours, keyed by its id, drawn beneath its tile (S-52).
+    var strips: [String: HistoryStrip] = [:]
+    var language = "en"
+    @Environment(\.dynamicTypeSize) private var size
+    /// The row's one breath (S-59), as a pool's row of small tiles has it.
+    @State private var breath = 0.0
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(Array(stride(from: max(1, min(tiles.count, SlotTile.mostPerLine)), through: 1, by: -1)), id: \.self) { perLine in
+                lines(perLine)
+            }
+        }
+        .onAppear {
+            withAnimation(.linear(duration: SlotTile.breathPeriod).repeatForever(autoreverses: false)) { breath = 1 }
+        }
+    }
+    private func lines(_ perLine: Int) -> some View {
+        VStack(alignment: .leading, spacing: PlaceRow.gap) {
+            ForEach(Array(SlotTile.lines(Array(tiles.enumerated()), perLine: perLine).enumerated()), id: \.offset) { _, line in
+                HStack(alignment: .top, spacing: PlaceRow.gap) {
+                    ForEach(line, id: \.element.id) { position, content in
+                        VStack(spacing: HistoryStrip.gap) {
+                            SlotTile(content: content, help: helps[content.id], language: language, breath: breath, number: position + 1)
+                                // Where the place stands, for the arrow keys (S-70).
+                                .anchorPreference(key: SlotCells.self, value: .bounds) {
+                                    [SlotCells.Item(key: SlotSelection.key(pool: content.pool, place: content.id), pool: content.pool, anchor: $0)]
+                                }
+                            if let strip = strips[content.id] { HistoryStripView(strip: strip, language: language) }
+                        }
+                    }
+                    ForEach(Array(0..<(perLine - line.count)), id: \.self) { _ in
+                        Color.clear.frame(minWidth: PlaceRow.least(size), idealWidth: PlaceRow.least(size), maxWidth: PlaceRow.most(size), maxHeight: 0)
+                    }
+                }
+            }
+        }
+    }
 }

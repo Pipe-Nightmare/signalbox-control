@@ -4,7 +4,7 @@ import SwiftUI
 import Testing
 @testable import SignalboxControl
 
-// The overview's text follows four named styles (S-36): one large numeral, titles, body text and monospace for
+// The overview's text follows five named styles (S-36, S-117): one large numeral, titles, names, body text and monospace for
 // identifiers. On the Mac each starts from the Studio board's reference size (D-52: a 36-point numeral, 17-point headings,
 // 13-point body and secondary text) and follows the text size by its system text style's steps, with digits of one width
 // in all four.
@@ -87,12 +87,17 @@ private struct Ink {
 
 @Suite(.serialized) @MainActor struct TypeScaleTests {
     @Test func eachStyleResolvesOnItsSystemTextStyleAndTheNumeralIsAClearStepAboveTheTitle() throws {
-        // Four styles and no others.
-        #expect(TypeStyle.allCases == [.numeral, .title, .body, .identifier])
+        // Five styles and no others: S-117 adds the names' tier (Greg, 2026-12-17).
+        #expect(TypeStyle.allCases == [.numeral, .title, .name, .body, .identifier])
         // The board's reference sizes at the default text size (D-52, STUDIO-BOARD.md § Window): the headline numeral 36, section
-        // headings 17, and body and secondary text 13, which identifiers share. Headings and the numeral are semibold.
-        #expect(TypeStyle.allCases.map { TypeScale.pointSize($0) } == [36, 17, 13, 13])
-        #expect(TypeStyle.numeral.weight == .semibold && TypeStyle.title.weight == .semibold && TypeStyle.body.weight == nil)
+        // headings 17, project and Studio names 15, and body and secondary text 13, which identifiers share. Headings, names and
+        // the numeral are semibold.
+        #expect(TypeStyle.allCases.map { TypeScale.pointSize($0) } == [36, 17, 15, 13, 13])
+        #expect(TypeStyle.numeral.weight == .semibold && TypeStyle.title.weight == .semibold && TypeStyle.name.weight == .semibold
+                && TypeStyle.body.weight == nil)
+        // A name is proportional and sits between a heading and body text, in its size and in the height it draws.
+        #expect(TypeStyle.name.design == .default && TypeScale.pointSize(.title) > TypeScale.pointSize(.name)
+                && TypeScale.pointSize(.name) > TypeScale.pointSize(.body))
         // Body text is the Mac's own body size: only the numeral and the headings were retuned.
         #expect(TypeScale.pointSize(.body) == NSFont.preferredFont(forTextStyle: .body).pointSize)
         for style in TypeStyle.allCases {

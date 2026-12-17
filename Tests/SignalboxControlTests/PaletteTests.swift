@@ -202,6 +202,10 @@ struct Capture {
         #expect(Palette.held.value(in: .dark)?.hex == "#FFD400")
         // The header's caution is the board study's orange (D-52).
         #expect(Palette.caution.value(in: .dark)?.hex == "#FFAD71")
+        // Secondary text and the hairlines are the study's (S-117, Greg 2026-12-17), and both still read in light.
+        #expect(Palette.secondaryText.value(in: .dark)?.hex == "#A3AAAE" && Palette.hairline.value(in: .dark)?.hex == "#303538")
+        let paper = try #require(Palette.surface.value(in: .light)), quiet = try #require(Palette.secondaryText.value(in: .light))
+        #expect(quiet.contrast(with: paper) >= Palette.minimumContrast)
         #expect(Palette.surface.assetName == "PaletteSurface" && Palette.secondaryText.assetName == "PaletteSecondaryText")
         // A name the catalogue does not hold has no value in either appearance: nothing stands in for it.
         for appearance in CaptureAppearance.allCases {
