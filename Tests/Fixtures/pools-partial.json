@@ -807,7 +807,7 @@
      "process_start": "Tue Dec  8 20:13:47 2026",
      "provenance": "supplied"
     },
-    "label": null,
+    "label": "verify-app.sh harbour-mac S-21",
     "lane": "q-short",
     "lane_position": 1,
     "liveness": "live",
@@ -840,7 +840,7 @@
      "process_start": "Tue Dec  8 20:13:47 2026",
      "provenance": "supplied"
     },
-    "label": null,
+    "label": "verify-app.sh coast-ios (re-queued after package wait)",
     "lane": "q-front",
     "lane_position": 1,
     "liveness": "live",
@@ -873,7 +873,7 @@
      "process_start": "Tue Dec  8 20:13:47 2026",
      "provenance": "supplied"
     },
-    "label": null,
+    "label": "verify-app.sh tidepool-mac (render)",
     "lane": "q",
     "lane_position": 1,
     "liveness": "live",
@@ -906,7 +906,7 @@
      "process_start": "Tue Dec  8 20:13:47 2026",
      "provenance": "supplied"
     },
-    "label": null,
+    "label": "verify-app.sh orchard-mac S-14",
     "lane": "q",
     "lane_position": 2,
     "liveness": "live",
@@ -939,7 +939,7 @@
      "process_start": "Mon Dec  7 09:00:00 2026",
      "provenance": "supplied"
     },
-    "label": null,
+    "label": "verify-app.sh coast-mac",
     "lane": "q",
     "lane_position": 3,
     "liveness": "absent",
@@ -972,7 +972,7 @@
      "process_start": "Tue Dec  8 20:13:47 2026",
      "provenance": "supplied"
     },
-    "label": null,
+    "label": "verify-app.sh harbour-merge-queue-runner",
     "lane": "q-gate",
     "lane_position": 1,
     "liveness": "live",

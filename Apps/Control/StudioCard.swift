@@ -415,7 +415,7 @@ struct BoardSlots: View {
 }
 
 /// The board's waiting line (S-118, STUDIO-BOARD.md § Work): directly under the places, on one line, "6 waiting" in the
-/// text role and semibold, then each ticket's name in the text role with its pool where it is reserved and its wait age in
+/// text role and semibold, then each ticket's title (its label's project, B-39, or its name) in the text role with its pool where it is reserved and its wait age in
 /// the secondary role, 12 points apart. As many entries as the width holds are drawn, in the owner's order, and the rest
 /// fold into "+2 more", which opens the full list with each ticket's position and reason. An empty, unrecorded, unread or
 /// kept line is its heading alone, in its own words and role.
@@ -462,7 +462,7 @@ struct WaitingLineView: View {
                 }
                 .typeStyle(.body)
                 // Resting on a ticket shows its position and reason, as the full list does.
-                .help(([entry.title] + entry.detail).joined(separator: "\n"))
+                .help(([entry.title] + entry.names + entry.detail).joined(separator: "\n"))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(entry.spoken)
                 .accessibilityHint(entry.detail.joined(separator: ", "))
@@ -496,6 +496,10 @@ struct WaitingListView: View {
                 Hairline()
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: ([entry.title] + [entry.pool, entry.age].compactMap { $0 }).joined(separator: " · ")).typeStyle(.body)
+                    // A labelled ticket's whole label and its ticket name, which the line itself leaves out (B-39).
+                    if !entry.names.isEmpty {
+                        Text(verbatim: entry.names.joined(separator: " · ")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    }
                     ForEach(entry.detail, id: \.self) { part in
                         Text(verbatim: part).typeStyle(.body)
                             .foregroundStyle((entry.unsure && part == entry.reason ? Palette.attention : Palette.secondaryText).color)
