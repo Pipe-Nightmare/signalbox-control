@@ -51,15 +51,19 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // Worker B-28 (PR #67, B-31 here): an attempt that ended inconclusive after launch is settled in the same
         // service life, through a new lease backend when the old one failed, and reported `inconclusive`. Installed on
         // the MacBook on 2026-12-17.
-        worker: "3cf7181e8fd4f3727347d89e6a9f694d1cbef737",
-        workerService: "68054444491666cd40f447d058b4ba18ac00e08eb7683009bb464030f93480f8",
+        // Worker B-29 (B-32 here): pins the lease script and adapter of claude-config B-124 (8980eb8), so a status
+        // question is never queued behind a simulator boot. Installed on the MacBook on 2026-12-17.
+        worker: "4113eadf99f6843ec469b1462db86823a66444cc",
+        workerService: "a76dd2cb90afe14be9247da904cb87d403b4675086eb312552ad3ca92fa3d2d5",
         // `scripts/` at claude-config 9ac17a2 (B-122, B-30 here): the unit adapter fingerprints a universal image's load
         // commands without that image's own folder, so the same Xcode under another name matches, and the runtime rewrite
         // leaves the host's own libRPAC entry as it is. It also holds B-121's identity match and checker rewrite, B-119's
         // sleep-counting authority clock, B-118's long residual log and B-117's export search folder.
-        tooling: "84752274255dc76872e82154592466104b7926df",
-        unitExecutor: "6f032aeb7e96d6744d4912b592b26d034314a45c18e08778a789ffe7223a8e11",
-        simulatorLease: "a19e721176e1e0c4debb037c98a14d9369e4a44dff88b51fe08a39136cdd1bce",
+        // `scripts/` at claude-config 8980eb8 (B-124, B-32 here): the lease answers a poll for a claim it holds from its
+        // own record, and the adapter asks the lease one question at a time, at most once a second while the test runs.
+        tooling: "0a6aafc15f76db346c18c9e5dce4bc36ee29e1d4",
+        unitExecutor: "9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910",
+        simulatorLease: "396a97357bdc76ff6f2f56679d20184d7fd20ad82319a5c02352df46ea5f140d",
         aggregate: VerifierReport.api)
     /// The names of the revisions that differ, in declaration order.
     func differences(from other: PilotRevisions) -> [String] {
