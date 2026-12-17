@@ -63,7 +63,9 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // sleep-counting authority clock, B-118's long residual log and B-117's export search folder.
         // `scripts/` at claude-config 8980eb8 (B-124, B-32 here): the lease answers a poll for a claim it holds from its
         // own record, and the adapter asks the lease one question at a time, at most once a second while the test runs.
-        tooling: "0a6aafc15f76db346c18c9e5dce4bc36ee29e1d4",
+        // `scripts/` at claude-config 86be92b (B-125, B-36 here): a red intake run hands back its real verdict and
+        // waits for the combined report before it exits, so Control can return a failed run's report.
+        tooling: "825adeac41ed477e4826504e7578472b66c154b4",
         unitExecutor: "9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910",
         simulatorLease: "396a97357bdc76ff6f2f56679d20184d7fd20ad82319a5c02352df46ea5f140d",
         aggregate: VerifierReport.api)
