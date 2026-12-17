@@ -803,8 +803,8 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         return .connected(snapshot(ResourceRowsContent(report, failure: nil, ageSeconds: nil), queues: queues))
     }
     private static let compact = CaptureSize("760x900")!
-    /// The rows under the slim line, where the two views are drawn: the line itself names the destination throughout.
-    private static let belowHeader = Int(CardLayout.margin + CardHeader.Mark.side + SlimLine.spacing) + 4
+    /// The rows under the header, where the two views are drawn: the header is the same throughout (S-116).
+    private static let belowHeader = Int(BoardHeader.contentTop) + 4
     /// The card drawn as far through a change of view as `progress`, or plainly with no change.
     private func fadeFrame(_ read: ConnectionState, to destination: Destination, from: Destination? = nil, at progress: Double = 1,
                            size: CaptureSize = compact) throws -> Data {

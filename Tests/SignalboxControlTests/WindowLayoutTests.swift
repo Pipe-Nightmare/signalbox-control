@@ -111,8 +111,11 @@ private struct Drawn {
         Box(left: (0..<wide).first { drawn(column: $0, rows: 0..<high) } ?? -1, top: (0..<high).first { drawn(row: $0, columns: 0..<wide) } ?? -1,
             right: (0..<wide).last { drawn(column: $0, rows: 0..<high) } ?? -1, bottom: (0..<high).last { drawn(row: $0, columns: 0..<wide) } ?? -1)
     }
-    /// The first column of the name's own ink in the slim line, after the 20-point mark that ends at 44 (S-41).
-    var titleStart: Int? { (46..<min(wide, 400)).first { drawn(column: $0, rows: 24..<48) } }
+    /// The first column of the name's own ink in the header: 22 of margin, the 21-point mark and its 12 points (D-52, S-116),
+    /// above the header's hairline.
+    var titleStart: Int? { (46..<min(wide, 400)).first { drawn(column: $0, rows: 8..<40) } }
+    /// The rows the header's first ink is on: its mark, centred in its 48 points (S-116), where the slim line's was 24.
+    static let headerInk = 10...20
     /// The bare columns around `probe`, between the title row and the footer: the gap between two columns of the card.
     func gap(around probe: Int) -> ClosedRange<Int>? {
         let rows = 110..<(high - 70)
@@ -209,8 +212,17 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             try write(PreviewOptions.parse(source + ["--capture", plain.path]))
             try write(PreviewOptions.parse(source + ["--capture", asked.path, "--capture-size", "1100x760"]))
             let untold = try Drawn(Data(contentsOf: plain)), told = try Drawn(Data(contentsOf: asked))
-            #expect(untold.wide == 1100 && untold.high == 760 && told.wide == 1100 && told.high == 760, Comment(rawValue: name))
-            #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
+            #expect(told.wide == 1100 && told.high == 760, Comment(rawValue: name))
+            if name == "overview" {
+                // Since S-116 the headline is 36 points and each title 17 (D-52), so this replay's pools column reaches row 750,
+                // inside the bottom margin, at the default size: a capture that names no size grows to fit it (B-09), and one
+                // that names the default is drawn at it exactly.
+                let fitted = NativeCapture.fitted(CardContent.service(state).showing(.overview))
+                #expect(untold.wide == 1100 && untold.high == fitted.height && untold.high > 760, Comment(rawValue: "\(name) \(untold.wide)x\(untold.high)"))
+            } else {
+                #expect(untold.wide == 1100 && untold.high == 760, Comment(rawValue: name))
+                #expect(try untold.largestStep(to: told) <= 1, Comment(rawValue: name))
+            }
         }
         // The renderer itself: with no size it is the default, and naming the default changes nothing.
         let content = CardContent.service(state).showing(.overview)
@@ -252,7 +264,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // The named default still runs off its bottom: its last drawn row is in the bottom margin or cut by the edge.
         #expect(fixed.extent.bottom >= 760 - Int(CardLayout.margin), Comment(rawValue: "\(fixed.extent)"))
         // The grown capture has its header at the top and the whole card above its bottom margin.
-        #expect(grown.titleStart == 52 && grown.extent.top < 48)
+        #expect(grown.titleStart == 55 && grown.extent.top < 48)
         #expect(grown.extent.bottom < grown.high - Int(CardLayout.margin) + 2, Comment(rawValue: "\(grown.extent) in \(grown.high)"))
         // Every held and unconfirmed place and track is drawn whole, where a capture with room to spare draws it. At the named
         // default the tiles still fit; what runs off is the device branch and the footer under them.
@@ -264,8 +276,12 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let grownTiles = try tiles("b-09-thirteen-default-dark.png")
         #expect(grownTiles == (try tiles("b-09-thirteen-1100x2000-dark.png")))
         #expect(!grownTiles.isEmpty)
-        // A report that fits keeps the default size: nothing grows that did not run off.
-        #expect(NativeCapture.fitted(CardContent.service(try await replayed()).showing(.overview)) == .standard)
+        // A report that fits keeps the default size: nothing grows that did not run off. Since S-116 the default replay's device
+        // branch reaches the bottom margin (its pools column ends at row 750), so the report that fits is the same replay with
+        // no device read, whose pools end above it.
+        var fits = CardContent.service(try await replayed()).showing(.overview)
+        fits.devices = nil
+        #expect(NativeCapture.fitted(fits) == .standard)
         // Only the overview grows: the queues are the default size.
         #expect(NativeCapture.fitted(CardContent.service(state).showing(.queues)) == .standard)
     }
@@ -276,16 +292,19 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let png = try NativeCapture.png(content, appearance: .dark)
         Attachment.record(Attachment(png, named: "layout-default-dark.png"))
         let picture = try Drawn(png)
-        // The name follows the mark in the slim line (S-41): 24 of margin, the 20-point mark, 8 of spacing. It was 66 behind the
+        // Since S-116 the name follows the mark in the header: 22 of margin, the 21-point mark, 12 of spacing (D-52). In the slim
+        // line (S-41) it was 24 of margin, the 20-point mark, 8 of spacing. It was 66 behind the
         // 32-point mark. The line is 64 points shorter than the header and title row it replaced, so all below it is 64 higher.
-        #expect(picture.titleStart == 52)
+        #expect(picture.titleStart == 55)
         // The first tile of the first pool, on the pools column's edge: since S-37 no row has a box, so none is inset eight
         // points into one or padded three below its top (496,171 before).
         let tiles = try Capture(png).tiles(try #require(Palette.held.value(in: .dark))).sorted { ($0.top, $0.left) < ($1.top, $1.left) }
         let first = try #require(tiles.first)
         // Since S-49 the Studio's track begins with its head, the machine's name and the line, 22 points above the pools. Since S-53
         // the numbered pool's day stands under its headline, above its tiles: one line of body text, "No history yet", 18 points.
-        #expect(first.left == 488 && first.top == 168 - 64 + 22 + 18, Comment(rawValue: "\(first)"))
+        // Since S-116 the headline is 36 points where it was 26, and the titles above it 17 where they were 13 (D-52): the first
+        // tile is 15 points lower, at 159.
+        #expect(first.left == 486 && first.top == 168 - 64 + 22 + 18 + 15, Comment(rawValue: "\(first)"))
         // The device column: the host card's hairline at the margin, the host card from row 119, the devices
         // beneath it from row 345, and the bare gap before the pools column, which begins at 488. The pools column
         // ends at 725 since S-32 stood the waiting work behind its pools (702 before), and at 735 since S-36 made its
@@ -304,12 +323,20 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // title and count end 30 points lower, at 693. Since S-53 the line of the day's figures under the headline moves them 18
         // points lower, to 711. Since S-65 the merge queues stand in the host's column under a hairline of their own, which
         // crosses that column to its last point, so the gap starts at 464 again; they end above the pools column's end.
-        #expect(picture.extent == Drawn.Box(left: 24, top: 24, right: 1075, bottom: 711), Comment(rawValue: "\(picture.extent)"))
-        #expect(picture.gap(around: 475) == 464...487)
-        let column = picture.bandStarts(columns: 24..<464)
+        // Since S-116 the side margins are 22 (D-52): the drawing runs from column 22 to 1077 and the gap is 462 to 485, and the
+        // first ink is the header's mark. Its 36-point headline and 17-point titles, and the simulator gate's second line of
+        // tiles, move the devices' title and count 39 points lower, to 750: inside the bottom margin, so a capture of this
+        // replay that names no size grows (B-09).
+        #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
+                && picture.extent.bottom == 750, Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.gap(around: 473) == 462...485)
+        let column = picture.bandStarts(columns: 22..<462)
         // The host's name and its hairline where they were. What follows in the host's column is the merge queues, not a device
-        // row: the devices' own difference, below, is in the pools column alone.
-        #expect(column.contains(121 - 64) && column.contains(154 - 64), Comment(rawValue: "\(column)"))
+        // row: the devices' own difference, below, is in the pools column alone. Since S-116 the name is a 17-point title, so
+        // its hairline is 4 points lower, at 94.
+        #expect(column.contains(121 - 64) && column.contains(154 - 64 + 4), Comment(rawValue: "\(column)"))
+        let hostLines = try Capture(png).lines(try #require(Palette.hairline.value(in: .dark)), across: 22..<462)
+        #expect(hostLines.first { $0 > Int(BoardHeader.contentTop) } == 154 - 64 + 4, Comment(rawValue: "\(hostLines)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())
@@ -320,7 +347,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let devices = try #require(try picture.difference(from: Drawn(NativeCapture.png(bare, appearance: .dark))))
         // From the hairline that parts them from the blocks, which is drawn only where there are devices (S-37), below the last tile.
         let lowest = try #require(tiles.map(\.bottom).max())
-        #expect(devices.left == 488 && devices.right <= 1075 && devices.top > lowest, Comment(rawValue: "\(devices) under \(lowest)"))
+        #expect(devices.left == 486 && devices.right <= 1077 && devices.top > lowest, Comment(rawValue: "\(devices) under \(lowest)"))
     }
 
     // MARK: A capture of another size
@@ -337,13 +364,13 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let picture = try Drawn(png)
         #expect(picture.wide == 760 && picture.high == 900)
         // Nothing is drawn into the right margin, which is where a clipped line would run, and the content reaches
-        // it: a hairline ends on the last column before the margin, as it does at 1075 in the default capture (S-37).
+        // it: a hairline ends on the last column before the margin, as it does at 1077 in the default capture (S-37, S-116).
         let margin = 760 - Int(CardLayout.margin)
         #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) })
-        #expect(picture.extent.left == 24 && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.extent.left == 22 && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         // The header is where it is in any capture, and stays in the picture; so does the footer, with room under it,
         // where the height leaves the room under the pools it had before the ghosts.
-        #expect(picture.titleStart == 52 && picture.extent.top == 24)
+        #expect(picture.titleStart == 55 && Drawn.headerInk.contains(picture.extent.top))
         let roomy = try Drawn(NativeCapture.png(CardContent.service(state).showing(.overview), appearance: .dark, size: roomyNarrow))
         let bottom = roomyNarrow.size.height
         #expect(roomy.extent.bottom < Int(bottom) - 12 && !(Int(bottom) - 12..<Int(bottom)).contains { roomy.drawn(row: $0, columns: 0..<760) },
@@ -354,7 +381,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let before = try Capture(NativeCapture.png(content, appearance: .dark)).tiles(held)
         let tiles = try Capture(png).tiles(held)
         #expect(tiles.count == before.count && !tiles.isEmpty, Comment(rawValue: "\(tiles.count) of \(before.count)"))
-        #expect(tiles.allSatisfy { $0.left >= 24 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
+        #expect(tiles.allSatisfy { $0.left >= 22 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
         // Every other card the launcher can capture keeps to the same margin at that size.
         let pairing = try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json")))
         let workers = try ReadinessReplay.run(ReadinessReplay.load(fixture("readiness-replay.json")))
@@ -374,7 +401,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         }
         for language in languages {
             let other = try Drawn(NativeCapture.png(content, language: language, appearance: .dark, size: narrow))
-            #expect(!(margin + 1..<760).contains { other.drawn(column: $0, rows: 0..<900) } && other.extent.top == 24, Comment(rawValue: language))
+            #expect(!(margin + 1..<760).contains { other.drawn(column: $0, rows: 0..<900) } && Drawn.headerInk.contains(other.extent.top), Comment(rawValue: language))
         }
     }
 
@@ -408,14 +435,15 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let roomyPNG = try NativeCapture.png(content, appearance: .dark, size: roomy)
         let beside = try #require(try Drawn(roomyPNG).difference(from: Drawn(NativeCapture.png(bare, appearance: .dark, size: roomy))))
         let lowestWide = try #require(try Capture(roomyPNG).tiles(held).map(\.bottom).max())
-        #expect(beside.left >= 488 && beside.top > lowestWide, Comment(rawValue: "\(beside) under \(lowestWide)"))
+        #expect(beside.left >= 486 && beside.top > lowestWide, Comment(rawValue: "\(beside) under \(lowestWide)"))
         // A panel that is beside the host card when wide is under it when compact: the host card spans the width.
         let pairing = CardContent.pairing(try PairingReplay.run(PairingReplay.load(fixture("pairing-replay.json"))))
         let panel = try Drawn(NativeCapture.png(pairing, appearance: .dark, size: narrow))
         let pairingGap = try Drawn(NativeCapture.png(pairing, appearance: .dark)).gap(around: 475)
         // S-39: the pairing rows have no box, so nothing is drawn at 487 where its border stood; the gap is the columns' own, as the overview's.
         // Since S-41 the host's hairline, which ends at 463, is above the rows the gap is read in, so the gap starts there.
-        #expect(pairingGap == 463...487, Comment(rawValue: "\(String(describing: pairingGap))"))
+        // Since S-116 the margin is 22 (D-52), so the hairline ends at 461 and the pools column starts at 486.
+        #expect(pairingGap == 461...485, Comment(rawValue: "\(String(describing: pairingGap))"))
         #expect(panel.gap(around: 24 + Int(CardLayout(size: narrow.size).hostColumn) + 12) == nil)
         #expect((119..<160).contains { panel.ink(700, $0) })
     }
@@ -444,10 +472,10 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let wideLines = try lines(standard), compactLines = try lines(compact)
         #expect(wideLines == [6, 6] && compactLines == [7, 5], Comment(rawValue: "\(wideLines) \(compactLines)"))
         let picture = try Drawn(compact), margin = 760 - Int(CardLayout.margin)
-        #expect(picture.wide == 760 && picture.high == 900 && picture.extent.top == 24 && picture.titleStart == 52)
+        #expect(picture.wide == 760 && picture.high == 900 && Drawn.headerInk.contains(picture.extent.top) && picture.titleStart == 55)
         #expect(!(margin + 1..<760).contains { picture.drawn(column: $0, rows: 0..<900) } && picture.extent.right == margin - 1, Comment(rawValue: "\(picture.extent)"))
         let tiles = try Capture(compact).tiles(held)
-        #expect(tiles.allSatisfy { $0.left >= 24 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
+        #expect(tiles.allSatisfy { $0.left >= 22 && $0.right <= margin && $0.wide >= Int(SlotTile.minimumWidth) - 1 })
         // The host card is above the pools, across the whole width: the first tile is lower than it is beside the host.
         let firstWide = try #require(try Capture(standard).tiles(held).map(\.top).min()), firstCompact = try #require(tiles.map(\.top).min())
         #expect(firstCompact > firstWide + 100, Comment(rawValue: "\(firstWide) \(firstCompact)"))
@@ -463,7 +491,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // Wide, the same section is beneath the Studio's track, in the pools column, and not in the host's (S-49).
         let beside = try #require(try Drawn(standard).difference(from: Drawn(NativeCapture.png(content, appearance: .dark))))
         let lowestStandard = try #require(try Capture(standard).tiles(held).map(\.bottom).max())
-        #expect(beside.left >= 488 && beside.top > lowestStandard, Comment(rawValue: "\(beside) under \(lowestStandard)"))
+        #expect(beside.left >= 486 && beside.top > lowestStandard, Comment(rawValue: "\(beside) under \(lowestStandard)"))
     }
 
     @Test func aRenderShowsTheDeviceRowsItsHeightHasRoomFor() async throws {
@@ -506,7 +534,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let all = try NativeCapture.png(content, appearance: .dark, size: CaptureSize(width: 760, height: 1400))
         let held = try #require(Palette.held.value(in: .dark))
         #expect(try Capture(short).tiles(held).count == Capture(all).tiles(held).count)
-        #expect(try Drawn(short).extent.top == 24 && Drawn(short).titleStart == 52)
+        #expect(try Drawn.headerInk.contains(Drawn(short).extent.top) && Drawn(short).titleStart == 55)
         let fewer = try devices(roomyNarrow), every = try devices(CaptureSize(width: 760, height: 1400))
         #expect(fewer.top == every.top && fewer.bottom - fewer.top < every.bottom - every.top, Comment(rawValue: "\(fewer) \(every)"))
         // What moves with the section (its rows, the line that says how many were left out, and the footer after it) ends
@@ -595,13 +623,14 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             try write(PreviewOptions.parse(source + ["--capture", out.path, "--capture-size", "1400x900"]))
             let picture = try Drawn(Data(contentsOf: out))
             #expect(picture.wide == 1400 && picture.high == 900, Comment(rawValue: name))
-            #expect(!(1377..<1400).contains { picture.drawn(column: $0, rows: 0..<900) }, Comment(rawValue: name))
+            #expect(!(1400 - Int(CardLayout.margin)..<1400).contains { picture.drawn(column: $0, rows: 0..<900) }, Comment(rawValue: name))
         }
         // Wider than the default, the two columns keep their shares: the gap is where the host's 568 points end. Since S-37 no
         // box border crosses a column into the gap or the margin. Since S-49 no device row fills the host's column to its
         // last point, so the gap starts one point sooner. Since S-65 the merge queues' hairline does, so it starts at 592.
+        // Since S-116 the margin is 22 (D-52): the gap is 590 to 613 and the drawing ends at 1377.
         let roomy = try capture("roomy.png", ["--capture-size", "1400x900", "--appearance", "dark"])
-        #expect(roomy.gap(around: 604) == 592...615 && roomy.extent.right == 1375, Comment(rawValue: "\(String(describing: roomy.gap(around: 604))) \(roomy.extent)"))
+        #expect(roomy.gap(around: 604) == 590...613 && roomy.extent.right == 1377, Comment(rawValue: "\(String(describing: roomy.gap(around: 604))) \(roomy.extent)"))
     }
 
     // MARK: The window
@@ -643,7 +672,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             let corners = [(2, 2), (filled.wide - 3, 2), (2, filled.high - 3), (filled.wide - 3, filled.high - 3)].map { filled.brightness($0.0, $0.1) }
             #expect(corners.allSatisfy { $0 < 0.2 }, Comment(rawValue: "\(size) \(corners)"))
             // The host's hairline ends on the last column before the margin (S-37; the card's border crossed one column into it).
-            #expect(filled.extent.right == filled.wide - Int(CardLayout.margin) - 1 && filled.titleStart == 52, Comment(rawValue: "\(size) \(filled.extent)"))
+            #expect(filled.extent.right == filled.wide - Int(CardLayout.margin) - 1 && filled.titleStart == 55, Comment(rawValue: "\(size) \(filled.extent)"))
         }
     }
 
@@ -674,7 +703,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         let sizes = [WindowLayout.minimum.size, CGSize(width: 760, height: 900), WindowLayout.first.size, CGSize(width: 1400, height: 900)]
         #expect(Set(sizes.map { "\(WindowLayout.card($0))" }).count == sizes.count && sizes.allSatisfy { WindowLayout.card($0).scrolling })
         // A tile has a greatest width, larger than its least, which the default capture's single places already fill.
-        #expect(SlotTile.maximumWidth == 588 && SlotTile.maximumWidth > SlotTile.minimumWidth)
+        #expect(SlotTile.maximumWidth == 592 && SlotTile.maximumWidth > SlotTile.minimumWidth)
         #expect(CaptureSize.standard.size.width - 2 * CardLayout.margin - CardLayout.gap - CardLayout().hostColumn == SlotTile.maximumWidth)
         #expect(SlotTile.maximumWidth(.accessibility3) > SlotTile.maximumWidth(.large))
         // No string is added.
@@ -701,7 +730,7 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
                 let note = Comment(rawValue: "\(size) \(selection == nil ? "plain" : "selected") \(picture.extent)")
                 #expect(picture.wide == size.width && picture.high == size.height, note)
                 #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) } && picture.extent.right <= margin - 1, note)
-                #expect(picture.extent.left == 24 && picture.extent.top == 24, note)
+                #expect(picture.extent.left == 22 && Drawn.headerInk.contains(picture.extent.top), note)
             }
         }
     }
@@ -718,12 +747,12 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             let first = tiles.filter { abs($0.top - top) <= 1 }
             // A render also draws the slim line, which the window has in its toolbar: the window has more room than this.
             let margin = size.width - Int(CardLayout.margin)
-            #expect(!first.isEmpty && first.allSatisfy { $0.bottom < size.height && $0.left >= 24 && $0.right <= margin }, Comment(rawValue: "\(pools) \(first)"))
+            #expect(!first.isEmpty && first.allSatisfy { $0.bottom < size.height && $0.left >= 22 && $0.right <= margin }, Comment(rawValue: "\(pools) \(first)"))
             #expect(first.allSatisfy { $0.wide >= Int(SlotTile.minimumWidth) - 1 }, Comment(rawValue: pools))
             // The headline stands above the first line of tiles, in the numbered pool's first line, and is drawn: the rows above
             // the tiles and below the host's lines hold ink, the large numeral among them.
             let picture = try Drawn(png)
-            #expect((top - 60..<top).contains { picture.drawn(row: $0, columns: 24..<margin) }, Comment(rawValue: pools))
+            #expect((top - 60..<top).contains { picture.drawn(row: $0, columns: 22..<margin) }, Comment(rawValue: pools))
             #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) }, Comment(rawValue: pools))
         }
     }
@@ -956,6 +985,52 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(states == [.unread, .unconfirmed])
     }
 
+    // MARK: One continuous window (S-116)
+
+    @Test func aHostedWindowHasAContinuousTitlebarNativeButtonsAndTheBoardsOwnHeader() throws {
+        // The scene asks for no system title bar; the window itself is held to the same: a titled window whose content runs
+        // under a transparent titlebar with no title, its real close, minimise and zoom buttons shown, movable by its titlebar.
+        #expect(type(of: WindowChrome.style) == HiddenTitleBarWindowStyle.self)
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: CGSize(width: 1024, height: 768)),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        #expect(!WindowChrome.isContinuous(window))
+        let content = FixturePresentation(.active).content
+        window.contentView = NSHostingView(rootView: StudioCard(content: content, layout: WindowLayout.card(CGSize(width: 1024, height: 768))))
+        WindowChrome.apply(to: window)
+        #expect(WindowChrome.isContinuous(window))
+        #expect(window.styleMask.contains(.fullSizeContentView) && window.titlebarAppearsTransparent && window.titleVisibility == .hidden)
+        // Native buttons, drag and zoom: the system's own, enabled and shown. Nothing stands in for them.
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            let control = try #require(window.standardWindowButton(button), Comment(rawValue: "\(button.rawValue)"))
+            #expect(!control.isHidden && control.isEnabled, Comment(rawValue: "\(button.rawValue)"))
+        }
+        #expect(window.isMovable && window.styleMask.contains(.resizable))
+        // No toolbar, so no gear, no repeated view title and no notes control; the board's header names the brand, the
+        // Studio and Compact, and the scene's source asks for no toolbar item of any kind.
+        #expect(window.toolbar == nil)
+        let header = CardHeader(content)
+        #expect(header.words().prefix(2) == ["Signalbox", "Mac Studio"] && PreviewStrings.text(CardHeader.compactKey) == "Compact")
+        let app = try String(contentsOf: repository.appendingPathComponent("Apps/Control/ControlApp.swift"), encoding: .utf8)
+        let notes = try String(contentsOf: repository.appendingPathComponent("Apps/Control/InfoNotes.swift"), encoding: .utf8)
+        #expect(!app.contains("ToolbarItem") && !app.contains("headerToolbar") && !app.contains("infoToolbar") && app.contains(".windowStyle(WindowChrome.style)"))
+        #expect(!notes.contains("popover") && !notes.contains("struct InfoControl"))
+        // A window a capture never raises: it was made, held to the chrome and let go without being shown.
+        #expect(!window.isVisible)
+        window.close()
+    }
+    @Test func theHeadersCompactAndTheViewMenusCompactAreOneCommand() {
+        // The header's button runs the window's compact mode, and its label is Expand while compact, so the way back is visible.
+        let earlier = CGRect(x: 40, y: 60, width: 1024, height: 796)
+        let seam = RecordingSeam(frame: earlier)
+        let mode = CompactMode(seam: seam)
+        let toggle: () -> Void = { mode.toggle() }
+        toggle()
+        #expect(mode.on && seam.levels == [true] && seam.frame != earlier)
+        toggle()
+        #expect(!mode.on && seam.levels == [true, false] && seam.frame == earlier)
+        #expect(CardHeader.expandKey != CardHeader.compactKey && CompactCommand.expandSymbol != CompactCommand.symbol)
+    }
     @Test func theCompactCommandAndTheButtonsLabelExistInEveryLanguage() {
         for language in languages {
             for key in [CompactCommand.titleKey, CompactCommand.buttonKey] {

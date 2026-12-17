@@ -2066,7 +2066,10 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
             let capture = try Capture(try NativeCapture.png(card, appearance: appearance))
             let hairline = try #require(Palette.hairline.value(in: appearance))
             // The merge column runs from the left margin to the resource column's 24-point gap; the waits are 430 wide at the right.
-            let merge = try capture.lines(hairline, across: 30..<616), resource = try capture.lines(hairline, across: 652..<1070)
+            // Since S-116 the header's own hairline, above where the card begins, crosses both columns; it parts no branch or wait.
+            let card = Int(BoardHeader.contentTop)
+            let merge = try capture.lines(hairline, across: 30..<616).filter { $0 >= card }
+            let resource = try capture.lines(hairline, across: 652..<1070).filter { $0 >= card }
             // One hairline between each two branches a queue lists, none between queues or above a queue's first branch.
             #expect(merge.count == limits.reduce(0) { $0 + max(0, $1 - 1) }, Comment(rawValue: "\(appearance) merge \(merge)"))
             #expect(resource.count == waits - 1, Comment(rawValue: "\(appearance) waits \(resource)"))

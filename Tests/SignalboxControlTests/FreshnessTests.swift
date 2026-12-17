@@ -1208,9 +1208,11 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
     @Test func onePoolSourceUnreadIsASmallStateOnThePoolsAlone() async throws {
         let f = try await Fixtures.load()
         let card = overview(try unavailablePools(f))
-        // The title position speaks for the whole: the service is connected and the Studio's jobs are what it read.
+        // The title position speaks for the whole: the service is connected and the Studio's jobs are what it read. The
+        // header says Live and names no source (S-116).
         let header = CardHeader(card)
-        #expect(header.connectionKey == "Background service" && !header.reportsProblem && header.connectionRole == .secondaryText)
+        #expect(header.connection == .live && !header.reportsProblem && header.connectionRole == .secondaryText)
+        #expect(!header.words().contains(PreviewStrings.text("pools.title")) && header.failing == 1)
         #expect(HostTitle(card) == HostTitle(symbol: card.symbol, detailKey: "Verification job in progress", statusKey: "Testing", role: .text))
         #expect(SourceState.studio(card) == nil)
         // The pools header carries the small state; the devices header carries none.
@@ -1404,6 +1406,11 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         Attachment.record(Attachment(waits, named: "freshness-stale-queues-en.png"))
         renders.append(waits)
         #expect(Set(renders).count == 9)
+        // Since S-116 there is no strip of every source's age: what tells the clock-skew card from the dropped-event one is the
+        // devices' own state, named on the devices' title line even where the branch has room for nothing else.
+        let skewed = CardContent.freshnessReplay(try replay("clock-skew")).showing(.overview)
+        #expect(SourceState.failing(skewed).map(\.source) == [SourceAge.devices])
+        #expect(SourceState.failing(CardContent.freshnessReplay(try replay("dropped-event")).showing(.overview)).isEmpty)
         // The ages are part of the picture: the same card without them is a different one.
         var bare = CardContent.freshnessReplay(staleResult).showing(.overview)
         bare.freshness = nil
@@ -1412,8 +1419,115 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
         #expect(try NativeCapture.png(bare) != renders[0])
     }
 
+    // MARK: One header, each failure at its own section (S-116)
+
+    @Test func twoFailedSourcesAreEachNamedOnceAtTheirOwnSectionsWithTheirAgesAndReasons() async throws {
+        let f = try await Fixtures.load()
+        let card = overview(aged(aged(whole(f), [SourceAge.pools], seconds: 31), [SourceAge.devices], seconds: 54))
+        let failing = SourceState.failing(card)
+        // Two sources, each once, in its own section, each with its own age since its last good read and its reason spoken.
+        #expect(failing.map(\.source) == [SourceAge.pools, SourceAge.devices] && failing.map(\.sectionKey) == ["pools.title", "devices.title"])
+        #expect(failing.map(\.state.ageSeconds) == [31, 54] && failing.allSatisfy { $0.state.kind == .lastKnown })
+        for failure in failing {
+            let spoken = failure.state.spoken(failure.sectionKey)
+            #expect(spoken.hasPrefix(PreviewStrings.text(failure.sectionKey)) && spoken.contains(failure.state.words())
+                    && spoken.hasSuffix(failure.state.reason) && !failure.state.reason.isEmpty, Comment(rawValue: spoken))
+        }
+        #expect(failing[0].state.words() == "Last known, \(ResourceText.age(31)) ago" && failing[1].state.words() == "Last known, \(ResourceText.age(54)) ago")
+        // The Studio's jobs are healthy and stay current: counted, listed, and not named as a failure anywhere.
+        #expect(SourceState.studio(card) == nil && card.jobCount != nil && HostTitle(card).statusKey == "Testing")
+        // The header names neither source and draws no age: it says Live, and counts the two only aloud.
+        let header = CardHeader(card)
+        #expect(header.connection == .live && header.failing == 2)
+        #expect(header.words() == ["Signalbox", "Mac Studio", "Live"])
+        #expect(header.spoken() == "Signalbox, Mac Studio, Live, 2 sources not current")
+        // In each language the two ages are the sections' own, and the spoken count takes its plural.
+        for language in languages {
+            let words = SourceState.failing(card, language: language).map { $0.state.words(language: language) }
+            #expect(words.count == 2 && words[0] != words[1] && words.allSatisfy { !$0.isEmpty }, Comment(rawValue: language))
+            #expect(CardHeader(card).spoken(language: language).hasSuffix(ResourceText.count(CardHeader.sourcesKey, 2, language: language)))
+        }
+        let png = try NativeCapture.png(card, appearance: .dark, size: CaptureSize(width: 1024, height: 768))
+        Attachment.record(Attachment(png, named: "s116-two-failed-1024x768-dark.png"))
+    }
+
+    @Test func anOldHeldSlotIsMutedAtOnceAndAFirstFailureMakesNoFreePlace() async throws {
+        let f = try await Fixtures.load()
+        let current = overview(whole(f)), failed = overview(aged(whole(f), [SourceAge.pools], seconds: 31))
+        let now = try #require(current.resources), kept = try #require(failed.resources)
+        // Muted on the first failure, not by degrees from 30 to 60 seconds: the retained reading is drawn at less than full strength.
+        #expect(ResourceRows.emphasis(now) == 1 && ResourceRows.emphasis(kept) == ResourceRows.retainedEmphasis && ResourceRows.retainedEmphasis < 0.7)
+        // No place the reading held is shown free, and no free place is made: held and free counts are not raised.
+        func count(_ content: ResourceRowsContent, _ state: ResourceRowsContent.Place.State) -> Int {
+            content.pools.reduce(0) { $0 + ResourceRowsContent.places($1).filter { $0.state == state }.count }
+        }
+        #expect(count(kept, .free) <= count(now, .free) && count(kept, .free) == 0, Comment(rawValue: "\(count(kept, .free)) of \(count(now, .free))"))
+        #expect(count(now, .held) > 0)
+        // In the picture: no tile keeps the held colour, and each held tile is still a patch, never the surface.
+        let held = try #require(Palette.held.value(in: .dark)), surface = try #require(Palette.surface.value(in: .dark))
+        let size = CaptureSize(width: 1024, height: 768)
+        let livePicture = try Capture(try NativeCapture.png(current, appearance: .dark, size: size))
+        let mutedPNG = try NativeCapture.png(failed, appearance: .dark, size: size)
+        Attachment.record(Attachment(mutedPNG, named: "s116-pools-31s-muted-dark.png"))
+        let muted = try Capture(mutedPNG)
+        let tiles = try livePicture.tiles(held)
+        try #require(!tiles.isEmpty)
+        #expect(try muted.tiles(held).isEmpty)
+        // The muted picture names the failed pools at their section, so its tiles are found in it, not where the live ones are.
+        let shown = try mutedTiles(muted, surface: surface)
+        // Every place the live picture finds as a tile is still one; muted, a label covers less of its fill, so the small
+        // tiles the live picture's labels hide from the search are found too, and none is found that the reading did not hold.
+        #expect(shown.tiles.count >= tiles.count && shown.tiles.count <= count(now, .held), Comment(rawValue: "\(shown.tiles.count) of \(tiles.count), \(count(now, .held)) held"))
+        #expect(Capture.steps(shown.fill, surface) > 40 && Capture.steps(shown.fill, held) > 40, Comment(rawValue: "\(shown.fill)"))
+        for tile in shown.tiles {
+            let colour = try muted.colour(tile.inside.x, tile.inside.y)
+            #expect(Capture.steps(colour, surface) > 40 && Capture.steps(colour, held) > 40, Comment(rawValue: "\(tile.inside)"))
+        }
+    }
+
+    @Test func aRepeatedFailureUpdatesOneMessageAndRecoveryClearsOnlyThatSource() async throws {
+        let f = try await Fixtures.load()
+        // The pools fail and keep failing: one message, at the pools, its age moving on.
+        for seconds in [31, 38, 45] {
+            let failing = SourceState.failing(overview(aged(whole(f), [SourceAge.pools], seconds: seconds)))
+            #expect(failing.map(\.source) == [SourceAge.pools] && failing.first?.state.ageSeconds == seconds, Comment(rawValue: "\(seconds) s"))
+        }
+        // Both fail, then the pools are read again: only the pools' message goes, and the devices' stays as it was.
+        let both = SourceState.failing(overview(aged(aged(whole(f), [SourceAge.pools], seconds: 40), [SourceAge.devices], seconds: 40)))
+        let recovered = SourceState.failing(overview(aged(whole(f), [SourceAge.devices], seconds: 40)))
+        #expect(both.map(\.source) == [SourceAge.pools, SourceAge.devices] && recovered.map(\.source) == [SourceAge.devices])
+        #expect(recovered.first == both.last)
+        #expect(ResourceRows.emphasis(try #require(overview(aged(whole(f), [SourceAge.devices], seconds: 40)).resources)) == 1)
+        // Nothing failing, nothing named, and the header says Live with no count.
+        let healthy = overview(whole(f))
+        #expect(SourceState.failing(healthy).isEmpty && CardHeader(healthy).failing == 0 && CardHeader(healthy).spoken() == "Signalbox, Mac Studio, Live")
+        // Every source unread at once is the whole: the header says Offline, in the attention role.
+        let all = overview(aged(whole(f), Set(SourceAge.order), seconds: 61))
+        #expect(CardHeader(all).connection == .offline && CardHeader(all).reportsProblem && CardHeader(all).connectionRole == .caution && CardHeader(all).words()[2] == "Offline")
+    }
+
     // MARK: Colour lost by degrees (S-60)
 
+    /// The held tiles of a picture whose pools are kept as last known, found in that picture itself: a muted picture can be
+    /// laid out unlike the current one (S-116 names the failed source at its section, and its state words can wrap), so the
+    /// current picture's tile positions say nothing about it. The muted held tiles share one fill, the commonest colour under
+    /// the header that is not the surface; the tiles are the patches of it, top to bottom.
+    private func mutedTiles(_ capture: Capture, surface: Palette.Value) throws -> (fill: Palette.Value, tiles: [Capture.Patch]) {
+        let data = try #require(capture.bitmap.bitmapData)
+        let samples = capture.bitmap.samplesPerPixel, rowBytes = capture.bitmap.bytesPerRow
+        let bare = try capture.matcher(surface)
+        var counts: [UInt32: (count: Int, x: Int, y: Int)] = [:]
+        for y in Int(BoardHeader.contentTop)..<capture.height {
+            for x in 0..<capture.width where !bare(x, y) {
+                let pixel = data + y * rowBytes + x * samples
+                let key = UInt32(pixel[0]) << 16 | UInt32(pixel[1]) << 8 | UInt32(pixel[2])
+                counts[key, default: (0, x, y)].count += 1
+            }
+        }
+        let commonest = try #require(counts.values.max { $0.count < $1.count })
+        let fill = try capture.colour(commonest.x, commonest.y)
+        return (fill, try capture.tiles(fill).sorted { ($0.top, $0.left) < ($1.top, $1.left) })
+    }
     /// The snapshot with these sources this many seconds since their last good read, stale or unavailable as the contract has it.
     private func aged(_ snapshot: ServiceSnapshot, _ sources: Set<String>, seconds: Int) -> ServiceSnapshot {
         let state = seconds >= 60 ? SourceAge.unavailable : SourceAge.stale
@@ -1470,15 +1584,20 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
             return try Capture(png)
         }
         let at30 = try capture(30), at45 = try capture(45), at60 = try capture(60)
-        // At 30 seconds the pools are still in full colour, so their held tiles are found by the held colour itself.
-        let tiles = try at30.tiles(held)
+        // Read now, the pools are in full colour, so their held tiles are found by the held colour itself. Kept as last known
+        // they are muted at once (S-116): from 30 seconds no tile is drawn in the held colour.
+        let tiles = try Capture(try NativeCapture.png(overview(whole(f)), appearance: .dark)).tiles(held)
         try #require(!tiles.isEmpty)
         // Nothing moved between the three: only the colour changed.
         #expect(at45.width == at30.width && at45.height == at30.height && at60.width == at30.width && at60.height == at30.height)
-        #expect(try at45.tiles(held).isEmpty && at60.tiles(held).isEmpty)
-        for tile in tiles {
-            let (x, y) = tile.inside
-            let full = try at30.colour(x, y), half = try at45.colour(x, y), none = try at60.colour(x, y)
+        #expect(try at30.tiles(held).isEmpty && at45.tiles(held).isEmpty && at60.tiles(held).isEmpty)
+        // Each kept picture's own tiles (S-116 lays it out unlike the current one): the same tiles in all three, at least every one
+        // the live picture finds, compared one for one in order.
+        let kept = try [at30, at45, at60].map { try mutedTiles($0, surface: surface).tiles }
+        #expect(kept.allSatisfy { $0.count == kept[0].count && $0.count >= tiles.count }, Comment(rawValue: "\(kept.map(\.count)) of \(tiles.count)"))
+        for index in kept.map(\.count).min().map({ 0..<$0 }) ?? 0..<0 {
+            let (x, y) = kept[0][index].inside, (x45, y45) = kept[1][index].inside, (x60, y60) = kept[2][index].inside
+            let full = try at30.colour(x, y), half = try at45.colour(x45, y45), none = try at60.colour(x60, y60)
             let note = Comment(rawValue: "tile at \(x),\(y)")
             #expect(saturation(half) < saturation(full) && saturation(half) > saturation(none), note)
             #expect(saturation(none) < 0.02, note)
@@ -1503,13 +1622,19 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
             Attachment.record(Attachment(png, named: "s60-overview-elapsed-\(elapsed)-dark.png"))
             return try Capture(png)
         }
-        let tiles = try pictures[0].tiles(held)
+        // The current reading finds the held tiles; kept as last known, every later picture is muted from 30 seconds (S-116).
+        let tiles = try Capture(try NativeCapture.png(overview(whole(f)), appearance: .dark)).tiles(held)
         try #require(!tiles.isEmpty)
-        #expect(try pictures[1].tiles(held).isEmpty && pictures[2].tiles(held).isEmpty)
-        for tile in tiles {
-            let shades = try pictures.map { try $0.colour(tile.inside.x, tile.inside.y) }
-            #expect(saturation(shades[0]) > saturation(shades[1]) && saturation(shades[1]) > saturation(shades[2]), Comment(rawValue: "\(tile.inside)"))
-            #expect(shades.allSatisfy { Capture.steps($0, surface) > 40 }, Comment(rawValue: "\(tile.inside)"))
+        #expect(try pictures[0].tiles(held).isEmpty && pictures[1].tiles(held).isEmpty && pictures[2].tiles(held).isEmpty)
+        // Each picture's own tiles, the same in all three and at least every one the live picture finds, compared one for one:
+        // S-116 lays the kept pools out unlike the current.
+        let kept = try pictures.map { try mutedTiles($0, surface: surface).tiles }
+        #expect(kept.allSatisfy { $0.count == kept[0].count && $0.count >= tiles.count }, Comment(rawValue: "\(kept.map(\.count)) of \(tiles.count)"))
+        for index in kept.map(\.count).min().map({ 0..<$0 }) ?? 0..<0 {
+            let shades = try (0..<3).map { try pictures[$0].colour(kept[$0][index].inside.x, kept[$0][index].inside.y) }
+            let note = Comment(rawValue: "\(kept[0][index].inside)")
+            #expect(saturation(shades[0]) > saturation(shades[1]) && saturation(shades[1]) > saturation(shades[2]), note)
+            #expect(shades.allSatisfy { Capture.steps($0, surface) > 40 }, note)
         }
         // Still marked stale, with their age, at each: the export says so as the picture does.
         for elapsed in [30, 45, 60] {

@@ -627,7 +627,8 @@ private func workerRow(_ host: String = "10000021", state: String, places: [Work
         Attachment.record(Attachment(try NativeCapture.png(CardContent.workers(workers), appearance: .dark, size: tall), named: "panel-readiness-tall-dark.png"))
         // One above each Worker's track and one under the last, before the places line: the Studio's track above them, drawn
         // by its head, is a rail and not a hairline (S-50).
-        let lines = try readiness.lines(hairline, across: panelColumn(tall))
+        // The header's hairline (S-116) is above the card and parts no Worker.
+        let lines = try readiness.lines(hairline, across: panelColumn(tall)).filter { $0 >= Int(BoardHeader.contentTop) }
         #expect(shown >= 2 && lines.count == shown + 1, Comment(rawValue: "\(lines)"))
         #expect(zip(lines, lines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(lines)"))
         // Every other panel parts its rows the same way.

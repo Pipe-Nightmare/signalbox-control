@@ -124,7 +124,7 @@ struct SlotTile: View {
     /// up to it, and then leaves the rest of the line bare, so a tile never grows into a billboard. It is the pools column of
     /// the first-launch window and the default capture, 1100 points wide, where a pool of one place already fills its line,
     /// so that capture does not move.
-    static let maximumWidth: CGFloat = 588
+    static let maximumWidth: CGFloat = 592
     /// A tile's greatest width at a text size: it grows with the text, as the least width does.
     static func maximumWidth(_ size: DynamicTypeSize) -> CGFloat { TypeScale.scaled(maximumWidth, size) }
     /// A tile's height at a text size: two lines of its text and the room round them.

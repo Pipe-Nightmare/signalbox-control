@@ -16,6 +16,11 @@ import SwiftUI
 // surface in dark: text light enough for near-black cannot be read on yellow.
 enum Palette: String, CaseIterable {
     case surface, hairline, text, secondaryText, held, heldText, freeOutline, unconfirmed, waste, attention, stale
+    /// The header's dot beside "Live" (S-116): drawn only while the service answers and a source is current. Never words.
+    case live
+    /// The header's words while the service cannot be reached or nothing it reads is current (D-52: "Offline", "Setup
+    /// needed"): a caution, softer than the attention role a failure keeps.
+    case caution
 
     /// The least distance, as `Value.distance(to:)` measures it, between two roles that must never be taken
     /// for one another: unconfirmed from held, and unconfirmed from waste.

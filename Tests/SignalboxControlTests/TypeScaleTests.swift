@@ -5,7 +5,9 @@ import Testing
 @testable import SignalboxControl
 
 // The overview's text follows four named styles (S-36): one large numeral, titles, body text and monospace for
-// identifiers, each built on a system text style so it follows the text size, with digits of one width in all four.
+// identifiers. On the Mac each starts from the Studio board's reference size (D-52: a 36-point numeral, 17-point headings,
+// 13-point body and secondary text) and follows the text size by its system text style's steps, with digits of one width
+// in all four.
 // The pictures are read from their own bytes.
 
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -87,10 +89,14 @@ private struct Ink {
     @Test func eachStyleResolvesOnItsSystemTextStyleAndTheNumeralIsAClearStepAboveTheTitle() throws {
         // Four styles and no others.
         #expect(TypeStyle.allCases == [.numeral, .title, .body, .identifier])
+        // The board's reference sizes at the default text size (D-52, STUDIO-BOARD.md § Window): the headline numeral 36, section
+        // headings 17, and body and secondary text 13, which identifiers share. Headings and the numeral are semibold.
+        #expect(TypeStyle.allCases.map { TypeScale.pointSize($0) } == [36, 17, 13, 13])
+        #expect(TypeStyle.numeral.weight == .semibold && TypeStyle.title.weight == .semibold && TypeStyle.body.weight == nil)
+        // Body text is the Mac's own body size: only the numeral and the headings were retuned.
+        #expect(TypeScale.pointSize(.body) == NSFont.preferredFont(forTextStyle: .body).pointSize)
         for style in TypeStyle.allCases {
-            // Built on a system text style: at the default text size its size is that style's own, so nothing is fixed.
-            let system = NSFont.preferredFont(forTextStyle: TypeScale.systemStyle(style.textStyle)).pointSize
-            #expect(TypeScale.pointSize(style) == system && system > 0, Comment(rawValue: style.rawValue))
+            #expect(TypeScale.pointSize(style) == style.reference && TypeScale.defaultSize(style) == style.reference, Comment(rawValue: style.rawValue))
             // It draws: a word in it has ink.
             let drawn = try Capture(try picture(Text(verbatim: "Hg 5").typeStyle(style).foregroundStyle(Palette.text.color).fixedSize()))
             #expect(try Ink(drawn, try #require(Palette.text.value(in: .dark))).count > 20, Comment(rawValue: style.rawValue))
@@ -265,7 +271,7 @@ private struct Ink {
         // The scan sees what it is for.
         let sizeLiteral = try Regex(#"size:\s*[0-9]"#)
         #expect("x.font(.system(size: 14, weight: .medium))".firstMatch(of: sizeLiteral) != nil && "minimumScaleFactor(0.8)".firstMatch(of: sizeLiteral) == nil)
-        // The style file holds no font size of its own: every size starts from a system text style.
+        // The style file names no font size by hand: its only sizes are the board's four references (D-52), each scaled by a step.
         let styles = try String(contentsOf: repository.appendingPathComponent("Apps/Control/TypeScale.swift"), encoding: .utf8)
         #expect(styles.firstMatch(of: sizeLiteral) == nil && !styles.contains(".caption2"))
     }

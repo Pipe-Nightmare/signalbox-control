@@ -2,9 +2,9 @@ import Foundation
 import SignalboxCore
 import Testing
 @testable import SignalboxControl
-// Standing disclaimers wait behind an info control (S-42): the read-only note and the not-evidence note are drawn in line
-// only while something shown calls for one, the info control always lists both, and a capture keeps its fixture or
-// replay label. Read on the composed text the card draws, not on pixels.
+// The disclaimers (S-42): the read-only note and the not-evidence note are drawn in line only while something shown calls
+// for one, and a capture keeps its fixture or replay label. Since S-116 (D-52) no notes control or popover lists them: a
+// note nothing calls for is not drawn anywhere. Read on the composed text the card draws, not on pixels.
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 private let languages = ["en", "es", "de", "fr", "ja"]
 private func fixture(_ name: String) throws -> Data { try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name)) }
@@ -111,14 +111,16 @@ private let readOnly = InfoNotes.readOnlyKey
         #expect(together.triggered == [.readOnly, .notEvidence])
         #expect(together.inline == [readOnly, both.footerKey], Comment(rawValue: "\(together.inline)"))
     }
-    @Test func theFullListAlwaysHoldsEveryNote() throws {
+    @Test func noNoteIsListedBeyondWhatTheCardDrawsInLine() throws {
+        // S-116: no notes control. What a card says of its notes is what it draws, and a note nothing calls for is nowhere.
         let cards = [service(try pools(confirmed: true)), service(try pools("pools-full.json")), CardContent.gate(try gate()),
                      service(try pools(confirmed: true), queues: queues("conflict"), showing: .queues),
                      FixturePresentation(.active).content, FixturePresentation(.unreadable).content, CardContent.service(.connecting)]
         for card in cards {
             let notes = InfoNotes(card)
-            #expect(notes.all.map(\.note) == InfoNotes.Note.allCases)
-            #expect(notes.all.map(\.key) == [readOnly, card.footerKey])
+            #expect(notes.inline == notes.hostLines + notes.footerLines)
+            if !notes.shows(.readOnly) { #expect(!notes.inline.contains(readOnly), Comment(rawValue: "\(notes.inline)")) }
+            if !notes.shows(.notEvidence) && !notes.footerIsLabel { #expect(!notes.inline.contains(card.footerKey), Comment(rawValue: "\(notes.inline)")) }
         }
     }
     @Test func aCaptureWithNoTriggerContainsNeitherSentenceAndStillCarriesItsFixtureLabel() throws {
@@ -127,7 +129,7 @@ private let readOnly = InfoNotes.readOnlyKey
             let notes = InfoNotes(content)
             #expect(notes.triggered.isEmpty)
             #expect(!notes.inline.contains(readOnly) && !notes.inline.contains(content.footerKey), Comment(rawValue: "\(notes.inline)"))
-            // What says it is a fixture stays on its face: the connection label in the slim line, and its own note.
+            // What says it is a fixture stays on its face: the connection label in the header, and its own note.
             #expect(CardHeader(content).connectionKey == "Fixture preview")
             #expect(notes.hostLines == ["Presentation data only. No live sources connected."])
         }
@@ -135,12 +137,12 @@ private let readOnly = InfoNotes.readOnlyKey
         let gate = CardContent.gate(try gate())
         #expect(InfoNotes(gate).footerIsLabel && InfoNotes(gate).footerLines == [gate.footerKey])
     }
-    @Test func theControlsLabelAndThePopoversTitleExistInEveryLanguage() throws {
+    @Test func theNotesControlsWordsAreGoneAndEachNotesSentenceRemainsInEveryLanguage() throws {
         for language in languages {
             let bundle = PreviewStrings.bundle(language)
-            for key in [InfoNotes.controlKey, InfoNotes.titleKey] {
-                let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
-                #expect(value != "MISSING" && value != key, Comment(rawValue: "\(language) \(key)"))
+            // The notes control and its popover are gone (S-116), and their words with them.
+            for key in ["info.control", "info.title"] {
+                #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: "\(language) \(key)"))
             }
             // Each note's sentence is the existing one, said in this language.
             for key in [readOnly, "Live observation is not gate or landing evidence."] {

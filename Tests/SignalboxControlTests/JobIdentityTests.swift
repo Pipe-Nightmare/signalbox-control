@@ -614,7 +614,8 @@ private func systemPixels(_ capture: Capture, _ appearance: CaptureAppearance) t
                 let found = try systemPixels(capture, appearance)
                 #expect(found.isEmpty, Comment(rawValue: "\(name) \(appearance) \(found)"))
                 // Each job is parted from the next by one hairline across the panel beside the host, and none is boxed.
-                let lines = try capture.lines(hairline, across: 494..<1070)
+                // The header's hairline (S-116) is above the card and parts no job.
+                let lines = try capture.lines(hairline, across: 494..<1070).filter { $0 >= Int(BoardHeader.contentTop) }
                 #expect(lines.count == shown - 1, Comment(rawValue: "\(name) \(appearance) \(lines)"))
             }
         }
