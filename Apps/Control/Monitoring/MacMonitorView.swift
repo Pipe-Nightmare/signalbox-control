@@ -24,7 +24,8 @@ import SwiftUI
 // headline and numbered row, the waiting line, the "Other resources" meters and the merge queues, with the same selection, sheet
 // and Compact / Expand command as the Studio's window. Where the Studio's board has this Mac's host, the remote board has the
 // Studio it reads, the way to its jobs and their results (which open in place of the board, with a way back) and its setup. The
-// sections it does not yet receive say so: no machines (S-130) and no history chart (S-129).
+// sections it does not yet receive say so: no machines (S-130). Since S-129 its activity chart is the Studio's, from the
+// history the Studio sent; a Studio that sent none has no chart, as a board with no history has none.
 
 struct MacMonitorView: View {
     let content: MonitorContent
@@ -142,13 +143,15 @@ struct MacMonitorView: View {
 extension CardContent {
     /// The Studio's board as a remote reading draws it (S-128): its pools, its waits and runners and the jobs its places link
     /// to, rebuilt from what the Studio sent alone. No reading is the board's unknown state; a Studio that sent no runners is
-    /// unread there. Nothing of this Mac's own enters it: no devices, link, history or local service state.
+    /// unread there. Nothing of this Mac's own enters it: no devices, link, history or local service state. The activity chart
+    /// (S-129) is drawn from the history the Studio sent, as its own board draws it; with none sent there is no chart.
     static func viewer(_ content: MonitorContent) -> CardContent {
         var card = CardContent(headerKey: "monitor.title", headerSymbol: "desktopcomputer", statusKey: content.stateKey, detailKey: content.stateKey,
                                noteKey: "", footerKey: "monitor.footer", accessibilityKey: "monitor.accessibility", symbol: "desktopcomputer")
         card.resources = content.resources ?? .notObserved
         card.queues = content.queues ?? .notObserved
         card.inspector = content.linkedJobs
+        card.history = content.history
         card.destination = .overview
         return card
     }

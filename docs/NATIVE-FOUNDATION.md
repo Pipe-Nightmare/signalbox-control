@@ -1717,7 +1717,7 @@ merge queues and runners, the place sheet and the Compact / Expand command are t
 is the same the pictures are the same. A `BoardViewer` environment value swaps three things: the header names the Studio
 read (Live, Connecting, Offline or setup), the host block is that Studio with the way to its jobs and their recorded
 results (S-87, opened in place of the board with a way back) and to setup, and the machines section says it is not sent
-to viewers yet (S-130). History stays absent (S-129).
+to viewers yet (S-130). History stayed absent until S-129.
 
 The snapshot gains optional fields, so an older peer still reads every base field and a newer one reads an older peer:
 each pool's `poolClass`, `held`, `origin` (in the wire's own closed words), `waiting` and `waitersRecorded`; `pools`, every
@@ -1742,6 +1742,35 @@ scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-full.json \
 Compare it with the local replay at the same size (`--observe-snapshot studio-full.json --pools-snapshot pools-full.json
 --runner-snapshot lockkeeper/mixed.json --destination overview`). `MonitorQueueTests` holds the two equal at 1024 × 768,
 at the window's first size and in Compact, row band by row band.
+
+# Studio activity on the Mac viewer — S-129
+
+The snapshot gains an optional `history`: the numbered pool's day as the Studio kept it (`HoldHistory`), projected by
+`MonitorPublisher.history` from the export `ControlServiceHost.publishedReading()` takes at the instant of the reading. Each
+place, by its position in the row, sends only its observed spans, each a state (`held`, `unconfirmed` or `idle`) and two
+whole-millisecond offsets before that instant, which every place shares. No holder, process, path, place name or clock
+crosses, and `HoldHistory.Export` is never encoded on the wire. Two touching spans of one state, which differed only by
+holder, are one. Unknown spans are not sent: whatever no span covers is unknown, so a gap reaches the viewer as a gap. A
+snapshot carries at most `MonitorWire.mostHistorySpans` (1,536) spans, shared equally among at most 32 places; a place over
+its share keeps its latest and its older time reads unknown (`truncated`). A reply still over 256 KiB once the S-128
+additions are withheld withholds the history too (`withheld`). Reading it records, writes and drops nothing.
+
+`MonitorHistory.export(pool:)` rebuilds the export the local chart reads, so `CardContent.viewer` hands the board the same
+`ActivitySection`: the same figures, steps, lanes, gaps and cursor readings in every range and in both modes. No history (an
+older Studio, a withheld one, or none kept) draws no chart and no idle line; a history with no covered time says "No history
+yet" on both boards. A kept reading moves the spans back by the time since, which is unknown; a new service life replaces
+the history whole; a refusal or another Studio leaves none. The viewer stores nothing between readings.
+
+```sh
+scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-full.json \
+  --history-replay <abs>/Tests/Fixtures/history-day.jsonl --capture <abs out.png> [--appearance light|dark] [--capture-size <W>x<H>]
+scripts/run-control.sh --history-replay <abs>/Tests/Fixtures/history-day.jsonl --capture <abs out.png> [--capture-size <W>x<H>]
+```
+
+With `--history-replay`, `--monitor-serve` publishes the replay's day and its last pools reading, with no queues, as the
+local replay reads none. The two captures differ only in the header's name, the host block and the machines column; the
+time axis labels can move by a pixel between two captures taken seconds apart. `HistoryStripTests` holds the two charts
+equal pixel for pixel at 1, 6 and 24 hours, Total and By slot, with the clock fixed.
 
 # An iPad reads the Studio in a native dashboard — S-89
 

@@ -361,3 +361,67 @@ extension MonitorRecoveryTests {
         model.stop()
     }
 }
+
+// S-129: the Studio's activity on the viewer. Each snapshot's history replaces the last whole, as its reading does; a kept reading
+// moves it back by the time since, which is unknown; a refusal or another Studio leaves no chart.
+private let hourMs = 3_600_000
+/// One reading of `pools-one-slot.json` with its numbered place's day as these spans, in milliseconds before the snapshot.
+private func reading(life: UUID, revision: UInt64, spans: [(String, Int, Int)]) throws -> MonitorSnapshot {
+    let resources = try pools("pools-one-slot.json")
+    let pool = try #require(resources.pools.first { $0.poolClass == "numbered" }).id
+    let history = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [
+        HoldHistory.Export.Place(pool: pool, poolClass: "numbered", place: 1, slot: "slot-1", from: -86_400, spans: spans.map {
+            HoldHistory.Export.Span(state: $0.0, holder: $0.0 == "held" ? "verify app" : nil, processID: $0.0 == "held" ? 4101 : nil,
+                                    from: Double($0.1) / 1000, to: Double($0.2) / 1000)
+        })])
+    return MonitorPublisher.snapshot(PublishedReading(generation: life, revision: revision, resources: resources, history: history), studio: studio)
+}
+
+extension MonitorRecoveryTests {
+    @Test func reconnectReplacesTheHistoryWholeAKeptReadingAgesItAndRefusalOrAnotherStudioClearsTheChart() async throws {
+        // Life A: held for the last two hours. The viewer's chart reads it: the hour is wholly covered and at capacity.
+        let first = try reading(life: lifeA, revision: 3, spans: [("held", -2 * hourMs, 0)])
+        let clock = StepClock()
+        let transport = Scripted([try reply(first), .fail])
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+        await model.refresh()
+        let live = try #require(model.content.history)
+        #expect(live.summary(seconds: 3_600) == HoldHistory.Export.Summary(places: 1, windowMilliseconds: hourMs, coveredMilliseconds: hourMs,
+                                                                           fullMilliseconds: hourMs, peak: 1, idleSlotMilliseconds: 0,
+                                                                           occupiedSlotMilliseconds: hourMs))
+        #expect(CardContent.viewer(model.content).history == live && ActivityChart.shows(live, pool: model.content.resources?.headlinePool))
+
+        // Lost for ten minutes: the same day, ten minutes earlier, and the ten minutes since unknown, never held or idle.
+        clock.advance(seconds: 600)
+        await model.refresh()
+        #expect(model.content.stateKey == "monitor.state.lastKnown")
+        let kept = try #require(model.content.history)
+        let keptHour = try #require(kept.activity(seconds: 3_600))
+        #expect(keptHour.summary.coveredMilliseconds == hourMs - 600_000 && keptHour.summary.fullMilliseconds == hourMs - 600_000)
+        #expect(keptHour.steps == [HoldHistory.Export.Step(from: -hourMs, to: -600_000, occupied: 1)])
+        #expect(ActivityChart(kept, range: .one).reading(at: -60_000, now: Date(timeIntervalSince1970: 1_800_000_000),
+                                                         timeZone: TimeZone(identifier: "UTC")!).hasSuffix("Not observed"))
+
+        // The Studio came back as a new life, idle for the last hour: its history replaces the old whole, nothing of life A in it.
+        let restarted = try reading(life: lifeB, revision: 1, spans: [("idle", -hourMs, 0)])
+        transport.then(try reply(restarted))
+        clock.advance(seconds: 8)
+        await model.refresh()
+        #expect(model.connection == .connected(restarted))
+        let replaced = try #require(model.content.history)
+        #expect(replaced == MonitorContent(.connected(restarted), studio: studio).history)
+        #expect(replaced.places.flatMap(\.spans).map(\.state) == ["idle"])
+        #expect(replaced.summary(seconds: 7_200)?.coveredMilliseconds == hourMs && replaced.summary(seconds: 7_200)?.peak == 0)
+
+        // A refusal hides the reading and with it the chart; so does a reply from another Studio.
+        transport.then(try reply(.unauthorized))
+        clock.advance(seconds: 2)
+        await model.refresh()
+        #expect(model.connection == .unavailable(.refused) && model.content.history == nil)
+        let refusedCard = CardContent.viewer(model.content)
+        #expect(refusedCard.history == nil && !ActivityChart.shows(refusedCard.history, pool: refusedCard.resources?.headlinePool))
+        let another = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0085-4000-8000-0000000000C3")!, name: "Another Studio")
+        #expect(MonitorContent(.connected(restarted), studio: another).history == nil)
+        #expect(MonitorContent(.connecting, studio: studio).history == nil)
+    }
+}

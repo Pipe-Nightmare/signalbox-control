@@ -10,11 +10,14 @@ app="$arena/Build/Products/Debug/Signalbox Control.app/Contents/MacOS/Signalbox 
 # that viewer's enrollment as its trust. Nothing live is read or installed.
 if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == leased ]]; then
   pools="$1"; shift
-  # Each `--runner-snapshot <abs>` is one Lockkeeper publication the service replays as its runner (S-88); the rest is the window's.
-  runners=()
+  # Each `--runner-snapshot <abs>` is one Lockkeeper publication the service replays as its runner (S-88), and a
+  # `--history-replay <abs .jsonl>` is the day the service publishes as its slot history, with its last pools reading (S-129);
+  # the rest is the window's.
+  served=()
   window=()
   while [[ $# -gt 0 ]]; do
-    if [[ "$1" == --runner-snapshot && $# -ge 2 ]]; then runners+=(--runner-snapshot "$2"); shift 2
+    if [[ "$1" == --runner-snapshot && $# -ge 2 ]]; then served+=(--runner-snapshot "$2"); shift 2
+    elif [[ "$1" == --history-replay && $# -ge 2 ]]; then served+=(--history-replay "$2"); shift 2
     else window+=("$1"); shift; fi
   done
   work="$(mktemp -d)"
@@ -26,7 +29,7 @@ if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == leased ]]; then
     --enrollment "$work/trust.json" > "$work/approve.json"
   studio_id="$(plutil -extract studio.id raw -o - "$work/approve.json")"
   "$app" --monitor-serve "$work/viewers.json" --observe-snapshot "$repo/Tests/Fixtures/studio-full.json" \
-    --pools-snapshot "$pools" ${runners[@]+"${runners[@]}"} > "$work/service.out" &
+    --pools-snapshot "$pools" ${served[@]+"${served[@]}"} > "$work/service.out" &
   service=$!
   port=""
   for _ in $(seq 1 100); do
@@ -221,10 +224,11 @@ while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'A capture folder needs an absolute path' >&2; exit 2; }
     folder="$2"; shift 2
   elif [[ "$1" == --monitor-loopback ]]; then
-    # `--monitor-loopback <absolute pools report> [--runner-snapshot <abs>]... --capture <abs> [--appearance light|dark]`
-    # `[--capture-size <W>x<H>] [--capture-layout compact] [--select <pool:place>]`
+    # `--monitor-loopback <absolute pools report> [--runner-snapshot <abs>]... [--history-replay <abs .jsonl>] --capture <abs>`
+    # `[--appearance light|dark] [--capture-size <W>x<H>] [--capture-layout compact] [--select <pool:place>]`
     # (S-83; runner publications S-88; since S-128 the remote window is the Studio's board, drawn at the local capture's
-    # size, in Compact, or with a place selected, so the two captures compare region for region).
+    # size, in Compact, or with a place selected, so the two captures compare region for region; since S-129 a history
+    # replay is the Studio's published day and pools, to compare with the local `--history-replay` capture).
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'Monitor loopback needs an absolute pools report' >&2; exit 2; }
     monitor="$2"; shift 2
   else

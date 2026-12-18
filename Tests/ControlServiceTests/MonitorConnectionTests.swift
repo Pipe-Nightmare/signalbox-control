@@ -1,4 +1,5 @@
 import Foundation
+import SignalboxCore
 import Testing
 @testable import SignalboxControl
 
@@ -324,11 +325,11 @@ private struct BaseSnapshot: Decodable, Equatable {
     let numbered: Pool?
 }
 private struct BaseReply: Decodable { let version: Int; let snapshot: BaseSnapshot? }
-/// The snapshot's JSON with every S-128 key taken out, as a Studio from before S-128 sends it.
+/// The snapshot's JSON with every S-128 and S-129 key taken out, as a Studio from before S-128 sends it.
 private func withoutAdditions(_ data: Data) throws -> Data {
     func strip(_ value: Any) -> Any {
         if var object = value as? [String: Any] {
-            for key in ["pools", "job", "poolClass", "held", "origin", "waiting", "waitersRecorded"] { object.removeValue(forKey: key) }
+            for key in ["pools", "job", "poolClass", "held", "origin", "waiting", "waitersRecorded", "history"] { object.removeValue(forKey: key) }
             return object.mapValues(strip)
         }
         if let array = value as? [Any] { return array.map(strip) }
@@ -422,5 +423,156 @@ extension MonitorConnectionTests {
         let trimmed = MonitorPublisher.fitted(snapshot: &big)
         let trimmedBytes = try JSONEncoder().encode(MonitorReply(trimmed)).count
         #expect(trimmed.pools?.withheld == true && trimmedBytes <= MonitorWire.mostReplyBytes)
+    }
+}
+
+// S-129: the numbered pool's activity crosses as each place's observed spans against the snapshot's one anchor, with no holder,
+// process or path; bounded in spans and bytes; optional both ways; and read without touching retention or any collector.
+private let dayMs = 86_400_000
+/// A pools fixture's numbered pool id and a history export of its places with these spans, holder and process on each.
+private func export(_ pool: String, _ places: [[(String, Int, Int)]], holder: String? = "verify /Users/someone/repo", pid: Int32? = 86587) -> HoldHistory.Export {
+    HoldHistory.Export(clockNanoseconds: 0, windowSeconds: dayMs / 1000, places: places.enumerated().map { index, spans in
+        HoldHistory.Export.Place(pool: pool, poolClass: "numbered", place: index + 1, slot: "slot-\(index + 1)", from: -Double(dayMs / 1000),
+                                 spans: spans.map { HoldHistory.Export.Span(state: $0.0, holder: $0.0 == "idle" ? nil : holder, processID: $0.0 == "idle" ? nil : pid,
+                                                                            from: Double($0.1) / 1000, to: Double($0.2) / 1000) })
+    })
+}
+private struct Fixed: MonitorReadingSource {
+    let reading: PublishedReading
+    init(_ reading: PublishedReading) { self.reading = reading }
+    func publishedReading() async -> PublishedReading { reading }
+}
+private final class FixedClock: MonotonicClock, @unchecked Sendable { func nowNanoseconds() -> UInt64 { 9_000 * 1_000_000_000 } }
+
+extension MonitorConnectionTests {
+    @Test func theHistoryCarriesOnlyEachSpansStateWithinItsBoundsAndOmittedOrWithheldHistoryStaysUnknown() throws {
+        let full = try pools("pools-full.json")
+        let pool = try #require(full.pools.first { $0.poolClass == "numbered" }).id
+        // Two holders back to back on place 1 are one held span once their holders stay on the Studio; the unknown between
+        // place 2's two observed spans is a gap, never idle. A reserved pool's place is not sent.
+        var history = export(pool, [[("unknown", -dayMs, -7_200_000), ("held", -7_200_000, -3_600_000), ("held", -3_600_000, 0)],
+                                    [("idle", -7_200_000, -5_400_000), ("unknown", -5_400_000, -1_800_000), ("unconfirmed", -1_800_000, 0)]])
+        history.places.append(HoldHistory.Export.Place(pool: "gate", poolClass: "reserved", place: 1, slot: "slot-gate-86587", from: -86_400,
+                                                       spans: [HoldHistory.Export.Span(state: "held", holder: "gate", processID: 86587, from: -60, to: 0)]))
+        let snapshot = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 4, resources: full, history: history), studio: studio)
+        let sent = try #require(snapshot.history)
+        #expect(sent.windowSeconds == 86_400 && !sent.truncated && !sent.withheld)
+        #expect(sent.places.map(\.place) == [1, 2])
+        #expect(sent.places[0].spans == [.init(state: "held", from: -7_200_000, to: 0)])
+        #expect(sent.places[1].spans == [.init(state: "idle", from: -7_200_000, to: -5_400_000), .init(state: "unconfirmed", from: -1_800_000, to: 0)])
+        let data = try JSONEncoder().encode(MonitorReply(snapshot))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let historyKeys = keys(try #require((object["snapshot"] as? [String: Any])?["history"]))
+        #expect(historyKeys == ["windowSeconds", "places", "place", "spans", "state", "from", "to", "truncated", "withheld"])
+        let text = String(decoding: try JSONEncoder().encode(sent), as: UTF8.self)
+        for forbidden in ["86587", "holder", "processID", "pid", "/Users", "verify", "slot-", "gate", "unknown", "clock"] {
+            #expect(!text.contains(forbidden), "\(forbidden) crossed the wire")
+        }
+        // The viewer draws the Studio's figures and lanes from it: two hours held on place 1, place 2 unknown for an hour.
+        let shown = try #require(MonitorContent(MonitorClient.accept(data, studio: studio), studio: studio).history)
+        #expect(shown.activity(seconds: 3 * 3600) == history.activity(seconds: 3 * 3600))
+        #expect(CardContent.viewer(MonitorContent(.connected(snapshot), studio: studio)).history == shown)
+
+        // Spans are bounded: a place with more than its share sends its latest, says so, and leaves the older time unknown.
+        let flips = (0..<2_000).map { index in (index % 2 == 0 ? "held" : "idle", -(2_000 - index) * 10_000, -(1_999 - index) * 10_000) }
+        let many = try #require(MonitorPublisher.history(export(pool, [flips]), resources: full))
+        #expect(many.truncated && many.places[0].spans.count == MonitorWire.mostHistorySpans)
+        #expect(many.places[0].spans.last?.to == 0 && many.places[0].spans.first?.from == -MonitorWire.mostHistorySpans * 10_000)
+        let six = try #require(MonitorPublisher.history(export(pool, Array(repeating: flips, count: 6)), resources: full))
+        #expect(six.places.count == 6 && six.places.allSatisfy { $0.spans.count == MonitorWire.mostHistorySpans / 6 })
+        // At the bound, every place full, the history is under a third of the reply limit, so it fits beside a full snapshot.
+        let most = try #require(MonitorPublisher.history(export(pool, Array(repeating: flips, count: MonitorWire.mostSlots + 4)), resources: full))
+        #expect(most.places.count == MonitorWire.mostSlots && most.truncated)
+        #expect(most.places.reduce(0) { $0 + $1.spans.count } <= MonitorWire.mostHistorySpans)
+        #expect(try JSONEncoder().encode(most).count < MonitorWire.mostReplyBytes / 3)
+        // A truncated place's older time is unknown on the viewer, never idle: it covers only what was sent.
+        let numbered = try #require(snapshot.numbered)
+        let kept = try #require(many.export(pool: numbered))
+        #expect(kept.activity()?.summary.coveredMilliseconds == MonitorWire.mostHistorySpans * 10_000)
+
+        // A reply that would still pass the limit once the S-128 additions go withholds the history too, and says so.
+        var tight = snapshot
+        let base = try JSONEncoder().encode(MonitorReply({ var bare = snapshot; bare.pools = nil; bare.history = nil; return bare }())).count
+        let fitted = MonitorPublisher.fitted(snapshot: &tight, limit: base + 40)
+        #expect(fitted.history?.withheld == true && fitted.history?.places.isEmpty == true && fitted.pools?.withheld == true)
+        let withheld = MonitorContent(.connected(fitted), studio: studio)
+        #expect(withheld.history == nil && !ActivityChart.shows(CardContent.viewer(withheld).history, pool: withheld.resources?.headlinePool))
+        // A limit the history fits within keeps it whole.
+        var roomy = snapshot
+        #expect(MonitorPublisher.fitted(snapshot: &roomy, limit: try JSONEncoder().encode(MonitorReply(snapshot)).count - 1).history == sent)
+
+        // No history kept, or no numbered pool: nothing is sent, and the viewer draws no chart and no idle line.
+        let none = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 5, resources: full), studio: studio)
+        #expect(none.history == nil && MonitorContent(.connected(none), studio: studio).history == nil)
+        #expect(MonitorPublisher.history(history, resources: nil) == nil)
+        let card = CardContent.viewer(MonitorContent(.connected(none), studio: studio))
+        #expect(card.history == nil && ResourceRows.figures(card.history, pool: card.resources?.headlinePool) == nil)
+    }
+
+    @Test func oldAndNewPeersReadEachOthersSnapshotsWithAndWithoutHistory() throws {
+        let full = try pools("pools-full.json")
+        let pool = try #require(full.pools.first { $0.poolClass == "numbered" }).id
+        let history = export(pool, [[("held", -3_600_000, 0)], [("idle", -3_600_000, 0)]])
+        let snapshot = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 6, resources: full, history: history), studio: studio)
+        let data = try JSONEncoder().encode(MonitorReply(snapshot))
+        // A viewer from before S-129 reads the base fields and ignores the history.
+        let old = try #require(try JSONDecoder().decode(BaseReply.self, from: data).snapshot)
+        #expect(old.revision == 6 && old.numbered?.slots.map(\.id) == snapshot.numbered?.slots.map(\.id))
+        // A viewer from S-128 reads every field it knows and ignores the history.
+        #expect(try JSONDecoder().decode(MonitorReply.self, from: data).snapshot?.history == snapshot.history)
+        // A new viewer reads a Studio from before S-129: the same board, no history, no chart.
+        let older = MonitorContent(MonitorClient.accept(try withoutAdditions(data), studio: studio), studio: studio)
+        let newer = MonitorContent(MonitorClient.accept(data, studio: studio), studio: studio)
+        #expect(older.connected && older.tiles == newer.tiles && older.history == nil && newer.history != nil)
+        #expect(!ActivityChart.shows(older.history, pool: older.resources?.headlinePool))
+        #expect(ActivityChart.shows(newer.history, pool: newer.resources?.headlinePool))
+        // A history whose numbered pool did not come is not drawn: there is no row for its places.
+        var poolless = snapshot
+        poolless.numbered = nil
+        #expect(MonitorContent(.connected(poolless), studio: studio).history == nil)
+    }
+
+    @Test func aReadLeavesTheHistorysRetentionAndEveryCollectorsCountUnchanged() async throws {
+        let store = MemoryHoldHistoryStore(), poolReads = CountingPools(try pools("pools-one-slot.json")), studioReads = CountingStudio()
+        let held = AsyncStream<Void>.makeStream()
+        let host = ControlServiceHost(observer: studioReads, pause: { for await _ in held.stream {} }, resources: poolReads,
+                                      monotonic: FixedClock(), history: store)
+        let served = MonitorResponder(studio: studio, authorization: MonitorViewerGrant(trust), source: host)
+        await host.startObserving()
+        let kept = store.data, counts = (studioReads.calls, poolReads.calls)
+        let published = await host.publishedReading()
+        let before = try #require(published.history)
+        #expect(kept != nil && counts.1 == 1)
+        var replies: [MonitorHistory?] = []
+        for _ in 0..<3 { replies.append(await served.reply(try request()).snapshot?.history) }
+        let republished = await host.publishedReading()
+        let after = try #require(republished.history)
+        // The same day, exported at the same instant; nothing written, read or recorded by the reads.
+        #expect(after == before && store.data == kept && studioReads.calls == counts.0 && poolReads.calls == counts.1)
+        let expected = MonitorPublisher.history(before, resources: try pools("pools-one-slot.json"))
+        #expect(replies.count == 3 && expected != nil && replies.allSatisfy { $0 == expected })
+        let clients = await host.snapshotClientCount()
+        #expect(clients == 0)
+        await host.stopObserving()
+        held.continuation.finish()
+        // The loopback launcher's service (S-129): a history replay is parsed as an absolute file, and its day and last pools
+        // reading are published in place of the service's own, with no queues beside pools they were not read with.
+        let base = ["--monitor-serve", "/t.json", "--observe-snapshot", "/s.json", "--pools-snapshot", "/p.json"]
+        #expect(try MonitorServe.parse(base + ["--history-replay", "/h.jsonl"])?.historyReplay == URL(fileURLWithPath: "/h.jsonl"))
+        #expect(try MonitorServe.parse(base)?.historyReplay == nil)
+        #expect(throws: PreviewError.self) { try MonitorServe.parse(base + ["--history-replay", "h.jsonl"]) }
+        let full = try pools("pools-full.json"), id = try #require(full.pools.first { $0.poolClass == "numbered" }).id
+        let day = export(id, [[("held", -60_000, 0)]])
+        var queued = PublishedReading(generation: UUID(), revision: 2, resources: try pools("pools-one-slot.json"))
+        queued.queues = .notObserved
+        let replayed = await MonitorServe.ReplayedHistory(host: Fixed(queued), history: day, pools: full).publishedReading()
+        #expect(replayed.history == day && replayed.resources == full && replayed.queues == nil && replayed.revision == 2)
+        let unpooled = await MonitorServe.ReplayedHistory(host: Fixed(queued), history: day, pools: nil).publishedReading()
+        #expect(unpooled.history == day && unpooled.resources == queued.resources && unpooled.queues == .notObserved)
+
+        // A service with no pools client keeps no history, and sends none.
+        let bare = ControlServiceHost(observer: CountingStudio(), pause: { for await _ in held.stream {} })
+        let unkept = await bare.publishedReading()
+        #expect(unkept.history == nil)
     }
 }

@@ -575,3 +575,76 @@ extension HistoryStripTests {
         }
     }
 }
+
+// MARK: - The same chart on a viewer (S-129)
+
+private let viewerStudio = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0129-4000-8000-000000000001")!, name: "Activity Studio")
+/// The history a viewer draws: the Studio's export and pools published, sent as one reply's bytes and read as the viewer reads them.
+private func viewed(_ history: HoldHistory.Export, pools: ResourceRowsContent) throws -> (history: HoldHistory.Export, pool: ResourceRowsContent.Pool?) {
+    let snapshot = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 1, resources: pools, history: history), studio: viewerStudio)
+    let content = MonitorContent(MonitorClient.accept(try JSONEncoder().encode(MonitorReply(snapshot)), studio: viewerStudio), studio: viewerStudio)
+    let card = CardContent.viewer(content)
+    return (try #require(card.history), card.resources?.headlinePool)
+}
+
+extension HistoryStripTests {
+    @Test @MainActor func oneUnknownSpanAmidTwoObservedSpansDrawsTheSameTotalsLanesAndFiguresOnBothMacsInEveryRange() throws {
+        // Place 1 is held, then nothing reads it for an hour, then it is idle; place 2 changes holder halfway through its hold, which
+        // the viewer is never told; place 3 is unconfirmed for the last two hours. The unknown hour breaks the Total on both Macs.
+        let published = try pools("pools-sim-waiting.json")
+        let id = try #require(published.pools.first { $0.poolClass == "numbered" }).id
+        var host = try numbered([[("held", -5 * hour, -3 * hour), ("unknown", -3 * hour, -2 * hour), ("idle", -2 * hour, 0)],
+                                 [("idle", -day, -4 * hour), ("held", -4 * hour, -hour), ("held", -hour, 0)],
+                                 [("idle", -day, -2 * hour), ("unconfirmed", -2 * hour, 0)]])
+        host.places = host.places.map { place in
+            var place = place
+            place.pool = id
+            place.spans = place.spans.enumerated().map { index, span in
+                var span = span
+                if span.state == "held" { span.holder = "holder \(index)"; span.processID = Int32(4100 + index) }
+                return span
+            }
+            return place
+        }
+        let remote = try viewed(host, pools: published)
+        let local = published.headlinePool
+        for range in ActivityChart.Range.allCases {
+            let studio = ActivityChart(host, pool: local?.id, range: range), viewer = ActivityChart(remote.history, pool: remote.pool?.id, range: range)
+            #expect(viewer.activity == studio.activity && viewer.lanes == studio.lanes, "\(range.rawValue) h")
+            #expect(viewer.figures() == studio.figures() && viewer.runs.count == studio.runs.count, "\(range.rawValue) h")
+            for at in [-150 * 60_000, -90 * 60_000, -30 * 60_000] {
+                #expect(viewer.reading(at: at, now: chartNow, timeZone: utc) == studio.reading(at: at, now: chartNow, timeZone: utc))
+                #expect(viewer.spokenLanes(at: at, now: chartNow, timeZone: utc) == studio.spokenLanes(at: at, now: chartNow, timeZone: utc))
+            }
+        }
+        // The six hours: the unknown hour is a gap in both, between two runs of the line.
+        let six = ActivityChart(remote.history, pool: remote.pool?.id, range: .six)
+        #expect(six.runs.count == 2 && six.summary?.coveredMilliseconds == 4 * 3_600_000)
+        #expect(six.reading(at: -150 * 60_000, now: chartNow, timeZone: utc) == "05:30 · Not observed")
+    }
+
+    @Test @MainActor func theReplayedDayDrawsPixelForPixelTheSameChartOnTheViewerInBothModes() throws {
+        let replay = try HoldHistoryReplay.replay(repository.appendingPathComponent("Tests/Fixtures/history-day.jsonl"))
+        let replayed = try #require(replay.pools)
+        let remote = try viewed(replay.export, pools: replayed)
+        let local = replayed.headlinePool
+        #expect(ActivityChart.shows(remote.history, pool: remote.pool) && ActivityChart.shows(replay.export, pool: local))
+        // The board's own line under the places says the same: the figures are the chart's, with no "No history yet".
+        #expect(ResourceRows.figures(remote.history, pool: remote.pool) == ResourceRows.figures(replay.export, pool: local))
+        let selected = chartNow.addingTimeInterval(-6 * 3_600)
+        for range in ActivityChart.Range.allCases {
+            for bySlot in [false, true] {
+                for appearance in [CaptureAppearance.dark, .light] where range == .day || appearance == .dark {
+                    let studio = try png(ActivitySection(history: replay.export, pool: local, range: range, selected: selected, bySlot: bySlot),
+                                         width: 980, appearance: appearance)
+                    let viewer = try png(ActivitySection(history: remote.history, pool: remote.pool, range: range, selected: selected, bySlot: bySlot),
+                                         width: 980, appearance: appearance)
+                    let name = "s129-\(bySlot ? "by-slot" : "total")-\(range.rawValue)h-\(appearance.rawValue)"
+                    Attachment.record(Attachment(studio, named: name + "-studio.png"))
+                    Attachment.record(Attachment(viewer, named: name + "-viewer.png"))
+                    #expect(viewer == studio, "\(name): the viewer's chart is the Studio's, pixel for pixel")
+                }
+            }
+        }
+    }
+}

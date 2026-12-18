@@ -320,10 +320,12 @@ actor ControlServiceHost: ServiceEndpoint {
     /// What this service has published, for the viewer monitor (S-83): read as it stands, without attaching a client,
     /// starting or refreshing observation, reading the link or changing the admission or the revision.
     /// The jobs are the rows this service shows its own window, unknown until the Studio has been read; the results are
-    /// the gates this service life returned (S-87).
+    /// the gates this service life returned (S-87). The slot history is exported as it stands now (S-129), as the window's own
+    /// snapshot exports it: reading it keeps, drops and records nothing, so retention and every collector are untouched.
     func publishedReading() -> PublishedReading {
         PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources,
-                         jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults, queues: resourceReading?.queues)
+                         jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults, queues: resourceReading?.queues,
+                         history: resources == nil ? nil : history.export(monotonic: monotonic.nowNanoseconds()))
     }
     func attach() async throws -> ServiceAttachment {
         start()

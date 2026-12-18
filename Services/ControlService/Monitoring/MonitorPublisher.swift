@@ -31,6 +31,13 @@ import SignalboxCore
 // snapshot whose additions would pass the reply limit withholds them and says so, so a viewer reads them as unknown, never as
 // none. Every addition is optional, so an older viewer ignores it and an older Studio's snapshot reads as before.
 //
+// S-129 sends the numbered pool's activity: each place's observed spans of the Studio's day, in milliseconds before the instant
+// the snapshot was made, which every place shares, so the viewer draws the Studio's chart with the same covered time, peaks and
+// gaps. Only the state of each span crosses (held, unconfirmed or idle): no holder, process, path or place name, and never the
+// history's own export. Time no span covers is unknown, so a gap reaches the viewer as a gap. A place keeps at most its share of
+// `MonitorWire.mostHistorySpans`, its latest, and leaves what is older unknown and says so; a history that would pass the reply
+// limit is withheld and says so. A viewer with no history, from an older Studio or withheld, draws no chart and no idle line.
+//
 // The wire is SPEC.md's viewer read boundary; MonitorListener.swift owns who may read it.
 
 /// The protocol's fixed limits. A larger request is refused before it is decoded.
@@ -63,6 +70,8 @@ enum MonitorWire {
     static let mostWordCharacters = 32
     /// The other pools of places a snapshot summarises (S-128); the rest are counted as truncated.
     static let mostPools = 8
+    /// The observed spans of the numbered pool's activity a snapshot carries in all (S-129), shared equally among its places.
+    static let mostHistorySpans = 1_536
 }
 
 /// Which Studio this is: a stable identifier the viewer is configured with, and the name it shows.
@@ -219,6 +228,32 @@ struct MonitorSnapshot: Codable, Equatable, Sendable {
     var queues: MonitorQueues? = nil
     /// The other pools of places (S-128), or nil when this service has read none, or is a Studio from before S-128.
     var pools: MonitorOtherPools? = nil
+    /// The numbered pool's activity over the Studio's day (S-129), or nil when it keeps none, or is a Studio from before S-129.
+    var history: MonitorHistory? = nil
+}
+
+/// The numbered pool's activity as a viewer is sent it (S-129): each place's observed spans in milliseconds before the instant
+/// the snapshot was made, one anchor for every place. Time no span covers is unknown, never idle.
+struct MonitorHistory: Codable, Equatable, Sendable {
+    /// One stretch of a place's day in one state: `held`, `unconfirmed` or `idle`. No holder or process.
+    struct Span: Codable, Equatable, Sendable {
+        let state: String
+        /// Milliseconds relative to the snapshot: `from` before `to`, both between minus the window and zero.
+        let from: Int
+        let to: Int
+    }
+    struct Place: Codable, Equatable, Sendable {
+        /// The place's position in the numbered pool's row, from 1, as the history keys it.
+        let place: Int
+        var spans: [Span]
+    }
+    /// The day the spans fall in, in seconds before the snapshot.
+    let windowSeconds: Int
+    var places: [Place]
+    /// True when a place had more spans than its share, so its oldest were left unknown, or the pool more places than are sent.
+    let truncated: Bool
+    /// True when the history would not fit one reply and was left out: a viewer then reads it as unknown, never as idle.
+    var withheld = false
 }
 
 /// One share of a recorded result: the Studio's own partitions, or those another Mac ran (S-87).
@@ -321,6 +356,8 @@ struct PublishedReading: Equatable, @unchecked Sendable {
     var results: [RecordedResult]? = nil
     /// The queues read with them (S-88), or nil when the service has not read them.
     var queues: QueuesContent? = nil
+    /// The slot history as this service kept it, exported at the instant of the reading (S-129), or nil when it keeps none.
+    var history: HoldHistory.Export? = nil
 }
 
 /// A result the Studio recorded for one run and candidate (S-87): the Studio verifier's verdict and each partition as
@@ -382,19 +419,55 @@ enum MonitorPublisher {
                                        jobs: jobs(reading.jobs, results: reading.results),
                                        queues: queues(reading.queues, resources: reading.resources),
                                        pools: others(reading.resources, links: links))
+        snapshot.history = history(reading.history, resources: reading.resources)
         return fitted(snapshot: &snapshot)
     }
 
     /// The snapshot with its S-128 additions withheld where the whole reply would pass the limit: the other pools say they
     /// were withheld, and every place loses its job link, so what is sent is the base reading a Studio before S-128 sent.
+    /// Where it still would not fit, the history (S-129) is withheld too, and says so.
     static func fitted(snapshot: inout MonitorSnapshot, limit: Int = MonitorWire.mostReplyBytes) -> MonitorSnapshot {
-        guard let size = try? JSONEncoder().encode(MonitorReply(snapshot)).count, size > limit else { return snapshot }
+        func fits() -> Bool { (try? JSONEncoder().encode(MonitorReply(snapshot)).count).map { $0 <= limit } ?? false }
+        guard !fits() else { return snapshot }
         if let pools = snapshot.pools { snapshot.pools = MonitorOtherPools(rows: [], truncated: pools.truncated || !pools.rows.isEmpty, withheld: true) }
         if var numbered = snapshot.numbered {
             numbered.slots = numbered.slots.map { var slot = $0; slot.job = nil; return slot }
             snapshot.numbered = numbered
         }
+        guard !fits(), let history = snapshot.history else { return snapshot }
+        snapshot.history = MonitorHistory(windowSeconds: history.windowSeconds, places: [], truncated: history.truncated || !history.places.isEmpty,
+                                          withheld: true)
         return snapshot
+    }
+
+    /// The numbered pool's activity as it is sent (S-129): for each of its places, in its row's order, the observed spans of the
+    /// export in whole milliseconds before the export's clock, which is the snapshot's one anchor. Only each span's state crosses:
+    /// two touching spans of one state, which differed only by holder, are one. Unknown spans are not sent, because whatever no
+    /// span covers is unknown. Each place keeps its latest spans up to its share of the bound. Nil without a numbered pool or a
+    /// history; a history that kept nothing for a place sends that place with no spans, wholly unknown.
+    static func history(_ export: HoldHistory.Export?, resources: ResourceRowsContent?) -> MonitorHistory? {
+        guard let export, let pool = resources?.pools.first(where: { $0.poolClass == "numbered" }) else { return nil }
+        let kept = export.places.filter { $0.poolClass == "numbered" && $0.pool == pool.id && $0.place >= 1 }.sorted { $0.place < $1.place }
+        let sent = kept.filter { $0.place <= MonitorWire.mostSlots }
+        let share = MonitorWire.mostHistorySpans / max(1, sent.count)
+        let window = max(0, export.windowSeconds) * 1000
+        var truncated = sent.count < kept.count
+        let places = sent.map { place -> MonitorHistory.Place in
+            var spans: [MonitorHistory.Span] = []
+            for span in place.spans {
+                guard ["held", "unconfirmed", "idle"].contains(span.state) else { continue }
+                let from = min(0, max(-window, Int((span.from * 1000).rounded()))), to = min(0, max(-window, Int((span.to * 1000).rounded())))
+                guard to > from else { continue }
+                if let last = spans.last, last.state == span.state, last.to == from {
+                    spans[spans.count - 1] = MonitorHistory.Span(state: last.state, from: last.from, to: to)
+                } else {
+                    spans.append(MonitorHistory.Span(state: span.state, from: from, to: to))
+                }
+            }
+            if spans.count > share { truncated = true; spans = Array(spans.suffix(share)) }
+            return MonitorHistory.Place(place: place.place, spans: spans)
+        }
+        return MonitorHistory(windowSeconds: export.windowSeconds, places: places, truncated: truncated)
     }
 
     /// Each place's job, by its selection key, where the join is verified (S-128): the pools and the jobs were both read now,
