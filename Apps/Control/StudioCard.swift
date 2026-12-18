@@ -408,9 +408,10 @@ struct BoardSlots: View {
             headline(words).padding(.vertical, Self.padding)
             if let pool {
                 let tiles = SlotTile.contents(pool, waits: waits, language: language)
+                // No strip under a tile: the activity chart's By slot draws each place's day on one time axis (S-122).
                 PlaceRowView(tiles: tiles,
                              helps: SlotTile.helps(pool, reason: ResourceRows.unreadReason(resources, pool, language: language), language: language),
-                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
+                             language: language)
                     // The places lose their colour as their source ages (S-60), as every pool's do.
                     .grayscale(1 - ResourceRows.saturation(resources)).opacity(ResourceRows.emphasis(resources))
                 // Directly under the places, every ticket that waits (S-118); the pool's own sentence follows it.

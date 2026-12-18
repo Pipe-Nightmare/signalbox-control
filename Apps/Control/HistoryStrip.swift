@@ -35,6 +35,17 @@ struct HistoryStrip: Equatable {
     /// The hatching of unknown time: one stale dot in every this many along each row, moved one on each row.
     static let hatch = 3
 
+    /// A strip of these spans over a window of `window` seconds before now.
+    init(window: Double, spans: [Span]) { self.window = max(1, window); self.spans = spans }
+    /// The same strip over its last `seconds` only (S-122): every span cut at the new window's start, nothing moved.
+    func clipped(to seconds: Double) -> HistoryStrip {
+        let start = -min(window, max(1, seconds))
+        return HistoryStrip(window: -start, spans: spans.compactMap { span in
+            let from = max(start, span.from)
+            return span.to > from ? Span(kind: span.kind, from: from, to: span.to) : nil
+        })
+    }
+
     /// The strip of one place, from its part of the export: the whole window unknown where there is none.
     init(_ place: HoldHistory.Export.Place?, windowSeconds: Int = Int(HoldHistory.windowNanoseconds / 1_000_000_000)) {
         let window = Double(max(1, windowSeconds))
@@ -209,6 +220,13 @@ struct HistoryStripView: View {
 // that it was not observed. The instant is kept as a time, not a column, so a change of range keeps it where it is still
 // inside the range and clamps it to the range where it is not. Times are the viewer's wall clock; an hour that a change from
 // daylight saving repeats is named with its zone.
+//
+// By slot (S-122) draws the same range on the same axis as one lane for each numbered place, in the place's order, in place
+// of the strips the tiles carried (S-52): held in the held role, an unconfirmed holder in its own, idle as nothing on the
+// surface, and unknown hatched in the stale role, so the four never read alike. A lane is the place's retained spans cut to
+// the range; a hold narrower than a pixel still draws one and still counts its own duration in the figures, which are the
+// Total's. The inspected instant and its reading stay as they were across the switch, and By slot says each place's state
+// at it. Only the numbered pool's places have lanes; a reserved pool's history stays with its meter.
 
 struct ActivityChart: Equatable {
     enum Range: Int, CaseIterable, Identifiable {
@@ -220,6 +238,14 @@ struct ActivityChart: Equatable {
     let range: Range
     /// The figures and steps of the range; nil where the history keeps no numbered place.
     let activity: HoldHistory.Export.Activity?
+    /// By slot (S-122): one lane for each place the history keeps for the numbered pool, in the pool's order.
+    struct Lane: Equatable {
+        /// The place's position in the pool's row, from 1: the lane's label.
+        let number: Int
+        /// The place's retained spans cut to the range.
+        let strip: HistoryStrip
+    }
+    let lanes: [Lane]
 
     /// The chart's height at the default text size, the study's 108 points: the plot, then the time axis under it.
     static let height: CGFloat = 108
@@ -246,6 +272,10 @@ struct ActivityChart: Equatable {
     init(_ history: HoldHistory.Export, pool: String? = nil, range: Range = .six) {
         self.range = range
         activity = history.activity(pool: pool, seconds: range.seconds)
+        let id = pool ?? history.places.first { $0.poolClass == "numbered" }?.pool
+        lanes = history.places.filter { $0.poolClass == "numbered" && $0.pool == id }.sorted { $0.place < $1.place }.map { place in
+            Lane(number: place.place, strip: HistoryStrip(place, windowSeconds: history.windowSeconds).clipped(to: Double(range.seconds)))
+        }
     }
     /// The chart of the numbered pool the board heads with, or nil where there is no history to draw from.
     static func chart(_ history: HoldHistory.Export?, pool: ResourceRowsContent.Pool?, range: Range = .six) -> ActivityChart? {
@@ -305,6 +335,18 @@ struct ActivityChart: Equatable {
     var scale: [Int] {
         let step = places <= 4 ? 1 : Int((Double(places) / 3).rounded(.up))
         return Array(stride(from: 0, through: places, by: step))
+    }
+
+    /// The height of each lane's row in the plot: the study's 13 points, less where more places must share the plot.
+    var lanePitch: CGFloat { min(13, (Self.baseline - Self.plotTop) / CGFloat(max(1, lanes.count))) }
+    /// A lane's bar inside its row, the study's 9 points in 13, from the top of the plot.
+    func laneBar(_ index: Int, in plot: CGRect) -> CGRect {
+        let pitch = lanePitch, bar = (pitch * 9 / 13).rounded()
+        return CGRect(x: plot.minX, y: (plot.minY + CGFloat(index) * pitch + (pitch - bar) / 2).rounded(), width: plot.width, height: bar)
+    }
+    /// The lines between the lanes, and above the first and under the last.
+    func laneRules(in plot: CGRect) -> [CGFloat] {
+        (0...lanes.count).map { (plot.minY + CGFloat($0) * lanePitch).rounded(.down) + 0.5 }
     }
 
     // MARK: Time
@@ -422,6 +464,22 @@ struct ActivityChart: Equatable {
         guard let occupied = occupied(at: at) else { return Self.format("board.activity.unobserved", language, time) }
         return Self.format("board.activity.reading", language, time, occupied, places)
     }
+    /// Each place's state at an instant, in lane order (S-122): held, unconfirmed, idle, or unknown where nothing observed it.
+    func states(at milliseconds: Int) -> [HistoryStrip.Kind] {
+        let at = Double(clamped(milliseconds)) / 1000
+        return lanes.map { lane in
+            lane.strip.spans.first { $0.from <= at && (at < $0.to || at == 0 && $0.to == 0) }?.kind ?? .unknown
+        }
+    }
+    /// By slot's reading as VoiceOver says it: the instant and occupied count, then each place in turn: "06:15, 1 of 3 slots
+    /// occupied, slot 1 held, slot 2 idle, slot 3 not observed".
+    func spokenLanes(at milliseconds: Int, now: Date, timeZone: TimeZone, language: String = "en") -> String {
+        let places = zip(lanes, states(at: milliseconds)).map { lane, kind in
+            ResourceText.count("board.bySlot." + kind.rawValue, lane.number, language: language)
+        }
+        return ([spokenReading(at: milliseconds, now: now, timeZone: timeZone, language: language)] + places)
+            .joined(separator: Self.text("history.separator", language))
+    }
     /// The same reading as VoiceOver says it: "06:15, 2 of 3 slots occupied", or "06:15, not observed".
     func spokenReading(at milliseconds: Int, now: Date, timeZone: TimeZone, language: String = "en") -> String {
         let at = clamped(milliseconds), time = Self.time(now.addingTimeInterval(Double(at) / 1000), timeZone: timeZone, language: language)
@@ -450,11 +508,13 @@ struct ActivitySection: View {
     @State private var range: ActivityChart.Range
     /// The inspected instant, as a time: kept across a change of range.
     @State private var selected: Date?
+    /// By slot (S-122) in place of the Total.
+    @State private var bySlot: Bool
 
     init(history: HoldHistory.Export, pool: ResourceRowsContent.Pool? = nil, language: String = "en", range: ActivityChart.Range = .six,
-         selected: Date? = nil) {
+         selected: Date? = nil, bySlot: Bool = false) {
         self.history = history; self.pool = pool; self.language = language
-        _range = State(initialValue: range); _selected = State(initialValue: selected)
+        _range = State(initialValue: range); _selected = State(initialValue: selected); _bySlot = State(initialValue: bySlot)
     }
     static let titleKey = "board.activity.title"
     /// The room between two figures, and between the figures and the range control.
@@ -471,9 +531,16 @@ struct ActivitySection: View {
                 Spacer(minLength: Self.spacing)
                 ActivityFiguresView(figures: figures, language: language)
                 ActivityRangeControl(range: $range, language: language)
+                // "By slot" switches to the lanes and "Total" back, keeping the range and the inspected instant (S-122).
+                Button { bySlot.toggle() } label: {
+                    Text(text(bySlot ? "board.bySlot.total" : "board.bySlot.show")).typeStyle(.body).lineLimit(1).fixedSize()
+                        .foregroundStyle(Palette.text.color).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(text(bySlot ? "board.bySlot.totalSpoken" : "board.bySlot.showSpoken"))
             }
             .padding(.bottom, ActivityChart.headingRoom)
-            ActivityChartView(chart: chart, selected: $selected, language: language)
+            ActivityChartView(chart: chart, selected: $selected, bySlot: bySlot, language: language)
                 .frame(height: ActivityChart.height)
             if let coverage = figures.coverage {
                 Text(verbatim: coverage).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
@@ -544,9 +611,13 @@ struct ActivityRangeControl: View {
 struct ActivityChartView: View {
     let chart: ActivityChart
     @Binding var selected: Date?
+    /// One lane for each numbered place in place of the stepped total (S-122).
+    var bySlot = false
     var language = "en"
     @Environment(\.activityNow) private var fixedNow
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.displayScale) private var scale
+
     var body: some View {
         let now = fixedNow ?? Date()
         GeometryReader { proxy in
@@ -554,31 +625,35 @@ struct ActivityChartView: View {
             let at = selected.map { chart.clamped(Int(($0.timeIntervalSince(now) * 1000).rounded())) }
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
-                    for count in chart.scale {
-                        let y = chart.y(count, in: plot).rounded(.down) + 0.5
-                        var grid = Path()
-                        grid.move(to: CGPoint(x: plot.minX, y: y)); grid.addLine(to: CGPoint(x: plot.maxX, y: y))
-                        context.stroke(grid, with: .color(Palette.hairline.color), lineWidth: Hairline.thickness)
-                    }
-                    let gradient = Gradient(colors: [Palette.held.color.opacity(ActivityChart.fillTop), Palette.held.color.opacity(ActivityChart.fillBottom)])
-                    for run in chart.runs {
-                        context.fill(chart.area(run, in: plot), with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: plot.minY),
-                                                                                       endPoint: CGPoint(x: 0, y: plot.maxY)))
-                        context.stroke(chart.line(run, in: plot), with: .color(Palette.held.color),
-                                       style: StrokeStyle(lineWidth: ActivityChart.lineWidth, lineCap: .butt, lineJoin: .miter))
+                    if bySlot {
+                        lanes(context, plot: plot)
+                    } else {
+                        total(context, plot: plot)
                     }
                     if let at {
                         var cursor = Path()
-                        let x = chart.x(at, in: plot)
+                        // On the pixel grid, so the rule is one crisp pixel wherever the instant falls.
+                        let x = chart.x(at, in: plot).rounded(.down) + 0.5
                         cursor.move(to: CGPoint(x: x, y: plot.minY)); cursor.addLine(to: CGPoint(x: x, y: plot.maxY))
                         context.stroke(cursor, with: .color(Palette.secondaryText.color), lineWidth: 1)
                     }
                 }
-                // The count scale at the leading edge, each label on its grid line.
-                ForEach(chart.scale, id: \.self) { count in
-                    Text(verbatim: "\(count)").typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize()
-                        .frame(width: ActivityChart.gutter, alignment: .leading)
-                        .position(x: ActivityChart.gutter / 2 + 1, y: chart.y(count, in: plot))
+                if bySlot {
+                    // Each lane's place number at the leading edge, as the tiles number them.
+                    ForEach(Array(chart.lanes.enumerated()), id: \.offset) { index, lane in
+                        if chart.lanePitch >= 9 || index % 2 == 0 {
+                            Text(verbatim: "\(lane.number)").typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize()
+                                .frame(width: ActivityChart.gutter, alignment: .leading)
+                                .position(x: ActivityChart.gutter / 2 + 1, y: chart.laneBar(index, in: plot).midY)
+                        }
+                    }
+                } else {
+                    // The count scale at the leading edge, each label on its grid line.
+                    ForEach(chart.scale, id: \.self) { count in
+                        Text(verbatim: "\(count)").typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize()
+                            .frame(width: ActivityChart.gutter, alignment: .leading)
+                            .position(x: ActivityChart.gutter / 2 + 1, y: chart.y(count, in: plot))
+                    }
                 }
                 // The time axis: the viewer's clock at whole steps, and "Now" at the end.
                 // A label at the range's start begins at its instant, as the study's first label does; the others are centred on theirs.
@@ -618,9 +693,9 @@ struct ActivityChartView: View {
             return .handled
         }
         .accessibilityElement()
-        .accessibilityLabel(PreviewStrings.text("board.activity.chart", language: language) + ", " + chart.rangeWords(language: language))
-        .accessibilityValue(selected.map { chart.spokenReading(at: Int(($0.timeIntervalSince(now) * 1000).rounded()), now: now, timeZone: timeZone,
-                                                               language: language) } ?? chart.figures(language: language).spoken)
+        .accessibilityLabel((bySlot ? ResourceText.count("board.bySlot.chart", chart.lanes.count, language: language)
+                             : PreviewStrings.text("board.activity.chart", language: language)) + ", " + chart.rangeWords(language: language))
+        .accessibilityValue(selected.map { spoken(Int(($0.timeIntervalSince(now) * 1000).rounded()), now: now) } ?? chart.figures(language: language).spoken)
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: move(1, now: now)
@@ -629,7 +704,59 @@ struct ActivityChartView: View {
             }
         }
     }
+    /// The Total: the count scale's grid, then each run's fill and stepped line.
+    private func total(_ context: GraphicsContext, plot: CGRect) {
+        for count in chart.scale {
+            let y = chart.y(count, in: plot).rounded(.down) + 0.5
+            var grid = Path()
+            grid.move(to: CGPoint(x: plot.minX, y: y)); grid.addLine(to: CGPoint(x: plot.maxX, y: y))
+            context.stroke(grid, with: .color(Palette.hairline.color), lineWidth: Hairline.thickness)
+        }
+        let gradient = Gradient(colors: [Palette.held.color.opacity(ActivityChart.fillTop), Palette.held.color.opacity(ActivityChart.fillBottom)])
+        for run in chart.runs {
+            context.fill(chart.area(run, in: plot), with: .linearGradient(gradient, startPoint: CGPoint(x: 0, y: plot.minY),
+                                                                           endPoint: CGPoint(x: 0, y: plot.maxY)))
+            context.stroke(chart.line(run, in: plot), with: .color(Palette.held.color),
+                           style: StrokeStyle(lineWidth: ActivityChart.lineWidth, lineCap: .butt, lineJoin: .miter))
+        }
+    }
+    /// By slot (S-122): the lanes' rules, then each lane's spans on the plot's pixel columns, occupied time over the rest so a
+    /// hold narrower than a pixel still draws one.
+    private func lanes(_ context: GraphicsContext, plot: CGRect) {
+        for y in chart.laneRules(in: plot) {
+            var rule = Path()
+            rule.move(to: CGPoint(x: plot.minX, y: y)); rule.addLine(to: CGPoint(x: plot.maxX, y: y))
+            context.stroke(rule, with: .color(Palette.hairline.color), lineWidth: Hairline.thickness)
+        }
+        let pixel = 1 / max(1, scale)
+        let columns = Int((plot.width / pixel).rounded(.down))
+        for (index, lane) in chart.lanes.enumerated() {
+            let bar = chart.laneBar(index, in: plot)
+            for band in lane.strip.bands(width: columns) {
+                let rect = CGRect(x: plot.minX + CGFloat(band.x) * pixel, y: bar.minY, width: CGFloat(band.width) * pixel, height: bar.height)
+                switch band.kind {
+                case .held: context.fill(Path(rect), with: .color(Palette.held.color))
+                case .unconfirmed: context.fill(Path(rect), with: .color(Palette.unconfirmed.color))
+                case .idle: break
+                case .unknown:
+                    var dots = Path()
+                    let rows = Int((bar.height / pixel).rounded(.down))
+                    for row in 0..<rows {
+                        for x in band.x..<(band.x + band.width) where (x + row) % HistoryStrip.hatch == 0 {
+                            dots.addRect(CGRect(x: plot.minX + CGFloat(x) * pixel, y: bar.minY + CGFloat(row) * pixel, width: pixel, height: pixel))
+                        }
+                    }
+                    context.fill(dots, with: .color(Palette.stale.color))
+                }
+            }
+        }
+    }
     private func date(_ column: Int, now: Date) -> Date { now.addingTimeInterval(Double(chart.instant(column: column)) / 1000) }
+    /// The inspected instant in words: its count, and By slot each place's state at it.
+    private func spoken(_ milliseconds: Int, now: Date) -> String {
+        bySlot ? chart.spokenLanes(at: milliseconds, now: now, timeZone: timeZone, language: language)
+            : chart.spokenReading(at: milliseconds, now: now, timeZone: timeZone, language: language)
+    }
     private func move(_ columns: Int, now: Date) {
         let at = selected.map { Int(($0.timeIntervalSince(now) * 1000).rounded()) }
         selected = now.addingTimeInterval(Double(chart.step(from: at, by: columns)) / 1000)
