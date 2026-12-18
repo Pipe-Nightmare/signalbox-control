@@ -135,11 +135,11 @@ private func bundled(_ name: String) throws -> SecIdentity {
     }
     /// The whole pairing: the Worker asks over the link and the owner types the code the Worker derived.
     func pair(_ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async throws {
-        let proposal = try await LinkStandIn.request(worker: who, port: port, credential: credential ?? worker, clock: clock)
+        let proposal = try await LinkStandIn.request(worker: who, port: port, credential: credential ?? worker, clock: clock, timeout: patience)
         _ = try endpoint.approve(who.machine, code: proposal.code).get()
     }
     func lane(_ lane: String, _ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async throws -> LinkStandIn.Lane {
-        try await LinkStandIn.Lane.open(lane, worker: who, port: port, credential: credential ?? worker, clock: clock)
+        try await LinkStandIn.Lane.open(lane, worker: who, port: port, credential: credential ?? worker, clock: clock, timeout: patience)
     }
     /// Both lanes, `control` first, as a Worker opens them.
     func link(_ port: UInt16, _ who: WorkerIntroduction.Worker = caller(), with credential: SecIdentity? = nil) async throws
@@ -160,11 +160,25 @@ private func bundled(_ name: String) throws -> SecIdentity {
     }
 }
 
-/// What another queue does shows a moment later. Real time, because the lanes are real connections.
-@MainActor private func eventually(_ what: String, _ condition: () -> Bool) async {
-    let deadline = Date().addingTimeInterval(10)
-    while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
-    #expect(condition(), Comment(rawValue: what))
+/// How long any live-link wait in this file allows: each `eventually`, and every stand-in dial and read. GitHub's
+/// hosted Mac runner stops the whole test process for 26-40 s in nearly every run, and starves it besides (B-21), so
+/// a minute. Only a failing wait ever reaches it: one that succeeds returns as soon as its condition holds.
+private let patience: TimeInterval = 60
+
+/// What another queue does shows a moment later. Real time, because the lanes are real connections. A process that
+/// was paused can wake past the deadline before the task it waits on has run again, so a passed deadline only ends
+/// the wait after fifty more looks, a second of real progress at least, and a pause cannot fail it on its first look.
+/// True when the condition held, so a test can stop rather than read on past a wait that failed.
+@discardableResult @MainActor private func eventually(_ what: String, _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + .seconds(patience)
+    var lateLooks = 0
+    while !condition() {
+        if ContinuousClock.now >= deadline { lateLooks += 1; if lateLooks > 50 { break } }
+        try? await Task.sleep(for: .milliseconds(20))
+    }
+    let held = condition()
+    #expect(held, Comment(rawValue: what))
+    return held
 }
 
 private final class DeliveryLog: @unchecked Sendable {
@@ -193,8 +207,8 @@ private final class DeliveryLog: @unchecked Sendable {
             log: EvidenceStream(path: "test.log", byteCount: 0, digest: ArtifactDigest(content: Data())))
         try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 6), requestID: UUID(),
                                                   operation: .evidenceOffer(offer)))
-        #expect(await lanes.control.closed())
-        #expect(await lanes.bulk.closed())
+        #expect(await lanes.control.closed(within: patience))
+        #expect(await lanes.bulk.closed(within: patience))
     }
 
     @Test func onlyTheSelectedPeerCanConfirmTheExactOffer() async throws {
@@ -222,12 +236,12 @@ private final class DeliveryLog: @unchecked Sendable {
             await eventually("worker heard") { rig.accepted().count > before }
             let log = DeliveryLog()
             listener.deliver(package, to: worker.machine) { log.add($0) }
-            let presentation = try await lanes.control.frame()
+            let presentation = try await lanes.control.frame(within: patience)
             let approval = ControllerApproval.approved(ControllerPin(machine: started.controller.machine,
                 instanceID: started.controller.instanceID, fingerprint: lanes.control.fingerprint))
             let peer = PresentedController(identity: lanes.control.controller, fingerprint: lanes.control.fingerprint)
             let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
-            let frame = try await lanes.control.frame()
+            let frame = try await lanes.control.frame(within: patience)
             var transfer = try ProductTransfer(request: ControlFrameCodec.encode(frame), paired: paired,
                                                worker: worker.machine, approval: approval, peer: peer)
             #expect(transfer.offer.evidence.manifestDigest == digest)
@@ -246,13 +260,13 @@ private final class DeliveryLog: @unchecked Sendable {
             let empty = transfer
             var received = Data()
             while transfer.offset < transfer.offer.byteCount {
-                let bytes = try await lanes.bulk.chunk()
+                let bytes = try await lanes.bulk.chunk(within: patience)
                 #expect(bytes.count <= 1024)
                 try transfer.append(at: transfer.offset, bytes: bytes)
                 received.append(bytes)
                 if received.count == 1024 {
                     rig.ticker.fire()
-                    #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+                    #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 1))
                 }
             }
             #expect(received == package.bytes)
@@ -327,13 +341,13 @@ private final class DeliveryLog: @unchecked Sendable {
             print("S-92 " + phase + " " + String(decoding: data, as: UTF8.self))
         }
         func challenge(_ lane: LinkStandIn.Lane, _ plan: ProductPlan) async throws -> (ReadinessRequirements, UUID) {
-            let frame = try await lane.frame()
+            let frame = try await lane.frame(within: patience)
             guard case .readinessContext(let context) = frame.operation else { throw LinkStandIn.Failure.unanswered }
             let required = try #require(context.requirements)
             #expect(context.source == source(caller()))
             #expect(required.environment == plan.manifest.environment && required.workKind == .simulatorUnit)
             #expect(required.minimumStorageBytes == UInt64(plan.totalBytes))
-            let ask = try await lane.frame()
+            let ask = try await lane.frame(within: patience)
             #expect(ask.operation == .requestSnapshot(source(caller())))
             return (required, ask.requestID)
         }
@@ -356,7 +370,7 @@ private final class DeliveryLog: @unchecked Sendable {
         rig.ticker.fire()
         let (b, secondID) = try await challenge(lanes.control, second)
         #expect(a.identifier != b.identifier)
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 1))
         try await lanes.control.send(frame(echo(a), sequence: 3, inReplyTo: firstID))
         try await lanes.control.send(heartbeat())
         try await lanes.control.send(frame(echo(b), sequence: 4))
@@ -374,7 +388,7 @@ private final class DeliveryLog: @unchecked Sendable {
         live.setPreparedProduct(nil)
         #expect(card()?.acceptsNewWork == false)
         rig.ticker.fire()
-        #expect(try await again.control.frame().operation == .readinessContext(.init(source: source(caller()), requirements: nil)))
+        #expect(try await again.control.frame(within: patience).operation == .readinessContext(.init(source: source(caller()), requirements: nil)))
     }
 
     @Test func anApprovedWorkersReportAppearsAsItsCardWithWhatItSent() async throws {
@@ -456,7 +470,7 @@ private final class DeliveryLog: @unchecked Sendable {
             expected += ["unpaired", "revoked", "pinMismatch", "unpaired", "pinMismatch", "identityMismatch"]
         }
         // Pending: asked, and not yet approved.
-        _ = try await LinkStandIn.request(worker: caller(2), port: started.port, credential: rig.worker, clock: rig.clock)
+        _ = try await LinkStandIn.request(worker: caller(2), port: started.port, credential: rig.worker, clock: rig.clock, timeout: patience)
         for lane in [LinkWire.control, LinkWire.bulk] { #expect(await rig.refused(lane, started.port, caller(2))) }
         #expect(rig.outcomes() == expected + ["pending", "pending"])
         // Nothing was read from any of them: no frame was judged and no card exists.
@@ -533,8 +547,8 @@ private final class DeliveryLog: @unchecked Sendable {
 
         // A frame larger than Core allows is refused from its header, before any of it is read, and the lanes close.
         try await lanes.control.send(Data([0, 0x41, 0, 1]))
-        #expect(await lanes.control.closed())
-        #expect(await lanes.bulk.closed())
+        #expect(await lanes.control.closed(within: patience))
+        #expect(await lanes.bulk.closed(within: patience))
         await eventually("link lost") { rig.card()?.link == "lost" }
         #expect(rig.outcomes().last == "frame.oversized" && rig.endpoint.events.last?.messageKey == "pairing.reject.oversized")
         #expect(rig.card()?.blockers == row.blockers)
@@ -556,14 +570,14 @@ private final class DeliveryLog: @unchecked Sendable {
         // One per interval, counted from one, and no snapshot request before the Worker has named its source.
         for sequence in UInt64(1)...3 {
             rig.ticker.fire()
-            let next = try await lanes.control.frame()
+            let next = try await lanes.control.frame(within: patience)
             #expect(next.operation == .heartbeat(sequence: sequence) && next.version == ProtocolVersion(major: 1, minor: 0))
         }
         // A Worker that dials again starts a new count.
         let again = try await rig.link(started.port)
-        #expect(await lanes.control.closed())
+        #expect(await lanes.control.closed(within: patience))
         rig.ticker.fire()
-        #expect(try await again.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await again.control.frame(within: patience).operation == .heartbeat(sequence: 1))
         listener.stop()
         await eventually("interval stopped") { rig.ticker.cancelled }
     }
@@ -576,7 +590,7 @@ private final class DeliveryLog: @unchecked Sendable {
         try await rig.pair(started.port)
         let begun = Date()
         let lanes = try await rig.link(started.port)
-        let first = try await lanes.control.frame(), second = try await lanes.control.frame(), third = try await lanes.control.frame()
+        let first = try await lanes.control.frame(within: patience), second = try await lanes.control.frame(within: patience), third = try await lanes.control.frame(within: patience)
         #expect(first.operation == .heartbeat(sequence: 1) && second.operation == .heartbeat(sequence: 2) && third.operation == .heartbeat(sequence: 3))
         // A timer is never early: the third heartbeat cannot come within one interval of the link. How late
         // it is depends on the Mac, so only that floor is checked.
@@ -613,9 +627,9 @@ private final class DeliveryLog: @unchecked Sendable {
 
         // The Worker dials again. Its new lanes replace the old, and it is asked at once, by the source it named.
         let lanes = try await rig.link(started.port)
-        #expect(await first.control.closed())
-        #expect(await first.bulk.closed())
-        let asked = try await lanes.control.frame()
+        #expect(await first.control.closed(within: patience))
+        #expect(await first.bulk.closed(within: patience))
+        let asked = try await lanes.control.frame(within: patience)
         #expect(asked.operation == .requestSnapshot(source(caller())) && rig.registry.awaitsSnapshot(from: caller().machine))
         #expect(rig.card()?.link == "linked")
         // A reply that echoes some other request is not the answer and changes nothing.
@@ -632,15 +646,15 @@ private final class DeliveryLog: @unchecked Sendable {
         #expect(!rig.registry.awaitsSnapshot(from: caller().machine))
         // While that request was out, the refused reports asked for nothing more: the next frame is the interval's heartbeat.
         rig.ticker.fire()
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 1))
 
         // With no request out, a report out of order is answered by asking for a full one, once.
         try await lanes.control.send(frame(LinkReplay.report(externalPower: false), sequence: 2))
-        let healing = try await lanes.control.frame()
+        let healing = try await lanes.control.frame(within: patience)
         #expect(healing.operation == .requestSnapshot(source(caller())) && healing.requestID != asked.requestID)
         try await lanes.control.send(frame(LinkReplay.report(externalPower: false), sequence: 3))
         rig.ticker.fire()
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 2))
         try await lanes.control.send(frame(LinkReplay.report(externalPower: false), sequence: 8, inReplyTo: healing.requestID))
         await eventually("healed") { rig.card()?.power == "battery" }
         #expect(rig.card()?.state == "setupBlocked" && rig.card()?.link == "linked")
@@ -675,7 +689,7 @@ private final class DeliveryLog: @unchecked Sendable {
         let again = try await rig.link(started.port)
         await eventually("linked again") { rig.card()?.link == "linked" }
         #expect(rig.card()?.state == "unavailable")
-        let asked = try await again.control.frame()
+        let asked = try await again.control.frame(within: patience)
         try await again.control.send(frame(LinkReplay.report(externalPower: true), sequence: 2, inReplyTo: asked.requestID))
         await eventually("current again") { rig.card()?.state == "setupBlocked" }
         #expect(rig.card()?.ageSeconds == 0 && rig.card()?.lastKnownState == nil)
@@ -695,12 +709,12 @@ private final class DeliveryLog: @unchecked Sendable {
         // Revoked by the owner: the next interval reads the store again and both lanes close.
         _ = try rig.endpoint.revoke(caller().machine).get()
         rig.ticker.fire()
-        #expect(await one.control.closed())
-        #expect(await one.bulk.closed())
+        #expect(await one.control.closed(within: patience))
+        #expect(await one.bulk.closed(within: patience))
         #expect(rig.card()?.link == "lost" && rig.card()?.blockers == ["externalPowerRequired", "leaseUnavailable", "requirementsUnknown"])
         #expect(rig.outcomes() == ["accepted", "revoked"])
         // The other Worker is untouched by it and got that interval's heartbeat.
-        #expect(try await two.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await two.control.frame(within: patience).operation == .heartbeat(sequence: 1))
         #expect(rig.card(caller(2))?.link == "linked")
         // A revoked Worker gets no lane back.
         #expect(await rig.refused(LinkWire.control, started.port))
@@ -708,8 +722,8 @@ private final class DeliveryLog: @unchecked Sendable {
         // Revoked by another process, which changes the same records: this time the Worker's own next frame meets it.
         _ = try PairingEndpoint(store: rig.store, clock: rig.clock).revoke(caller(2).machine).get()
         try await two.control.send(frame(from: caller(2)))
-        #expect(await two.control.closed())
-        #expect(await two.bulk.closed())
+        #expect(await two.control.closed(within: patience))
+        #expect(await two.bulk.closed(within: patience))
         await eventually("second link lost") { rig.card(caller(2))?.link == "lost" }
         #expect(rig.outcomes().suffix(2) == ["revoked", "revoked"] && rig.card(caller(2))?.state == "unknown")
     }
@@ -730,13 +744,13 @@ private final class DeliveryLog: @unchecked Sendable {
         await eventually("refused frame") { rig.outcomes().last == "operation" }
         rig.mono.set(seconds: 59.9)
         rig.ticker.fire()
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 1))
         #expect(rig.card()?.link == "linked")
         // Thirty seconds of nothing: a Mac that went to sleep. Its lanes are closed here, not left reading linked.
         rig.mono.set(seconds: 60)
         rig.ticker.fire()
-        #expect(await lanes.control.closed())
-        #expect(await lanes.bulk.closed())
+        #expect(await lanes.control.closed(within: patience))
+        #expect(await lanes.bulk.closed(within: patience))
         // Its last report is 50 seconds old by now, and still shown.
         #expect(rig.card()?.link == "lost" && rig.card()?.state == "stale" && rig.card()?.lastKnownState == "setupBlocked" && rig.card()?.ageSeconds == 50)
         #expect(rig.endpoint.events.last == PairingEvent(host: "a0000001", outcome: "link.silent", operation: nil, messageKey: "link.refused.silent"))
@@ -750,26 +764,26 @@ private final class DeliveryLog: @unchecked Sendable {
         // No evidence offer is active. Unsolicited bytes end the link.
         let lanes = try await rig.link(started.port)
         try await lanes.bulk.send(Data([1, 2, 3]))
-        #expect(await lanes.control.closed())
+        #expect(await lanes.control.closed(within: patience))
         await eventually("link lost") { rig.card()?.link == "lost" }
         #expect(rig.endpoint.events.last == PairingEvent(host: "a0000001", outcome: "link.bulkNotServed", operation: nil, messageKey: "link.refused.bulkNotServed"))
         // A Worker closing `bulk` has closed its link.
         let again = try await rig.link(started.port)
         await eventually("linked again") { rig.card()?.link == "linked" }
         again.bulk.close()
-        #expect(await again.control.closed())
+        #expect(await again.control.closed(within: patience))
         await eventually("lost again") { rig.card()?.link == "lost" }
         #expect(rig.outcomes() == ["link.bulkNotServed"])
         // A second `bulk` beside one `control` replaces the first and leaves the link up.
         let third = try await rig.link(started.port)
         let spare = try await rig.lane(LinkWire.bulk, started.port)
-        #expect(await third.bulk.closed())
+        #expect(await third.bulk.closed(within: patience))
         try await third.control.send(frame())
         await eventually("still linked") { rig.card()?.power == "battery" && rig.card()?.link == "linked" }
         // Stopping the listener closes every lane.
         listener.stop()
-        #expect(await third.control.closed())
-        #expect(await spare.closed())
+        #expect(await third.control.closed(within: patience))
+        #expect(await spare.closed(within: patience))
         await eventually("stopped") { rig.card()?.link == "lost" }
     }
 
@@ -1021,8 +1035,8 @@ private final class DeliveryLog: @unchecked Sendable {
         let lanes = try await rig.link(started.port)
         defer { lanes.control.close(); lanes.bulk.close() }
         try await lanes.control.send(frame(LinkReplay.report(externalPower: true)))
-        guard case .readinessContext(let context) = try await lanes.control.frame().operation else { throw LinkStandIn.Failure.unanswered }
-        let ask = try await lanes.control.frame()
+        guard case .readinessContext(let context) = try await lanes.control.frame(within: patience).operation else { throw LinkStandIn.Failure.unanswered }
+        let ask = try await lanes.control.frame(within: patience)
         let ready = ReadinessReport(requirements: context.requirements, capabilities: caps, runtimeInventoryComplete: true,
             externalPower: true, pressureNormal: true, awake: true, executionUserAvailable: true, lease: .available, advice: .ready)
         try await lanes.control.send(frame(ready, sequence: 2, inReplyTo: ask.requestID))
@@ -1056,15 +1070,15 @@ private final class DeliveryLog: @unchecked Sendable {
         let peer = PresentedController(identity: lanes.control.controller, fingerprint: lanes.control.fingerprint)
         rig.mono.set(seconds: 5)
         let accepted = Task { try await host.dispatchUnit(job) }
-        let presentation = try await lanes.control.frame()
+        let presentation = try await lanes.control.frame(within: patience)
         let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
-        var transfer = try ProductTransfer(request: ControlFrameCodec.encode(try await lanes.control.frame()), paired: paired,
+        var transfer = try ProductTransfer(request: ControlFrameCodec.encode(try await lanes.control.frame(within: patience)), paired: paired,
                                            worker: worker, approval: approval, peer: peer)
-        while transfer.offset < transfer.offer.byteCount { try transfer.append(at: transfer.offset, bytes: try await lanes.bulk.chunk()) }
+        while transfer.offset < transfer.offer.byteCount { try transfer.append(at: transfer.offset, bytes: try await lanes.bulk.chunk(within: patience)) }
         let ack = try transfer.acknowledgement(for: plan.manifestDigest, source: .received)
         try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(), operation: .productAcknowledgement(ack)))
         let run = try await accepted.value
-        let acquire = try await lanes.control.frame()
+        let acquire = try await lanes.control.frame(within: patience)
         guard case .admissionRequest(let request) = acquire.operation else { throw LinkStandIn.Failure.unanswered }
         let ticket = UUID(), workerGeneration = UUID()
         func reply(_ incoming: ControlFrame, _ state: SignalboxCore.AdmissionState) async throws {
@@ -1090,15 +1104,15 @@ private final class DeliveryLog: @unchecked Sendable {
         // Reading it again and again renewed, polled and sent nothing: the next interval's renewal is still the first.
         for _ in 0..<3 { _ = try await read(); _ = live.snapshot() }
         rig.ticker.fire()
-        let poll = try await lanes.control.frame()
+        let poll = try await lanes.control.frame(within: patience)
         guard case .admissionRequest(let check) = poll.operation else { throw LinkStandIn.Failure.unanswered }
         #expect(check.action == .poll(ticket: ticket))
-        #expect(try await lanes.control.frame().operation == .renewAttempt(run.assignment.identity, sequence: 1))
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await lanes.control.frame(within: patience).operation == .renewAttempt(run.assignment.identity, sequence: 1))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 1))
 
         // Granted: the Worker admitted it and the order went out. The line is solid with the project and the phase.
         try await reply(poll, .admitted)
-        let order = try await lanes.control.frame()
+        let order = try await lanes.control.frame(within: patience)
         guard case .unitOrder = order.operation else { throw LinkStandIn.Failure.unanswered }
         rig.mono.set(seconds: 17)
         let granted = try await read()
@@ -1118,7 +1132,7 @@ private final class DeliveryLog: @unchecked Sendable {
             result: EvidenceStream(path: "remote/result.xcresult", byteCount: UInt64(raw.count), digest: ArtifactDigest(content: raw)),
             log: EvidenceStream(path: "remote/worker.log", byteCount: UInt64(log.count), digest: ArtifactDigest(content: log)))
         try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 6), requestID: UUID(), operation: .evidenceOffer(offer)))
-        guard case .evidenceAcknowledgement = try await lanes.control.frame().operation else { throw LinkStandIn.Failure.unanswered }
+        guard case .evidenceAcknowledgement = try await lanes.control.frame(within: patience).operation else { throw LinkStandIn.Failure.unanswered }
         rig.mono.set(seconds: 20)
         #expect(try await read().assignments == [expected(.returningEvidence, age: 15)])
         try board(try await read(), "returning")
@@ -1389,16 +1403,19 @@ private final class RegistryLink: ReadinessLink, @unchecked Sendable {
         try ask(owner, worker, product: export.directory)
         let runner = ReadinessRunner(live: live, directory: owner, clock: rig.clock, pause: { try? await Task.sleep(for: .milliseconds(20)) })
         let pass = Task { await runner.poll() }
-        await eventually("product set") { live.isPrepared(export.digest) }
+        // The interval is this test's own, so its first tick fires only once the product is set and the requirement
+        // goes out ahead of the heartbeat by construction (B-21). A wait that fails stops here, before a tick it
+        // would misread as the frame order.
+        guard await eventually("product set", { live.isPrepared(export.digest) }) else { return }
         rig.ticker.fire()
-        let context = try await lanes.control.frame()
+        let context = try await lanes.control.frame(within: patience)
         guard case .readinessContext(let sent) = context.operation, let required = sent.requirements else {
             Issue.record("expected the requirement first, got \(context.operation)"); return
         }
         #expect(required.environment == TransferFixture.environment && required.workKind == .simulatorUnit)
-        let request = try await lanes.control.frame()
+        let request = try await lanes.control.frame(within: patience)
         #expect(request.operation == .requestSnapshot(source(caller())))
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 1))
         try await lanes.control.send(frame(workerReport(required), sequence: 2, inReplyTo: request.requestID))
         let outcome = try #require(await pass.value)
         #expect(outcome.state == .cleared && outcome.manifest == export.digest.sha256)
@@ -1407,7 +1424,7 @@ private final class RegistryLink: ReadinessLink, @unchecked Sendable {
         #expect(outcome.after?.state == "ready" && outcome.after?.blockers == [] && outcome.after?.requirementsSent == true)
         // The next interval carries a heartbeat only: no product, no order, no second request.
         rig.ticker.fire()
-        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 2))
+        #expect(try await lanes.control.frame(within: patience).operation == .heartbeat(sequence: 2))
         #expect(try FileManager.default.contentsOfDirectory(atPath: owner.path).sorted() == [ReadinessRequest.filename, ReadinessOutcome.filename])
         #expect(await runner.poll() == nil)
     }
