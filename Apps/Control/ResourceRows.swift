@@ -606,6 +606,11 @@ struct ResourceRows: View {
         guard before != occupied, (0...capacity).contains(before) else { return nil }
         return before
     }
+    /// Whether the reading before was at capacity, where the headline's count changed between the two (S-132): nil otherwise.
+    static func wasAtCapacity(_ content: ResourceRowsContent, changes: PoolMotion.Changes) -> Bool? {
+        guard let before = previousOccupied(content, changes: changes), let capacity = content.headline.capacity, capacity > 0 else { return nil }
+        return before >= capacity
+    }
     /// Whether the board says "At capacity" (S-117): the numbered pool alone, read now, with every place of its discovered
     /// capacity occupied. A holder nothing confirms still occupies its place, so it counts. Another pool's fullness, a figure
     /// kept from an earlier read and an unknown figure never do.

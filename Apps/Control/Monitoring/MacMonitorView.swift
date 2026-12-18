@@ -154,6 +154,16 @@ struct MacMonitorView: View {
     }
 }
 
+extension PoolMotion {
+    /// What a viewer's two readings show to have changed (S-132): the places that filled and drained, compared as the Studio's own
+    /// window compares its pools, for the board's own fills and drains to draw. A viewer is sent no holder's process and no ticket's
+    /// name (its tickets are numbered by their position on the Studio), so it names no admission and keeps no tickets before: two
+    /// anonymous entries are never joined, by label or by position. A kept reading on either side compares nothing.
+    static func viewer(from before: MonitorContent?, to now: MonitorContent?) -> Changes {
+        changes(from: before.flatMap { CardContent.viewer($0).resources }, to: now.flatMap { CardContent.viewer($0).resources })
+    }
+}
+
 extension CardContent {
     /// The Studio's board as a remote reading draws it (S-128): its pools, its waits and runners and the jobs its places link
     /// to, rebuilt from what the Studio sent alone. No reading is the board's unknown state; a Studio that sent no runners is
@@ -435,6 +445,8 @@ struct MacMonitorWindow: View {
     @State private var jobsShown = false
     @State private var selection: SlotSelection?
     @State private var rested: String?
+    /// What the last reading changed against the one before (S-132): the board's fills and drains travel from it.
+    @State private var changes = PoolMotion.Changes.none
     @FocusState private var region: ViewShortcut.Region?
     private var command: CompactCommand? { compact.map { CompactCommand(mode: $0, on: compacted) } }
     /// The selection a new reading leaves: the same place while the reading still has it, else none.
@@ -450,7 +462,11 @@ struct MacMonitorWindow: View {
                 if compacted { rested = CompactMeter.resting(after: selection) }
                 selection = nil
             })
-            .onChange(of: model.content) { _, new in selection = Self.kept(selection, after: new) }
+            .onChange(of: model.content) { old, new in
+                selection = Self.kept(selection, after: new)
+                changes = PoolMotion.viewer(from: old, to: new)
+            }
+            .environment(\.poolChanges, changes)
             .environment(\.focusRegion, $region)
             .environment(\.compactToggle, command?.toggle)
             .focusedSceneValue(\.compactCommand, command)

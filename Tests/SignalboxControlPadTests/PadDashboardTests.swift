@@ -90,6 +90,31 @@ private func capture(_ name: String, _ data: Data) throws {
 }
 private func reading(_ snapshot: MonitorSnapshot = PadFixture.snapshot) -> MonitorContent { MonitorContent(.connected(snapshot), studio: studio) }
 
+/// A picture's RGBA bytes, drawn as decoded.
+private func pixels(_ data: Data) throws -> (width: Int, height: Int, bytes: [UInt8]) {
+    let image = try #require(UIImage(data: data)?.cgImage)
+    let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+    let width = image.width, height = image.height
+    var bytes = [UInt8](repeating: 0, count: width * height * 4)
+    let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+        guard let context = CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return true
+    }
+    try #require(drawn)
+    return (width, height, bytes)
+}
+/// How many pixels of two pictures of one size are more than one step apart in any channel (B-08: one step is the same picture).
+private func pixelsApart(_ one: Data, _ other: Data) throws -> Int {
+    let first = try pixels(one), second = try pixels(other)
+    try #require(first.width == second.width && first.height == second.height)
+    var apart = 0
+    for index in stride(from: 0, to: first.bytes.count, by: 4)
+    where (0..<4).contains(where: { abs(Int(first.bytes[index + $0]) - Int(second.bytes[index + $0])) > 1 }) { apart += 1 }
+    return apart
+}
+
 @MainActor struct PadDashboardTests {
     @Test func theLandscapeBoardDrawsSixPlacesTheWaitsTheChartMetersNestedTracksAndRunners() async throws {
         let model = await PadFixture.current.model(clock: StepClock())
@@ -488,6 +513,45 @@ private func reading(_ snapshot: MonitorSnapshot = PadFixture.snapshot) -> Monit
             let content = PadDashboardContent(connected, language: language)
             #expect(PadPage(route: .jobs, content: content).title == PreviewStrings.text(MonitorHostBlock.jobsKey, language: language))
             #expect(PadPage(route: .place("numbered:slot-9"), content: content).title == PreviewStrings.text(PadText.placeKey, language: language))
+        }
+    }
+
+    @Test func aViewerReadingMovesOnlyThePlacesItSawChangeAndJoinsNoAnonymousEntries() async throws {
+        // S-132: a viewer compares two of the Studio's readings as the Studio's own window compares its pools.
+        let before = reading()
+        var taken = PadFixture.snapshot
+        var slots = try #require(taken.numbered).slots
+        slots[4] = MonitorSlot(id: PadFixture.place(5), state: "held", label: "verify-app.sh lantern (build)", ageSeconds: 3)
+        taken.numbered?.slots = slots
+        taken.numbered?.held = 5
+        let after = reading(taken)
+        let changes = PoolMotion.viewer(from: before, to: after)
+        let place = PoolMotion.Place(pool: PadFixture.pool, place: PadFixture.place(5))
+        #expect(changes.filled == [place] && changes.drained.isEmpty)
+        // It is sent no process and no ticket's name: no admission and no line before, so no ticket travels, and no holder is said
+        // to be another reading's by its label or its place.
+        let pool = try #require(PadDashboardContent(after, fixture: true).card.resources?.headlinePool)
+        #expect(changes.admissions.isEmpty && changes.waitedBefore == nil && BoardJourney.make(changes, pool: pool) == nil)
+        let running = SlotTile.contents(pool).compactMap(\.running)
+        #expect(running.count == 5 && running.allSatisfy { $0.holder == nil })
+        // A release drains; the same reading again, a first reading, a muted disconnect and its recovery move nothing.
+        #expect(PoolMotion.viewer(from: after, to: before) == PoolMotion.Changes(filled: [], drained: [place]))
+        let lastKnown = await PadFixture.lastKnown.model(clock: StepClock()).content
+        let still: [(String, MonitorContent?, MonitorContent?)] = [("again", after, after), ("first", nil, after), ("disconnect", after, lastKnown),
+                                                                   ("recovery", lastKnown, before)]
+        for (name, one, other) in still { #expect(PoolMotion.viewer(from: one, to: other) == .none, Comment(rawValue: name)) }
+        // The transition: place 5 fills and the count rolls in the first and middle frames; the last is the plain board.
+        let content = PadDashboardContent(after, language: "en", fixture: true)
+        for appearance in [CaptureAppearance.dark, .light] {
+            let plain = try PadCapture.board(content, size: landscape, appearance: appearance)
+            let frames = try [0.0, 0.5, 1].map {
+                try PadCapture.board(content, size: landscape, appearance: appearance, changes: changes, point: MotionPoint(progress: $0, elapsed: 0))
+            }
+            for (index, frame) in frames.enumerated() { try capture("board-transition-\(index)-\(appearance.rawValue).png", frame.data) }
+            try capture("board-transition-plain-\(appearance.rawValue).png", plain.data)
+            #expect(frames.allSatisfy { $0.height == plain.height }, Comment(rawValue: appearance.rawValue))
+            #expect(try pixelsApart(frames[2].data, plain.data) == 0, Comment(rawValue: appearance.rawValue))
+            #expect(try pixelsApart(frames[0].data, plain.data) > 0 && pixelsApart(frames[1].data, plain.data) > 0, Comment(rawValue: appearance.rawValue))
         }
     }
 }

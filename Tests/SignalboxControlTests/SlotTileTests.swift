@@ -43,6 +43,15 @@ private func claim(_ id: String, _ label: String?, age: Int? = 60, confirmed: Bo
     Claim(id: id, lease: confirmed ? "occupied" : "unknown", label: label, liveness: confirmed ? "live" : "absent", ageSeconds: age,
           workload: nil, reason: nil, exclusive: exclusive, processID: nil, runnerPID: nil)
 }
+/// A board place's tile held by a process named by its ID and start where given (S-132), read now or kept from before.
+private func heldBy(_ process: Int32?, start: String?, age: Int, label: String = "verify-app.sh alpha S-1", kept: Bool = false) -> SlotTile.Content {
+    let held = Claim(id: "slot-1", lease: "occupied", label: label, liveness: "live", ageSeconds: age, workload: nil, reason: nil,
+                     exclusive: false, processID: process, runnerPID: nil, processStart: start)
+    let row = pool([held], capacity: 2)
+    let shownPool = kept ? ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: [row])
+        .lastKnown(reason: "stale", ageSeconds: 40).pools[0] : row
+    return SlotTile.contents(shownPool)[0]
+}
 /// A pool of places: its claims, the slots its owner lists (its claims' own unless said), and its free count. Its capacity
 /// is its places unless said: one more than it lists keeps a pool of held places open (S-35), so each tile is its own patch.
 private func pool(_ claims: [Claim], id: String = "numbered", poolClass: String = "numbered", slots: [String]? = nil, free: Int? = 0,
@@ -1815,6 +1824,106 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
         #expect(SlotTile.stoppedAt(from: kept.running, elapsed: 3, stopped: 129, to: new.running) == nil)
         // The same reading delivered again keeps counting from when it came.
         #expect(SlotTile.continues(from: old.running, to: old.running))
+    }
+    @Test func aSlightlyOlderRefreshOfTheSameHolderNeverRunsItsTimeBackwardsAndANewHolderStartsFresh() throws {
+        let first = heldBy(86606, start: "Tue Dec  8 20:13:47 2026", age: 100)
+        let running = try #require(first.running)
+        #expect(running.holder == SlotTile.Holder(process: 86606, start: "Tue Dec  8 20:13:47 2026"))
+        // The window has shown 105; the same process, read a little earlier by the Studio's next report, says 103.
+        let shown = SlotTile.shownSeconds(running, elapsed: 5, clock: SlotTile.Clock())
+        let older = heldBy(86606, start: "Tue Dec  8 20:13:47 2026", age: 103)
+        #expect(shown == 105 && !SlotTile.continues(from: first.running, to: older.running))
+        let clock = SlotTile.clock(from: first.running, shown: shown, to: older.running)
+        #expect(clock == SlotTile.Clock(floor: 105))
+        #expect(SlotTile.ticked(older, elapsed: 0, floor: clock.floor).status == "S-1 · verify-app.sh · 105 s")
+        #expect(SlotTile.ticked(older, elapsed: 2, floor: clock.floor).status == "S-1 · verify-app.sh · 107 s")
+        #expect(SlotTile.shownSeconds(try #require(older.running), elapsed: 2, clock: clock) == 107)
+        // A higher age is adopted as read.
+        #expect(SlotTile.clock(from: first.running, shown: shown, to: heldBy(86606, start: "Tue Dec  8 20:13:47 2026", age: 110).running) == SlotTile.Clock())
+        // A new holder starts fresh: another process, or the same process ID with another start, which is a reused ID.
+        for (name, other) in [("another process", heldBy(90001, start: "Tue Dec  8 20:13:47 2026", age: 2)),
+                              ("reused process ID", heldBy(86606, start: "Wed Dec  9 07:00:00 2026", age: 2))] {
+            let fresh = SlotTile.clock(from: first.running, shown: shown, to: other.running)
+            #expect(SlotTile.sameHolder(running, try #require(other.running)) == false, Comment(rawValue: name))
+            #expect(fresh == SlotTile.Clock() && SlotTile.ticked(other, elapsed: 0, floor: fresh.floor).status == "S-1 · verify-app.sh · 2 s",
+                    Comment(rawValue: name))
+        }
+        // A holder named without a start, or not named at all as on a viewer, is never said to be the same, whatever its label says:
+        // its age is taken as read, as before S-132.
+        for (name, other) in [("no start", heldBy(86606, start: nil, age: 103)), ("no process", heldBy(nil, start: nil, age: 103))] {
+            #expect(SlotTile.sameHolder(running, try #require(other.running)) == nil, Comment(rawValue: name))
+            #expect(SlotTile.clock(from: first.running, shown: shown, to: other.running) == SlotTile.Clock(), Comment(rawValue: name))
+        }
+        #expect(SlotTile.sameHolder(try #require(heldBy(86606, start: nil, age: 1).running), try #require(heldBy(86606, start: nil, age: 1).running)) == nil)
+        #expect(SlotTile.clock(from: nil, shown: 5, to: first.running) == SlotTile.Clock() && SlotTile.clock(from: first.running, shown: 5, to: nil) == SlotTile.Clock())
+    }
+    @Test func aStaleTimeFreezesAndResumesOnlyOnFreshEvidence() throws {
+        let start = "Tue Dec  8 20:13:47 2026"
+        let current = heldBy(86606, start: start, age: 60), kept = heldBy(86606, start: start, age: 60, kept: true)
+        // The window has shown 72 when the Studio's reading goes stale: the same holder kept from before stops it there.
+        let shown = SlotTile.shownSeconds(try #require(current.running), elapsed: 12.4, clock: SlotTile.Clock())
+        let frozen = SlotTile.clock(from: current.running, shown: shown, to: kept.running)
+        #expect(shown == 72 && frozen == SlotTile.Clock(stopped: 72))
+        // While it is kept it stays there, marked, however late it is drawn, and the same reading delivered again changes nothing.
+        #expect(SlotTile.continues(from: kept.running, to: kept.running))
+        for elapsed in [0.0, 30, 600] {
+            let drawn = SlotTile.ticked(kept, elapsed: elapsed, stoppedAt: frozen.stopped)
+            #expect(drawn.status == "S-1 · verify-app.sh · 72 s" && drawn.stale, Comment(rawValue: "\(elapsed)"))
+        }
+        let keptRunning = try #require(kept.running)
+        #expect(SlotTile.shownSeconds(keptRunning, elapsed: 50, clock: frozen) == 72)
+        // Another kept reading of the same holder, at another age, keeps the stop: it is no fresh evidence.
+        #expect(SlotTile.clock(from: kept.running, shown: 72, to: heldBy(86606, start: start, age: 61, kept: true).running) == SlotTile.Clock(stopped: 72))
+        // Fresh evidence resumes the count from the stop, never below it: the same process read now at 70 s counts on from 72.
+        let fresh = heldBy(86606, start: start, age: 70)
+        let resumed = SlotTile.clock(from: kept.running, shown: 72, to: fresh.running)
+        #expect(resumed == SlotTile.Clock(floor: 72))
+        let first = SlotTile.ticked(fresh, elapsed: 0, floor: resumed.floor)
+        #expect(first.status == "S-1 · verify-app.sh · 72 s" && !first.stale)
+        #expect(SlotTile.ticked(fresh, elapsed: 1, floor: resumed.floor).status == "S-1 · verify-app.sh · 73 s")
+        // A fresh reading past the stop is adopted as read, and a new holder after it starts fresh.
+        #expect(SlotTile.clock(from: kept.running, shown: 72, to: heldBy(86606, start: start, age: 80).running) == SlotTile.Clock())
+        #expect(SlotTile.clock(from: kept.running, shown: 72, to: heldBy(90001, start: start, age: 1).running) == SlotTile.Clock())
+        // A holder nothing names, as on a viewer, freezes only where the kept age is the one it had (S-57), and is otherwise read.
+        let anonymous = heldBy(nil, start: nil, age: 60)
+        #expect(SlotTile.clock(from: anonymous.running, shown: 72, to: heldBy(nil, start: nil, age: 60, kept: true).running) == SlotTile.Clock(stopped: 72))
+        #expect(SlotTile.clock(from: anonymous.running, shown: 72, to: heldBy(nil, start: nil, age: 64, kept: true).running) == SlotTile.Clock())
+        // The S-57 entry point says the same.
+        #expect(SlotTile.stoppedAt(from: current.running, elapsed: 12.4, stopped: nil, to: kept.running) == 72)
+        #expect(SlotTile.stoppedAt(from: kept.running, elapsed: 3, stopped: 72, to: fresh.running) == nil)
+    }
+    @Test func aTravellingBoardTileSaysWhatStoodThereFirstAndWhatStandsThereLast() throws {
+        let partial = try reading("pools-partial.json"), admitted = try reading("pools-admitted.json")
+        let changes = PoolMotion.changes(from: ResourceReading(resources: partial.pools, queues: partial.queues),
+                                         to: ResourceReading(resources: admitted.pools, queues: admitted.queues))
+        let pool = try #require(admitted.pools.headlinePool), earlier = try #require(partial.pools.headlinePool)
+        let tiles = SlotTile.contents(pool, waits: admitted.queues.waits), was = SlotTile.contents(earlier, waits: partial.queues.waits)
+        let filled = try #require(tiles.first { $0.id == "slot-5" }), free = try #require(was.first { $0.id == "slot-5" })
+        // The fill's first frame is the place as the reading before drew it, and no other tile has a before.
+        #expect(SlotTile.before(filled, changes) == free && free.state == .free && filled.state == .held)
+        #expect(tiles.filter { $0.id != "slot-5" }.allSatisfy { SlotTile.before($0, changes) == nil })
+        #expect(SlotTile.before(filled, .none) == nil)
+        // A release's first frame is the holder that left.
+        let released = PoolMotion.changes(from: ResourceReading(resources: admitted.pools, queues: admitted.queues),
+                                          to: ResourceReading(resources: partial.pools, queues: partial.queues))
+        #expect(SlotTile.before(free, released) == filled)
+        // Drawn: midway the words are the place before's, so the frame differs from a travel with no before; at the end the tile is
+        // the place as it is always drawn, whatever stood there.
+        for appearance in [CaptureAppearance.dark, .light] {
+            func face(_ before: SlotTile.Content?, _ progress: Double) throws -> Capture {
+                try drawn(SlotFace(content: filled, before: before, travel: .fill, given: progress, target: 0, position: 0, number: 5), width: 156,
+                          appearance: appearance)
+            }
+            let rest = try drawn(SlotFace(content: filled, travel: nil, given: 1, target: 0, position: 0, number: 5), width: 156, appearance: appearance)
+            let named = try face(free, 0.25), bare = try face(nil, 0.25), end = try face(free, 1)
+            // Its first frame is the free place before as it is always drawn: its look, its ink and its words.
+            let was = try drawn(SlotFace(content: free, travel: nil, given: 1, target: 0, position: 0, number: 5), width: 156, appearance: appearance)
+            #expect(try largestStep(try face(free, 0), was, wide: 156, high: was.height) <= 1, Comment(rawValue: appearance.rawValue))
+            #expect(try largestStep(named, bare, wide: 156, high: named.height) > 1, Comment(rawValue: appearance.rawValue))
+            #expect(try largestStep(end, rest, wide: 156, high: rest.height) <= 1, Comment(rawValue: appearance.rawValue))
+            // Halfway the place before is already fading and the place now coming in: neither picture is the other's.
+            #expect(try largestStep(try face(free, 0.75), named, wide: 156, high: named.height) > 1, Comment(rawValue: appearance.rawValue))
+        }
     }
     @Test func aPlainCaptureShowsTheAgeAsReadAndOneSecondOnShowsTheNextSecond() throws {
         let full = try pools("pools-full.json")

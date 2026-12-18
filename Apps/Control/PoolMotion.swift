@@ -53,6 +53,9 @@ enum PoolMotion {
         /// ticket that left with no admission fades there. They are where a change is drawn from, not a change, so two
         /// comparisons that name the same fills, drains and admissions are equal whatever they hold.
         var waitedBefore: [QueuesContent.Wait]? = nil
+        /// The pools of the reading before that were compared, by id (S-132): what a place that filled or drained showed before, so
+        /// the first frame of its travel says what was there. Like `waitedBefore` it is where a change is drawn from, not a change.
+        var poolsBefore: [ResourceRowsContent.Pool] = []
         static let none = Changes()
         var isEmpty: Bool { filled.isEmpty && drained.isEmpty }
         static func == (one: Changes, other: Changes) -> Bool {
@@ -60,6 +63,12 @@ enum PoolMotion {
         }
         func filled(_ place: String, in pool: String) -> Bool { filled.contains(Place(pool: pool, place: place)) }
         func drained(_ place: String, in pool: String) -> Bool { drained.contains(Place(pool: pool, place: place)) }
+        /// A place as the reading before showed it, with its pool, where that pool was compared and listed the place (S-132).
+        func before(_ place: String, in pool: String) -> (place: ResourceRowsContent.Place, pool: ResourceRowsContent.Pool)? {
+            guard let earlier = poolsBefore.first(where: { $0.id == pool }),
+                  let shown = ResourceRowsContent.places(earlier).first(where: { $0.id == place }) else { return nil }
+            return (shown, earlier)
+        }
     }
 
     /// A reading that says what is so now. One kept after a failed read, or not read at all, is compared with nothing.
@@ -91,6 +100,7 @@ enum PoolMotion {
         var compared = Set<String>()
         for pool in now.pools where pool.state == "available" && compared.insert(pool.id).inserted {
             guard let earlier = before.pools.first(where: { $0.id == pool.id }), earlier.state == "available" else { continue }
+            changes.poolsBefore.append(earlier)
             let was = places(earlier), isNow = places(pool)
             // The owner's order now, then any place it no longer lists, in the order it had.
             for id in isNow.order + was.order.filter({ isNow.states[$0] == nil }) {
@@ -123,13 +133,13 @@ enum PoolMotion {
     /// Resource waits that say what is so now: read just now, not kept after a failed read.
     private static func current(_ queues: QueuesContent) -> Bool { queues.resourceState == "observed" && !queues.resourceLastKnown }
 
-    /// The fills that are admissions, joined on process identity (S-55). A ticket is admitted to a place when it
+    /// The fills that are admissions, joined on process identity (S-55, D-26). A ticket is admitted to a place when it
     /// waited for that place's pool in the reading before and waits no more, the place filled between the two
-    /// readings, and the place's holder now has the ticket's process ID and, where both records give one, the same
-    /// process start, so a reused process ID is no admission. Anything short of that is a plain fill and a vanished
-    /// ticket: an ID missing on either side, resource waits either reading could not read now, or holders whose IDs
-    /// match no ticket. A ticket that would pair with two places, or a place with two tickets, pairs with none, so
-    /// each ticket and each place is in at most one admission.
+    /// readings, and the place's holder now has the ticket's process ID and the same process start (S-132: both records
+    /// must give one), so a reused process ID is no admission. Anything short of that is a plain fill and a vanished
+    /// ticket: an ID or a start missing on either side, resource waits either reading could not read now, or holders
+    /// whose IDs match no ticket. A ticket that would pair with two places, or a place with two tickets, pairs with none,
+    /// so each ticket and each place is in at most one admission. Nothing is ever joined by label or by position.
     static func admissions(_ filled: [Place], from before: ResourceReading?, to now: ResourceReading?) -> [Admission] {
         guard let before, let now, !filled.isEmpty, current(before.queues), current(now.queues) else { return [] }
         let waiting = Set(now.queues.waits.map(\.id))
@@ -140,7 +150,8 @@ enum PoolMotion {
         }
         func joins(_ ticket: QueuesContent.Wait, _ place: Place) -> Bool {
             guard ticket.pool == place.pool, let claim = holder(place), let process = claim.processID, process == ticket.processID else { return false }
-            guard let held = claim.processStart, let waited = ticket.processStart else { return true }
+            // Without both starts a reused process ID cannot be told from the same process: no journey is drawn.
+            guard let held = claim.processStart, let waited = ticket.processStart else { return false }
             return held == waited
         }
         let pairs = filled.flatMap { place in gone.filter { joins($0, place) }.map { (ticket: $0.id, place: place) } }

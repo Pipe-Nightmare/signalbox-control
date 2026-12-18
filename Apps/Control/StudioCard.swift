@@ -494,6 +494,12 @@ struct BoardSlots: View {
     var history: HoldHistory.Export? = nil
     /// The waiting line under the places (S-118). Nil draws none, as before S-118.
     var line: WaitingLine? = nil
+    @Environment(\.poolChanges) private var changes
+    @Environment(\.motionPoint) private var point
+    /// The journey the window's own animation is showing, kept because the change that started it is gone at the next read, and
+    /// how many it has started, each one step of the animated position, as a tile keeps its own travel (S-132).
+    @State private var driven: BoardJourney?
+    @State private var runs = 0
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     /// The room above and below the headline's line (STUDIO-BOARD.md: 11 points round each heading row).
     static let padding: CGFloat = 11
@@ -514,6 +520,9 @@ struct BoardSlots: View {
     var body: some View {
         let words = ResourceRows.headline(resources, language: language)
         let pool = resources.headlinePool
+        // Only a line drawn shows a journey: without one, an admitted place fills on its own.
+        let journey = line == nil ? nil : BoardJourney.make(changes, pool: pool, language: language)
+        let moving = driven ?? journey
         VStack(alignment: .leading, spacing: 0) {
             SlotsHeadline(resources: resources, words: words, language: language).padding(.vertical, Self.padding)
             if let pool {
@@ -524,12 +533,28 @@ struct BoardSlots: View {
                              language: language)
                     // The places lose their colour as their source ages (S-60), as every pool's do.
                     .grayscale(1 - ResourceRows.saturation(resources)).opacity(ResourceRows.emphasis(resources))
-                // Directly under the places, every ticket that waits (S-118); the pool's own sentence follows it.
-                if let line { WaitingLineView(line: line, language: language) }
+                // Directly under the places, every ticket that waits (S-118); the pool's own sentence follows it. While an admitted
+                // ticket travels to its place it is the line before, with that ticket's room empty (S-132).
+                if let line {
+                    BoardWaitingLine(now: line, journey: moving, given: point.progress, target: runs, position: Double(runs), language: language)
+                }
                 details(pool, words).padding(.top, line == nil ? Self.padding : 0)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // The admitted tickets on their way, over the places and the line, from where each entry stood to its place (S-132).
+        .overlayPreferenceValue(BoardCells.self) { anchors in
+            GeometryReader { proxy in
+                BoardTravel(journey: moving, cells: anchors.mapValues { proxy[$0] }, given: point.progress, target: runs,
+                            position: Double(runs), language: language)
+            }
+        }
+        .onChange(of: journey) { old, new in
+            // As a tile's travel: it starts when a new journey appears, never when it goes or a reading is delivered again.
+            guard let new, new != old else { return }
+            driven = new
+            withAnimation(.linear(duration: SlotTile.travelSeconds)) { runs += 1 }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text(Self.titleKey))
     }
@@ -605,9 +630,8 @@ struct SlotsHeadline: View {
                 Label(lastKnown, systemImage: ResourceRows.lastKnownSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
             }
             Spacer(minLength: 12)
-            if ResourceRows.atCapacity(resources) {
-                Text(text(BoardSlots.atCapacityKey)).typeStyle(.name).lineLimit(1).fixedSize()
-            }
+            CapacityWord(text: text(BoardSlots.atCapacityKey), now: ResourceRows.atCapacity(resources),
+                         before: ResourceRows.wasAtCapacity(resources, changes: changes))
         }
     }
     /// "4 / 6": the places held, then the capacity, where the figure is known.
@@ -635,6 +659,51 @@ struct SlotsHeadline: View {
     }
 }
 
+/// "At capacity" beside the headline (S-117), which comes and goes with the count it says (S-132): where the count rolls across the
+/// capacity, the word fades in as the new count rolls in, or out as the old one rolls away, so no frame says "At capacity" beside a
+/// count that is not. With no roll it is there or not, as read.
+struct CapacityWord: View {
+    let text: String
+    let now: Bool
+    /// Whether the reading before was at capacity, where the count changed between the two; nil where it did not.
+    let before: Bool?
+    @Environment(\.motionPoint) private var point
+    @State private var runs = 0
+    @State private var from: Bool?
+    var body: some View {
+        CapacityWordFace(text: text, now: now, before: from ?? before, given: point.progress, target: runs, position: Double(runs))
+            .onChange(of: now) {
+                guard let before, before != now else { return }
+                from = before
+                withAnimation(.linear(duration: SlotTile.travelSeconds)) { runs += 1 }
+            }
+    }
+    /// How strongly the word is drawn at a point of the count's roll: as the new count's digits are (`RollingNumeral.frame`).
+    static func opacity(now: Bool, before: Bool?, progress: Double) -> Double {
+        let done = min(1, max(0, progress))
+        guard let before, before != now else { return now ? 1 : 0 }
+        return now ? done : 1 - done
+    }
+}
+struct CapacityWordFace: View, Animatable {
+    let text: String
+    let now: Bool
+    let before: Bool?
+    let given: Double
+    let target: Int
+    var position: Double
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+    var body: some View {
+        let shown = CapacityWord.opacity(now: now, before: before, progress: SlotTile.progress(given: given, position: position, target: target))
+        if shown > 0 {
+            Text(text).typeStyle(.name).lineLimit(1).fixedSize().opacity(shown)
+        }
+    }
+}
+
 /// The board's waiting line (S-118, STUDIO-BOARD.md § Work): directly under the places, on one line, "6 waiting" in the
 /// text role and semibold, then each ticket's title (its label's project, B-39, or its name) in the text role with its pool where it is reserved and its wait age in
 /// the secondary role, 12 points apart. As many entries as the width holds are drawn, in the owner's order, and the rest
@@ -643,6 +712,8 @@ struct SlotsHeadline: View {
 struct WaitingLineView: View {
     let line: WaitingLine
     var language = "en"
+    /// The entries whose room is left empty while they travel to their places (S-132). They are still spoken.
+    var hidden: Set<String> = []
     @Environment(\.dynamicTypeSize) private var size
     @State private var listShown = false
     /// The line's least height at the default text size, its words centred in it (the study's 40-point waiting line).
@@ -674,14 +745,10 @@ struct WaitingLineView: View {
             Text(verbatim: line.heading).fontWeight(line.state == .waiting ? .semibold : .regular).typeStyle(.body)
                 .foregroundStyle(line.headingRole.color)
             ForEach(line.entries.prefix(shown)) { entry in
-                HStack(alignment: .firstTextBaseline, spacing: Self.ageGap) {
-                    if entry.unsure { Image(systemName: SlotTile.unsureTicketSymbol).accessibilityHidden(true) }
-                    Text(verbatim: entry.title).foregroundStyle((line.state == .lastKnown ? Palette.stale : Palette.text).color)
-                    ForEach([entry.pool, entry.age].compactMap { $0 }, id: \.self) { part in
-                        Text(verbatim: part).foregroundStyle(Palette.secondaryText.color)
-                    }
-                }
-                .typeStyle(.body)
+                WaitingEntryWords(entry: entry, lastKnown: line.state == .lastKnown, language: language)
+                    .opacity(hidden.contains(entry.id) ? 0 : 1)
+                    // Where it stands, for its journey to the place it was admitted to (S-132).
+                    .anchorPreference(key: BoardCells.self, value: .bounds) { [BoardCells.ticket(entry.id): $0] }
                 // Resting on a ticket shows its position and reason, as the full list does.
                 .help(([entry.title] + entry.names + entry.detail).joined(separator: "\n"))
                 .accessibilityElement(children: .ignore)
@@ -693,11 +760,30 @@ struct WaitingLineView: View {
                     Text(verbatim: more).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 }
                 .buttonStyle(.plain)
+                .anchorPreference(key: BoardCells.self, value: .bounds) { [BoardCells.fold: $0] }
                 .accessibilityLabel(line.moreSpoken(language: language))
             }
         }
         .lineLimit(1)
         .fixedSize()
+    }
+}
+
+/// One ticket's words on the waiting line (S-118): the unsure mark where its owner cannot say it waits, its title in the text role
+/// (stale where the line is kept), then its reserved pool and its age in the secondary role. What travels to a place is these words.
+struct WaitingEntryWords: View {
+    let entry: WaitingLine.Entry
+    var lastKnown = false
+    var language = "en"
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: WaitingLineView.ageGap) {
+            if entry.unsure { Image(systemName: SlotTile.unsureTicketSymbol).accessibilityHidden(true) }
+            Text(verbatim: entry.title).foregroundStyle((lastKnown ? Palette.stale : Palette.text).color)
+            ForEach([entry.pool, entry.age].compactMap { $0 }, id: \.self) { part in
+                Text(verbatim: part).foregroundStyle(Palette.secondaryText.color)
+            }
+        }
+        .typeStyle(.body)
     }
 }
 

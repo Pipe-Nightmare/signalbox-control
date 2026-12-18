@@ -216,7 +216,8 @@ struct SlotTile: View {
             guard let age = claim?.ageSeconds else { return tile }
             tile.running = Running(seconds: age, current: pool.state == "available", beneath: work?.beneath ?? [],
                                    spokenBefore: [place.id, named, title].compactMap { $0 },
-                                   after: [exclusive].compactMap { $0 }, language: language)
+                                   after: [exclusive].compactMap { $0 }, language: language,
+                                   holder: claim?.processID.map { Holder(process: $0, start: claim?.processStart) })
             return ticked(tile, elapsed: 0)
         case .unconfirmed:
             // The tile has room for a short word; the sentence it stands for is spoken in full. The second line is the word, so
@@ -331,18 +332,22 @@ struct SlotTile: View {
     /// The travel this tile's own animation is showing. It is kept here because the change that started it
     /// is gone from the environment at the next read, which may come before the travel ends.
     @State private var driven: Travel?
+    /// The place as the reading before showed it, where the travel being shown started from it (S-132), kept with `driven`.
+    @State private var from: Content?
     /// How many travels this tile has started. Each is one step of the animated position.
     @State private var runs = 0
     /// When the window received the reading this tile's running time was read in (S-57). A capture renders at once, so its
     /// timeline adds no whole second and the time is the point's alone.
     @State private var received = Date()
-    /// The value a running time stopped at when its pool stopped being read now (S-57), kept until a new reading.
-    @State private var stopped: Int?
+    /// The value a running time stopped at when its pool stopped being read now (S-57), kept until a new reading, and the least it
+    /// shows while the same holder's time ticks on (S-132).
+    @State private var clock = Clock()
 
     var body: some View {
         let shown = Self.travel(content, changes)
-        TimelineView(TickSchedule(from: received, ticks: Self.ticks(content) && stopped == nil)) { context in
-            SlotFace(content: Self.ticked(content, elapsed: elapsed(at: context.date), stoppedAt: stopped), travel: driven ?? shown,
+        TimelineView(TickSchedule(from: received, ticks: Self.ticks(content) && clock.stopped == nil)) { context in
+            SlotFace(content: Self.ticked(content, elapsed: elapsed(at: context.date), stoppedAt: clock.stopped, floor: clock.floor),
+                     before: driven == nil ? Self.before(content, changes, language: language) : from, travel: driven ?? shown,
                      given: point.progress, target: runs, position: Double(runs), breathAt: Self.breathTime(point), breath: breath, number: number)
         }
         .modifier(RestingText(text: help))
@@ -363,13 +368,15 @@ struct SlotTile: View {
         .onChange(of: shown) { old, new in
             guard Self.starts(from: old, to: new) else { return }
             driven = new
+            from = Self.before(content, changes, language: language)
             // Even in time: the spring is in the function the face draws with, not in the animation.
             withAnimation(.linear(duration: Self.travelSeconds)) { runs += 1 }
         }
         .onChange(of: content.running) { old, new in
             guard !Self.continues(from: old, to: new) else { return }
             let now = Date()
-            stopped = Self.stoppedAt(from: old, elapsed: elapsed(at: now), stopped: stopped, to: new)
+            let shown = old.map { Self.shownSeconds($0, elapsed: elapsed(at: now), clock: clock) } ?? 0
+            clock = Self.clock(from: old, shown: shown, to: new)
             received = now
         }
     }
@@ -381,6 +388,12 @@ struct SlotTile: View {
     /// (`spacing`) is wider than the ring reaches into it, so it never touches the next tile.
     static let ringGap: CGFloat = 2
     static let ringWidth: CGFloat = 1.5
+    /// The tile of its place in the reading before, where the readings compared it (S-132): the first frame of a travel says what
+    /// stood there, a free place before a fill or the holder before a release, and never anything the reading before did not show.
+    static func before(_ content: Content, _ changes: PoolMotion.Changes, language: String = "en") -> Content? {
+        guard travel(content, changes) != nil, let earlier = changes.before(content.id, in: content.pool) else { return nil }
+        return Self.content(earlier.place, in: earlier.pool, waits: changes.waitedBefore, language: language)
+    }
     /// The seconds since this tile's reading: the point's, and in the window the whole seconds its timeline has counted.
     private func elapsed(at date: Date) -> Double { point.elapsed + max(0, date.timeIntervalSince(received)).rounded(.down) }
 }
@@ -389,6 +402,8 @@ struct SlotTile: View {
 /// drawn comes from `SlotTile.progress`, `level` and `labelOpacity`, which a capture evaluates as well.
 struct SlotFace: View, Animatable {
     let content: SlotTile.Content
+    /// The place as the reading before showed it, where a travel starts from it (S-132). Nil draws the travel's start bare.
+    var before: SlotTile.Content? = nil
     let travel: SlotTile.Travel?
     /// The progress the environment names: a capture's point, and the end in the window.
     let given: Double
@@ -443,15 +458,17 @@ struct SlotFace: View, Animatable {
     }
     /// The board's tile (S-117): the number and the state's mark along the top; the project, its activity and the running time,
     /// or the state's word, along the bottom. The project is the names' tier; the rest is body text, the activity a little quieter.
-    private func board(_ number: Int) -> some View {
+    private func board(_ number: Int, _ content: SlotTile.Content, parts: PlaceRow.Parts = .all, role: Palette? = nil) -> some View {
         let face = PlaceRow.face(content)
         return VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 6) {
                 Text(verbatim: PlaceRow.number(number)).fontWeight(.medium).typeStyle(.body).lineLimit(1).fixedSize()
+                    .opacity(parts.number ? 1 : 0)
                 Spacer(minLength: 0)
-                mark(face.mark)
+                mark(face.mark).opacity(parts.rest ? 1 : 0)
             }
             Spacer(minLength: 4)
+            Group {
             if let heading = face.heading {
                 // The middle gives way: a label's start names the project and its end the work.
                 Text(verbatim: heading).tracking(-0.45).typeStyle(.name).lineLimit(1).truncationMode(.middle)
@@ -467,8 +484,10 @@ struct SlotFace: View, Animatable {
                 }
                 .typeStyle(.body).padding(.top, face.heading == nil && face.activity == nil ? 0 : PlaceRow.footGap)
             }
+            }
+            .opacity(parts.rest ? 1 : 0)
         }
-        .foregroundStyle(SlotTile.textRole(content.state, wasted: content.wasted).color)
+        .foregroundStyle((role ?? SlotTile.textRole(content.state, wasted: content.wasted)).color)
         .padding(PlaceRow.padding)
         .frame(minWidth: grows ? 0 : PlaceRow.least(size), idealWidth: PlaceRow.least(size), maxWidth: PlaceRow.most(size),
                minHeight: PlaceRow.height(size), maxHeight: PlaceRow.height(size), alignment: .topLeading)
@@ -486,12 +505,49 @@ struct SlotFace: View, Animatable {
         }
     }
     @ViewBuilder private var face: some View {
-        if let number { board(number) } else { words }
+        if let number { board(number, content) } else { words }
     }
     private var faceHeight: CGFloat { number == nil ? SlotTile.height(size) : PlaceRow.height(size) }
     private var outline: RoundedRectangle { RoundedRectangle(cornerRadius: number == nil ? SlotTile.corner : PlaceRow.corner) }
     private func tileLook(_ state: ResourceRowsContent.Place.State, wasted: Bool = false) -> (fill: Color, edge: Color) {
         number == nil ? ResourceRows.tile(state, wasted: wasted) : PlaceRow.tile(state, wasted: wasted)
+    }
+    /// The hollow a fill rises in: the free place the reading before drew, a waste place's look included, where it is known (S-132).
+    private var hollowLook: (fill: Color, edge: Color) {
+        guard number != nil, let before, before.state == .free else { return tileLook(.free) }
+        return tileLook(.free, wasted: before.wasted)
+    }
+
+    /// The words of a tile part of the way through its travel. A small tile's come in over the second half (S-30). A board tile
+    /// (S-132) keeps its number whole throughout, since its position never changes, and crossfades from the place as the reading
+    /// before showed it to the place now, each in the ink of what lies under it: the hollow's above the level, the fill's below.
+    /// So the first frame and the middle one say what stood there and the last says what stands there, and every word is legible.
+    @ViewBuilder private func travelling(_ travel: SlotTile.Travel, progress: Double, level: CGFloat) -> some View {
+        if let number {
+            // The hollow's ink: a fill rises in the free place before (a waste place's ink included), a drain ends as the place now.
+            let hollowRole = travel == .drain ? SlotTile.textRole(.free, wasted: content.wasted)
+                : SlotTile.textRole(.free, wasted: before?.state == .free && before?.wasted == true)
+            let occupiedRole = travel == .fill ? SlotTile.textRole(content.state, wasted: content.wasted) : SlotTile.textRole(.held)
+            let shown = SlotTile.labelOpacity(progress)
+            ZStack(alignment: .topLeading) {
+                if let before {
+                    inked(board(number, before, parts: .rest, role: hollowRole), board(number, before, parts: .rest, role: occupiedRole), level: level)
+                        .opacity(1 - shown)
+                }
+                inked(board(number, content, parts: .rest, role: hollowRole), board(number, content, parts: .rest, role: occupiedRole), level: level)
+                    .opacity(shown)
+                inked(board(number, content, parts: .number, role: hollowRole), board(number, content, parts: .number, role: occupiedRole), level: level)
+            }
+        } else {
+            face.opacity(SlotTile.labelOpacity(progress))
+        }
+    }
+    /// One layer of words drawn twice: in the hollow's ink above `level` and in the fill's ink below it.
+    private func inked<Hollow: View, Occupied: View>(_ hollow: Hollow, _ occupied: Occupied, level: CGFloat) -> some View {
+        ZStack {
+            hollow.mask(alignment: .top) { Rectangle().frame(height: max(0, faceHeight - level)) }
+            occupied.mask(alignment: .bottom) { Rectangle().frame(height: max(0, level)) }
+        }
     }
 
     var body: some View {
@@ -503,9 +559,11 @@ struct SlotFace: View, Animatable {
                 // drawn as the tile will be; what drains is drawn as a held place, into the hollow it ends as.
                 let level = faceHeight * SlotTile.level(travel, progress)
                 let occupied = travel == .fill ? look : tileLook(.held)
-                let hollow = content.state == .free ? look : tileLook(.free)
-                face.opacity(SlotTile.labelOpacity(progress))
+                let hollow = content.state == .free ? look : hollowLook
+                travelling(travel, progress: progress, level: level)
                     .background {
+                        // A board tile's hollow is filled as the free place is at rest (S-132), so its first frame is that place.
+                        if number != nil { outline.fill(hollow.fill) }
                         outline.fill(occupied.fill).mask(alignment: .bottom) { Rectangle().frame(height: level) }
                     }
                     .overlay {
@@ -541,6 +599,46 @@ extension SlotTile {
         /// What follows the time, on the tile and spoken: "exclusive" where the holder holds exclusively.
         let after: [String]
         let language: String
+        /// Who holds the place, as D-26 names a process: its ID and its start (S-132). Nil where the claim names no process, as a
+        /// viewer's reading never does: such a holder is never said to be the same as another, by its label or anything else.
+        var holder: Holder? = nil
+    }
+    /// A holder's process identity: its ID, and its start where the owner records one.
+    struct Holder: Equatable {
+        let process: Int32
+        let start: String?
+    }
+    /// Whether two readings' running times are the same holder's (S-132, D-26): true only where both name the same process with the
+    /// same start; false where they name different processes or starts; nil where either names no process or no start, since a
+    /// reused process ID cannot then be told from the same process, and nothing else (a label, a place) may say two holders are one.
+    static func sameHolder(_ old: Running, _ new: Running) -> Bool? {
+        guard let one = old.holder, let other = new.holder else { return nil }
+        guard one.process == other.process else { return false }
+        guard let first = one.start, let second = other.start else { return nil }
+        return first == second
+    }
+    /// What the window keeps of a tile's time between its readings (S-57, S-132): the value it stopped at, or the least it may show
+    /// while it ticks on. Neither is set for a reading adopted as read.
+    struct Clock: Equatable {
+        /// The time stopped at, last known, until fresh evidence arrives.
+        var stopped: Int? = nil
+        /// The time the same holder's current reading counts on from, where it was read a little earlier than what was shown.
+        var floor: Int? = nil
+    }
+    /// What the window keeps when a tile's reading changes, given what it `shown` just before (S-57, D-25, S-132):
+    /// - The same holder kept from before (a stale source) freezes the time at what was shown, and it stays frozen while kept.
+    ///   A holder nothing names freezes only where its age is the one already shown, as before S-132.
+    /// - The same holder read now counts on from what was shown where its age is lower, so a slightly older refresh never runs
+    ///   the time backwards; a higher age is adopted. Fresh evidence after a freeze resumes the count the same way.
+    /// - A new holder, a holder nothing names, or no time at all starts fresh, as read.
+    static func clock(from old: Running?, shown: Int, to new: Running?) -> Clock {
+        guard let old, let new else { return Clock() }
+        let same = sameHolder(old, new)
+        guard same != false else { return Clock() }
+        if !new.current {
+            return same == true || new.seconds == old.seconds ? Clock(stopped: shown) : Clock()
+        }
+        return same == true && shown > new.seconds ? Clock(floor: shown) : Clock()
     }
     /// How long a reading is current: the freshness contract's stale age. A time stops before it.
     static let tickLimit = Double(FreshnessContract.staleAfterNanoseconds) / 1_000_000_000
@@ -565,14 +663,19 @@ extension SlotTile {
     static func ticks(_ content: Content) -> Bool { content.running?.current == true }
     /// The running time `elapsed` seconds after its reading was received: the age as read plus the whole seconds since, while
     /// the reading is current. It stops at the last whole second before the stale age. A time that does not tick is as read.
-    static func runningSeconds(_ running: Running, elapsed: Double) -> Int {
-        guard running.current, elapsed > 0 else { return running.seconds }
-        return running.seconds + Int(min(elapsed, tickLimit - 1).rounded(.down))
+    static func runningSeconds(_ running: Running, elapsed: Double, floor: Int? = nil) -> Int {
+        let from = max(running.seconds, floor ?? running.seconds)
+        guard running.current, elapsed > 0 else { return from }
+        return from + Int(min(elapsed, tickLimit - 1).rounded(.down))
+    }
+    /// The seconds a tile shows `elapsed` seconds after its reading, with what the window kept (S-132).
+    static func shownSeconds(_ running: Running, elapsed: Double, clock: Clock) -> Int {
+        clock.stopped ?? (running.current ? runningSeconds(running, elapsed: elapsed, floor: clock.floor) : max(running.seconds, clock.floor ?? 0))
     }
     /// The tile `elapsed` seconds after its reading was received, or with its time stopped at `stoppedAt`. Its second line and
     /// what is spoken carry the time it then shows; one that has stopped is marked, and says "last known" when spoken. A tile
     /// with no running time is as it was. At 0 seconds a current tile is the tile as read.
-    static func ticked(_ content: Content, elapsed: Double, stoppedAt: Int? = nil) -> Content {
+    static func ticked(_ content: Content, elapsed: Double, stoppedAt: Int? = nil, floor: Int? = nil) -> Content {
         guard let running = content.running else { return content }
         let seconds: Int, stale: Bool
         if let stoppedAt {
@@ -580,7 +683,7 @@ extension SlotTile {
         } else if !running.current {
             (seconds, stale) = (running.seconds, true)
         } else {
-            (seconds, stale) = (runningSeconds(running, elapsed: elapsed), !(elapsed < tickLimit))
+            (seconds, stale) = (runningSeconds(running, elapsed: elapsed, floor: floor), !(elapsed < tickLimit))
         }
         let time = ResourceText.running(seconds, language: running.language)
         let mark = stale ? [PreviewStrings.text("source.state.lastKnown", language: running.language)] : []
@@ -595,15 +698,15 @@ extension SlotTile {
     /// keeps counting from when it was received. The words around it may change; the count does not start again.
     static func continues(from old: Running?, to new: Running?) -> Bool {
         guard let old, let new else { return old == nil && new == nil }
-        return old.seconds == new.seconds && old.current == new.current
+        return old.seconds == new.seconds && old.current == new.current && old.holder == new.holder
     }
     /// What the window keeps when a tile's reading changes. The same holder's reading kept from before, which is what a stale
     /// source shows, stops the time at what it showed `elapsed` seconds after the current one was received, and it stays
     /// stopped while that reading is kept. Any other reading is adopted as read, even when its age is lower than the time
     /// shown, so nothing runs backwards through the difference.
     static func stoppedAt(from old: Running?, elapsed: Double, stopped: Int?, to new: Running?) -> Int? {
-        guard let old, let new, !new.current, new.seconds == old.seconds else { return nil }
-        return old.current ? runningSeconds(old, elapsed: elapsed) : stopped
+        guard let old else { return nil }
+        return clock(from: old, shown: shownSeconds(old, elapsed: elapsed, clock: Clock(stopped: stopped)), to: new).stopped
     }
 }
 
@@ -1389,6 +1492,12 @@ extension SlotTile.Ghost {
 /// What a place's large tile on the board says and how the row is laid out (S-117). A pure function of the tile's content
 /// and the width it is given, so a test reads exactly what the view draws.
 enum PlaceRow {
+    /// Which of a board tile's words a layer draws (S-132): its number, everything else, or both. The others keep their room.
+    enum Parts {
+        case all, number, rest
+        var number: Bool { self != .rest }
+        var rest: Bool { self != .number }
+    }
     /// The mark at the top right of a tile: filled for a place occupied by a confirmed holder, hollow for a free one, and a
     /// symbol for a holder nothing confirms, a waste place and an unread one, so no state is told by colour alone.
     enum Mark: Equatable { case filled, hollow, symbol(String) }
@@ -1503,6 +1612,8 @@ struct PlaceRowView: View {
                                 .anchorPreference(key: SlotCells.self, value: .bounds) {
                                     [SlotCells.Item(key: SlotSelection.key(pool: content.pool, place: content.id), pool: content.pool, anchor: $0)]
                                 }
+                                // And for a ticket admitted to it (S-132).
+                                .anchorPreference(key: BoardCells.self, value: .bounds) { [BoardCells.place(content.id): $0] }
                             if let strip = strips[content.id] { HistoryStripView(strip: strip, language: language) }
                         }
                     }
@@ -1511,6 +1622,126 @@ struct PlaceRowView: View {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - A ticket's journey on the board (S-132)
+
+/// Where the board's places and its waiting line's entries stand, keyed `place <id>`, `ticket <id>` and `fold`, so an admitted
+/// ticket can be drawn from its entry to its place in one coordinate space.
+struct BoardCells: PreferenceKey {
+    static let defaultValue: [String: Anchor<CGRect>] = [:]
+    static func reduce(value: inout [String: Anchor<CGRect>], nextValue: () -> [String: Anchor<CGRect>]) {
+        value.merge(nextValue(), uniquingKeysWith: { first, _ in first })
+    }
+    static func place(_ id: String) -> String { "place " + id }
+    static func ticket(_ id: String) -> String { "ticket " + id }
+    static let fold = "fold"
+}
+
+/// The admissions the board draws between two readings (S-132, STUDIO-BOARD.md § Review): each ticket the readings tie to a place
+/// of the numbered pool (D-26: its process and its start, `PoolMotion.admissions`) leaves its entry on the waiting line as the reading
+/// before drew it and travels to that place as it fills. Nothing else moves: the other entries keep their places until the travel
+/// ends, when the line is the reading now's. A pure function of the change, so a capture and the window draw the same frames.
+///
+/// There is no journey without both readings' waits read now (`waitedBefore`) and at least one admission to a place this pool
+/// draws now. A fill no ticket is tied to fills without one; a ticket that left without an admission is simply gone at the end.
+struct BoardJourney: Equatable {
+    struct Traveller: Equatable {
+        /// The ticket's entry as the line before drew it.
+        let entry: WaitingLine.Entry
+        /// The place it was admitted to, by id.
+        let place: String
+    }
+    /// The line as the reading before drew it: every ticket that waited then, in the owner's order.
+    let before: WaitingLine
+    let travellers: [Traveller]
+    /// The entries the line before leaves empty while they travel.
+    var hidden: Set<String> { Set(travellers.map(\.entry.id)) }
+
+    static func make(_ changes: PoolMotion.Changes, pool: ResourceRowsContent.Pool?, language: String = "en") -> BoardJourney? {
+        guard let pool, let waited = changes.waitedBefore else { return nil }
+        let places = Set(ResourceRowsContent.places(pool).map(\.id))
+        let entries = waited.map { WaitingLine.entry($0, numbered: pool.id, language: language) }
+        let travellers = changes.admissions.compactMap { admission -> Traveller? in
+            guard admission.pool == pool.id, places.contains(admission.place),
+                  let entry = entries.first(where: { $0.id == admission.ticket }) else { return nil }
+            return Traveller(entry: entry, place: admission.place)
+        }
+        guard !travellers.isEmpty else { return nil }
+        let heading = ResourceText.count(WaitingLine.countKey, entries.count, language: language)
+        return BoardJourney(before: WaitingLine(state: .waiting, heading: heading, entries: entries), travellers: travellers)
+    }
+    /// The line drawn at a point of the journey: the line before, its travellers' room left empty, until the end, then the line now.
+    func line(_ now: WaitingLine, progress: Double) -> (line: WaitingLine, hidden: Set<String>) {
+        progress < 1 ? (before, hidden) : (now, [])
+    }
+    /// Where a traveller is drawn at a point of its journey: its words' leading edge from where its entry stood (or the fold it was
+    /// counted in) to the place's padding, and its middle from the entry's to the place's, along the fill's spring so it arrives as
+    /// the place fills. Nil where either end has no frame.
+    static func origin(from start: CGRect, to place: CGRect, progress: Double) -> CGPoint {
+        let level = CGFloat(SlotTile.fillFraction(progress))
+        let end = CGPoint(x: place.minX + PlaceRow.padding.leading, y: place.midY)
+        let begin = CGPoint(x: start.minX, y: start.midY)
+        return CGPoint(x: begin.x + (end.x - begin.x) * level, y: begin.y + (end.y - begin.y) * level)
+    }
+    /// How strongly a traveller is drawn: whole until the place's own words come in, then giving way to them (D-27's crossfade).
+    static func opacity(_ progress: Double) -> Double { SlotTile.travelOpacity(.place(""), progress) }
+}
+
+/// The waiting line at a point of the board's journey (S-132): the line before with its travellers' room empty while they travel,
+/// and the line now at the end and with no journey. `position` is what the window's animation moves.
+struct BoardWaitingLine: View, Animatable {
+    let now: WaitingLine
+    let journey: BoardJourney?
+    let given: Double
+    let target: Int
+    var position: Double
+    var language = "en"
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+    var body: some View {
+        let progress = SlotTile.progress(given: given, position: position, target: target)
+        let drawn: (line: WaitingLine, hidden: Set<String>) = journey?.line(now, progress: progress) ?? (now, [])
+        WaitingLineView(line: drawn.line, language: language, hidden: drawn.hidden)
+    }
+}
+
+/// The admitted tickets on their way, drawn over the board from the frames of its entries and places (S-132). At the end of the
+/// journey, and with none, it draws nothing, so the board is as it is always drawn.
+struct BoardTravel: View, Animatable {
+    let journey: BoardJourney?
+    let cells: [String: CGRect]
+    let given: Double
+    let target: Int
+    var position: Double
+    var language = "en"
+    var animatableData: Double {
+        get { position }
+        set { position = newValue }
+    }
+    var body: some View {
+        let progress = SlotTile.progress(given: given, position: position, target: target)
+        if let journey, progress < 1 {
+            ZStack(alignment: .topLeading) {
+                ForEach(journey.travellers, id: \.entry.id) { traveller in
+                    if let start = cells[BoardCells.ticket(traveller.entry.id)] ?? cells[BoardCells.fold],
+                       let place = cells[BoardCells.place(traveller.place)] {
+                        let at = BoardJourney.origin(from: start, to: place, progress: progress)
+                        // Its leading edge at `at.x` and its middle at `at.y`.
+                        // A frame of no size holds the words by their leading edge and their middle, and stands at `at`.
+                        WaitingEntryWords(entry: traveller.entry, language: language).fixedSize()
+                            .frame(width: 0, height: 0, alignment: .leading)
+                            .offset(x: at.x, y: at.y)
+                            .opacity(BoardJourney.opacity(progress))
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .accessibilityHidden(true)
         }
     }
 }
