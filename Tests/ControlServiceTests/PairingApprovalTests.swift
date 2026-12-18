@@ -610,3 +610,43 @@ private final class PlainStore: PairingStore, @unchecked Sendable {
         #expect(try JSONDecoder.pairing.decode(PairingContent.self, from: content.json()) == content)
     }
 }
+
+// MARK: The board's request detail (S-125)
+
+extension PairingApprovalTests {
+    @Test func aRequestsDetailNamesItsWindowAndTriesAndOpeningItApprovesNothing() throws {
+        let clock = SteppedClock(start), store = MemoryPairingStore()
+        let endpoint = PairingEndpoint(store: store, clock: clock)
+        let peer = worker()
+        _ = try endpoint.enroll(peer, code: code).get()
+        // One wrong code typed and 30 seconds gone: two tries and a minute and a half left.
+        #expect(endpoint.approve(peer.machine, code: "0A1B2C3E") == .failure(.codeMismatch(attemptsLeft: 2)))
+        clock.set(start.addingTimeInterval(30))
+        let before = try store.load()
+        let content = endpoint.content()
+        let row = try #require(content.workers.first { $0.host == peer.host })
+        let identity = LinkIdentityContent(.setupNeeded(.notCreated))
+        let link = LinkSnapshot(state: "listening", port: 4433, startCounter: 1, error: nil, identity: identity, pairing: content,
+                                workers: WorkerContent(workers: [], capacity: CapacityGrouping(studioPlaces: nil, rows: [])))
+        let rows = MachineRows.setup(link)
+        #expect(rows.map(\.id) == ["request." + peer.host] && rows[0].state == "Waiting for approval")
+        let detail = MachineDetail.request(row, link: link)
+        #expect(detail.subtitle == "Waiting for approval" && detail.facts.map(\.label) == ["Lapses in", "Attempts left"], Comment(rawValue: "\(detail.facts)"))
+        #expect(detail.facts.map(\.value) == ["90 s", "2"], Comment(rawValue: "\(detail.facts.map(\.value))"))
+        #expect(detail.path == .workerLink && detail.message?.contains("Opening it here approves nothing") == true)
+        // The code is never on the panel or in its diagnostics: it is read from the Worker's own screen.
+        #expect(!(detail.facts + detail.diagnostics).contains { $0.value.contains(code) })
+        // The key and the credential are diagnostics only.
+        #expect(detail.diagnostics.map(\.label) == ["Key", "Trust"] && detail.diagnostics[0].identifier)
+        // Reading and drawing the request changed nothing: the record is as it was and the Worker still waits.
+        for language in languages {
+            _ = MachineDetail.request(row, link: link, language: language).spoken(language: language)
+        }
+        #expect(try store.load() == before && endpoint.establish(peer) == .pendingApproval)
+        // Only the existing approval, with the Worker's own code, approves it.
+        _ = try endpoint.approve(peer.machine, code: code).get()
+        #expect(try #require(endpoint.content().workers.first { $0.host == peer.host }).state == "approved")
+        #expect(MachineRows.setup(LinkSnapshot(state: "listening", port: 4433, startCounter: 1, error: nil, identity: identity,
+                                               pairing: endpoint.content(), workers: link.workers)).isEmpty)
+    }
+}

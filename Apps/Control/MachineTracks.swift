@@ -773,8 +773,10 @@ struct MachineRows: Equatable {
         case unknown
     }
     struct Row: Equatable, Identifiable {
-        enum Kind: Equatable { case studio, device, worker }
-        /// `studio`, `device.` and the device's UDID, or a Worker's track id: the same row from read to read.
+        /// A pairing request and a link that could not open are rows too (S-125): the setup the owner is asked for, on the board.
+        enum Kind: Equatable { case studio, device, worker, request, link }
+        /// `studio`, `device.` and the device's UDID, a Worker's track id, `request.` and the requesting Worker's name, or `link`:
+        /// the same row from read to read, and never a name, so two machines with one name are never one row.
         let id: String
         let kind: Kind
         let symbol: String
@@ -994,6 +996,35 @@ struct MachineRows: Equatable {
     }
     /// The line under the shown devices that says how many a render left out.
     static func more(_ count: Int, language: String = "en") -> String { ResourceText.count(moreKey, count, language: language) }
+
+    /// A request row's id is this and the Worker's name; the link's own row is `link`.
+    static let requestPrefix = "request."
+    static let linkID = "link"
+    /// The setup the owner is asked for, as rows under the machines (S-125): the link itself where it could not open a port, then
+    /// each pairing request that is not approved or revoked, by name. A pending request waits for the owner's approval on this Mac; a
+    /// lapsed or ended one waits for the Worker to ask again. Each is in the attention role, with a broken line: none is a machine
+    /// that works here. Revoked is the owner's own decision and asks nothing more.
+    static func setup(_ link: LinkSnapshot?, language: String = "en") -> [Row] {
+        guard let link else { return [] }
+        let requests = link.pairing.workers.filter { $0.state != "approved" && $0.state != "revoked" }.sorted { $0.host < $1.host }
+        return (link.state == "setup" ? [Self.link(link, language: language)] : []) + requests.map { request($0, language: language) }
+    }
+    /// A pairing request's row: the name the Worker shows on its own screen, and the request's state.
+    static func request(_ row: PairingContent.Row, language: String = "en") -> Row {
+        let text = { PreviewStrings.text($0, language: language) }
+        let state = text("pairing.state." + row.state)
+        return Row(id: requestPrefix + row.host, kind: .request, symbol: MachineTrack.workerSymbol, badge: nil, symbolRole: .secondaryText,
+                   symbolOpacity: 1, name: row.host, rail: [.unknown], blocker: nil, blockerRole: .attention, state: state, stateRole: .attention,
+                   stateSymbol: nil, elapsed: nil, spoken: [row.host, text(MachineDetail.tagRequestKey), state].joined(separator: ", "))
+    }
+    /// The link's own row where no port is open: "Worker link", "Setup needed".
+    static func link(_ link: LinkSnapshot, language: String = "en") -> Row {
+        let text = { PreviewStrings.text($0, language: language) }
+        let name = text(MachineDetail.tagLinkKey), state = text(MachinesEntry.setupKey)
+        return Row(id: linkID, kind: .link, symbol: SymbolMotion.antennaSymbol, badge: nil, symbolRole: .attention, symbolOpacity: 1, name: name,
+                   rail: [.unknown], blocker: nil, blockerRole: .attention, state: state, stateRole: .attention, stateSymbol: nil, elapsed: nil,
+                   spoken: [name, state, LinkPanel.listener(link, language: language)].joined(separator: ", "))
+    }
 }
 
 /// The section on the board (S-123): "Machines & devices", the devices source's state where it is not current, the Studio's row, its
@@ -1008,8 +1039,15 @@ struct MachinesView: View {
     var counted = false
     /// Each linked Worker's track, one row each under the Studio's devices, at the Studio's own level (S-124).
     var workers: [MachineTrack] = []
+    /// The Worker link this Mac runs, where it runs one (S-125): its pairing requests and a link that could not open are rows under
+    /// the Workers, and a Worker's or the Studio's detail names its trust and events in diagnostics.
+    var link: LinkSnapshot? = nil
     @Environment(\.captureFitting) private var fitting
     @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.pickView) private var pick
+    /// The row whose detail is open, and the row focus returns to when it closes (S-125).
+    @State private var selection = MachineSelection()
+    @FocusState private var focus: String?
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     /// The study's machine rows at 1024 × 768 (DESIGN-REFERENCE: machines & devices).
     static let rowHeight: CGFloat = 43
@@ -1048,8 +1086,10 @@ struct MachinesView: View {
         let devices = track.branch?.devices
         let columns = (symbol: Self.symbolColumn(rows.devices), name: Self.nameColumn(rows.devices, size: size))
         let peers = workers.map { ($0, MachineRows.worker($0, language: language)) }
-        // The Studio and the Workers are one level: their rails start in one column, apart from the devices'.
-        let level = [rows.studio] + peers.map(\.1)
+        let setup = MachineRows.setup(link, language: language)
+        // The Studio, the Workers and the setup rows are one level: their rails start in one column, apart from the devices'.
+        let level = [rows.studio] + peers.map(\.1) + setup
+        let ids = level.map(\.id) + rows.devices.map(\.id)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text(MachineRows.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1)
@@ -1064,18 +1104,31 @@ struct MachinesView: View {
                 }
             }
             .padding(.top, ResourceMetersView.headingTop).padding(.bottom, ResourceMetersView.headingBottom)
-            MachineRowView(row: rows.studio, language: language, symbolColumn: Self.symbolColumn(level),
+            MachineRowView(row: rows.studio, open: opened(rows.studio.id), language: language, symbolColumn: Self.symbolColumn(level),
                            nameColumn: Self.nameColumn(level, size: size)) {
-                Self.studioDetail(track, language: language, simulatorWaitCount: simulatorWaitCount)
+                Self.studioDetail(track, row: rows.studio, link: link, language: language, simulatorWaitCount: simulatorWaitCount,
+                                  dismiss: close(rows.studio.id), open: follow)
             }
+            .focused($focus, equals: rows.studio.id)
             .grayscale(1 - ResourceRows.saturation(track.source)).opacity(ResourceRows.emphasis(track.source))
             if !counted, let devices { branch(rows, devices, columns: columns) }
             ForEach(peers, id: \.1.id) { peer in
-                MachineRowView(row: peer.1, language: language, symbolColumn: Self.symbolColumn(level), nameColumn: Self.nameColumn(level, size: size)) {
-                    Self.workerDetail(peer.0, language: language)
+                MachineRowView(row: peer.1, open: opened(peer.1.id), language: language, symbolColumn: Self.symbolColumn(level),
+                               nameColumn: Self.nameColumn(level, size: size)) {
+                    Self.workerDetail(peer.0, row: peer.1, link: link, language: language, dismiss: close(peer.1.id), open: follow)
                 }
+                .focused($focus, equals: peer.1.id)
+            }
+            ForEach(setup) { row in
+                MachineRowView(row: row, open: opened(row.id), language: language, symbolColumn: Self.symbolColumn(level),
+                               nameColumn: Self.nameColumn(level, size: size)) {
+                    if let link { Self.setupDetail(row, link: link, language: language, dismiss: close(row.id), open: follow) }
+                }
+                .focused($focus, equals: row.id)
             }
         }
+        // A machine that is gone takes its open detail with it; one that stays keeps it across reads (S-125).
+        .onChange(of: ids) { _, now in selection = selection.resolved(now) }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text(MachineRows.titleKey))
@@ -1104,27 +1157,76 @@ struct MachinesView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(MachineTrack.Branch(devices: devices).spoken(host: track.name(language: language), language: language))
     }
-    /// What the Studio's row opens: its track as it has always been drawn, its allowances and every device in full.
-    static func studioDetail(_ track: MachineTrack, language: String, simulatorWaitCount: Int?) -> some View {
-        MachineTrackView(track: track, language: language, scrolling: true, simulatorWaitCount: simulatorWaitCount)
+    /// A row's detail is open while the selection names its id; closing it keeps the row as the one focus returns to.
+    private func opened(_ id: String) -> Binding<Bool> {
+        Binding(get: { selection.open == id }, set: { open in
+            if open { selection.select(id) } else { selection.cancel(); focus = id }
+        })
     }
-    /// What a Worker's row opens: its whole track as the readiness panel draws it, its state, link, power, age, reasons and pools.
-    static func workerDetail(_ track: MachineTrack, language: String) -> some View {
-        MachineTrackView(track: track, language: language, scrolling: true).padding(16).frame(width: ResourceMeterDetailView.width)
+    /// The detail's Close: the same as Escape or a click away, back to the row it was opened from.
+    private func close(_ id: String) -> () -> Void { { selection.cancel(); focus = id } }
+    /// The detail's way to the existing Worker link panel on this Mac (S-115's `machines` view), which only shows it.
+    private func follow(_ path: MachineDetail.Path) {
+        switch path {
+        case .workerLink:
+            let id = selection.open
+            selection.cancel()
+            focus = id
+            pick?(.machines)
+        }
     }
-    /// What a device's row opens: its full row as the device list has always drawn it, its facts, claim and waiters.
-    static func deviceDetail(_ device: PhysicalDeviceContent.Device, of devices: PhysicalDeviceContent, language: String,
-                             simulatorWaitCount: Int?) -> some View {
-        PhysicalDeviceRows(content: devices.only(device), language: language, simulatorWaitCount: simulatorWaitCount, scrolling: true)
-            .padding(16).frame(width: ResourceMeterDetailView.width)
+
+    /// What the Studio's row opens (S-125): its numbered places in the study's panel, and in diagnostics its track as it has always
+    /// been drawn, its allowances and every device in full, and this Mac's own link identity.
+    static func studioDetail(_ track: MachineTrack, row: MachineRows.Row, link: LinkSnapshot? = nil, language: String, simulatorWaitCount: Int?,
+                             dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
+        MachineDetailView(detail: .studio(track, row: row, link: link, language: language), language: language, dismiss: dismiss, open: open,
+                          diagnosticsShown: diagnosticsShown) {
+            MachineTrackView(track: track, language: language, scrolling: true, simulatorWaitCount: simulatorWaitCount)
+            if let link { LinkIdentityRow(identity: link.identity, language: language) }
+        }
+    }
+    /// What a Worker's row opens (S-125): its work, capacity, activity and setup in the study's panel, and in diagnostics its name, the
+    /// machine it reported, its pairing record and its events. Its card's one line would not fit the panel, and says nothing more.
+    static func workerDetail(_ track: MachineTrack, row: MachineRows.Row, link: LinkSnapshot? = nil, language: String,
+                             dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
+        MachineDetailView(detail: .worker(track, row: row, link: link, language: language), language: language, dismiss: dismiss, open: open,
+                          diagnosticsShown: diagnosticsShown) { EmptyView() }
+    }
+    /// What a device's row opens (S-125): its host, platform, connection, claim and waiters in the study's panel, and in diagnostics its
+    /// full row as the device list has always drawn it.
+    static func deviceDetail(_ device: PhysicalDeviceContent.Device, row: MachineRows.Row, of devices: PhysicalDeviceContent, host: String,
+                             language: String, simulatorWaitCount: Int?, dismiss: (() -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
+        MachineDetailView(detail: .device(device, row: row, host: host, language: language), language: language, dismiss: dismiss,
+                          diagnosticsShown: diagnosticsShown) {
+            PhysicalDeviceRows(content: devices.only(device), language: language, simulatorWaitCount: simulatorWaitCount, scrolling: true)
+        }
+    }
+    /// What a request's or the link's row opens (S-125): its state and how the owner answers it on this Mac, and the way to the existing
+    /// Worker link panel. In diagnostics the request's own pairing row, or this Mac's link identity.
+    @ViewBuilder static func setupDetail(_ row: MachineRows.Row, link: LinkSnapshot, language: String, dismiss: (() -> Void)? = nil,
+                                         open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
+        if row.kind == .link {
+            MachineDetailView(detail: .link(link, language: language), language: language, dismiss: dismiss, open: open, diagnosticsShown: diagnosticsShown) {
+                LinkIdentityRow(identity: link.identity, language: language)
+            }
+        } else if let request = link.pairing.workers.first(where: { MachineRows.requestPrefix + $0.host == row.id }) {
+            MachineDetailView(detail: .request(request, link: link, language: language), language: language, dismiss: dismiss, open: open,
+                              diagnosticsShown: diagnosticsShown) {
+                WorkerPairingRow(worker: request, language: language)
+            }
+        }
     }
     private func shown(_ rows: MachineRows, _ devices: PhysicalDeviceContent, count: Int, columns: (symbol: CGFloat, name: CGFloat)) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.devices.prefix(count))) { row in
                 if let device = devices.devices.first(where: { "device." + $0.id == row.id }) {
-                    MachineRowView(row: row, nested: true, language: language, symbolColumn: columns.symbol, nameColumn: columns.name) {
-                        Self.deviceDetail(device, of: devices, language: language, simulatorWaitCount: simulatorWaitCount)
+                    MachineRowView(row: row, open: opened(row.id), nested: true, language: language, symbolColumn: columns.symbol,
+                                   nameColumn: columns.name) {
+                        Self.deviceDetail(device, row: row, of: devices, host: track.name(language: language), language: language,
+                                          simulatorWaitCount: simulatorWaitCount, dismiss: close(row.id))
                     }
+                    .focused($focus, equals: row.id)
                 }
             }
             if rows.devices.count > count {
@@ -1145,13 +1247,14 @@ struct MachinesView: View {
 /// button that opens what it stands for.
 struct MachineRowView<Detail: View>: View {
     let row: MachineRows.Row
+    /// Whether its detail is open: the section's selection, so a read that redraws the row keeps it open (S-125).
+    @Binding var open: Bool
     var nested = false
     var language = "en"
     var symbolColumn = MachinesView.symbolWidth
     var nameColumn = MachinesView.nameWidth
     @ViewBuilder let detail: () -> Detail
     @Environment(\.dynamicTypeSize) private var size
-    @State private var open = false
 
     var body: some View {
         Button { open = true } label: {
@@ -1226,5 +1329,378 @@ struct MachineRail: View {
         }
         .frame(height: MachinesView.railHeight)
         .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Machine detail (S-125)
+// What a row in "Machines & devices" opens (S-125, STUDIO-BOARD.md § Machines), in the study's panel: a tag, the machine's name, what
+// it is doing in one line, then label and value rows parted by hairlines. The Studio lists its numbered places; a device its host,
+// platform, connection, claim and waiters; a linked Worker the capacity it reports, its test activity, the assignment's age, its
+// connection, power and whether it takes new work. A Worker whose setup blocks it says "Setup needed" with the reason, as the study
+// does. A pairing request and a link that could not open a port are rows on the board too, and each opens its state and how the owner
+// answers it on this Mac, with the way to the existing Worker link panel, where approval and recovery already live. Nothing here
+// approves, refuses, revokes or changes anything, and no viewer has any of it.
+//
+// A machine is named as its own source names it. A device by its name, alias or the end of its UDID, with a short distinction for a
+// duplicate (S-123). A Worker by the eight characters its own screen shows: the link carries no other name for it, so none is made up.
+// Raw local detail stays behind an explicit Diagnostics disclosure: identifiers, keys, trust, events and each row's full existing view.
+
+struct MachineDetail: Equatable {
+    /// One label and value row.
+    struct Fact: Equatable {
+        let label: String
+        let value: String
+        var role: Palette = .text
+        /// An identifier, drawn in the identifier style as its source wrote it.
+        var identifier = false
+    }
+    /// Where a detail leads on this Mac.
+    enum Path: Equatable {
+        /// The existing Worker link panel (S-115's `machines` view): the listener's state, the requests and the approval rule.
+        case workerLink
+    }
+    let id: String
+    let kind: MachineRows.Row.Kind
+    let tag: String
+    let title: String
+    let subtitle: String?
+    var subtitleRole: Palette = .secondaryText
+    /// A sentence under the line: setup trouble, what is in the way, or how a request is answered.
+    var message: String? = nil
+    var messageRole: Palette = .caution
+    let facts: [Fact]
+    /// Raw local detail, shown only when diagnostics are asked for.
+    var diagnostics: [Fact] = []
+    var path: Path? = nil
+
+    static let tagControllerKey = "board.machineDetail.tag.controller"
+    static let tagDeviceKey = "board.machineDetail.tag.device"
+    static let tagWorkerKey = "board.machineDetail.tag.worker"
+    static let tagRequestKey = "board.machineDetail.tag.request"
+    static let tagLinkKey = "board.machineDetail.tag.link"
+    static let closeKey = "board.machineDetail.close"
+    static let closeSpokenKey = "board.machineDetail.closeSpoken"
+    static let studioKey = "board.machineDetail.studio"
+    static let slotKey = "board.machineDetail.slot"
+    static let hostKey = "board.machineDetail.host"
+    static let platformKey = "board.machineDetail.platform"
+    static let connectionKey = "board.machineDetail.connection"
+    static let heldForKey = "board.machineDetail.heldFor"
+    static let waitingKey = "board.machineDetail.waiting"
+    static let waitersKey = "board.machineDetail.waiters"
+    static let capacityKey = "board.machineDetail.capacity"
+    static let activityKey = "board.machineDetail.activity"
+    static let assignedKey = "board.machineDetail.assigned"
+    static let powerKey = "board.machineDetail.power"
+    static let newWorkKey = "board.machineDetail.newWork"
+    static let acceptedKey = "board.machineDetail.newWork.accepted"
+    static let blockedKey = "board.machineDetail.newWork.blocked"
+    static let reportKey = "board.machineDetail.report"
+    static let setupKey = "board.machineDetail.setup"
+    static let lapsesKey = "board.machineDetail.lapses"
+    static let attemptsKey = "board.machineDetail.attempts"
+    static let approveKey = "board.machineDetail.approve"
+    static let askAgainKey = "board.machineDetail.askAgain"
+    static let openLinkKey = "board.machineDetail.openLink"
+    static let openLinkNoteKey = "board.machineDetail.openLinkNote"
+    static let diagnosticsKey = "board.machineDetail.diagnostics"
+    static let deviceIDKey = "board.machineDetail.deviceID"
+    static let processKey = "board.machineDetail.process"
+    static let nameKey = "board.machineDetail.name"
+    static let keyKey = "board.machineDetail.key"
+    static let trustKey = "board.machineDetail.trust"
+    static let eventKey = "board.machineDetail.event"
+    static let machineKey = "board.machineDetail.machine"
+    static let spokenKey = "board.machineDetail.spoken"
+    /// Every catalog key the detail reads, and those of them whose entry is a plural.
+    static let keys = [tagControllerKey, tagDeviceKey, tagWorkerKey, tagRequestKey, tagLinkKey, closeKey, closeSpokenKey, studioKey, slotKey,
+                       hostKey, platformKey, connectionKey, heldForKey, waitingKey, waitersKey, capacityKey, activityKey, assignedKey, powerKey,
+                       newWorkKey, acceptedKey, blockedKey, reportKey, setupKey, lapsesKey, attemptsKey, approveKey, askAgainKey,
+                       openLinkKey, openLinkNoteKey, diagnosticsKey, deviceIDKey, processKey, nameKey, keyKey, trustKey, eventKey, machineKey,
+                       spokenKey]
+    static let pluralKeys: Set<String> = [waitersKey]
+
+    private static func text(_ key: String, _ language: String) -> String { PreviewStrings.text(key, language: language) }
+
+    /// The panel as it is spoken: "Mac Studio details", its tag, its line and its sentence, then each row as its label and value.
+    func spoken(language: String = "en") -> String {
+        ([ResourceText.named(Self.spokenKey, title, language: language), tag, subtitle, message] as [String?]).compactMap { $0 }
+            .joined(separator: ", ")
+    }
+    /// One row as it is spoken: "Host, Mac Studio".
+    static func spoken(_ fact: Fact) -> String { fact.label + ", " + fact.value }
+
+    /// The Studio's detail: its numbered places in slot order, each its holder's own label and what it is doing, or free, or not read.
+    /// An allowance owns no place and is no row. The track as it has always been drawn is in diagnostics, with this Mac's identity.
+    static func studio(_ track: MachineTrack, row: MachineRows.Row, link: LinkSnapshot? = nil, language: String = "en") -> MachineDetail {
+        let tiles = track.source.headlinePool.map { SlotTile.contents($0, language: language) } ?? []
+        let facts = tiles.enumerated().map { index, tile -> Fact in
+            let label = ResourceText.named(slotKey, PlaceRow.number(index + 1), language: language)
+            switch tile.state {
+            case .held, .unconfirmed:
+                let work = [tile.title, tile.activity].compactMap { $0 }.joined(separator: " · ")
+                return Fact(label: label, value: work.isEmpty ? text(MachineRows.unnamedKey, language) : work,
+                            role: tile.state == .held ? .text : .unconfirmed, identifier: tile.titleIsIdentifier && tile.activity == nil)
+            case .free: return Fact(label: label, value: text("pools.tile.free", language), role: .secondaryText)
+            case .unread: return Fact(label: label, value: text("pools.tile.unread", language), role: .secondaryText)
+            }
+        }
+        let kept = track.source.lastKnown ? text(ResourceMeters.lastKnownKey, language) : nil
+        return MachineDetail(id: row.id, kind: .studio, tag: text(tagControllerKey, language), title: row.name,
+                             subtitle: facts.isEmpty ? row.state : text(studioKey, language), subtitleRole: row.stateRole,
+                             message: kept, messageRole: .stale, facts: facts, diagnostics: identity(link, language: language))
+    }
+
+    /// A device's detail: the host it hangs from, its platform, its connection or what is in its way, its claim's holder and age, and
+    /// how many runs wait for it. Its UDID and the holder's process are diagnostics.
+    static func device(_ device: PhysicalDeviceContent.Device, row: MachineRows.Row, host: String, language: String = "en") -> MachineDetail {
+        let platform = [device.model, device.osVersion].compactMap { $0.flatMap { $0.isEmpty ? nil : $0 } }.joined(separator: " · ")
+        var facts = [Fact(label: text(hostKey, language), value: host)]
+        if !platform.isEmpty { facts.append(Fact(label: text(platformKey, language), value: platform)) }
+        facts.append(Fact(label: text(connectionKey, language), value: row.blocker ?? PhysicalDeviceRows.stateWord(device.state, language: language),
+                          role: row.blocker == nil ? .text : row.blockerRole))
+        if let age = device.holder?.ageSeconds {
+            facts.append(Fact(label: text(heldForKey, language), value: ResourceText.running(age, language: language)))
+        }
+        if !device.waiting.isEmpty {
+            facts.append(Fact(label: text(waitingKey, language), value: ResourceText.count(waitersKey, device.waiting.count, language: language)))
+        }
+        var diagnostics = [Fact(label: text(deviceIDKey, language), value: device.id, identifier: true)]
+        if let process = device.holder?.processID {
+            diagnostics.append(Fact(label: text(processKey, language), value: String(process), identifier: true))
+        }
+        // What is in its way is its connection row, in the attention role, beside the claim that stays its line.
+        return MachineDetail(id: row.id, kind: .device, tag: text(tagDeviceKey, language), title: row.name, subtitle: row.state,
+                             subtitleRole: row.stateRole, facts: facts, diagnostics: diagnostics)
+    }
+
+    /// A linked Worker's detail. Its line is the row's: the verified assignment, or the Worker's own word. Test activity is the observed
+    /// phase of that assignment, else unknown: readiness, capacity or a heartbeat never says a test runs. The assignment's age is said
+    /// as an age, never as running time. A Worker whose setup blocks it is "Setup needed" under its name, with the reason. Its name,
+    /// key, trust, machine and events are diagnostics.
+    static func worker(_ track: MachineTrack, row: MachineRows.Row, link: LinkSnapshot? = nil, language: String = "en") -> MachineDetail {
+        guard let worker = track.worker else {
+            return MachineDetail(id: row.id, kind: .worker, tag: text(tagWorkerKey, language), title: row.name, subtitle: row.state, facts: [])
+        }
+        let card = WorkerCard(row: worker, language: language)
+        var facts: [Fact] = []
+        if !track.capacity.isEmpty {
+            facts.append(Fact(label: text(capacityKey, language), value: track.capacity.map {
+                ResourceText.pool($0.pool, language: language) + " · " + MachineTrack.capacity($0, language: language)
+            }.joined(separator: ", ")))
+        }
+        if let current = track.current, let phase = current.known {
+            facts.append(Fact(label: text(activityKey, language), value: MachineRows.phase(phase, language: language)))
+            if let age = current.ageSeconds { facts.append(Fact(label: text(assignedKey, language), value: ResourceText.running(age, language: language))) }
+        } else if track.completed != nil {
+            facts.append(Fact(label: text(activityKey, language), value: MachineRows.phase(.completed, language: language), role: .secondaryText))
+        } else {
+            facts.append(Fact(label: text(activityKey, language), value: text("worker.state.unknown", language), role: .secondaryText))
+        }
+        if let key = card.linkKey, let state = worker.link {
+            facts.append(Fact(label: text(connectionKey, language), value: text(key, language), role: WorkerCard.linkRole(state)))
+        }
+        facts.append(Fact(label: text(powerKey, language), value: text("worker.power." + worker.power, language)))
+        // A busy, paused or draining Worker takes no new work by its own choice; anything else that refuses it is blocked.
+        let resting = ["busy", "paused", "draining"].contains(worker.state)
+        facts.append(Fact(label: text(newWorkKey, language),
+                          value: text(worker.acceptsNewWork ? acceptedKey : resting ? "worker.refuses" : blockedKey, language),
+                          role: worker.acceptsNewWork ? .text : resting ? .secondaryText : .attention))
+        if let age = worker.ageSeconds { facts.append(Fact(label: text(reportKey, language), value: PreviewStrings.age(age, language: language))) }
+        // What is in the Worker's way, in its own words: this Mac's missing requirements first, then each reason it reported.
+        let reasons = (card.requirementsKey.map { [$0] } ?? []) + card.reasons
+        let sentence = reasons.isEmpty ? nil : reasons.map { text($0, language) }.joined(separator: " ")
+        var diagnostics = [Fact(label: text(nameKey, language), value: worker.host, identifier: true)]
+        if let machine = card.machine { diagnostics.append(Fact(label: text(machineKey, language), value: machine, identifier: true)) }
+        diagnostics += trust(worker.host, link: link, language: language)
+        let setup = worker.state == "setupBlocked" && track.current == nil
+        if setup {
+            // The study's setup panel: the Worker's name as the tag, "Setup needed" as the title, the reason under it.
+            return MachineDetail(id: row.id, kind: .worker, tag: row.name, title: text(setupKey, language), subtitle: nil, message: sentence,
+                                 facts: facts, diagnostics: diagnostics)
+        }
+        let last = track.lastKnown(language: language)
+        return MachineDetail(id: row.id, kind: .worker, tag: text(tagWorkerKey, language), title: row.name, subtitle: row.state,
+                             subtitleRole: row.stateRole, message: sentence ?? last, messageRole: sentence == nil ? .stale : .caution,
+                             facts: facts, diagnostics: diagnostics)
+    }
+
+    /// A pairing request's detail: its state, how long its code is open and how many tries are left, and how the owner answers it,
+    /// which is on this Mac with the code read from the Worker's own screen. It approves nothing; it leads to the Worker link panel.
+    static func request(_ request: PairingContent.Row, link: LinkSnapshot? = nil, language: String = "en") -> MachineDetail {
+        // Its state is the panel's line; the rows are what is left of its window and its tries.
+        var facts: [Fact] = []
+        if let lapse = request.codeLapsesInSeconds {
+            facts.append(Fact(label: text(lapsesKey, language), value: ResourceText.running(lapse, language: language)))
+        }
+        if let attempts = request.codeAttemptsLeft {
+            facts.append(Fact(label: text(attemptsKey, language), value: String(format: "%lld", locale: Locale(identifier: language), attempts)))
+        }
+        let open = request.state == "pending"
+        return MachineDetail(id: MachineRows.requestPrefix + request.host, kind: .request, tag: text(tagRequestKey, language), title: request.host,
+                             subtitle: text("pairing.state." + request.state, language), subtitleRole: .attention,
+                             message: text(open ? approveKey : askAgainKey, language), messageRole: .secondaryText, facts: facts,
+                             diagnostics: trust(request.host, link: link, language: language), path: .workerLink)
+    }
+
+    /// The link's own detail where it could not open a port: "Setup needed", the listener's words and why, and the way to its panel.
+    static func link(_ link: LinkSnapshot, language: String = "en") -> MachineDetail {
+        let words = ([LinkPanel.listener(link, language: language)] + (LinkPanel.errorKey(link).map { [text($0, language)] } ?? [])).joined(separator: " ")
+        let waiting = MachinesEntry.waiting(link)
+        let facts = waiting > 0 ? [Fact(label: text("link.live.requests", language), value: ResourceText.count(MachinesEntry.requestsKey, waiting, language: language),
+                                        role: .attention)] : []
+        return MachineDetail(id: MachineRows.linkID, kind: .link, tag: text(tagLinkKey, language), title: text(setupKey, language), subtitle: nil,
+                             message: words, messageRole: .attention, facts: facts, diagnostics: identity(link, language: language), path: .workerLink)
+    }
+
+    /// This Mac's own link identity, as diagnostics: its key fingerprint and installation.
+    static func identity(_ link: LinkSnapshot?, language: String) -> [Fact] {
+        guard let identity = link?.identity else { return [] }
+        return ([identity.fingerprint.map { Fact(label: text("identity.fingerprint", language), value: $0, identifier: true) },
+                 identity.installation.map { Fact(label: text("identity.installation", language), value: $0, identifier: true) }] as [Fact?])
+            .compactMap { $0 }
+    }
+    /// A Worker's pairing record and the link's events that name it, as diagnostics: its key, its trust and credential, each message.
+    static func trust(_ host: String, link: LinkSnapshot?, language: String) -> [Fact] {
+        guard let link else { return [] }
+        var facts: [Fact] = []
+        if let record = link.pairing.workers.first(where: { $0.host == host }) {
+            facts.append(Fact(label: text(keyKey, language), value: record.fingerprint, identifier: true))
+            let lasting = record.state == "approved" ? [text("pairing.approved.lasting", language)] : []
+            facts.append(Fact(label: text(trustKey, language), value: ([text("pairing.state." + record.state, language)] + lasting
+                + [text(record.hasCredentialReference ? "pairing.credential.stored" : "pairing.credential.none", language)]).joined(separator: " · ")))
+        }
+        facts += link.pairing.events.filter { $0.host == host }.suffix(PairingView.renderedRowLimit).map { event in
+            Fact(label: text(eventKey, language), value: text(event.messageKey, language), role: PairingView.eventRole(event.outcome))
+        }
+        return facts
+    }
+}
+
+/// Which machine's detail is open, by its row's id, and which row focus returns to (S-125). An id is a device's UDID, a Worker's host or a
+/// request's name, never a display name, so a second machine called by the same name never inherits the first's selection.
+struct MachineSelection: Equatable {
+    private(set) var open: String?
+    private(set) var focused: String?
+    /// Selecting a row opens its detail and puts focus on it.
+    mutating func select(_ id: String) { open = id; focused = id }
+    /// Close, Escape or a click away closes the detail and leaves focus on the row it was opened from.
+    mutating func cancel() { open = nil }
+    /// After a read: a row that is gone loses its open detail and its focus; one that stays keeps both.
+    func resolved(_ ids: [String]) -> MachineSelection {
+        var copy = self
+        if let open, !ids.contains(open) { copy.open = nil }
+        if let focused, !ids.contains(focused) { copy.focused = nil }
+        return copy
+    }
+}
+
+/// The study's machine panel (S-125): 375 points wide with 24 around it, the tag in the held colour and Close at its trailing edge, the
+/// name, its line in secondary text and any sentence in its role, then 44-point label and value rows each above a hairline. The way to
+/// the Worker link panel, where there is one, and a Diagnostics disclosure that is closed until asked for.
+struct MachineDetailView<Raw: View>: View {
+    let detail: MachineDetail
+    var language = "en"
+    /// What Close does. Nil where nothing is clicked, so the control is not drawn.
+    var dismiss: (() -> Void)? = nil
+    /// Where a path leads. Nil in a capture.
+    var open: ((MachineDetail.Path) -> Void)? = nil
+    @ViewBuilder let raw: () -> Raw
+    @State private var diagnosticsShown: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.dynamicTypeSize) private var size
+    /// The study's panel at 1024 × 768 (DESIGN-REFERENCE: inspector sheet).
+    static var width: CGFloat { 375 }
+    static var padding: CGFloat { 24 }
+    static var factHeight: CGFloat { 44 }
+    static var titleTop: CGFloat { 24 }
+    static var titleBottom: CGFloat { 6 }
+    static var factsTop: CGFloat { 14 }
+    static var closeCorner: CGFloat { 7 }
+
+    init(detail: MachineDetail, language: String = "en", dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil,
+         diagnosticsShown: Bool = false, @ViewBuilder raw: @escaping () -> Raw) {
+        self.detail = detail; self.language = language; self.dismiss = dismiss; self.open = open; self.raw = raw
+        _diagnosticsShown = State(initialValue: diagnosticsShown)
+    }
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                // The study's yellow tag on the dark panel; on the light one the held colour is too pale for words, so the tag is text.
+                Text(verbatim: detail.tag).typeStyle(.body).fontWeight(.semibold).lineLimit(1)
+                    .foregroundStyle((scheme == .dark ? Palette.held : Palette.text).color)
+                Spacer(minLength: 8)
+                if let dismiss {
+                    Button(action: dismiss) {
+                        Text(text(MachineDetail.closeKey)).typeStyle(.body).padding(.horizontal, 9).padding(.vertical, 6)
+                            .background(Palette.hairline.color, in: RoundedRectangle(cornerRadius: Self.closeCorner))
+                    }
+                    .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                    .accessibilityLabel(text(MachineDetail.closeSpokenKey))
+                }
+            }
+            .frame(minHeight: TypeScale.scaled(28, size))
+            // Names are their sources' own: a device's or a Worker's, shown as written.
+            Text(verbatim: detail.title).typeStyle(.title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Self.titleTop).padding(.bottom, Self.titleBottom).accessibilityAddTraits(.isHeader)
+            if let subtitle = detail.subtitle {
+                Text(verbatim: subtitle).typeStyle(.body).foregroundStyle(detail.subtitleRole.color).fixedSize(horizontal: false, vertical: true)
+            }
+            if let message = detail.message {
+                Text(verbatim: message).typeStyle(.body).foregroundStyle(detail.messageRole.color).fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(detail.facts.enumerated()), id: \.offset) { _, fact in row(fact) }
+            }
+            .padding(.top, Self.factsTop)
+            if let path = detail.path {
+                Button { open?(path) } label: {
+                    HStack(spacing: 6) {
+                        Text(text(MachineDetail.openLinkKey))
+                        Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                    }
+                    .typeStyle(.body).frame(minHeight: TypeScale.scaled(Self.factHeight, size)).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(text(MachineDetail.openLinkNoteKey))
+            }
+            // Identifiers, keys, trust and events stay closed until asked for.
+            DisclosureGroup(isExpanded: $diagnosticsShown) {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(detail.diagnostics.enumerated()), id: \.offset) { _, fact in row(fact) }
+                    }
+                    raw()
+                }
+                .padding(.top, 6)
+            } label: {
+                Text(text(MachineDetail.diagnosticsKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            }
+            .padding(.top, 10)
+        }
+        .padding(Self.padding)
+        .frame(width: TypeScale.scaled(Self.width, size), alignment: .leading)
+        .foregroundStyle(Palette.text.color)
+        .background(Palette.surface.color)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(detail.spoken(language: language))
+    }
+    /// One row: the label in secondary text at the leading edge, the value at the trailing edge in its role, a hairline under it.
+    private func row(_ fact: MachineDetail.Fact) -> some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(verbatim: fact.label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+                Spacer(minLength: 8)
+                Text(verbatim: fact.value).typeStyle(fact.identifier ? .identifier : .body).fontWeight(fact.identifier ? nil : .medium)
+                    .foregroundStyle(fact.role.color).lineLimit(2).multilineTextAlignment(.trailing).truncationMode(.middle)
+            }
+            .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(Self.factHeight, size))
+            Hairline()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(MachineDetail.spoken(fact))
     }
 }
