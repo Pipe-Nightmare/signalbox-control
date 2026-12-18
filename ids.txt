@@ -26,3 +26,4 @@ B-38	2026-12-17T05:18:55Z	gregsMacStudio-53877-2100131366	S-12 pilot 6: Control 
 B-39	2026-12-17T14:23:22Z	gregsMacStudio-92458-1463624836	S-118 worker: waiting line names tickets by id (ticket label not decoded)
 B-40	2026-12-17T21:48:10Z	gregsMacStudio-37548-549024394	S-119 finish-3: device row waiting words overflow a narrow track
 B-41	2026-12-18T06:49:41Z	gregsMacStudio-86227-1753626605	S-128: place sheet names Mac Studio on a remote board
+B-42	2026-12-18T12:28:33Z	gregsMacStudio-87702-122758460	S-131 worker: refused viewer says machines not sent
