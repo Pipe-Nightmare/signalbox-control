@@ -4,8 +4,9 @@ import SwiftUI
 import Testing
 @testable import SignalboxControl
 
-// Selecting a slot (S-66): a place is selected by its key, `pool:slot`, the inspector opens as a trailing sidebar on the job
-// whose held slots hold that key, and the selection follows its place through new readings until the place is gone.
+// Selecting a slot (S-66): a place is selected by its key, `pool:slot`, its details open on the job whose held slots hold that
+// key, and the selection follows its place through new readings until the place is gone. Since S-126 the details are a sheet
+// over the board at landscape sizes, which leaves the row as it was, and a sidebar only where six places keep their full size.
 
 private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 private let languages = ["en", "es", "de", "fr", "ja"]
@@ -67,10 +68,11 @@ private let table = grid([
     ("gate", 80, [("slot-gate-1", 110), ("slot-gate-2", 420)]),
 ], ghosts: ["numbered:ticket-a", "numbered:ticket-b"])
 /// The grid a card lays out, read from the tiles' own frames as the window reads them.
-@MainActor private func laidOut(_ content: CardContent, size: CaptureSize = .standard) -> SlotGrid {
+@MainActor private func laidOut(_ content: CardContent, size: CaptureSize = .standard, selection: SlotSelection? = nil) -> SlotGrid {
     final class Box { var grid = SlotGrid(cells: []) }
     let box = Box()
     let card = StudioCard(content: content, layout: CardLayout(size: size.size)).frame(width: size.size.width, height: size.size.height)
+        .environment(\.slotSelection, selection)
         .overlayPreferenceValue(SlotCells.self) { items in
             GeometryReader { proxy in
                 let _ = { box.grid = SlotCells.grid(items, in: proxy, headline: content.resources?.headlinePool?.id) }()
@@ -81,6 +83,30 @@ private let table = grid([
     renderer.scale = 1
     _ = renderer.nsImage
     return box.grid
+}
+/// The full pools with slot-2's holder working in `path`, which the owner says it records.
+private func working(in path: String) throws -> ResourceRowsContent {
+    let fixture = repository.appendingPathComponent("Tests/Fixtures/pools-full.json")
+    var object = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])
+    var pools = try #require(object["pools"] as? [[String: Any]])
+    let edit = slot2 { slot in
+        var holder = slot["holder"] as? [String: Any] ?? [:]
+        holder["working_directory"] = path
+        slot["holder"] = holder
+    }
+    try edit(&pools)
+    object["pools"] = pools
+    var capabilities = try #require(object["capabilities"] as? [String: Any])
+    capabilities["holder_working_directory"] = true
+    object["capabilities"] = capabilities
+    return ResourceRowsContent(try PoolReport.decode(JSONSerialization.data(withJSONObject: object)), failure: nil, ageSeconds: nil)
+}
+/// A details panel drawn alone, as the card draws it, at one pixel a point.
+@MainActor private func panel(_ detail: PlaceDetail, _ scheme: ColorScheme, presentation: InspectorPresentation = .sheet, open: Bool = false) throws -> Data {
+    let renderer = ImageRenderer(content: InspectorView(detail: detail, presentation: presentation, diagnosticsShown: open).padding(8)
+        .background(Palette.surface.color).environment(\.colorScheme, scheme))
+    renderer.scale = 1
+    return try NativeCapture.encode(renderer.nsImage)
 }
 @Suite(.serialized) @MainActor struct SelectionTests {
     @Test func selectingAPlaceShowsTheJobWhoseHeldSlotsHoldItsKey() async throws {
@@ -101,81 +127,174 @@ private let table = grid([
         #expect(SlotSelection.select("numbered:slot-9", in: card.resources) == nil && SlotSelection.select("weather:slot-2", in: card.resources) == nil)
     }
 
-    @Test func aSelectCaptureDrawsTheSidebarAndRingsThatTile() async throws {
-        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
-        let state = try await read("pools-partial.json")
-        func capture(_ name: String, _ options: [String]) throws -> Capture {
-            let out = directory.appendingPathComponent(name)
-            try NativeCapture.write(PreviewOptions.parse(replay("pools-partial.json") + ["--capture", out.path, "--appearance", "dark"] + options), service: state)
-            let data = try Data(contentsOf: out)
-            Attachment.record(Attachment(data, named: "s66-" + name))
-            return try Capture(data)
+    @Test func atLandscapeSizesASelectedPlaceOpensASheetAndTheRowStaysAsItWas() async throws {
+        let card = CardContent.service(try await read("pools-partial.json")).showing(.overview)
+        let selection = try #require(SlotSelection.select("numbered:slot-2", in: card.resources))
+        let edge = try #require(Palette.freeEdge.value(in: .dark)), fill = try #require(Palette.freeFill.value(in: .dark))
+        for size in [CaptureSize(width: 1024, height: 768), CaptureSize.standard] {
+            let note = Comment(rawValue: "\(size)")
+            #expect(InspectorPresentation.choose(CardLayout(size: size.size), places: 6) == .sheet, note)
+            // The board is laid out exactly as with nothing selected: every place in the same frame, the six numbered on one line at
+            // their full size.
+            let plain = laidOut(card, size: size), selected = laidOut(card, size: size, selection: selection)
+            #expect(plain == selected && !plain.cells.isEmpty, note)
+            let numbered = selected.cells.filter { $0.pool == "numbered" && !$0.ghost }
+            #expect(numbered.count == 6 && Set(numbered.map { Int($0.frame.minY.rounded()) }).count == 1, note)
+            #expect(numbered.allSatisfy { $0.frame.width >= InspectorPresentation.fullTileWidth - 1 }, note)
+            // The capture: the panel at the trailing margin, centred, the study's 375 points wide, edged and filled in the board's
+            // raised roles, the board behind it the plain board darkened.
+            let before = try Capture(NativeCapture.png(card, appearance: .dark, size: size))
+            let png = try NativeCapture.png(card, appearance: .dark, size: size, selection: selection)
+            Attachment.record(Attachment(png, named: "s126-sheet-\(size.width)x\(size.height)-dark.png"))
+            let shot = try Capture(png)
+            #expect(shot.width == size.width && shot.height == size.height, note)
+            let middle = size.height / 2, right = size.width - Int(CardLayout.margin) - 1, left = right - Int(InspectorView.width) + 1
+            let edges = [try shot.colour(right, middle), try shot.colour(left, middle)], fills = [try shot.colour(left + 6, middle), try shot.colour(right - 6, middle)]
+            #expect(edges.allSatisfy { Capture.steps($0, edge) <= 3 } && fills.allSatisfy { Capture.steps($0, fill) <= 3 }, note)
+            let first = try #require(numbered.first)
+            for (x, y) in [(2, 2), (Int(first.frame.minX) + 4, Int(first.frame.midY)), (Int(first.frame.minX) + 4, size.height - 4)] {
+                let was = try before.colour(x, y), now = try shot.colour(x, y)
+                let dimmed = Palette.Value(red: was.red * 0.6, green: was.green * 0.6, blue: was.blue * 0.6)
+                #expect(Capture.steps(now, dimmed) <= 4, Comment(rawValue: "\(size) \(x),\(y) \(was.hex) \(now.hex)"))
+            }
         }
-        let plain = try capture("plain.png", []), selected = try capture("select-slot-2.png", ["--select", "numbered:slot-2"])
+    }
+
+    @Test func whereSixPlacesKeepTheirFullSizeBesideItASidebarOpensAndRingsThatTile() async throws {
+        let card = CardContent.service(try await read("pools-partial.json")).showing(.overview)
+        let size = CaptureSize(width: 1440, height: 900)
+        #expect(InspectorPresentation.choose(CardLayout(size: size.size), places: 6) == .sidebar)
+        let selection = try #require(SlotSelection.select("numbered:slot-2", in: card.resources))
+        // The board beside the sidebar: the six numbered places on one line, each at least the full size, all left of the sidebar.
+        let laid = laidOut(card, size: size, selection: selection)
+        let numbered = laid.cells.filter { $0.pool == "numbered" && !$0.ghost }
+        let sidebar = CGFloat(size.width) - CardLayout.margin - InspectorView.width
+        #expect(numbered.count == 6 && Set(numbered.map { Int($0.frame.minY.rounded()) }).count == 1)
+        #expect(numbered.allSatisfy { $0.frame.width >= InspectorPresentation.fullTileWidth && $0.frame.maxX <= sidebar - CardLayout.gap },
+                Comment(rawValue: "\(numbered.map(\.frame))"))
+        let png = try NativeCapture.png(card, appearance: .dark, size: size, selection: selection)
+        Attachment.record(Attachment(png, named: "s126-sidebar-1440x900-dark.png"))
+        let shot = try Capture(png)
+        // Nothing is dimmed, and the sidebar stands at the trailing margin beside the row.
+        let surface = try #require(Palette.surface.value(in: .dark)), edge = try #require(Palette.freeEdge.value(in: .dark))
+        let corner = try shot.colour(2, 2)
+        #expect(Capture.steps(corner, surface) <= 2)
+        let firstPlace = try #require(numbered.first)
+        let row = Int(firstPlace.frame.midY), right = size.width - Int(CardLayout.margin) - 1
+        let sides = [try shot.colour(right, row), try shot.colour(Int(sidebar), row)]
+        #expect(sides.allSatisfy { Capture.steps($0, edge) <= 3 })
+        // Slot-2's tile, the second, is ringed and no other.
         let held = try #require(Palette.held.value(in: .dark)), ring = try #require(Palette.text.value(in: .dark))
-        let hairline = try #require(Palette.hairline.value(in: .dark))
-        // The numbered pool's first line of held tiles: slot-1 to slot-4 and slot-6, with slot-5 free between them.
-        // In reading order the first two held tiles are slot-1 and slot-2, however the narrower pools wrap.
-        let tiles = try selected.tiles(held)
+        let tiles = try shot.tiles(held)
         let top = try #require(tiles.map(\.top).min())
         let line = tiles.filter { abs($0.top - top) <= 1 }.sorted { $0.left < $1.left }
         try #require(line.count >= 2, Comment(rawValue: "\(line.count) tiles on the first line"))
-        /// How many pixels of the row just above a tile are the ring's colour, across the tile's width.
-        func ringed(_ capture: Capture, _ tile: Capture.Patch) throws -> Int {
-            try (tile.left...tile.right).filter { x in try (2...4).contains { Capture.steps(try capture.colour(x, tile.top - $0), ring) <= 40 } }.count
+        func ringed(_ tile: Capture.Patch) throws -> Int {
+            try (tile.left...tile.right).filter { x in try (2...4).contains { Capture.steps(try shot.colour(x, tile.top - $0), ring) <= 40 } }.count
         }
-        // Slot-2's tile, the second, is ringed and no other.
-        #expect(try ringed(selected, line[1]) * 10 >= line[1].wide * 8)
-        for tile in tiles where tile.left != line[1].left || tile.top != line[1].top {
-            #expect(try ringed(selected, tile) * 10 < tile.wide * 2, Comment(rawValue: "tile at \(tile.left),\(tile.top)"))
-        }
-        // The sidebar stands at the card's trailing edge, parted from the pools by a rule in the hairline role.
-        let rule = Int(CaptureSize.standard.size.width - CardLayout.margin - InspectorView.width)
-        func ruled(_ capture: Capture) throws -> Bool {
-            try (rule - 3...rule + 3).contains { x in
-                var run = 0, longest = 0
-                for y in 0..<capture.height { run = Capture.steps(try capture.colour(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
-                return longest >= 40
-            }
-        }
-        #expect(try ruled(selected) && !ruled(plain))
-        // The plain capture rings nothing.
-        let plainLine = try plain.tiles(held).filter { abs($0.top - top) <= 3 }
-        for tile in plainLine { #expect(try ringed(plain, tile) * 10 < tile.wide * 2) }
+        #expect(try ringed(line[1]) * 10 >= line[1].wide * 8)
+        for tile in line where tile.left != line[1].left { #expect(try ringed(tile) * 10 < tile.wide * 2, Comment(rawValue: "tile at \(tile.left)")) }
     }
 
-    @Test func aPlaceWithNoJobAFreePlaceAndAnUnreadPlaceEachSayTheirOwnWords() throws {
-        // A held place no job names: its own facts, and the line that says no job is linked.
+    @Test func theDetailsLeadWithProjectKindAndDurationAndAFreeUnlinkedOrUnreadPlaceNeverBorrowsAJob() async throws {
+        let card = CardContent.service(try await read("pools-partial.json")).showing(.overview)
+        let resources = try #require(card.resources), inspector = try #require(card.inspector)
+        let pool = try #require(resources.headlinePool)
+        try #require(inspector.rows.contains { $0.heldSlots.contains("numbered:slot-2") })
+        func detail(_ key: String, in resources: ResourceRowsContent? = nil, inspector: JobInspectorContent? = nil,
+                    history: HoldHistory.Export? = nil) throws -> PlaceDetail {
+            let reading = resources ?? card.resources
+            let selection = try #require(SlotSelection.select(key, in: reading))
+            return try #require(PlaceDetail.make(selection, resources: reading, inspector: inspector, history: history, worktrees: WorktreeLocations(roots: [])))
+        }
+        // A held place with its job: "Slot 02", the project and its kind as the tile heads them, then how long it has been held and
+        // where, then the job's branch and the holder's process. The job rows are its own alone.
+        let held = try detail("numbered:slot-2", inspector: inspector)
+        let place = try #require(ResourceRowsContent.places(pool).first { $0.id == "slot-2" })
+        let tile = SlotTile.content(place, in: pool)
+        let claim = try #require(pool.claims.first { $0.id == "slot-2" })
+        #expect(held.kind == .job && held.tag == "Slot 02" && held.title == tile.title && held.subtitle == tile.activity)
+        #expect(held.facts.first == MachineDetail.Fact(label: "Held for", value: ResourceText.running(try #require(claim.ageSeconds))))
+        #expect(held.facts.contains(MachineDetail.Fact(label: "Machine", value: "Mac Studio")))
+        #expect(held.facts.contains(MachineDetail.Fact(label: "Process", value: String(try #require(claim.processID)), identifier: true)))
+        #expect(!held.jobs.isEmpty && held.jobs.allSatisfy { $0.heldSlots.contains("numbered:slot-2") })
+        if let branch = held.jobs.first?.branch { #expect(held.facts.contains { $0.label == "Branch" && $0.value == branch }) }
+        #expect(held.diagnostics.first == MachineDetail.Fact(label: "Place key", value: "numbered:slot-2", identifier: true))
+        // Its day, where a history was read: the place's own strip, by its position in the pool.
+        let day = try JSONDecoder().decode(HoldHistory.Export.Place.self, from: JSONSerialization.data(withJSONObject: [
+            "pool": "numbered", "poolClass": "numbered", "place": 2, "slot": "slot-2", "from": -86_400.0,
+            "spans": [["state": "held", "from": -3_600.0, "to": 0.0]]] as [String: Any]))
+        let history = HoldHistory.Export(clockNanoseconds: 0, windowSeconds: 86_400, places: [day])
+        let recorded = try detail("numbered:slot-2", inspector: inspector, history: history)
+        #expect(recorded.history == HistoryStrip(day) && recorded.history != nil && held.history == nil)
+        // A free place, with the same jobs to hand: free, and none of them, no process and nothing to copy.
+        let free = try detail("numbered:slot-5", inspector: inspector, history: history)
+        #expect(free.kind == .free && free.title == "Free" && free.subtitle == "Nothing holds this place" && free.jobs.isEmpty && free.actions.isEmpty)
+        #expect(!free.facts.contains { ["Held for", "Process", "Branch", "Activity"].contains($0.label) } && free.history != nil)
+        // A held place no job names: its own facts, the line that says no job is linked, and no branch.
+        let lonely = try detail("numbered:slot-2")
+        #expect(lonely.kind == .noJob && lonely.jobs.isEmpty && lonely.messages.map(\.text) == ["No job is linked to this place."])
+        #expect(!lonely.facts.contains { $0.label == "Branch" || $0.label == "Activity" } && lonely.title == held.title)
+        // An unconfirmed place no job names is a held place for this, and says it is not confirmed.
         let full = try pools("pools-full.json")
-        let lonely = try #require(SlotSelection.select("numbered:slot-2", in: full)?.sidebar(resources: full, inspector: nil))
-        #expect(lonely.kind == .noJob && lonely.jobs.isEmpty && lonely.facts?.contains("slot-2") == true)
-        let facts = try #require(lonely.facts)
-        #expect(InspectorView.lines(lonely) == ["No job is linked to this place.", facts])
-        // An unconfirmed place no job names is a held place for this: its facts, and no job.
-        let unconfirmed = try #require(SlotSelection.select("ui-gate-ios:ios-6", in: full)?.sidebar(resources: full, inspector: nil))
-        #expect(unconfirmed.kind == .noJob && unconfirmed.state == .unconfirmed)
-        // A free place says free.
-        let partial = try pools("pools-partial.json")
-        let free = try #require(SlotSelection.select("numbered:slot-5", in: partial)?.sidebar(resources: partial, inspector: nil))
-        #expect(free.kind == .free && InspectorView.lines(free).first == "Free" && free.holderChanged == false)
-        // An unread place says unread, with why.
-        // Slot-5 of the partial pools, listed with no claim, where nothing current says how many places are free.
-        let p = try #require(partial.pools.first { $0.id == "numbered" })
+        let unconfirmed = try detail("ui-gate-ios:ios-6", in: full)
+        #expect(unconfirmed.kind == .noJob && unconfirmed.messages.first?.text == "Not confirmed" && !unconfirmed.tag.hasPrefix("Slot"))
+        // An unread place says unread, with why: slot-5 of the partial pools, listed with no claim, where nothing current says how many
+        // places are free.
+        let p = pool
         let numbered = ResourceRowsContent.Pool(id: p.id, poolClass: p.poolClass, claimKind: p.claimKind, owner: p.owner, state: "unknown",
                                                 capacity: p.capacity, capacityOrigin: p.capacityOrigin, held: p.held, unknown: p.unknown, free: nil,
                                                 claims: p.claims, slots: p.slots, members: p.members, waitsRecorded: p.waitsRecorded, waiting: nil)
         let unread = ResourceRowsContent(state: "unknown", reason: "adapterFailed", lastKnown: false, ageSeconds: nil, pools: [numbered])
-        let place = try #require(ResourceRowsContent.places(numbered).first { $0.id == "slot-5" })
-        try #require(place.state == .unread)
-        let shown = try #require(SlotSelection.select("numbered:" + place.id, in: unread)?.sidebar(resources: unread, inspector: nil))
-        #expect(shown.kind == .unread && InspectorView.lines(shown).first == "Not read")
-        // Each is drawn: the sidebar is never empty.
-        for sidebar in [lonely, free, shown] {
-            let renderer = ImageRenderer(content: InspectorView(sidebar: sidebar).frame(width: InspectorView.width).environment(\.colorScheme, .dark))
-            renderer.scale = 1
-            let png = try NativeCapture.encode(renderer.nsImage)
-            #expect(try Capture(png).height > 60, Comment(rawValue: sidebar.kind.rawValue))
+        try #require(ResourceRowsContent.places(numbered).first { $0.id == "slot-5" }?.state == .unread)
+        let shown = try detail("numbered:slot-5", in: unread, inspector: inspector)
+        #expect(shown.kind == .unread && shown.title == "Not read" && shown.jobs.isEmpty && shown.actions.isEmpty)
+        #expect(shown.subtitle == ResourceRows.unreadReason(unread, numbered))
+        // Each is drawn, dark and light: never empty, and the held one with its diagnostics open too.
+        let drawn: [(String, PlaceDetail, Bool)] = [("job", held, false), ("job-diagnostics", held, true), ("history", recorded, false),
+                                                    ("free", free, false), ("unlinked", lonely, false), ("unconfirmed", unconfirmed, false),
+                                                    ("unread", shown, false)]
+        for (name, item, open) in drawn {
+            for scheme in [ColorScheme.dark, .light] {
+                let png = try panel(item, scheme, open: open)
+                Attachment.record(Attachment(png, named: "s126-detail-\(name)-\(scheme == .dark ? "dark" : "light").png"))
+                #expect(try Capture(png).height > 150, Comment(rawValue: name))
+            }
         }
+    }
+
+    @Test func copyAndRevealAppearOnlyWithTheirLocalValue() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent("selection-reveal-" + UUID().uuidString, isDirectory: true)
+        let work = root.appendingPathComponent("work", isDirectory: true)
+        try files.createDirectory(at: work, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let reading = try working(in: work.path)
+        let selection = try #require(SlotSelection.select("numbered:slot-2", in: reading))
+        // A holder with a process and a recorded worktree under an approved root: both, as its tile's menu has them.
+        let both = try #require(PlaceDetail.make(selection, resources: reading, inspector: nil, worktrees: WorktreeLocations(roots: [root])))
+        #expect(both.actions.map(\.action) == [.copyProcessID, .revealWorktree] && both.actions.allSatisfy(\.enabled))
+        // The same worktree outside every approved root: Copy alone.
+        let copy = try #require(PlaceDetail.make(selection, resources: reading, inspector: nil, worktrees: WorktreeLocations(roots: [])))
+        #expect(copy.actions.map(\.action) == [.copyProcessID])
+        // No process recorded: nothing to copy, so no Copy.
+        let anonymous = try edited("pools-full.json", slot2 { slot in
+            var holder = slot["holder"] as? [String: Any] ?? [:]
+            var identity = holder["identity"] as? [String: Any] ?? [:]
+            identity["pid"] = nil
+            holder["identity"] = identity
+            slot["holder"] = holder
+        })
+        let unnamed = try #require(SlotSelection.select("numbered:slot-2", in: anonymous))
+        let none = try #require(PlaceDetail.make(unnamed, resources: anonymous, inspector: nil, worktrees: WorktreeLocations(roots: [root])))
+        #expect(none.actions.isEmpty && !none.facts.contains { $0.label == "Process" })
+        // A free place has neither.
+        let partial = try pools("pools-partial.json")
+        let five = try #require(SlotSelection.select("numbered:slot-5", in: partial))
+        let free = try #require(PlaceDetail.make(five, resources: partial, inspector: nil))
+        #expect(free.actions.isEmpty)
+        // Each action is the tile menu's own entry, with its words.
+        #expect(both.actions.map(\.title) == ["Copy Process ID", "Reveal Worktree in Finder"])
     }
 
     @Test func theSelectionFollowsItsPlaceThroughNewReadings() throws {
@@ -196,7 +315,14 @@ private let table = grid([
         let moved = try #require(selection.following(taken))
         #expect(moved.key == "numbered:slot-2" && moved.holderChanged && moved.holder?.label == "S-141")
         let sidebar = try #require(moved.sidebar(resources: taken, inspector: nil))
-        #expect(sidebar.holderChanged && InspectorView.lines(sidebar).first == "The holder changed since this place was selected.")
+        #expect(sidebar.holderChanged)
+        // The details tell the holder that was selected from the one there now (S-126).
+        #expect(moved.selected?.label == "S-140" && moved.holder?.label == "S-141")
+        let detail = try #require(PlaceDetail.make(moved, resources: taken, inspector: nil))
+        #expect(detail.messages.first == PlaceDetail.Message(text: "The holder changed since this place was selected.", role: .attention))
+        #expect(detail.title == "S-141" && detail.facts.contains(MachineDetail.Fact(label: "When selected", value: "S-140")))
+        let unchanged = try #require(PlaceDetail.make(selection, resources: first, inspector: nil))
+        #expect(!unchanged.facts.contains { $0.label == "When selected" } && !unchanged.messages.contains { $0.role == .attention })
         // It stays said through the next reading of the same new holder, and the place released is a change too.
         #expect(moved.following(taken)?.holderChanged == true)
         let released = try edited("pools-partial.json") { _ in }
@@ -250,20 +376,39 @@ private let table = grid([
         #expect(SlotSelection.usage.contains("pool:slot") && SlotSelection.usage.contains("--select") && SlotSelection.usage.contains("numbered:slot-2"))
     }
 
-    @Test func theSidebarsWordsReadInFiveLanguages() {
-        let keys = ["inspector.selection.noJob", "inspector.selection.holderChanged", "inspector.selection.close"]
-        for key in keys {
-            var seen: Set<String> = []
-            for language in languages {
+    @Test func theDetailsWordsAndSpokenLabelsReadInFiveLanguages() throws {
+        let keys = PlaceDetail.keys + [PlaceDetail.noJobKey, PlaceDetail.holderChangedKey]
+        #expect(keys.allSatisfy { $0.hasPrefix("board.selection.") || $0.hasPrefix("inspector.selection.") } && Set(keys).count == keys.count)
+        // The catalog rule (S-63): no key of the details is named for resting text.
+        #expect(!keys.contains { key in ["help", "hover", "hint", "resting", "tooltip"].contains { key.lowercased().contains($0) } })
+        let reading = try pools("pools-full.json")
+        let selection = try #require(SlotSelection.select("numbered:slot-2", in: reading))
+        for language in languages {
+            for key in keys {
                 let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
-                #expect(value != "MISSING" && value != key && !value.contains("%"), Comment(rawValue: language + " " + key))
-                seen.insert(value)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
             }
+            // The two formats take one word each; the plural reads its count in both forms.
+            for key in [PlaceDetail.tagKey, PlaceDetail.spokenKey] {
+                #expect(ResourceText.named(key, "XYZ", language: language).contains("XYZ"), Comment(rawValue: language + " " + key))
+            }
+            let one = ResourceText.count(PlaceDetail.waitersKey, 1, language: language), two = ResourceText.count(PlaceDetail.waitersKey, 2, language: language)
+            #expect(one.contains("1") && two.contains("2") && !one.contains("%"), Comment(rawValue: language))
+            if language != "ja" { #expect(one.replacingOccurrences(of: "1", with: "2") != two, Comment(rawValue: language + " plural")) }
+            // What VoiceOver says of the panel: its tag in the details' own words, the title, and each row as its label and value.
+            let detail = try #require(PlaceDetail.make(selection, resources: reading, inspector: nil, language: language))
+            let spoken = detail.spoken(language: language)
+            #expect(spoken.hasPrefix(ResourceText.named(PlaceDetail.spokenKey, detail.tag, language: language)) && spoken.contains(detail.title),
+                    Comment(rawValue: language + " " + spoken))
+            #expect(detail.tag == ResourceText.named(PlaceDetail.tagKey, "02", language: language), Comment(rawValue: language))
+            #expect(detail.facts.allSatisfy { MachineDetail.spoken($0) == $0.label + ", " + $0.value })
+        }
+        // Different words in different languages, where a language has its own.
+        for key in [PlaceDetail.closeSpokenKey, PlaceDetail.freeKey, PlaceDetail.lastKnownKey, PlaceDetail.noJobKey, PlaceDetail.holderChangedKey] {
+            let seen = Set(languages.map { PreviewStrings.bundle($0).localizedString(forKey: key, value: "MISSING", table: nil) })
             #expect(seen.count == 5, Comment(rawValue: key))
         }
     }
-
-    // MARK: Arrow keys (S-70)
 
     @Test func rightGoesThroughThePoolsPlacesThenItsGhostsAndStopsAtTheEnd() {
         #expect(SlotSelection.move(.right, from: "numbered:slot-2", in: table) == "numbered:slot-3")
@@ -322,7 +467,7 @@ private let table = grid([
 
     @Test func theGridIsReadFromTheTilesAsTheyAreLaidOutAndAKeyedSelectionShowsWhatAClickDoes() async throws {
         let card = CardContent.service(try await read("pools-partial.json")).showing(.overview)
-        for size in [CaptureSize.standard, CaptureSize(width: 760, height: 900)] {
+        for size in [CaptureSize.standard, CaptureSize(width: 1024, height: 768), CaptureSize(width: 760, height: 900)] {
             let laid = laidOut(card, size: size)
             let keys = laid.cells.map(\.key)
             // Every place of every pool, once each, in the pools' order, numbered first.
@@ -338,6 +483,14 @@ private let table = grid([
             let keyed = SlotSelection.select(right, in: card.resources), clicked = SlotSelection.select("numbered:slot-3", in: card.resources)
             #expect(keyed != nil && keyed == clicked)
             #expect(keyed?.sidebar(resources: card.resources, inspector: card.inspector) == clicked?.sidebar(resources: card.resources, inspector: card.inspector))
+            // With the sheet open the keys move over the same grid, the details follow, and Escape closes them and hands focus back to
+            // the places (S-126).
+            let open = try #require(keyed)
+            #expect(laidOut(card, size: size, selection: open) == laid, Comment(rawValue: "\(size)"))
+            let keyedDetail = PlaceDetail.make(open, resources: card.resources, inspector: card.inspector)
+            #expect(keyedDetail != nil && keyedDetail == clicked.flatMap { PlaceDetail.make($0, resources: card.resources, inspector: card.inspector) })
+            #expect(keyedDetail?.tag == "Slot 03")
+            #expect(SlotSelection.move(.escape, from: right, in: laid) == nil && InspectorPresentation.focusAfterClose == .pools)
         }
         // The demonstration: the overview replay, dark, selected where Right from slot-2 leads, which rings slot-3.
         let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
@@ -347,7 +500,7 @@ private let table = grid([
         try NativeCapture.write(PreviewOptions.parse(replay("pools-partial.json") + ["--capture", out.path, "--appearance", "dark", "--select", right]), service: state)
         let data = try Data(contentsOf: out)
         Attachment.record(Attachment(data, named: "s70-select-right-of-slot-2-dark.png"))
-        // The sidebar narrows the pools, so their tiles take more lines, and a capture that names no size grows to fit them (B-09).
+        // A selection changes no layout (S-126); a capture that names no size is still drawn at the size it fits (B-09).
         let selected = SlotSelection.select("numbered:slot-3", in: card.resources)
         #expect(try samePicture(data, NativeCapture.png(card, appearance: .dark, size: NativeCapture.fitted(card, selection: selected), selection: selected)))
     }

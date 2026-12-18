@@ -3,8 +3,8 @@ import AppKit
 #endif
 import SwiftUI
 
-// Selecting a slot (S-66). Clicking a tile selects its place, and the inspector opens as a trailing sidebar on that place's
-// job. The selection is the place's key, `pool:slot`, which `JobInspectorContent.Row.heldSlots` already uses, and the
+// Selecting a slot (S-66). Clicking a tile selects its place, and its details open (since S-126 as a sheet over the board at
+// landscape sizes, or a sidebar where the board keeps its places on one line beside it, `InspectorPresentation`). The selection is the place's key, `pool:slot`, which `JobInspectorContent.Row.heldSlots` already uses, and the
 // sidebar joins by that key alone. Selection is by identity: it survives a new reading, stays on its place when the holder
 // changes (and then says so), and clears only when the place is gone from the reading or the person dismisses it.
 // `--select <pool:slot>` selects for a capture, since no test clicks.
@@ -22,6 +22,8 @@ struct SlotSelection: Equatable {
     var holder: Holder?
     /// True once a reading has shown another holder at the place than when it was selected.
     var holderChanged = false
+    /// The holder when the place was selected, kept through every reading (S-126), so the details can tell it from the one there now.
+    var selected: Holder? = nil
 
     /// The launcher's answer to a `--select` it cannot use. A diagnostic for the person at the terminal, not interface wording.
     static let usage = "--select takes pool:slot, a place in the pools read, such as numbered:slot-2"
@@ -48,14 +50,15 @@ struct SlotSelection: Equatable {
     /// The place a key names, selected in a reading, or nil where the reading has no such place.
     static func select(_ key: String, in content: ResourceRowsContent?) -> SlotSelection? {
         guard let found = place(key, in: content) else { return nil }
-        return SlotSelection(key: key, holder: holder(of: found.place, in: found.pool))
+        let holder = holder(of: found.place, in: found.pool)
+        return SlotSelection(key: key, holder: holder, selected: holder)
     }
     /// The same selection after a new reading: kept while its place is in the reading, saying so once the holder has changed,
     /// and nil once the place is gone.
     func following(_ content: ResourceRowsContent?) -> SlotSelection? {
         guard let found = Self.place(key, in: content) else { return nil }
         let now = Self.holder(of: found.place, in: found.pool)
-        return SlotSelection(key: key, holder: now, holderChanged: holderChanged || now != holder)
+        return SlotSelection(key: key, holder: now, holderChanged: holderChanged || now != holder, selected: selected)
     }
 
     /// What the sidebar says of the selected place. A held place with a joined job shows that job's rows; one with none shows

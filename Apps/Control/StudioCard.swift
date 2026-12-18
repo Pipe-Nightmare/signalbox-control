@@ -12,9 +12,11 @@ struct StudioCard: View {
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.motionPoint) private var point
     @Environment(\.viewFade) private var fade
-    /// The selected place and how its sidebar is closed (S-66).
+    /// The selected place and how its details are closed (S-66, S-126).
     @Environment(\.slotSelection) private var selection
     @Environment(\.dismissSlotSelection) private var dismissSelection
+    /// The window's focus, which closing the details hands back to the places (S-71, S-126). Nil in a capture.
+    @Environment(\.focusRegion) private var focus
     /// True while `NativeCapture.fitted` measures the card's own height (B-09).
     @Environment(\.captureFitting) private var fitting
     init(presentation: FixturePresentation, language: String = "en") {
@@ -60,10 +62,34 @@ struct StudioCard: View {
                minHeight: 0, idealHeight: fitting ? nil : CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
         // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
         // named for is body text (S-36). The surface runs on behind the window's transparent titlebar (S-116).
+        // The selected place's details as a sheet (S-126): over the board, which stays laid out as it was, dimmed behind them.
+        .overlay {
+            if let shown = placeDetail, shown.presentation == .sheet {
+                InspectorSheet(detail: shown.detail, language: language, scrolling: scrolling, dismiss: closeDetails)
+            }
+        }
         .foregroundStyle(Palette.text.color)
         .typeStyle(.body)
         .background { Palette.surface.color.ignoresSafeArea() }
         .accessibilityLabel(text(content.accessibilityKey))
+    }
+    /// The selected place's details and where they stand (S-126): on the board alone, a sidebar only where the board beside it
+    /// still holds its numbered places on one line at full size, else a sheet. Nil with no selection or no such place.
+    var placeDetail: (detail: PlaceDetail, presentation: InspectorPresentation)? {
+        guard content.destination == .overview, let resources = content.resources, let selection,
+              let detail = PlaceDetail.make(selection, resources: resources, inspector: content.inspector, waits: ResourceRows.waits(content.queues),
+                                            history: content.history, language: language) else { return nil }
+        let places = resources.headlinePool.map { ResourceRowsContent.places($0).count } ?? 0
+        return (detail, InspectorPresentation.choose(layout, places: places, size: size))
+    }
+    /// Close, Escape and a click on the dimmed board: the selection clears and the places take focus again (S-126). Nil in a capture.
+    private var closeDetails: (() -> Void)? {
+        guard let dismissSelection else { return nil }
+        let focus = focus
+        return {
+            dismissSelection()
+            focus?.wrappedValue = InspectorPresentation.focusAfterClose
+        }
     }
     /// The room between the card's part and whatever follows it: the footer, or the space left.
     static let sectionSpacing: CGFloat = 24
@@ -128,25 +154,20 @@ struct StudioCard: View {
     /// wide, and under the pools where it is compact. The pools keep their width and place. A source that reads no queues
     /// draws no column.
     ///
-    /// A selected place opens the inspector as a trailing sidebar on its job (S-66): beside the pools where the card is wide,
-    /// taking its width from them, and over the tiles where it is compact. With no selection it takes no width at all.
+    /// A selected place opens its details (S-66, S-126): a sheet over the board at landscape sizes and wherever the card is compact,
+    /// which leaves the board laid out exactly as it was, or a sidebar beside the whole board where the board it leaves still holds
+    /// its numbered places on one line at full size (`InspectorPresentation`). With no selection they take no width at all.
     ///
     /// Since S-117 the numbered places lead the board at every width: the headline and one row of numbered tiles across the
     /// card, and the host, the queues and the other pools below them, as they were. Since S-120 the merge queues are the
     /// board's foot at every width: one row per runner across the card, under everything else (`RunnerRowsView`).
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
-        let sidebar = selection?.sidebar(resources: resources, inspector: content.inspector, language: language)
         let queues = content.queues.flatMap { $0.merge.isEmpty ? nil : $0 }
         let board = BoardSlots(resources: resources, language: language, waits: ResourceRows.waits(content.queues), history: content.history,
                                line: WaitingLine.line(content.queues, numbered: resources.headlinePool, language: language))
         if layout.sizeClass == .compact {
             VStack(alignment: .leading, spacing: 12) {
-                board.overlay(alignment: .topTrailing) {
-                    if let sidebar {
-                        inspector(sidebar).frame(width: min(InspectorView.width, layout.size.width * 0.6), alignment: .top)
-                            .background(Palette.surface.color)
-                    }
-                }
+                board
                 if let history = content.history, ActivityChart.shows(history, pool: resources.headlinePool) {
                     Hairline()
                     ActivitySection(history: history, pool: resources.headlinePool, language: language)
@@ -157,7 +178,7 @@ struct StudioCard: View {
                 overview
                 machines
                 Hairline()
-                tracks(counted: false)
+                tracks
                 if let queues {
                     // One row per runner across the card under its own rule (S-120), each opening its detail.
                     RunnerRowsView(content: queues, language: language)
@@ -165,42 +186,52 @@ struct StudioCard: View {
             }
             // The arrow keys move the selection over the tiles in a window (S-70): the row's and the other pools' alike.
             .slotKeys(headline: resources.headlinePool?.id)
+            .environment(\.dismissSlotSelection, closeDetails)
+        } else if let shown = placeDetail, shown.presentation == .sidebar {
+            // A sidebar beside the whole board (S-126), which is laid out for the width it leaves. Command-3 focuses it (S-71).
+            HStack(alignment: .top, spacing: InspectorPresentation.gap) {
+                widePools(resources, board: board, queues: queues, hostColumn: InspectorPresentation.boardLayout(layout, size: size).hostColumn)
+                InspectorView(detail: shown.detail, language: language, presentation: .sidebar, scrolling: scrolling, dismiss: closeDetails)
+                    .focusRegion(.sidebar)
+            }
         } else {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 12) {
-                    // Command-1 focuses the places (S-71).
-                    board.focusRegion(.pools)
-                    // The numbered pool's activity over time across the card (S-121), where there is a history to draw it from.
-                    if let history = content.history, ActivityChart.shows(history, pool: resources.headlinePool) {
-                        Hairline()
-                        ActivitySection(history: history, pool: resources.headlinePool, language: language)
-                    }
+            widePools(resources, board: board, queues: queues, hostColumn: layout.hostColumn)
+        }
+    }
+    /// The wide board: the places, the activity, the two lower columns and the merge queues across its foot.
+    private func widePools(_ resources: ResourceRowsContent, board: BoardSlots, queues: QueuesContent?, hostColumn: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 12) {
+                // Command-1 focuses the places (S-71).
+                board.focusRegion(.pools)
+                // The numbered pool's activity over time across the card (S-121), where there is a history to draw it from.
+                if let history = content.history, ActivityChart.shows(history, pool: resources.headlinePool) {
                     Hairline()
-                    // The two columns side by side (S-123): the machines take the height the meters and the host leave them.
-                    LowerColumns(leading: layout.hostColumn, spacing: CardLayout.gap, trailing: sidebar == nil ? nil : InspectorView.width) {
-                        // The meters and the host, each at its own height (S-119). Since S-120 the merge queues are not in this column.
-                        LowerColumnLayout(height: nil, spacing: 12) {
-                            // The other pools of places, each its own meter at the top of the column (S-119), above the host.
-                            meters(resources)
-                            Hairline()
-                            overview
-                            machines
-                        }
-                        .frame(width: layout.hostColumn, alignment: .top)
-                        // A sidebar takes its width from the track: its devices are then their title and count (S-119).
-                        tracks(counted: sidebar != nil)
-                        // Command-3 focuses the sidebar (S-71).
-                        if let sidebar { inspector(sidebar).frame(width: InspectorView.width, alignment: .top).focusRegion(.sidebar) }
-                    }
+                    ActivitySection(history: history, pool: resources.headlinePool, language: language)
                 }
-                if let queues {
-                    // The merge queues across the card's foot under their own rule (S-120), one row per runner, the study's
-                    // 8 points under the columns. Command-2 focuses them in a wide window (S-71); a capture has no focus.
-                    RunnerRowsView(content: queues, language: language).padding(.top, RunnerRowsView.ruleGap).focusRegion(.queue)
+                Hairline()
+                // The two columns side by side (S-123): the machines take the height the meters and the host leave them.
+                LowerColumns(leading: hostColumn, spacing: CardLayout.gap) {
+                    // The meters and the host, each at its own height (S-119). Since S-120 the merge queues are not in this column.
+                    LowerColumnLayout(height: nil, spacing: 12) {
+                        // The other pools of places, each its own meter at the top of the column (S-119), above the host.
+                        meters(resources)
+                        Hairline()
+                        overview
+                        machines
+                    }
+                    .frame(width: hostColumn, alignment: .top)
+                    tracks
                 }
             }
-            .slotKeys(headline: resources.headlinePool?.id)
+            if let queues {
+                // The merge queues across the card's foot under their own rule (S-120), one row per runner, the study's
+                // 8 points under the columns. Command-2 focuses them in a wide window (S-71); a capture has no focus.
+                RunnerRowsView(content: queues, language: language).padding(.top, RunnerRowsView.ruleGap).focusRegion(.queue)
+            }
         }
+        .slotKeys(headline: resources.headlinePool?.id)
+        .environment(\.dismissSlotSelection, closeDetails)
     }
     /// Every pool of places but the numbered one, each its own aligned meter that opens its places (S-119). The headline is not
     /// theirs: it stays the numbered pool's alone.
@@ -214,9 +245,6 @@ struct StudioCard: View {
             MachinesEntry(link: link, language: language)
         }
     }
-    private func inspector(_ sidebar: SlotSelection.Sidebar) -> some View {
-        InspectorView(sidebar: sidebar, language: language, scrolling: scrolling, dismiss: dismissSelection)
-    }
     /// How the one screen sets its two regions (S-65): the pools and the merge queues beside each other where the card is
     /// wide, the queues under the pools where it is compact. Nil where the card draws no merge queues.
     enum Arrangement: Equatable { case sideBySide, stacked }
@@ -227,20 +255,20 @@ struct StudioCard: View {
     /// Every machine's track, the Studio's first, as the "Machines & devices" section (S-123). A render gives the device rows what
     /// height is left: as many rows as fit it and the line that says how many were left out, so the footer stays in the picture.
     /// Each paired Worker's track went under the Studio's, parted by a hairline (S-50).
-    /// `counted` draws the Studio's devices as their count: where a sidebar narrows the track (S-66), a device row's
-    /// words would be wider than it. Since S-119 the track has the height for the rows, which before it had none to spare.
+    /// Since S-126 no sidebar narrows the track at 1024 or 1100 points: the details are a sheet there, and a sidebar opens only where
+    /// the board beside it keeps its full width for the row, so the devices are always drawn as rows (B-40).
     /// Since S-124 each linked Worker is a row in the same section, under the Studio's devices, whose line is solid only for the
     /// assignment its own link carries.
     /// Since S-125 each row opens its machine's detail, and the link's pairing requests and a link that could not open a port are rows
     /// too, each leading to the link's existing panel on this Mac.
-    @ViewBuilder private func tracks(counted: Bool) -> some View {
+    @ViewBuilder private var tracks: some View {
         let all = MachineTrack.tracks(content).map(Self.belowTheRow)
         // Since S-123 the Studio's track is the board's "Machines & devices": the Studio's row, its numbered places as
         // segments, and each device beneath it as a row of its own that names the device's own claim.
         if let track = all.first(where: { $0.worker == nil }) {
             MachinesView(track: track, language: language, scrolling: scrolling,
                          simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
-                         counted: counted, workers: all.filter { $0.worker != nil }, link: content.link?.link)
+                         workers: all.filter { $0.worker != nil }, link: content.link?.link)
         }
     }
     /// The Studio's track under the board's places (S-117): its numbered pool is the row above, and since S-119 every other pool
@@ -1457,7 +1485,7 @@ private extension CaptureAppearance {
                     .environment(\.poolChanges, changes), appearance: appearance)
     }
     /// The card as a capture draws it: laid out for the capture's size, never scrolling, in a frame of exactly that size.
-    /// `selection` is the place `--select` names (S-66): ringed, with its job in the sidebar.
+    /// `selection` is the place `--select` names (S-66): ringed, with its details in a sheet or a sidebar (S-126).
     @ViewBuilder private static func card(_ content: CardContent, language: String, size: CaptureSize, from: Destination? = nil,
                                           selection: SlotSelection? = nil, layout: CaptureLayout? = nil) -> some View {
         if layout == .compact {
