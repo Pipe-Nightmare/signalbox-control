@@ -126,6 +126,17 @@ private func pixelsApart(_ one: Data, _ other: Data) throws -> Int {
     return apart
 }
 
+/// The rows with any ink in them: a pixel more than six steps from the top-left corner's colour in any channel.
+private func inkRows(_ picture: (width: Int, height: Int, bytes: [UInt8])) throws -> [Int] {
+    let bytes = picture.bytes, corner = (2 * picture.width + 2) * 4
+    return (0..<picture.height).filter { y in
+        (0..<picture.width).contains { x in
+            let index = (y * picture.width + x) * 4
+            return (0..<3).contains { abs(Int(bytes[index + $0]) - Int(bytes[corner + $0])) > 6 }
+        }
+    }
+}
+
 /// What is wrong with a board's capture as S-133's review reads it, from its own bytes: not the width (or height) asked for, next to
 /// nothing drawn, its first ink off the side margin, ink in the trailing margin, or (`foot`) ink in its last rows.
 private func faults(_ data: Data, width: Int, height: Int? = nil, foot: Bool = false) throws -> [String] {
@@ -396,22 +407,31 @@ private func faults(_ data: Data, width: Int, height: Int? = nil, foot: Bool = f
         let model = MonitorModel(client: MonitorClient(trust: PadFixture.trust, transport: transport), clock: StepClock(), pause: parked)
         model.resume()
         try await settle(transport, reads: 1)
-        // A place is open when the Studio refuses: the refusal closes it.
+        // A place is open when the Studio refuses: the refusal closes it. So it closes the jobs and a result pushed on the stack (S-135).
         let navigator = PadNavigator(width: .narrow)
         navigator.select(PadFixture.key(1), in: CardContent.viewer(model.content))
         #expect(navigator.path == [.place(PadFixture.key(1))])
+        let jobs = PadNavigator(width: .narrow)
+        jobs.open(job: PadFixture.job.id)
+        PadDashboardScreen.follow(jobs, to: model.content)
+        #expect(jobs.path == [.jobs, .job(PadFixture.job.id)])
         transport.refuse()
         model.resume()
         try await settle(transport, reads: 2)
         #expect(model.connection == .unavailable(.refused))
-        navigator.follow(CardContent.viewer(model.content))
-        #expect(navigator.path.isEmpty && navigator.navigation.selection == nil)
+        PadDashboardScreen.follow(navigator, to: model.content)
+        PadDashboardScreen.follow(jobs, to: model.content)
+        #expect(navigator.path.isEmpty && navigator.navigation.selection == nil && jobs.path.isEmpty && jobs.navigation.job == nil)
         let refused = PadDashboardContent(model.content, language: "en")
         // Every place, job, pool, history and machine the Studio had sent is gone: an honest empty board, never an idle one.
         #expect(refused.reading.stateKey == MonitorFailure.refused.key && refused.reading.retryStopped)
         #expect(refused.spokenPlaces.isEmpty && refused.reading.jobs == nil && refused.reading.machines == nil && refused.card.history == nil)
         #expect(refused.card.resources?.pools.isEmpty == true && refused.card.resources?.state == "unknown")
-        #expect(refused.header.connection == .setup && refused.keys.contains("monitor.refused.detail"))
+        #expect(refused.header.connection == .setup && refused.reading.stopped == .refused)
+        // Its words are the header's, one reason and Viewer setup (S-135): no section, jobs row or older Studio's line is drawn.
+        #expect(refused.keys.contains("monitor.refused.detail") && refused.keys.contains(MonitorHostBlock.setupKey))
+        #expect(!refused.keys.contains { $0.hasPrefix("monitor.jobs") || $0 == MonitorHostBlock.jobsKey || $0.hasPrefix("board.viewer.machines") })
+        #expect(!refused.keys.contains("monitor.retry.stopped"))
         // Returning to the foreground reads nothing more and shows nothing the Studio refused to give.
         for _ in 0..<3 {
             model.resume()
@@ -425,6 +445,19 @@ private func faults(_ data: Data, width: Int, height: Int? = nil, foot: Bool = f
         #expect(fixture.content.stateKey == MonitorFailure.refused.key && fixture.content.slotsUnknown)
         try both("board-refused-1024x768", PadDashboardContent(fixture.content), size: landscape)
         try both("board-refused-375", PadDashboardContent(fixture.content), size: narrow)
+        // Drawn, it is the header and one panel with nothing beneath: in landscape, and at 375 points with the largest text, where the
+        // reason wraps whole and Viewer setup is a touch-sized control.
+        for appearance in [CaptureAppearance.dark, .light] {
+            let wide = try inkRows(try pixels(try PadCapture.board(PadDashboardContent(fixture.content), size: landscape, appearance: appearance).data))
+            #expect((wide.last ?? 999) < 300 && !wide.isEmpty, "landscape \(appearance) ink to \(wide.last ?? -1)")
+            let tall = try PadCapture.board(PadDashboardContent(fixture.content), size: narrow, appearance: appearance, textSize: .accessibility3)
+            let found = try faults(tall.data, width: 375, foot: true)
+            #expect(found.isEmpty, "375 ax3 \(appearance) \(found)")
+            let tallInk = try inkRows(try pixels(tall.data))
+            #expect((tallInk.last ?? 999) < 700, "375 ax3 \(appearance) ink to \(tallInk.last ?? -1)")
+        }
+        // Viewer setup on the iPad is a touch-sized control.
+        #expect(height(Button("Viewer setup") {}.buttonStyle(SetupButtonStyle(prominent: true, minHeight: PadTouch.minimum)), width: 375) >= PadTouch.minimum)
         let lastKnown = PadDashboardContent(await PadFixture.lastKnown.model(clock: StepClock()).content)
         #expect(lastKnown.reading.stateKey == "monitor.state.lastKnown" && lastKnown.header.connection == .offline)
         let kept = try #require(lastKnown.card.resources?.headlinePool)
@@ -522,7 +555,8 @@ private func faults(_ data: Data, width: Int, height: Int? = nil, foot: Bool = f
             keys.formUnion(PadDashboardContent(reading).keys)
             keys.formUnion(PadDashboardContent(reading, fixture: true).keys)
         }
-        #expect(keys.isSuperset(of: ["board.pad.title", "board.pad.place", "monitor.state.connecting", "monitor.refused.detail", "Fixture preview"]))
+        #expect(keys.isSuperset(of: ["board.pad.title", "board.pad.place", "monitor.state.connecting", "monitor.refused.detail", "Fixture preview",
+                                     MonitorHostBlock.setupKey, MonitorStoppedBoard.setupOpenKey, MonitorHostBlock.machinesUnreadKey]))
         for key in keys.sorted() where key != MonitorHostBlock.jobsCountKey {
             let english = PreviewStrings.text(key, language: "en")
             // The fixture's label is a catalog key written as its own English, as the Mac's fixtures' are.

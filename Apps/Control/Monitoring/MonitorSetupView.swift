@@ -69,12 +69,15 @@ struct MonitorSetupActions {
 }
 
 /// A control drawn by SwiftUI alone, so a headless capture draws it as a window does.
-private struct SetupButtonStyle: ButtonStyle {
+/// Setup's own buttons, which the stopped board's Viewer setup shares (S-135). `minHeight` makes a touch-sized control on the iPad.
+struct SetupButtonStyle: ButtonStyle {
     var prominent = false
+    var minHeight: CGFloat? = nil
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .typeStyle(.body)
             .padding(.horizontal, 12).padding(.vertical, 6)
+            .frame(minHeight: minHeight)
             .foregroundStyle(prominent ? Palette.surface.color : Palette.text.color)
             .background(RoundedRectangle(cornerRadius: 6).fill(prominent ? Palette.text.color : Palette.surface.color))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(Palette.hairline.color))

@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SignalboxCore
 import Testing
@@ -470,11 +471,13 @@ extension MonitorRecoveryTests {
         let spoken = MonitorMachinesSection.spoken(model.content)
         #expect(spoken.count == 7 && spoken != MonitorMachinesSection.spoken(MonitorContent(.connected(first), studio: studio)))
 
-        // Refused: the reading goes, and every machine with it; the section says its line and draws no row.
+        // Refused: the reading goes, and every machine with it; with no reading the section is not read (S-135, B-42), never the older
+        // Studio's line, and the board draws it nowhere: one reason and Viewer setup stand in place of every panel.
         transport.then(try reply(.unauthorized))
         clock.advance(seconds: 2)
         await model.refresh()
-        #expect(model.content.machines == nil && MonitorMachinesSection.shown(model.content) == .note(MonitorHostBlock.machinesKey))
+        #expect(model.content.machines == nil && MonitorMachinesSection.shown(model.content) == .note(MonitorHostBlock.machinesUnreadKey))
+        #expect(model.content.stopped == .refused)
         // Another Studio's reading draws none of its machines; nor does a reading not yet made.
         let another = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0085-4000-8000-0000000000C3")!, name: "Another Studio")
         #expect(MonitorContent(.connected(first), studio: another).machines == nil)
@@ -492,6 +495,182 @@ extension MonitorRecoveryTests {
                 let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
                 #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
             }
+        }
+    }
+}
+
+// S-135: a failure retrying cannot mend, after one authorized reading, leaves the remote board one reason and Viewer setup, on the board,
+// in Compact, with a job open and in the menu; a temporary loss keeps the board, and only an authorized reading that came without
+// machines says the Studio does not send them (B-42).
+
+/// True when every pixel from row `top` (in points, at the capture's one pixel a point) to the foot is the colour of the picture's
+/// last pixel: nothing is drawn there.
+private func blank(_ png: Data, from top: Int) throws -> Bool {
+    let picture = try #require(NSBitmapImageRep(data: png))
+    let wide = picture.pixelsWide, high = picture.pixelsHigh, step = picture.samplesPerPixel, row = picture.bytesPerRow
+    try #require(picture.bitsPerSample == 8 && !picture.isPlanar && top < high)
+    let bytes = try #require(picture.bitmapData)
+    let last = (high - 1) * row + (wide - 1) * step
+    for y in top..<high {
+        for x in 0..<wide {
+            let at = y * row + x * step
+            if (0..<min(3, step)).contains(where: { abs(Int(bytes[at + $0]) - Int(bytes[last + $0])) > 2 }) { return false }
+        }
+    }
+    return true
+}
+/// The last column with ink, against the picture's last pixel: a header cut at the window's edge has ink in its last columns.
+private func rightmostInk(_ png: Data) throws -> Int {
+    let picture = try #require(NSBitmapImageRep(data: png))
+    let wide = picture.pixelsWide, high = picture.pixelsHigh, step = picture.samplesPerPixel, row = picture.bytesPerRow
+    let bytes = try #require(picture.bitmapData)
+    let last = (high - 1) * row + (wide - 1) * step
+    for x in stride(from: wide - 1, through: 0, by: -1) {
+        for y in 0..<high where (0..<min(3, step)).contains(where: { abs(Int(bytes[y * row + x * step + $0]) - Int(bytes[last + $0])) > 2 }) { return x }
+    }
+    return -1
+}
+private let stoppingFailures: [MonitorFailure] = [.refused, .wrongStudio, .incompatible]
+
+extension MonitorRecoveryTests {
+    @Test func aRefusalAnotherStudioOrAnIncompatibleProtocolAfterOneReadingLeavesOneReasonAndViewerSetupEverywhere() async throws {
+        let first = try machinesReading(life: lifeA, revision: 2)
+        let otherStudio = MonitorPublisher.snapshot(PublishedReading(generation: lifeB, revision: 1, resources: try pools("pools-one-slot.json")),
+                                                    studio: MonitorStudio(id: UUID(), name: "Recovery Studio"))
+        let steps: [MonitorFailure: Scripted.Step] = [.refused: try reply(.unauthorized), .wrongStudio: try reply(otherStudio),
+                                                      .incompatible: try reply(.unsupportedVersion)]
+        let numbered = try #require(first.numbered)
+        let key = SlotSelection.key(pool: numbered.id, place: try #require(numbered.slots.first { $0.state == "held" }).id)
+        for failure in stoppingFailures {
+            let clock = StepClock(), transport = Scripted([try reply(first), try #require(steps[failure])])
+            let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+            await model.refresh()
+            // One authorized reading: its places, machines and runners are on the board, a place is open and the meter counts them.
+            let live = model.content
+            #expect(live.stopped == nil && live.read && live.machines != nil, "\(failure)")
+            let selection = try #require(SlotSelection.select(key, in: CardContent.viewer(live).resources))
+            let held = live.tiles.compactMap(\.title).filter { !$0.isEmpty }
+            let names = MonitorMachinesSection.spoken(live)
+            #expect(!held.isEmpty && !names.isEmpty && MenuBarMeter.segments(model.connection, studio: studio) != [.unknown])
+            #expect(MacMonitorWindow.jobs(shown: true, selected: "job-1", after: live) == (true, "job-1"))
+
+            clock.advance(seconds: 2)
+            #expect(await model.refresh() == nil, "\(failure)")
+            let stopped = model.content
+            // Nothing the Studio sent is kept: no place, pool, runner, job, chart, machine or link.
+            #expect(stopped.stopped == failure && stopped.retryStopped && !stopped.read, "\(failure)")
+            #expect(stopped.tiles.isEmpty && stopped.resources == nil && stopped.queues == nil && stopped.jobs == nil, "\(failure)")
+            #expect(stopped.history == nil && stopped.machines == nil && stopped.links.isEmpty, "\(failure)")
+            // The sheet, the jobs page and the result close; no place can be opened; the meter is the one unknown mark, and the menu
+            // says why with the Studio's configured name.
+            #expect(MacMonitorWindow.kept(selection, after: stopped) == nil)
+            #expect(MacMonitorWindow.jobs(shown: true, selected: "job-1", after: stopped) == (false, nil))
+            #expect(throws: (any Error).self) { try MonitorCapture.png(stopped, select: key) }
+            #expect(MenuBarMeter.segments(model.connection, studio: studio) == [.unknown])
+            let menu = MenuBarMeter.menuItems(model.connection, studio: studio)[0]
+            #expect(menu.hasPrefix("Recovery Studio") && menu.hasSuffix(PreviewStrings.text(failure.key)), "\(menu)")
+            // One reason and one action, said once: the state, its sentence, Viewer setup.
+            let words = MonitorStoppedBoard.words(failure, offersSetup: true)
+            #expect(words == [PreviewStrings.text(failure.key), PreviewStrings.text(MonitorStoppedBoard.reasonKey(failure)), "Viewer setup"])
+            #expect(MonitorStoppedBoard.words(failure, offersSetup: false).count == 2)
+            #expect(MacMonitorView.header(stopped).connection == .setup && MacMonitorView.header(stopped).studioName() == "Recovery Studio")
+            let summary = try MonitorCapture.summary(stopped)
+            let drawn = try #require(try JSONSerialization.jsonObject(with: summary) as? [String: Any])
+            #expect(drawn["stopped"] as? [String] == words)
+            let said = String(decoding: summary + (try JSONEncoder().encode(menu)), as: UTF8.self)
+            for word in held + names { #expect(!said.contains(word), "\(failure) still says \(word)") }
+
+            // Drawn: the header and the one panel with nothing beneath it, the same with a job open, and so in Compact.
+            for appearance in [CaptureAppearance.dark, .light] {
+                let board = try MonitorCapture.png(stopped, appearance: appearance, offersSetup: true)
+                #expect(try MonitorCapture.png(stopped, appearance: appearance, offersSetup: true, selectedJob: "job-1") == board)
+                #expect(try blank(board, from: 280) && !blank(board, from: 60), "\(failure) \(appearance)")
+                let compact = try MonitorCapture.png(stopped, appearance: appearance, offersSetup: true, compact: true)
+                #expect(try blank(compact, from: 320) && !blank(compact, from: 60), "\(failure) compact \(appearance)")
+                // Compact's own header fits its narrow window: nothing runs into the trailing margin.
+                #expect(try rightmostInk(compact) < 480 - Int(CardLayout.margin) + 2, "\(failure) compact \(appearance) cut")
+                #expect(try rightmostInk(board) < 1100 - Int(CardLayout.margin) + 2, "\(failure) \(appearance) cut")
+                Attachment.record(Attachment(board, named: "s135-board-\(failure.rawValue)-1100x760-\(appearance.rawValue).png"))
+                Attachment.record(Attachment(compact, named: "s135-compact-\(failure.rawValue)-480x420-\(appearance.rawValue).png"))
+            }
+            Attachment.record(Attachment(try MonitorCapture.png(live, appearance: .dark), named: "s135-board-live-\(failure.rawValue)-1100x760-dark.png"))
+        }
+    }
+
+    @Test func aTemporaryLossWithOrWithoutAReadingKeepsTheBoardAndOnlyAnAuthorizedOlderReadingSaysItsMachinesAreNotSent() async throws {
+        let first = try machinesReading(life: lifeA, revision: 2)
+        var older = try machinesReading(life: lifeA, revision: 1)
+        older.machines = nil
+        let clock = StepClock()
+        let transport = Scripted([.fail, try reply(older), .fail, try reply(first)])
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+        #expect(MonitorMachinesSection.shown(model.content) == .note(MonitorHostBlock.machinesUnreadKey))
+
+        // Lost before any reading: unavailable, the board drawn with every section unread, and its machines not read either.
+        await model.refresh()
+        let none = model.content
+        #expect(none.stateKey == "monitor.state.unreachable" && none.stopped == nil && !none.read)
+        #expect(MonitorMachinesSection.shown(none) == .note(MonitorHostBlock.machinesUnreadKey))
+        #expect(MonitorMachinesSection.spoken(none) == ["Not read"])
+        let unread = try MonitorCapture.png(none, appearance: .dark, offersSetup: true)
+        #expect(try !blank(unread, from: 280))
+        Attachment.record(Attachment(unread, named: "s135-board-unreachable-1100x760-dark.png"))
+
+        // An older Studio answers: an authorized reading with no machines, which alone says they are not sent.
+        clock.advance(seconds: 4)
+        await model.refresh()
+        #expect(model.connection == .connected(older) && MonitorMachinesSection.shown(model.content) == .note(MonitorHostBlock.machinesKey))
+        Attachment.record(Attachment(try MonitorCapture.png(model.content, appearance: .dark), named: "s135-board-oldpeer-1100x760-dark.png"))
+        // Lost after it: kept, last known, and still the older Studio's line, since what is kept was read and had none.
+        clock.advance(seconds: 6)
+        await model.refresh()
+        #expect(model.content.stateKey == "monitor.state.lastKnown" && model.content.read && model.content.stopped == nil)
+        #expect(MonitorMachinesSection.shown(model.content) == .note(MonitorHostBlock.machinesKey))
+        // Recovered: the same session reads the whole new snapshot, machines and all, with no failure left over.
+        clock.advance(seconds: 8)
+        await model.refresh()
+        #expect(model.connection == .connected(first) && model.recovery.failures == 0 && transport.calls == 4)
+        guard case .tracks = MonitorMachinesSection.shown(model.content) else { Issue.record("no machines after recovery"); return }
+        // A kept reading that had machines keeps them as last known rows, never a note.
+        let interrupted = MonitorContent(.lastKnown(first.lastKnown(after: 30), .unreachable), studio: studio)
+        guard case .tracks = MonitorMachinesSection.shown(interrupted) else { Issue.record("kept machines dropped"); return }
+        Attachment.record(Attachment(try MonitorCapture.png(interrupted, appearance: .dark), named: "s135-board-interrupted-1100x760-dark.png"))
+        #expect(MonitorMachinesSection.shown(MonitorContent(.connecting, studio: studio)) == .note(MonitorHostBlock.machinesUnreadKey))
+
+        // One session throughout: starting it again leaves the one loop.
+        let session = MonitorModel(client: MonitorClient(trust: trust, transport: Scripted([try reply(first)])), clock: StepClock(),
+                                   pause: { _ in try? await Task.sleep(for: .seconds(60)) })
+        session.start(); session.start()
+        #expect(session.started == 1 && session.isReading)
+        session.stop()
+    }
+
+    @Test func theStoppedBoardAndTheUnreadMachinesReadAndDrawInFiveLanguages() throws {
+        let english = PreviewStrings.bundle("en")
+        for language in languages {
+            let bundle = PreviewStrings.bundle(language)
+            for key in MonitorStoppedBoard.keys + [MonitorHostBlock.machinesUnreadKey, MonitorHostBlock.setupKey, "monitor.refused.detail"]
+                + stoppingFailures.map(\.key) {
+                let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
+                if language != "en" {
+                    #expect(value != english.localizedString(forKey: key, value: nil, table: nil), Comment(rawValue: language + " " + key + " is English"))
+                }
+            }
+            for failure in stoppingFailures {
+                // Each sentence ends as a sentence and names setup in the words of the setup action it leads to, where it leads there.
+                let words = MonitorStoppedBoard.words(failure, offersSetup: true, language: language)
+                #expect(words.count == 3 && words.allSatisfy { !$0.isEmpty } && Set(words).count == 3, Comment(rawValue: language))
+                if failure != .refused { #expect(words[1].contains(words[2]), Comment(rawValue: "\(language) \(failure): \(words[1])")) }
+                let content = MonitorContent(.unavailable(failure), studio: studio, language: language)
+                let picture = try MonitorCapture.png(content, language: language, appearance: .dark, offersSetup: true)
+                #expect(try blank(picture, from: 280) && !blank(picture, from: 60), Comment(rawValue: "\(language) \(failure)"))
+                if failure == .incompatible {
+                    Attachment.record(Attachment(picture, named: "s135-board-incompatible-\(language)-1100x760-dark.png"))
+                }
+            }
+            let unread = MonitorMachinesSection.spoken(MonitorContent(.connecting, studio: studio), language: language)
+            #expect(unread == [bundle.localizedString(forKey: MonitorHostBlock.machinesUnreadKey, value: nil, table: nil)], Comment(rawValue: language))
         }
     }
 }

@@ -35,6 +35,10 @@ import SignalboxCore
 // of a run beneath that Worker by key, exactly as sent. A kept reading makes every row last known and older from its own age: the
 // device source is unread, no device is free, attached or ready, and every Worker's report is stale, so no share is drawn as current
 // work. No reading, a refusal or another Studio has no machines; a Studio from before S-130 sent none.
+//
+// Since S-135 the content also names the failure that stopped retry (`stopped`): a refusal, another Studio's identity or a
+// protocol this app does not read. The board then draws none of its panels, only that one reason and the way to Viewer setup, and
+// `read` tells an authorized reading of this Studio (current or kept) from none, so only such a reading can say what it lacks.
 
 /// The remote mode's connection, as its one refresh session last left it.
 enum MonitorConnection: Equatable {
@@ -92,6 +96,8 @@ struct MonitorContent: Equatable {
     let truncated: Bool
     /// True when the failure stops automatic retry, so nothing more is read until the Studio is trusted again (S-85).
     let retryStopped: Bool
+    /// The failure that stopped retry (S-135), which the board shows in place of every panel. Nil while retry goes on.
+    let stopped: MonitorFailure?
     /// The Studio's published jobs (S-87), in its order, or nil when there is no reading or it publishes no jobs.
     let jobs: [MonitorJob]?
     /// True when the jobs are from a kept reading or the Studio's own last good job read.
@@ -118,6 +124,9 @@ struct MonitorContent: Equatable {
 
     /// Unknown: no reading, or a reading with no numbered pool.
     var slotsUnknown: Bool { tiles.isEmpty }
+    /// True with an authorized reading of this Studio, current or kept through a temporary loss (S-135): only such a reading can say
+    /// that the Studio sent no machines. Connecting, unavailable, refused or another Studio's reply is no reading.
+    var read: Bool { resources != nil }
 
     /// The published job with this key, or nil when the reading no longer has it. Nothing else is chosen in its place.
     func job(_ id: String?) -> MonitorJob? { id.flatMap { id in jobs?.first { $0.id == id } } }
@@ -131,7 +140,8 @@ struct MonitorContent: Equatable {
         case .lastKnown: stateKey = "monitor.state.lastKnown"; connected = false
         case .unavailable(let failure): stateKey = failure.key; connected = false
         }
-        if case .unavailable(let failure) = connection { retryStopped = failure.stopsRetry } else { retryStopped = false }
+        if case .unavailable(let failure) = connection, failure.stopsRetry { stopped = failure } else { stopped = nil }
+        retryStopped = stopped != nil
         let reading: MonitorSnapshot?
         switch connection {
         case .connected(let snapshot), .lastKnown(let snapshot, _): reading = snapshot

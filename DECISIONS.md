@@ -165,3 +165,5 @@ shared merge-queue runner. D-40 is open.
 
 <a name="d-51--how-does-the-macbook-get-the-studios-xcode-so-a-product-the-studio-built-can-run-there"></a>
 - [D-51 · How does the MacBook get the Studio's Xcode, so a product the Studio built can run there?](docs/decisions/D-51.md)
+<a name="d-53--may-s-136-change-the-two-files-it-needs-that-its-brief-does-not-own--open"></a>
+- [D-53 · May S-136 change the two files it needs that its brief does not own? — OPEN](docs/decisions/D-53.md)
