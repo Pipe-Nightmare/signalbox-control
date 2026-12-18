@@ -209,21 +209,27 @@ struct HoldHistory: Codable, Equatable {
     }
 }
 
-// MARK: - The day's use (S-53)
+// MARK: - The day's use (S-53), over a chosen range (S-121)
 
-// Three figures for the numbered pool over the window the export covers: hours at full, peak and idle slot-minutes. They
-// are the session's reading of three words the list leaves open, and they count only time in which every one of the
-// pool's places was observed. Hours at full is the time every place was occupied; peak is the most places occupied at
-// once, stated with the places the history keeps for the pool; idle slot-minutes is the sum, over places, of the time
-// each was observed idle. Occupied includes a holder nothing confirms, as the headline counts one. Time in which any
-// place is unknown counts toward none of the three, and is what the coverage leaves out, so a quiet day and a blind day
-// cannot read alike. A reserved pool's places are never counted. Nothing here compares, ranks or is evidence.
+// Figures for the numbered pool over the window the export covers, or over its last `seconds` (S-121: one, six or 24
+// hours): time at capacity, peak, idle slot-minutes and the average. They count only time in which every one of the
+// pool's places was observed (D-23). Time at capacity is the time every place was occupied; peak is the most places
+// occupied at once, stated with the places the history keeps for the pool; idle slot-minutes is the sum, over places, of
+// the time each was observed idle; the average is occupied slot-time over the slot-time the covered time makes available.
+// Occupied includes a holder nothing confirms, as the headline counts one. Time in which any place is unknown counts toward
+// none of them, and is what the coverage leaves out, so a quiet day and a blind day cannot read alike. A reserved pool's
+// places are never counted. Nothing here compares, ranks or is evidence.
+//
+// The same sweep gives the activity chart its steps (S-121): the occupied count over each covered stretch, cut at the
+// range's start, one step for each run of time the count did not change, and none across time that is not covered. The
+// steps come from the retained intervals alone, so they and the figures are the same at any width the chart is drawn.
 
 extension HoldHistory.Export {
     /// The numbered pool's day in figures. Every time is whole milliseconds.
     struct Summary: Equatable {
         /// The places the history keeps for the pool: what the peak is stated with.
         var places: Int
+        /// The range the figures count over: the export's window, or the part of it asked for.
         var windowMilliseconds: Int
         /// The part of the window in which every place was observed, held, unconfirmed or idle.
         var coveredMilliseconds: Int
@@ -233,19 +239,45 @@ extension HoldHistory.Export {
         var peak: Int
         /// Within the covered part, the sum over places of the time each was idle.
         var idleSlotMilliseconds: Int
+        /// Within the covered part, the sum over places of the time each was occupied (S-121).
+        var occupiedSlotMilliseconds: Int
         /// True when part of the window is not covered.
         var hasUnknown: Bool { coveredMilliseconds < windowMilliseconds }
         /// Whole idle slot-minutes, rounded down: never more than was observed.
         var idleSlotMinutes: Int { idleSlotMilliseconds / 60_000 }
+        /// Occupied slot-time over the slot-time the covered time makes available, from 0 to 1 (S-121). Nil with no
+        /// covered time: zero coverage gives no percentage, and known idle gives zero.
+        var average: Double? {
+            guard coveredMilliseconds > 0, places > 0 else { return nil }
+            return Double(occupiedSlotMilliseconds) / (Double(coveredMilliseconds) * Double(places))
+        }
+    }
+    /// One covered stretch of the range in which the occupied count did not change (S-121), in milliseconds relative to the
+    /// export's clock: `from` before `to`, both within the range.
+    struct Step: Equatable {
+        var from: Int
+        var to: Int
+        var occupied: Int
+    }
+    /// The figures and the steps of one range, from one sweep.
+    struct Activity: Equatable {
+        var summary: Summary
+        /// In order. Two steps that touch are one run of the line; where one ends before the next begins, nothing was
+        /// covered between them and the line breaks.
+        var steps: [Step]
     }
 
-    /// The figures for the numbered pool `pool`, or for the first numbered pool the export lists. Nil where it lists no
-    /// place of that pool.
-    func summary(pool: String? = nil) -> Summary? {
+    /// The figures for the numbered pool `pool`, or for the first numbered pool the export lists, over the export's window
+    /// or its last `seconds`. Nil where it lists no place of that pool.
+    func summary(pool: String? = nil, seconds: Int? = nil) -> Summary? { activity(pool: pool, seconds: seconds)?.summary }
+
+    /// The figures and the chart's steps for the numbered pool over the export's window or its last `seconds` (S-121).
+    func activity(pool: String? = nil, seconds: Int? = nil) -> Activity? {
         guard let id = pool ?? places.first(where: { $0.poolClass == "numbered" })?.pool else { return nil }
         let kept = places.filter { $0.poolClass == "numbered" && $0.pool == id }
         guard !kept.isEmpty else { return nil }
-        let window = max(0, windowSeconds) * 1000
+        let window = max(0, min(windowSeconds, seconds ?? windowSeconds)) * 1000
+        // Clipped at both ends of the range: nothing before its start and nothing after the clock.
         func milliseconds(_ seconds: Double) -> Int { min(0, max(-window, Int((seconds * 1000).rounded()))) }
         // Each place's observed stretches in order, with what the export leaves out of them unknown.
         let observed: [[(occupied: Bool, from: Int, to: Int)]] = kept.map { place in
@@ -264,7 +296,8 @@ extension HoldHistory.Export {
         for stretches in observed { for stretch in stretches { edges.insert(stretch.from); edges.insert(stretch.to) } }
         let sorted = edges.sorted()
         var summary = Summary(places: kept.count, windowMilliseconds: window, coveredMilliseconds: 0, fullMilliseconds: 0, peak: 0,
-                              idleSlotMilliseconds: 0)
+                              idleSlotMilliseconds: 0, occupiedSlotMilliseconds: 0)
+        var steps: [Step] = []
         var cursors = Array(repeating: 0, count: observed.count)
         // Between two neighbouring edges nothing changes, so each piece is wholly known or not, full or not.
         for (start, end) in zip(sorted, sorted.dropFirst()) {
@@ -279,9 +312,13 @@ extension HoldHistory.Export {
             summary.coveredMilliseconds += length
             summary.peak = max(summary.peak, occupied)
             summary.idleSlotMilliseconds += length * (kept.count - occupied)
+            summary.occupiedSlotMilliseconds += length * occupied
             if occupied == kept.count { summary.fullMilliseconds += length }
+            // One step for each run of one count: a piece that carries on the step before it with the same count extends it.
+            if let last = steps.last, last.to == start, last.occupied == occupied { steps[steps.count - 1].to = end }
+            else { steps.append(Step(from: start, to: end, occupied: occupied)) }
         }
-        return summary
+        return Activity(summary: summary, steps: steps)
     }
 }
 

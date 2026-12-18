@@ -147,6 +147,10 @@ struct StudioCard: View {
                             .background(Palette.surface.color)
                     }
                 }
+                if let history = content.history, ActivityChart.shows(history, pool: resources.headlinePool) {
+                    Hairline()
+                    ActivitySection(history: history, pool: resources.headlinePool, language: language)
+                }
                 Hairline()
                 meters(resources)
                 Hairline()
@@ -166,6 +170,11 @@ struct StudioCard: View {
                 VStack(alignment: .leading, spacing: 12) {
                     // Command-1 focuses the places (S-71).
                     board.focusRegion(.pools)
+                    // The numbered pool's activity over time across the card (S-121), where there is a history to draw it from.
+                    if let history = content.history, ActivityChart.shows(history, pool: resources.headlinePool) {
+                        Hairline()
+                        ActivitySection(history: history, pool: resources.headlinePool, language: language)
+                    }
                     Hairline()
                     HStack(alignment: .top, spacing: CardLayout.gap) {
                         // The meters and the host, each at its own height (S-119). Since S-120 the merge queues are not in this column.
@@ -399,9 +408,10 @@ struct BoardSlots: View {
             headline(words).padding(.vertical, Self.padding)
             if let pool {
                 let tiles = SlotTile.contents(pool, waits: waits, language: language)
+                // No strip under a tile: the activity chart's By slot draws each place's day on one time axis (S-122).
                 PlaceRowView(tiles: tiles,
                              helps: SlotTile.helps(pool, reason: ResourceRows.unreadReason(resources, pool, language: language), language: language),
-                             strips: HistoryStrip.strips(pool, history: history) ?? [:], language: language)
+                             language: language)
                     // The places lose their colour as their source ages (S-60), as every pool's do.
                     .grayscale(1 - ResourceRows.saturation(resources)).opacity(ResourceRows.emphasis(resources))
                 // Directly under the places, every ticket that waits (S-118); the pool's own sentence follows it.
@@ -446,13 +456,15 @@ struct BoardSlots: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(Self.atCapacityKey)] : [])).joined(separator: ", "))
     }
-    /// Under the row, in secondary text: who waits and where the capacity comes from, the holders nothing confirms, and the
-    /// pool's day (S-53), each as the pool's own line said them. Under the waiting line (S-118) who waits is that line's.
+    /// Under the row, in secondary text: who waits and where the capacity comes from and the holders nothing confirms, each as
+    /// the pool's own line said them. Under the waiting line (S-118) who waits is that line's. Then the pool's day (S-53), until
+    /// the history covers some of it: from then the activity chart under the board states the figures over its range (S-121).
     private func details(_ pool: ResourceRowsContent.Pool, _ words: ResourceRows.HeadlineWords) -> some View {
         let line = ([ResourceRows.headlineLine(pool, ResourceRows.HeadlineWords(figure: words.figure, unknown: nil, lastKnown: nil,
                                                                                 unconfirmed: nil, spoken: words.spoken),
                                                waits: self.line == nil, language: language)]
-                    + [words.unconfirmed] + (ResourceRows.figures(history, pool: pool, language: language)?.lines ?? []))
+                    + [words.unconfirmed]
+                    + (ActivityChart.shows(history, pool: pool) ? [] : ResourceRows.figures(history, pool: pool, language: language)?.lines ?? []))
             .compactMap { $0 }.filter { !$0.isEmpty }
         return Text(verbatim: line.joined(separator: " · ")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             .fixedSize(horizontal: false, vertical: true)

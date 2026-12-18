@@ -339,16 +339,19 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         // fits the frame, and the last ink is the merge queues' line at the foot of the host's column, ending at 705.
         // Since S-120 the merge queues are the board's foot (STUDIO-BOARD.md § Work): their rule crosses the whole width at 669,
         // 8 points under the host's last line, and the last ink is the runner's row, ending at 730. The gap is read above the rule.
+        // Since S-122 the numbered tiles carry no strips (the activity chart's By slot draws each place's day): everything under
+        // the row is six points higher, the board's hairline at 296, the rule at 663 and the last ink at 724. This replay's
+        // history covers none of the day yet, so the chart itself is not drawn (S-121).
         #expect(picture.extent.left == 22 && picture.extent.right == 1077 && Drawn.headerInk.contains(picture.extent.top)
-                && picture.extent.bottom == 730, Comment(rawValue: "\(picture.extent)"))
-        #expect(picture.gap(around: 473, rows: 309..<669) == 462...485)
-        #expect(picture.gap(around: 473, rows: 669..<670) == nil && picture.drawn(row: 669, columns: 22..<1078))
+                && picture.extent.bottom == 724, Comment(rawValue: "\(picture.extent)"))
+        #expect(picture.gap(around: 473, rows: 303..<663) == 462...485)
+        #expect(picture.gap(around: 473, rows: 663..<664) == nil && picture.drawn(row: 663, columns: 22..<1078))
         let column = picture.bandStarts(columns: 22..<462)
         // The host's name and its hairline, under the row. What follows in the host's column is the merge queues, not a device
         // row: the devices' own difference, below, is in the pools column alone.
         // Since S-118 both are 29 points lower, under the waiting line. Since S-119 "Other resources" heads the column at 327,
-        // its five rows 26 apart under it, and the host's name and hairline follow them, at 507 and 544.
-        #expect(column.contains(327) && column.contains(507) && column.contains(544), Comment(rawValue: "\(column)"))
+        // its five rows 26 apart under it, and the host's name and hairline follow them, at 507 and 544. Since S-122, six higher.
+        #expect(column.contains(321) && column.contains(501) && column.contains(538), Comment(rawValue: "\(column)"))
         // The layout that draws it: two columns, the host's 440 wide, with the room for device rows it always had.
         let layout = CardLayout(size: wide.size)
         #expect(layout.sizeClass == .wide && layout.hostColumn == 440 && !layout.scrolling && layout == CardLayout())

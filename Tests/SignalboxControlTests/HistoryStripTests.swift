@@ -195,7 +195,8 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
             #expect(Set(own.keys) == Set(ResourceRowsContent.places(gate).map(\.id)) && Set(own.keys).isDisjoint(with: Set(strips.keys)))
         }
 
-        // The replay's picture: its last reading's overview, each numbered slot with its day beneath it, labelled a replay.
+        // The replay's picture: its last reading's overview, labelled a replay. Since S-122 the numbered places' days are the
+        // activity chart's By slot, so no strip stands under a numbered tile.
         let card = CardContent.historyReplay(replay.export, pools: content)
         #expect(card.headerKey == "history.replay.header" && card.destination == .overview && card.history == replay.export)
         #expect(MachineTrack.tracks(card).first?.history == replay.export)
@@ -206,10 +207,371 @@ private func pools(_ name: String) throws -> ResourceRowsContent {
         try NativeCapture.write(try PreviewOptions.parse(["--history-replay", url.path, "--appearance", "dark", "--capture", out.path]), service: nil)
         let picture = try Capture(try Data(contentsOf: out))
         #expect(picture.width == Int(CaptureSize.standard.size.width) && picture.height == Int(CaptureSize.standard.size.height))
-        #expect(try picture.patches(try #require(Palette.held.value(in: .dark))).contains { $0.high == Int(HistoryStrip.height) })
+        // (The header's mark and the counters of the held tile's letters leave small held patches; a strip spans a tile.)
+        #expect(try !picture.patches(try #require(Palette.held.value(in: .dark))).contains { $0.high == Int(HistoryStrip.height) && $0.wide > 40 })
         // The export is still the replay's own.
         let json = directory.appendingPathComponent("history.json")
         try NativeCapture.write(try PreviewOptions.parse(["--history-replay", url.path, "--capture-format", "history-json", "--capture", json.path]), service: nil)
         #expect(try Data(contentsOf: json) == replay.export.json())
+    }
+}
+
+// MARK: - Studio activity (S-121)
+
+/// The chart's right edge in the tests: 08:00 UTC, the replay's clock on `FixtureClock`'s wall plus its day.
+private let chartNow = Date(timeIntervalSince1970: 1_800_086_400)
+private let utc = TimeZone(identifier: "UTC")!
+private func dayReplay() throws -> HoldHistory.Export { try HoldHistoryReplay.run(repository.appendingPathComponent("Tests/Fixtures/history-day.jsonl")) }
+
+/// Something drawn on the surface, `width` points wide at one pixel a point, with the chart's clock fixed.
+@MainActor private func rendered(_ view: some View, width: CGFloat, height: CGFloat? = nil, appearance: CaptureAppearance = .dark,
+                                 now: Date = chartNow, timeZone: TimeZone = utc) throws -> Capture {
+    try Capture(try png(view, width: width, height: height, appearance: appearance, now: now, timeZone: timeZone))
+}
+@MainActor private func png(_ view: some View, width: CGFloat, height: CGFloat? = nil, appearance: CaptureAppearance = .dark,
+                            now: Date = chartNow, timeZone: TimeZone = utc) throws -> Data {
+    let framed = view.frame(width: width, height: height).background(Palette.surface.color)
+        .environment(\.colorScheme, appearance == .dark ? .dark : .light).environment(\.activityNow, now).environment(\.timeZone, timeZone)
+    let renderer = ImageRenderer(content: framed)
+    renderer.scale = 1
+    var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        encoded = Result { try NativeCapture.encode(renderer.nsImage) }
+    }
+    return try encoded.get()
+}
+/// The plot's columns `from` to `to` milliseconds before now, a few pixels in from each end.
+private func columns(_ chart: ActivityChart, _ from: Int, _ to: Int, width: CGFloat) -> Range<Int> {
+    let plot = ActivityChart.plot(width: width)
+    return (Int(chart.x(from, in: plot).rounded(.up)) + 3)..<(Int(chart.x(to, in: plot).rounded(.down)) - 3)
+}
+/// Whether any pixel in these columns and rows is within `steps` of a colour: a stroke's antialiased middle.
+private func near(_ capture: Capture, _ colour: Palette.Value, columns: Range<Int>? = nil, rows: ClosedRange<Int>? = nil, steps: Int = 24) throws -> Bool {
+    let read = try capture.sRGBReader()
+    for y in rows ?? 0...(capture.height - 1) {
+        for x in columns ?? 0..<capture.width where Capture.steps(try read(x, y), colour) <= steps { return true }
+    }
+    return false
+}
+/// The plot's pixel rows.
+private func plotRows(_ width: CGFloat) -> ClosedRange<Int> {
+    let plot = ActivityChart.plot(width: width)
+    return Int(plot.minY)...Int(plot.maxY)
+}
+
+extension HistoryStripTests {
+    @Test @MainActor func switchingAmongOneSixAndTwentyFourHoursRedrawsTheTotalAndItsFigures() throws {
+        let export = try dayReplay()
+        // The S-51 day: unread until two hours in, then holds, a failed hour, a silent afternoon, and slot 1 held for the last eight.
+        let hour = ActivityChart(export, range: .one), six = ActivityChart(export, range: .six), day = ActivityChart(export, range: .day)
+        #expect(hour.steps == [HoldHistory.Export.Step(from: -3_600_000, to: 0, occupied: 1)])
+        #expect(six.steps == [HoldHistory.Export.Step(from: -21_600_000, to: 0, occupied: 1)])
+        // The day starts at its first reading and is cut wherever a reading failed, a holder changed or nothing read.
+        #expect(day.steps.first?.from == -79_200_000 && day.steps.last == HoldHistory.Export.Step(from: -28_800_000, to: 0, occupied: 1))
+        #expect(day.runs.count > 1 && day.steps.map(\.occupied).max() == 2)
+        // Each range's figures, checked against the replay's own edges.
+        #expect(hour.figures() == ActivityChart.Figures(average: "33%", peak: "1 / 3", atCapacity: "0 s", coverage: nil, idle: "120 idle slot-minutes",
+                                                         spoken: "Last 1 hour: average 33%, peak 1 of 3 slots, at capacity 0 s, 120 idle slot-minutes"))
+        #expect(six.figures().average == "33%" && six.figures().idle == "720 idle slot-minutes" && six.figures().coverage == nil)
+        let whole = day.figures()
+        // 86,325 occupied slot-seconds over 68,355 covered seconds of three places: 42.1 %.
+        #expect(whole.average == "42%" && whole.peak == "2 / 3" && whole.atCapacity == "0 s")
+        #expect(whole.coverage == "Covers 18 hours 59 minutes of the last 24 hours" && whole.idle == "1,979 idle slot-minutes")
+        #expect(whole.spoken == "Last 24 hours: average 42%, peak 2 of 3 slots, at capacity 0 s, 1,979 idle slot-minutes. Covers 18 hours 59 minutes of the last 24 hours")
+        // Drawn: every range in both appearances, its heading's figures and the range it shows.
+        for range in ActivityChart.Range.allCases {
+            for appearance in [CaptureAppearance.dark, .light] {
+                let picture = try png(ActivitySection(history: export, range: range), width: 980, appearance: appearance)
+                Attachment.record(Attachment(picture, named: "s121-activity-\(range.rawValue)h-\(appearance.rawValue).png"))
+                let capture = try Capture(picture)
+                #expect(capture.width == 980 && capture.height > Int(ActivityChart.height))
+                let held = try #require(Palette.held.value(in: appearance))
+                #expect(try near(capture, held, steps: 64), "the line is drawn at \(range.rawValue) h in \(appearance.rawValue)")
+            }
+        }
+    }
+
+    @Test @MainActor func noLineOrFillIsDrawnAcrossAGapAndTwoWidthsGiveTheSameFigures() throws {
+        let export = try dayReplay()
+        let day = ActivityChart(export, range: .day)
+        for width in [600.0, 980.0] {
+            let capture = try rendered(ActivityChartView(chart: day, selected: .constant(nil)), width: width, height: ActivityChart.height)
+            let surface = try capture.matcher(try #require(Palette.surface.value(in: .dark)))
+            let grid = try capture.matcher(try #require(Palette.hairline.value(in: .dark)))
+            // The silent afternoon (ten to eight hours before the clock) and the failed hour (fourteen to thirteen): nothing
+            // but the surface and the grid, so no line joins the ends of either gap and nothing is filled under one.
+            for (from, to) in [(-36_000_000, -28_800_000), (-50_400_000, -46_800_000), (-86_400_000, -79_200_000)] {
+                for x in columns(day, from, to, width: width) {
+                    for y in plotRows(width) { #expect(surface(x, y) || grid(x, y), "\(Int(width)) pt: pixel \(x), \(y) inside a gap") }
+                }
+            }
+            // Beside the gap, slot 1's last eight hours are drawn at one place held.
+            let plot = ActivityChart.plot(width: width)
+            let held = try #require(Palette.held.value(in: .dark))
+            let x = Int(day.x(-14_400_000, in: plot)), y = Int(day.y(1, in: plot))
+            #expect(try near(capture, held, columns: x..<(x + 1), rows: (y - 2)...(y + 2), steps: 64))
+        }
+        // The figures come from the intervals: the same at any width, and never from a pixel.
+        #expect(ActivityChart(export, range: .day).figures() == day.figures())
+        let narrow = try rendered(ActivitySection(history: export, range: .day), width: 700)
+        let wide = try rendered(ActivitySection(history: export, range: .day), width: 1_200)
+        #expect(narrow.width == 700 && wide.width == 1_200)
+    }
+
+    @Test @MainActor func noHistoryDrawsNoChartAWhollyUnknownRangeSaysSoAndAnIdleRangeIsZero() throws {
+        // No history: the board draws no chart (as no strip), and no numbered pool gives no figures.
+        #expect(ActivityChart.chart(nil, pool: nil) == nil)
+        let content = try pools("pools-full.json")
+        let gate = try #require(content.pools.first { $0.poolClass != "numbered" })
+        #expect(ActivityChart.chart(export([]), pool: gate) == nil)
+        // A history with nothing observed: no percentage, said as no history yet, and no line.
+        let blind = ActivityChart(export([try place([("unknown", -day, 0)])]))
+        #expect(blind.steps.isEmpty && blind.figures().average == nil && blind.figures().none == "Not observed")
+        #expect(blind.figures().spoken == "Last 6 hours: Not observed")
+        #expect(ActivityChart(export([])).figures().none == "Not observed")
+        // Until the history covers some of the day the board draws no chart and keeps saying "No history yet" under its places.
+        let numbered = try #require(content.pools.first { $0.poolClass == "numbered" })
+        #expect(!ActivityChart.shows(export([try place([("unknown", -day, 0)])]), pool: numbered) && !ActivityChart.shows(nil, pool: numbered))
+        #expect(!ActivityChart.shows(export([try place([("idle", -day, 0)])]), pool: gate))
+        #expect(ActivityChart.shows(export([try place([("idle", -day, -day + 1)])]), pool: numbered))
+        #expect(ResourceRows.figures(export([try place([("unknown", -day, 0)])]), pool: numbered)?.lines == ["No history yet"])
+        // Observed idle: a zero, not an absence.
+        let idle = ActivityChart(export([try place([("idle", -day, 0)])]), range: .one)
+        #expect(idle.figures().average == "0%" && idle.figures().peak == "0 / 1" && idle.steps.count == 1)
+        // An unconfirmed holder occupies its place on the chart.
+        let unsure = ActivityChart(export([try place([("unconfirmed", -day, 0)])]), range: .one)
+        #expect(unsure.figures().average == "100%" && unsure.occupied(at: -60_000) == 1)
+        // The section is drawn on the board only with a history: its card carries the replay's.
+        let replay = try HoldHistoryReplay.replay(repository.appendingPathComponent("Tests/Fixtures/history-day.jsonl"))
+        #expect(CardContent.historyReplay(replay.export, pools: replay.pools).history == replay.export)
+        #expect(ActivityChart.shows(replay.export, pool: replay.pools?.headlinePool))
+    }
+
+    @Test @MainActor func anInstantReadsItsTimeAndCountOrThatItWasNotObservedAndThePointerAndKeysLandOnTheSameColumns() throws {
+        let day = ActivityChart(try dayReplay(), range: .day)
+        // Two hours before the clock slot 1 is held; eleven hours before, the afternoon nothing read.
+        #expect(day.reading(at: -7_200_000, now: chartNow, timeZone: utc) == "06:00 · 1 of 3")
+        #expect(day.reading(at: -36_000_000, now: chartNow, timeZone: utc) == "22:00 · Not observed")
+        #expect(day.spokenReading(at: -7_200_000, now: chartNow, timeZone: utc) == "06:00, 1 of 3 slots occupied")
+        #expect(day.occupied(at: -36_000_000) == nil, "a gap gives no value, never one carried across it")
+        // A cursor before the range stands at its start; one after the clock at the end.
+        #expect(day.clamped(-90_000_000) == -86_400_000 && day.clamped(5_000) == 0)
+        // The pointer's column and the keyboard's steps reach the same instants.
+        let plot = ActivityChart.plot(width: 900)
+        for column in [0, 37, 119] {
+            let x = plot.minX + plot.width * (CGFloat(column) + 0.5) / CGFloat(ActivityChart.columns)
+            let pointed = day.instant(column: ActivityChart.column(x: x, in: plot))
+            var keyed = day.step(from: nil, by: 1)
+            for _ in 0..<column { keyed = day.step(from: keyed, by: 1) }
+            #expect(pointed == keyed, "column \(column)")
+            #expect(day.spokenReading(at: pointed, now: chartNow, timeZone: utc) == day.spokenReading(at: keyed, now: chartNow, timeZone: utc))
+        }
+        #expect(day.step(from: day.instant(column: 119), by: 1) == day.instant(column: 119), "the last column is the end")
+    }
+
+    @Test func theActivityWordsAndSpokenLabelsAreEachLanguagesOwnAndPluralCorrect() throws {
+        let export = try dayReplay()
+        let last: [String: [Int: String]] = [
+            "en": [1: "Last 1 hour", 6: "Last 6 hours"], "es": [1: "Última 1 hora", 6: "Últimas 6 horas"],
+            "de": [1: "Letzte 1 Stunde", 6: "Letzte 6 Stunden"], "fr": [1: "Dernière 1 heure", 6: "6 dernières heures"],
+            "ja": [1: "過去1時間", 6: "過去6時間"],
+        ]
+        for language in languages {
+            for (hours, words) in try #require(last[language]) {
+                #expect(ResourceText.count("board.activity.last", hours, language: language) == words, "\(language) \(hours)")
+            }
+            for key in ["title", "average", "peak", "atCapacity", "now", "chart"] {
+                let said = PreviewStrings.text("board.activity." + key, language: language)
+                #expect(!said.isEmpty && said != "board.activity." + key, "\(language) \(key)")
+            }
+            for range in ActivityChart.Range.allCases {
+                let chart = ActivityChart(export, range: range), figures = chart.figures(language: language)
+                for words in [figures.average, figures.peak, figures.atCapacity, figures.coverage, figures.idle, figures.spoken,
+                              chart.reading(at: -7_200_000, now: chartNow, timeZone: utc, language: language),
+                              chart.spokenReading(at: -36_000_000, now: chartNow, timeZone: utc, language: language),
+                              ResourceText.count("board.activity.range", range.rawValue, language: language)].compactMap({ $0 }) {
+                    #expect(!words.contains("board.") && !words.contains("history.") && !words.contains("%@") && !words.contains("%l"), "\(language): \(words)")
+                }
+                #expect(figures.spoken.contains(chart.rangeWords(language: language)))
+            }
+        }
+        // The percentage follows each language's spacing.
+        #expect(ActivityChart(export, range: .day).figures(language: "fr").average == "42 %")
+        #expect(ActivityChart(export, range: .day).figures(language: "ja").average == "42%")
+    }
+}
+
+// MARK: - Compare slots on a shared time axis (S-122)
+
+/// Places of a numbered pool, one per list of spans, ordered as given.
+private func numbered(_ places: [[(String, Double, Double)]]) throws -> HoldHistory.Export {
+    export(try places.enumerated().map { try place($0.element, ordinal: $0.offset + 1) })
+}
+/// The columns in one pixel row whose colour is within `steps` of a colour.
+private func columnsNear(_ capture: Capture, _ colour: Palette.Value, row: Int, steps: Int = 40) throws -> [Int] {
+    let read = try capture.sRGBReader()
+    return try (0..<capture.width).filter { Capture.steps(try read($0, row), colour) <= steps }
+}
+
+extension HistoryStripTests {
+    @Test @MainActor func bySlotKeepsTheRangeAndTheSelectedInstantAndOccupancyOfTheTotalAtAKnownEdge() throws {
+        // Slot 1 held all hour; slot 2 idle until thirty minutes ago, then held: the edge where the count goes from 1 to 2.
+        let history = try numbered([[("held", -day, 0)], [("idle", -day, -1_800), ("held", -1_800, 0)]])
+        let chart = ActivityChart(history, range: .one)
+        #expect(chart.lanes.map(\.number) == [1, 2] && chart.lanes.allSatisfy { $0.strip.window == 3_600 })
+        for (at, count, states) in [(-1_800_001, 1, [HistoryStrip.Kind.held, .idle]), (-1_800_000, 2, [.held, .held])] {
+            #expect(chart.occupied(at: at) == count && chart.states(at: at) == states, "\(at)")
+            // By slot says the Total's reading first, then each place: the same instant and the same count.
+            let total = chart.spokenReading(at: at, now: chartNow, timeZone: utc), lanes = chart.spokenLanes(at: at, now: chartNow, timeZone: utc)
+            #expect(lanes.hasPrefix(total + ", "), "\(lanes)")
+        }
+        #expect(chart.spokenLanes(at: -60_000, now: chartNow, timeZone: utc) == "07:59, 2 of 2 slots occupied, slot 1 held, slot 2 held")
+        // A cursor older than the range stands at its start in both modes; the range is not changed by the switch.
+        #expect(chart.clamped(-2 * 86_400_000) == -3_600_000)
+        #expect(chart.spokenLanes(at: -2 * 86_400_000, now: chartNow, timeZone: utc).hasPrefix(chart.spokenReading(at: -3_600_000, now: chartNow, timeZone: utc)))
+        // Drawn with the cursor at ten minutes ago: the cursor stands in the same columns in both modes.
+        let selected = chartNow.addingTimeInterval(-600)
+        let rule = try #require(Palette.secondaryText.value(in: .dark))
+        var found: [[Int]] = []
+        for bySlot in [false, true] {
+            let picture = try png(ActivityChartView(chart: chart, selected: .constant(selected), bySlot: bySlot), width: 900, height: ActivityChart.height)
+            Attachment.record(Attachment(picture, named: "s122-cursor-\(bySlot ? "by-slot" : "total")-dark.png"))
+            let capture = try Capture(picture)
+            // Row 40 is clear of the Total's line (one of two at row 45) and under By slot's two lanes: only the cursor crosses it.
+            found.append(try columnsNear(capture, rule, row: 40))
+        }
+        let x = Int(chart.x(-600_000, in: ActivityChart.plot(width: 900)))
+        #expect(ActivityChart.headingRoom == BoardSlots.padding)
+        #expect(!found[0].isEmpty && found[0] == found[1] && found[0].allSatisfy { abs($0 - x) <= 1 }, "\(found)")
+        // One slot, with the cursor moved into a gap: both modes say it was not observed at the same time, in the same columns.
+        let one = ActivityChart(try numbered([[("held", -day, -1_200), ("unknown", -1_200, -600), ("idle", -600, 0)]]), range: .one)
+        #expect(one.lanes.count == 1 && one.reading(at: -900_000, now: chartNow, timeZone: utc) == "07:45 · Not observed")
+        #expect(one.spokenLanes(at: -900_000, now: chartNow, timeZone: utc) == "07:45, not observed, slot 1 not observed")
+        var gap: [[Int]] = []
+        for bySlot in [false, true] {
+            let picture = try png(ActivityChartView(chart: one, selected: .constant(chartNow.addingTimeInterval(-900)), bySlot: bySlot), width: 900,
+                                  height: ActivityChart.height)
+            Attachment.record(Attachment(picture, named: "s122-one-slot-gap-\(bySlot ? "by-slot" : "total")-dark.png"))
+            gap.append(try columnsNear(try Capture(picture), rule, row: 40))
+        }
+        let gapX = Int(one.x(-900_000, in: ActivityChart.plot(width: 900)))
+        #expect(!gap[0].isEmpty && gap[0] == gap[1] && gap[0].allSatisfy { abs($0 - gapX) <= 1 }, "\(gap)")
+        // The section's own switch: the same history and range drawn both ways, in both appearances, for review.
+        for appearance in [CaptureAppearance.dark, .light] {
+            for bySlot in [false, true] {
+                let picture = try png(ActivitySection(history: try dayReplay(), range: .day, selected: chartNow.addingTimeInterval(-7_200), bySlot: bySlot),
+                                      width: 980, appearance: appearance)
+                Attachment.record(Attachment(picture, named: "s122-section-\(bySlot ? "by-slot" : "total")-24h-\(appearance.rawValue).png"))
+            }
+        }
+    }
+
+    @Test @MainActor func heldUnconfirmedIdleAndUnknownLanesStayDistinctAndAGapInventsNoValue() throws {
+        let history = try numbered([[("held", -day, 0)], [("unconfirmed", -day, 0)], [("idle", -day, 0)], [("unknown", -day, 0)]])
+        let chart = ActivityChart(history, range: .one)
+        #expect(chart.states(at: -60_000) == [.held, .unconfirmed, .idle, .unknown])
+        // One place unknown leaves the whole hour uncovered: no count, no percentage, and By slot says which place it was.
+        #expect(chart.occupied(at: -60_000) == nil && chart.steps.isEmpty && chart.figures().average == nil)
+        #expect(chart.spokenLanes(at: -60_000, now: chartNow, timeZone: utc)
+                == "07:59, not observed, slot 1 held, slot 2 held, unconfirmed, slot 3 idle, slot 4 not observed")
+        for appearance in [CaptureAppearance.dark, .light] {
+            let picture = try png(ActivityChartView(chart: chart, selected: .constant(nil), bySlot: true), width: 600, height: ActivityChart.height,
+                                  appearance: appearance)
+            Attachment.record(Attachment(picture, named: "s122-lanes-four-states-\(appearance.rawValue).png"))
+            let capture = try Capture(picture)
+            let plot = ActivityChart.plot(width: 600)
+            let middle = { (index: Int) in Int(chart.laneBar(index, in: plot).midY) }
+            let held = try capture.matcher(try #require(Palette.held.value(in: appearance)))
+            let unconfirmed = try capture.matcher(try #require(Palette.unconfirmed.value(in: appearance)))
+            let surface = try capture.matcher(try #require(Palette.surface.value(in: appearance)))
+            let stale = try capture.matcher(try #require(Palette.stale.value(in: appearance)))
+            let lane = (Int(plot.minX) + 2)..<(Int(plot.maxX) - 2)
+            #expect(lane.allSatisfy { held($0, middle(0)) }, "slot 1 held across the hour")
+            #expect(lane.allSatisfy { unconfirmed($0, middle(1)) }, "slot 2 in the unconfirmed role")
+            #expect(lane.allSatisfy { surface($0, middle(2)) }, "slot 3 idle: nothing drawn")
+            let dots = lane.filter { stale($0, middle(3)) }.count
+            #expect(dots >= lane.count / HistoryStrip.hatch - 1 && dots < lane.count / 2, "slot 4 hatched, neither idle nor held: \(dots)")
+        }
+        // A gap in one place's lane is drawn as unknown, and the Total has no point in it.
+        let gapped = ActivityChart(try numbered([[("held", -day, -1_200), ("unknown", -1_200, -600), ("held", -600, 0)]]), range: .one)
+        #expect(gapped.occupied(at: -900_000) == nil && gapped.states(at: -900_000) == [.unknown] && gapped.runs.count == 2)
+        #expect(gapped.reading(at: -900_000, now: chartNow, timeZone: utc) == "07:45 · Not observed")
+    }
+
+    @Test @MainActor func pointerAndKeyboardSelectTheSameInstantAndSpokenTimeAndTheRepeatedHourIsNamed() throws {
+        let chart = ActivityChart(try numbered([[("held", -day, -7_200), ("idle", -7_200, 0)], [("idle", -day, 0)]]), range: .six)
+        let plot = ActivityChart.plot(width: 980)
+        for column in [0, 61, 119] {
+            let pointed = chart.instant(column: ActivityChart.column(x: plot.minX + plot.width * (CGFloat(column) + 0.5) / 120, in: plot))
+            var keyed = chart.step(from: nil, by: -1)
+            for _ in 0..<(119 - column) { keyed = chart.step(from: keyed, by: -1) }
+            #expect(pointed == keyed, "column \(column)")
+            #expect(chart.spokenLanes(at: pointed, now: chartNow, timeZone: utc) == chart.spokenLanes(at: keyed, now: chartNow, timeZone: utc))
+        }
+        // The clocks go back at 01:00 UTC on 25 October 2026 in London: 01:00 to 02:00 is lived twice, and is named each time.
+        let london = try #require(TimeZone(identifier: "Europe/London"))
+        let after = try #require(ISO8601DateFormatter().date(from: "2026-10-25T03:00:00Z"))
+        let summer = after.addingTimeInterval(-3 * 3_600 + 1_800), winter = after.addingTimeInterval(-2 * 3_600 + 1_800)
+        #expect(ActivityChart.repeated(summer, in: london) && ActivityChart.repeated(winter, in: london))
+        let first = ActivityChart.time(summer, timeZone: london), second = ActivityChart.time(winter, timeZone: london)
+        #expect(first.hasPrefix("01:30 ") && second.hasPrefix("01:30 ") && first != second, "\(first) / \(second)")
+        #expect(ActivityChart.time(after, timeZone: london) == "03:00" && ActivityChart.time(after.addingTimeInterval(-4 * 3_600), timeZone: london) == "00:00")
+        // The axis over that night: whole hours by the clock, the repeated one twice and told apart.
+        let ticks = chart.ticks(now: after, timeZone: london).map { ActivityChart.time(after.addingTimeInterval(Double($0) / 1000), timeZone: london) }
+        #expect(ticks.count == 6 && ticks.filter { $0.hasPrefix("01:00 ") }.count == 2 && Set(ticks).count == 6, "\(ticks)")
+        // The spoken reading of an instant in each repeated hour says which one it was.
+        #expect(chart.spokenLanes(at: -9_000_000, now: after, timeZone: london) != chart.spokenLanes(at: -5_400_000, now: after, timeZone: london))
+        // An ordinary night has no zone on any label.
+        #expect(!ActivityChart.repeated(chartNow, in: london) && ActivityChart.time(chartNow, timeZone: utc) == "08:00")
+    }
+
+    @Test @MainActor func onlyNumberedLanesAndRetainedSpansCountAndASubpixelHoldKeepsItsDuration() throws {
+        // Two numbered places and a held reserved one: two lanes, and the reserved hold is in no figure.
+        let history = export([try place([("idle", -day, -3_600), ("held", -3_600, -3_580), ("idle", -3_580, 0)], ordinal: 1),
+                              try place([("idle", -day, 0)], ordinal: 2),
+                              try place([("held", -day, 0)], pool: "gate", poolClass: "reserved", ordinal: 1)])
+        let chart = ActivityChart(history, range: .day)
+        #expect(chart.lanes.map(\.number) == [1, 2] && chart.summary?.places == 2)
+        // Twenty seconds held in a day: under a pixel at 600 points, drawn as one, counted as exactly twenty seconds.
+        #expect(chart.summary?.occupiedSlotMilliseconds == 20_000 && chart.summary?.peak == 1)
+        let width = Int(ActivityChart.plot(width: 600).width)
+        let band = try #require(chart.lanes[0].strip.bands(width: width).first { $0.kind == .held })
+        #expect(band.width == 1)
+        let capture = try rendered(ActivityChartView(chart: chart, selected: .constant(nil), bySlot: true), width: 600, height: ActivityChart.height)
+        let held = try capture.matcher(try #require(Palette.held.value(in: .dark)))
+        let row = Int(chart.laneBar(0, in: ActivityChart.plot(width: 600)).midY)
+        #expect((0..<capture.width).filter { held($0, row) } == [Int(ActivityChart.plot(width: 600).minX) + band.x])
+        // A lane is the place's retained spans cut to the range: nothing before its start.
+        let hour = ActivityChart(history, range: .one)
+        #expect(hour.lanes.allSatisfy { $0.strip.spans.first?.from == -3_600 && $0.strip.durations.total == 3_600_000 })
+        // Many places share the plot: the lanes shrink to fit it, every second one labelled.
+        let twelve = ActivityChart(try numbered(Array(repeating: [("idle", -day, 0)], count: 12)), range: .one)
+        let plot = ActivityChart.plot(width: 600)
+        #expect(twelve.lanes.count == 12 && twelve.laneBar(11, in: plot).maxY <= plot.maxY && twelve.lanePitch < 9)
+    }
+
+    @Test func theBySlotWordsAndSpokenLabelsAreEachLanguagesOwnAndPluralCorrect() throws {
+        let plural: [String: [Int: String]] = [
+            "en": [1: "Activity by slot, 1 slot", 3: "Activity by slot, 3 slots"], "es": [1: "Actividad por plaza, 1 plaza", 3: "Actividad por plaza, 3 plazas"],
+            "de": [1: "Aktivität nach Platz, 1 Platz", 3: "Aktivität nach Platz, 3 Plätze"], "fr": [1: "Activité par place, 1 place", 3: "Activité par place, 3 places"],
+            "ja": [1: "スロット別のアクティビティ、1 枠", 3: "スロット別のアクティビティ、3 枠"],
+        ]
+        let chart = ActivityChart(try numbered([[("held", -day, 0)], [("unconfirmed", -day, 0)], [("idle", -day, 0)], [("unknown", -day, 0)]]), range: .one)
+        for language in languages {
+            for (count, words) in try #require(plural[language]) {
+                #expect(ResourceText.count("board.bySlot.chart", count, language: language) == words, "\(language) \(count)")
+            }
+            for key in ["show", "total", "showSpoken", "totalSpoken"] {
+                let said = PreviewStrings.text("board.bySlot." + key, language: language)
+                #expect(!said.isEmpty && !said.hasPrefix("board."), "\(language) \(key)")
+            }
+            let spoken = chart.spokenLanes(at: -60_000, now: chartNow, timeZone: utc, language: language)
+            #expect(!spoken.contains("board.") && !spoken.contains("%"), "\(language): \(spoken)")
+            // Each of the four states is said in its own words.
+            let parts = HistoryStrip.Kind.allCases.map { ResourceText.count("board.bySlot." + $0.rawValue, 2, language: language) }
+            #expect(Set(parts).count == 4, "\(language)")
+            #expect(spoken.contains(ResourceText.count("board.bySlot.held", 1, language: language)))
+            #expect(spoken.contains(ResourceText.count("board.bySlot.unknown", 4, language: language)))
+        }
     }
 }
