@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SignalboxCore
 
 // The viewer-only monitor projection (S-83). A viewer on another Mac reads one bounded, versioned
 // whole snapshot of what this service has already published: the Studio's identity and its numbered
@@ -22,6 +23,13 @@ import Foundation
 // shows no proof, a job with no recorded result is missing, and without a published result source every result is
 // unknown. A result recorded for one run is never offered for another, whatever else they share. Only identifiers,
 // counts, verdict words and issue codes cross: no path, raw log, issue detail or label naming a path.
+//
+// S-128 fills the viewer's board. Each other pool of places (the board's "Other resources") is summarised as the numbered
+// pool is: its places, their states, its own count and capacity and how many wait for it, with the same allowlist. A place
+// is linked to a published job only by an opaque job key, and only where the join is verified: the pool and the job read are
+// both current, the place is held, and exactly one job's held places name it. No ticket, process, owner or path crosses. A
+// snapshot whose additions would pass the reply limit withholds them and says so, so a viewer reads them as unknown, never as
+// none. Every addition is optional, so an older viewer ignores it and an older Studio's snapshot reads as before.
 //
 // The wire is SPEC.md's viewer read boundary; MonitorListener.swift owns who may read it.
 
@@ -53,6 +61,8 @@ enum MonitorWire {
     static let mostHolders = 8
     static let mostLanes = 8
     static let mostWordCharacters = 32
+    /// The other pools of places a snapshot summarises (S-128); the rest are counted as truncated.
+    static let mostPools = 8
 }
 
 /// Which Studio this is: a stable identifier the viewer is configured with, and the name it shows.
@@ -82,6 +92,9 @@ struct MonitorSlot: Codable, Equatable, Sendable {
     let state: String
     let label: String?
     let ageSeconds: Int?
+    /// The published job (`MonitorJob.id`) holding this place, sent only for a verified join (S-128). Nil for no link,
+    /// and from a Studio before S-128: then the place reads as held with no job linked, never as another place's job.
+    var job: String? = nil
 }
 
 /// The numbered build slots as published. `state` is `current` for a pool read now, `lastKnown` for a
@@ -91,9 +104,28 @@ struct MonitorPool: Codable, Equatable, Sendable {
     let state: String
     let ageSeconds: Int?
     let capacity: Int?
-    let slots: [MonitorSlot]
+    var slots: [MonitorSlot]
     /// True when the pool had more places than `MonitorWire.mostSlots`.
     let truncated: Bool
+    /// The owner's class for a pool of the board's other resources (S-128): `reserved` or `shared`. Nil for the numbered pool.
+    var poolClass: String? = nil
+    /// The owner's own count of held places, nil where it did not count them (S-128). A viewer before S-128 ignores it.
+    var held: Int? = nil
+    /// Where the capacity comes from, in the owner's word (`configuration`, `discovered`).
+    var origin: String? = nil
+    /// How many tickets wait for this pool, for a pool read now whose owner records its waiters.
+    var waiting: Int? = nil
+    /// False when the owner keeps no waiter records for this pool, so its waiters are unknown, not none.
+    var waitersRecorded: Bool? = nil
+}
+
+/// The board's other pools of places (S-128), each summarised as the numbered pool is. `withheld` says the summaries would
+/// not fit one reply and were left out: a viewer then reads the pools as unknown, never as none.
+struct MonitorOtherPools: Codable, Equatable, Sendable {
+    var rows: [MonitorPool]
+    /// True when the Studio had more pools than `MonitorWire.mostPools`, or any of them more places than it sends.
+    let truncated: Bool
+    var withheld = false
 }
 
 /// One merge-queue branch as its runner listed it: its name, the runner's own word for it and its published place.
@@ -145,6 +177,9 @@ struct MonitorWait: Codable, Equatable, Sendable {
     let reason: String?
     let reasonSource: String
     let holders: [String]
+    /// The ticket's label as display text (S-128), so the remote waiting line names each ticket as the Studio's line does.
+    /// Withheld whole where it names a path; the ticket's own name, which carries its process number, never crosses.
+    var label: String? = nil
 }
 
 /// The waits for the Studio's own resources, from its pool report. `state` is `observed` or `unknown` with why.
@@ -177,11 +212,13 @@ struct MonitorSnapshot: Codable, Equatable, Sendable {
     let generation: UUID
     let revision: UInt64
     /// The numbered pool, or nil when this service has published none.
-    let numbered: MonitorPool?
+    var numbered: MonitorPool?
     /// The Studio's jobs (S-87), or nil when it publishes none: a viewer then shows them as unknown, never as none.
     var jobs: MonitorJobs? = nil
     /// The queues (S-88), or nil when this service has read none, or is a Studio from before S-88.
     var queues: MonitorQueues? = nil
+    /// The other pools of places (S-128), or nil when this service has read none, or is a Studio from before S-128.
+    var pools: MonitorOtherPools? = nil
 }
 
 /// One share of a recorded result: the Studio's own partitions, or those another Mac ran (S-87).
@@ -338,10 +375,44 @@ protocol MonitorReadingSource: Sendable {
 enum MonitorPublisher {
     /// The snapshot a viewer is sent for this reading.
     static func snapshot(_ reading: PublishedReading, studio: MonitorStudio) -> MonitorSnapshot {
-        MonitorSnapshot(version: MonitorWire.version, studio: MonitorStudio(id: studio.id, name: bounded(studio.name, MonitorWire.mostNameCharacters)),
-                        generation: reading.generation, revision: reading.revision, numbered: numbered(reading.resources),
-                        jobs: jobs(reading.jobs, results: reading.results),
-                        queues: queues(reading.queues, resources: reading.resources))
+        let links = links(reading.resources, jobs: reading.jobs)
+        var snapshot = MonitorSnapshot(version: MonitorWire.version,
+                                       studio: MonitorStudio(id: studio.id, name: bounded(studio.name, MonitorWire.mostNameCharacters)),
+                                       generation: reading.generation, revision: reading.revision, numbered: numbered(reading.resources, links: links),
+                                       jobs: jobs(reading.jobs, results: reading.results),
+                                       queues: queues(reading.queues, resources: reading.resources),
+                                       pools: others(reading.resources, links: links))
+        return fitted(snapshot: &snapshot)
+    }
+
+    /// The snapshot with its S-128 additions withheld where the whole reply would pass the limit: the other pools say they
+    /// were withheld, and every place loses its job link, so what is sent is the base reading a Studio before S-128 sent.
+    static func fitted(snapshot: inout MonitorSnapshot, limit: Int = MonitorWire.mostReplyBytes) -> MonitorSnapshot {
+        guard let size = try? JSONEncoder().encode(MonitorReply(snapshot)).count, size > limit else { return snapshot }
+        if let pools = snapshot.pools { snapshot.pools = MonitorOtherPools(rows: [], truncated: pools.truncated || !pools.rows.isEmpty, withheld: true) }
+        if var numbered = snapshot.numbered {
+            numbered.slots = numbered.slots.map { var slot = $0; slot.job = nil; return slot }
+            snapshot.numbered = numbered
+        }
+        return snapshot
+    }
+
+    /// Each place's job, by its selection key, where the join is verified (S-128): the pools and the jobs were both read now,
+    /// the place is held, and exactly one job's held places name it. A kept reading, an unconfirmed holder, or two jobs
+    /// claiming one place link nothing. The key is the job's published key, which names no path, process or holder.
+    static func links(_ resources: ResourceRowsContent?, jobs: JobInspectorContent?) -> [String: String] {
+        guard let resources, resources.state == "observed", !resources.lastKnown, let jobs, !jobs.lastKnown else { return [:] }
+        let published = Set(jobs.rows.prefix(MonitorWire.mostJobs).map(\.id))
+        var links: [String: String] = [:]
+        for pool in resources.pools where pool.state == "available" {
+            for place in ResourceRowsContent.places(pool) where place.state == .held {
+                let key = SlotSelection.key(pool: pool.id, place: place.id)
+                let holders = jobs.rows.filter { $0.heldSlots.contains(key) }
+                guard holders.count == 1, let job = holders.first, !job.isLastKnown, published.contains(job.id) else { continue }
+                links[key] = Self.key(job.id)
+            }
+        }
+        return links
     }
 
     /// The Studio's jobs, each with the result it joins (S-87), or nil when the service observes none.
@@ -462,11 +533,13 @@ enum MonitorPublisher {
     /// a process number, is sent as `gate`; any other holder is a label, withheld whole where it names a path.
     static func waits(_ queues: QueuesContent) -> MonitorWaits {
         let tickets = queues.waits.prefix(MonitorWire.mostWaits).map { wait in
-            MonitorWait(lane: word(wait.lane), pool: word(wait.pool), lanePosition: wait.lanePosition, ahead: wait.ahead,
+            var ticket = MonitorWait(lane: word(wait.lane), pool: word(wait.pool), lanePosition: wait.lanePosition, ahead: wait.ahead,
                         ageSeconds: wait.ageSeconds, workload: wait.workload.map(word), alsoNeeds: wait.alsoNeeds.map(word),
                         admission: wait.admission.map(word), state: word(wait.state), liveness: wait.liveness.map(word),
                         reason: label(wait.reason), reasonSource: word(wait.reasonSource),
                         holders: wait.holders.prefix(MonitorWire.mostHolders).compactMap { SlotName.isGate($0) ? "gate" : label($0) })
+            ticket.label = label(wait.label)
+            return ticket
         }
         return MonitorWaits(state: queues.resourceState, reason: queues.resourceReason.map(word), lastKnown: queues.resourceLastKnown,
                             ageSeconds: queues.resourceAgeSeconds,
@@ -478,22 +551,55 @@ enum MonitorPublisher {
     /// An owner's state word, bounded.
     static func word(_ text: String) -> String { bounded(text, MonitorWire.mostWordCharacters) }
 
+    /// Where a pool's capacity comes from, in the wire's own closed words (S-128): the owner's two words lose the owner, so the
+    /// owner's name and the word for it never cross, and a word outside the vocabulary is not sent at all.
+    static let originWords = ["configuration": "configuration", "environment": "environment", "owner_default": "default",
+                              "owner_fixed": "fixed", "follows_build_lease": "followsLease", "unknown": "unknown"]
+    static func originWord(_ origin: String) -> String? { originWords[origin] }
+
     /// The numbered pool's places, in the owner's order, with only the allowlisted facts of each.
-    static func numbered(_ resources: ResourceRowsContent?) -> MonitorPool? {
+    static func numbered(_ resources: ResourceRowsContent?, links: [String: String] = [:]) -> MonitorPool? {
         guard let resources, let pool = resources.pools.first(where: { $0.poolClass == "numbered" }) else { return nil }
+        return summary(pool, in: resources, links: links, numbered: true)
+    }
+
+    /// Every other pool of places, in the owner's order, summarised as the numbered pool is (S-128). An allowance owns no
+    /// place and is not sent. Nil when no pools were read, which a viewer shows as unknown.
+    static func others(_ resources: ResourceRowsContent?, links: [String: String] = [:]) -> MonitorOtherPools? {
+        guard let resources else { return nil }
+        let pools = resources.pools.filter { $0.poolClass != "numbered" && $0.claimKind != ResourceClaimKind.logicalReservation.rawValue }
+        let rows = pools.prefix(MonitorWire.mostPools).map { summary($0, in: resources, links: links, numbered: false) }
+        return MonitorOtherPools(rows: rows, truncated: pools.count > MonitorWire.mostPools || rows.contains { $0.truncated })
+    }
+
+    /// One pool's places with only the allowlisted facts of each: id, state, holder label, age and a verified job link.
+    static func summary(_ pool: ResourceRowsContent.Pool, in resources: ResourceRowsContent, links: [String: String], numbered: Bool) -> MonitorPool {
         let current = resources.state == "observed" && !resources.lastKnown && pool.state == "available"
         let state = current ? "current" : resources.lastKnown ? "lastKnown" : "unknown"
         let places = ResourceRowsContent.places(pool)
+        var gates = 0
         let slots = places.prefix(MonitorWire.mostSlots).map { place -> MonitorSlot in
             // A place that is not current is never free: nothing vouches for it.
             let shown: ResourceRowsContent.Place.State = !current && place.state == .free ? .unread : place.state
             let claim = shown == .held || shown == .unconfirmed ? pool.claims.first { $0.id == place.id } : nil
-            return MonitorSlot(id: bounded(place.id, MonitorWire.mostIDCharacters), state: shown.rawValue,
-                               label: label(claim?.label), ageSeconds: claim?.ageSeconds)
+            // A landing-gate place's id carries its holder's process number, which stays on the Studio: it crosses as the
+            // pool's nth gate place, still a gate place to the viewer, and its job link moves with it.
+            let id: String
+            if SlotName.isGate(place.id) { gates += 1; id = "slot-gate-\(gates)" } else { id = bounded(place.id, MonitorWire.mostIDCharacters) }
+            var slot = MonitorSlot(id: id, state: shown.rawValue,
+                                   label: label(claim?.label), ageSeconds: claim?.ageSeconds)
+            slot.job = current ? links[SlotSelection.key(pool: pool.id, place: place.id)] : nil
+            return slot
         }
-        return MonitorPool(id: bounded(pool.id, MonitorWire.mostIDCharacters), state: state,
-                           ageSeconds: state == "lastKnown" ? resources.ageSeconds : nil,
-                           capacity: pool.capacity, slots: slots, truncated: places.count > MonitorWire.mostSlots)
+        var summary = MonitorPool(id: bounded(pool.id, MonitorWire.mostIDCharacters), state: state,
+                                  ageSeconds: state == "lastKnown" ? resources.ageSeconds : nil,
+                                  capacity: pool.capacity, slots: slots, truncated: places.count > MonitorWire.mostSlots)
+        summary.poolClass = numbered ? nil : word(pool.poolClass)
+        summary.held = state == "unknown" ? nil : pool.held
+        summary.origin = originWord(pool.capacityOrigin)
+        summary.waitersRecorded = current ? pool.waitsRecorded : nil
+        summary.waiting = current ? pool.waiting : nil
+        return summary
     }
 
     /// A holder's label as display text: control characters removed and its length bounded. A label naming

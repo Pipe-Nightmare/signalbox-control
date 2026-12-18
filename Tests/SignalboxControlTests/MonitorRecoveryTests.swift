@@ -318,3 +318,46 @@ extension MonitorRecovery {
         }
     }
 }
+
+// S-128: the remote board through a lost connection, a refusal and a change of Studio.
+extension MonitorRecoveryTests {
+    @Test func disconnectKeepsOnlyAMarkedLastKnownBoardAndRefusalOrAnotherStudioClearsIt() async throws {
+        let first = try reading("pools-full.json", life: lifeA, revision: 5)
+        let live = MonitorContent(.connected(first), studio: studio)
+        #expect(MacMonitorView.header(live).connection == .live && MacMonitorView.header(live).studioName() == "Recovery Studio")
+        #expect(live.resources?.lastKnown == false && live.otherPools == .complete)
+
+        // Lost: the whole board is kept, last known with its age, and nothing in it is free, waiting or current.
+        let aged = first.lastKnown(after: 90)
+        #expect(aged.pools?.rows.allSatisfy { $0.state == "lastKnown" && $0.ageSeconds == 90 && $0.waiting == nil } == true)
+        let kept = MonitorContent(.lastKnown(aged, .unreachable), studio: studio)
+        let board = try #require(kept.resources)
+        #expect(board.lastKnown && board.ageSeconds == 90 && board.state != "observed" && board.pools.count == live.resources?.pools.count)
+        #expect(board.pools.allSatisfy { pool in pool.free == nil && pool.waiting == nil && !ResourceRowsContent.places(pool).contains { $0.state == .free } })
+        #expect(ResourceRows.headline(board).lastKnown != nil && SourceState.pools(board)?.kind == .lastKnown)
+        #expect(ResourceMeters(board).rows.allSatisfy { $0.counted } && MenuBarMeter.segments(board) == [.unknown])
+        let header = MacMonitorView.header(kept)
+        #expect(header.connection == .offline && header.reportsProblem)
+        #expect(!CompactMeter.Reading(CardContent.viewer(kept), header: header).current)
+
+        // A place selected on the board survives a new reading of it; a refusal or another Studio leaves nothing to select.
+        let selection = try #require(SlotSelection.select("numbered:slot-1", in: CardContent.viewer(live).resources))
+        #expect(MacMonitorWindow.kept(selection, after: kept)?.key == "numbered:slot-1")
+        let refused = MonitorContent(.unavailable(.refused), studio: studio)
+        #expect(refused.resources == nil && refused.links.isEmpty && MacMonitorWindow.kept(selection, after: refused) == nil)
+        #expect(MacMonitorView.header(refused).connection == .setup)
+        #expect(CardContent.viewer(refused).resources?.headline.state == .unknown)
+        #expect(MenuBarMeter.segments(.unavailable(.refused), studio: studio) == [.unknown])
+        let another = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0085-4000-8000-0000000000C3")!, name: "Another Studio")
+        let elsewhere = MonitorContent(.connected(first), studio: another)
+        #expect(elsewhere.resources == nil && MacMonitorWindow.kept(selection, after: elsewhere) == nil)
+        #expect(MenuBarMeter.segments(.connected(first), studio: another) == [.unknown])
+
+        // One session: the window starting it again leaves the one loop running.
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: Scripted([try reply(first)])), clock: StepClock(),
+                                 pause: { _ in try? await Task.sleep(for: .seconds(60)) })
+        model.start(); model.start()
+        #expect(model.started == 1 && model.isReading)
+        model.stop()
+    }
+}

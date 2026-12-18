@@ -243,15 +243,14 @@ extension MonitorSnapshot {
     /// This snapshot as it stands `seconds` after it was received with no newer one: its numbered pool last known, aged
     /// from what the Studio said of it then. A pool the Studio could not read stays unknown, with no age to give.
     /// Its jobs (S-87) are kept, marked last known, and its queues (S-88) are aged as the pool is.
+    /// Since S-128 the other pools age with it, and no place keeps its job link: the Studio no longer vouches for the join.
     func lastKnown(after seconds: Int) -> MonitorSnapshot {
-        let jobs = self.jobs.map { MonitorJobs(lastKnown: true, resultsPublished: $0.resultsPublished, rows: $0.rows, truncated: $0.truncated) }
-        var aged = numbered
-        if let pool = numbered, pool.state != "unknown" {
-            aged = MonitorPool(id: pool.id, state: "lastKnown", ageSeconds: (pool.ageSeconds ?? 0) + max(0, seconds),
-                               capacity: pool.capacity, slots: pool.slots, truncated: pool.truncated)
-        }
-        return MonitorSnapshot(version: version, studio: studio, generation: generation, revision: revision, numbered: aged, jobs: jobs,
-                               queues: queues?.lastKnown(after: seconds))
+        var aged = self
+        aged.jobs = jobs.map { MonitorJobs(lastKnown: true, resultsPublished: $0.resultsPublished, rows: $0.rows, truncated: $0.truncated) }
+        aged.numbered = numbered?.lastKnown(after: seconds)
+        aged.pools = pools.map { var pools = $0; pools.rows = $0.rows.map { $0.lastKnown(after: seconds) }; return pools }
+        aged.queues = queues?.lastKnown(after: seconds)
+        return aged
     }
 }
 
@@ -317,6 +316,11 @@ struct MonitorRemote: Equatable {
     var frames: Int? = nil
     var job: String? = nil
     var meter = false
+    /// The board as a capture draws it (S-128): `--capture-size WxH`, `--capture-layout compact` and `--select pool:place`, each
+    /// as given; the Mac reads them when it draws, since the iPad, which builds this file too, draws no capture.
+    var size: String? = nil
+    var layout: String? = nil
+    var place: String? = nil
     static let mostFrames = 8
 
     static func parse(_ arguments: [String]) throws -> MonitorRemote? {
@@ -329,7 +333,7 @@ struct MonitorRemote: Equatable {
             index += 2
         }
         let allowed: Set<String> = ["--monitor-remote", "--monitor-port", "--capture", "--capture-frames", "--appearance", "--select-job",
-                                    "--capture-format"]
+                                    "--capture-format", "--capture-size", "--capture-layout", "--select"]
         guard Set(values.keys).isSubset(of: allowed), let trust = values["--monitor-remote"], trust.hasPrefix("/"),
               let portText = values["--monitor-port"], let port = UInt16(portText), port > 0 else {
             throw PreviewError.invalidArguments
@@ -360,8 +364,14 @@ struct MonitorRemote: Equatable {
             else { throw PreviewError.invalidArguments }
             return true
         } ?? false
+        // How the board is drawn is a single capture's: nothing else would read it (S-128).
+        for key in ["--capture-size", "--capture-layout", "--select"] where values[key] != nil {
+            guard capture != nil, !meter, let value = values[key], !value.isEmpty, value.count <= 2 * MonitorWire.mostIDCharacters
+            else { throw PreviewError.invalidArguments }
+        }
+        if let layout = values["--capture-layout"], layout != "compact" { throw PreviewError.invalidArguments }
         return MonitorRemote(trust: URL(fileURLWithPath: trust), port: port, capture: capture, appearance: appearance, frames: frames, job: job,
-                             meter: meter)
+                             meter: meter, size: values["--capture-size"], layout: values["--capture-layout"], place: values["--select"])
     }
 
     /// This file is also built into the iPad app, which has no menu bar and no capture formats, so it refuses every format.

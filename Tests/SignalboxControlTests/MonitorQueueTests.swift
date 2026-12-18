@@ -233,7 +233,8 @@ private func remote(_ bytes: Data, studio configured: MonitorStudio = studio) ->
             // A still with queues is drawn taller, so the slots, runners and waits fit whole; one without keeps the standard size.
             for content in [MonitorContent(.unavailable(.unreachable), studio: studio), MonitorContent(.connected(snapshot), studio: studio), stale] {
                 let picture = try #require(NSBitmapImageRep(data: try MonitorCapture.png(content, language: language)), note)
-                let size = content.queues == nil ? CaptureSize.standard : MonitorCapture.queuesSize
+                // Since S-128 every still is the board at the local capture's size, so the two compare region for region.
+                let size = CaptureSize.standard
                 #expect(picture.pixelsWide == size.width && picture.pixelsHigh == size.height, note)
             }
         }
@@ -320,5 +321,147 @@ private func remote(_ bytes: Data, studio configured: MonitorStudio = studio) ->
         #expect(throws: PreviewError.self) { try MonitorServe.parse(base + ["--runner-snapshot"]) }
         let nine = (0...MonitorServe.mostRunnerSnapshots).flatMap { ["--runner-snapshot", "/v/\($0).json"] }
         #expect(throws: PreviewError.self) { try MonitorServe.parse(base + nine) }
+    }
+}
+
+// S-128: the remote board is the Studio's own. The overview replay of the full pools and the mixed Lockkeeper runners is read
+// as the Studio's window reads it, published, sent as bytes and drawn as the remote window draws it; where the data is the same
+// the two pictures are the same, and the counts the line, the meters and the queues give stay apart.
+/// The Studio's own board for the full pools and the mixed runners, as the launcher's overview replay reads it.
+@MainActor private func studioBoard() async throws -> CardContent {
+    let options = try PreviewOptions.parse(["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", fixture("pools-full.json").path,
+                                            "--runner-snapshot", fixture("lockkeeper/mixed.json").path, "--destination", "overview"])
+    let host = try #require(options.observe).isolatedService()
+    let state = await ServiceConnection(endpoint: host).fetch()
+    await host.stopObserving()
+    guard case .connected = state else { throw PreviewError.renderingFailed }
+    return CardContent.service(state).showing(.overview)
+}
+/// The largest step in any channel between `rows` (and `columns`) of one picture and the same span of another, `shift` rows up.
+private func largestStep(_ one: Data, _ other: Data, rows: Range<Int>, columns: Range<Int>? = nil, shift: Int = 0) throws -> Int {
+    let mine = try #require(NSBitmapImageRep(data: one)), theirs = try #require(NSBitmapImageRep(data: other))
+    try #require(mine.pixelsWide == theirs.pixelsWide && rows.upperBound <= mine.pixelsHigh && rows.lowerBound - shift >= 0)
+    var largest = 0
+    for y in rows {
+        for x in columns ?? 0..<mine.pixelsWide {
+            let a = try #require(mine.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)), b = try #require(theirs.colorAt(x: x, y: y - shift)?.usingColorSpace(.sRGB))
+            let step = [abs(a.redComponent - b.redComponent), abs(a.greenComponent - b.greenComponent), abs(a.blueComponent - b.blueComponent)].max() ?? 0
+            largest = max(largest, Int((step * 255).rounded()))
+        }
+    }
+    return largest
+}
+
+extension MonitorQueueTests {
+    /// Where the two boards part at 1024 × 768 (measured on the replay's captures, S-128): the header names a different Studio
+    /// above row 33; under the waiting line the Studio says it has no history yet (S-129) from row 271; the left column holds the
+    /// same meters to row 502 and then the Studio's host where the remote board has the Studio it reads; and the merge queues,
+    /// the same rows, start 104 rows higher on the remote board, whose host block is shorter.
+    static let sameTop = 33..<271, sameMeters = 284..<502, meterColumns = 0..<440, sameQueues = 669..<768, queueShift = 104
+
+    @Test func theRemoteBoardDrawsTheStudiosRowWaitsMetersAndQueuesAsItsOwnWindowDoes() async throws {
+        let local = try await studioBoard()
+        let bytes = try wire(PublishedReading(generation: life, revision: 7, resources: local.resources, queues: local.queues))
+        let shown = remote(bytes)
+        let board = CardContent.viewer(shown)
+
+        // The same six places, waiting line, meters and runners, in the same words.
+        let localPool = try #require(local.resources?.headlinePool), remotePool = try #require(board.resources?.headlinePool)
+        let localTiles = SlotTile.contents(localPool, waits: ResourceRows.waits(local.queues))
+        let remoteTiles = SlotTile.contents(remotePool, waits: ResourceRows.waits(board.queues))
+        #expect(remoteTiles.count == 6 && remoteTiles.map(\.title) == localTiles.map(\.title) && remoteTiles.map(\.status) == localTiles.map(\.status))
+        #expect(remoteTiles.map(\.spoken) == localTiles.map(\.spoken) && remoteTiles.map(\.state) == localTiles.map(\.state))
+        #expect(ResourceRows.headline(try #require(board.resources)) == ResourceRows.headline(try #require(local.resources)))
+        let localLine = WaitingLine.line(local.queues, numbered: localPool), remoteLine = WaitingLine.line(board.queues, numbered: remotePool)
+        #expect(remoteLine.heading == localLine.heading && remoteLine.entries.map(\.title) == localLine.entries.map(\.title))
+        #expect(remoteLine.entries.map(\.age) == localLine.entries.map(\.age))
+        // Spoken the same, but for the ticket's own name, which carries its process number and stays on the Studio: the remote
+        // line says the ticket's place in the Studio's order in its stead.
+        #expect(remoteLine.entries.map(\.spoken) == zip(localLine.entries, remoteLine.entries).map { $0.spoken.replacingOccurrences(of: $0.id, with: $1.id) })
+        #expect(!remoteLine.entries.contains { entry in localLine.entries.contains { entry.spoken.contains($0.id) } })
+        let localMeters = ResourceMeters(try #require(local.resources)).rows, remoteMeters = ResourceMeters(try #require(board.resources)).rows
+        #expect(remoteMeters.map(\.name) == localMeters.map(\.name) && remoteMeters.map(\.count) == localMeters.map(\.count))
+        #expect(remoteMeters.map { $0.segments.map(\.state) } == localMeters.map { $0.segments.map(\.state) } && remoteMeters.count == 5)
+        #expect(board.queues?.merge.map(\.owner) == local.queues?.merge.map(\.owner))
+        // Waits and runners stay apart: six tickets wait for places, and the merge queue's branches are none of them.
+        #expect(localLine.entries.count == 6 && remoteLine.entries.count == 6 && board.queues?.waits.count == 6)
+        #expect(board.queues?.waits.allSatisfy { $0.kind == QueueKind.resource.rawValue } == true)
+        #expect(board.queues?.mergeItemCount == local.queues?.mergeItemCount)
+        // Compact reads the same marks, spoken the same, under the remote Studio's name.
+        let header = MacMonitorView.header(shown)
+        let compactRemote = CompactMeter.Reading(board, header: header), compactLocal = CompactMeter.Reading(local)
+        #expect(compactRemote.marks == compactLocal.marks && compactRemote.current)
+        #expect(compactRemote.waiting.heading == compactLocal.waiting.heading && compactRemote.waiting.entries.map(\.title) == compactLocal.waiting.entries.map(\.title))
+        #expect(header.studioName() == "Queue Studio" && header.connection == .live)
+
+        // The pictures, dark: the board at 1024 × 768, after Expand at the window's first size, and in Compact.
+        let size = CaptureSize(width: 1024, height: 768)
+        let near = try NativeCapture.png(local, appearance: .dark, size: size), far = try MonitorCapture.png(shown, appearance: .dark, size: size)
+        Attachment.record(Attachment(near, named: "board-local-1024x768-dark.png"))
+        Attachment.record(Attachment(far, named: "board-remote-1024x768-dark.png"))
+        #expect(try largestStep(near, far, rows: Self.sameTop) <= 1)
+        #expect(try largestStep(near, far, rows: Self.sameMeters, columns: Self.meterColumns) <= 1)
+        #expect(try largestStep(near, far, rows: Self.sameQueues, shift: Self.queueShift) <= 1)
+        // The header is the one difference above the row: the Studio's name.
+        #expect(try largestStep(near, far, rows: 0..<Self.sameTop.lowerBound) > 1)
+        let expanded = try MonitorCapture.png(shown, appearance: .dark)
+        let first = try #require(NSBitmapImageRep(data: expanded))
+        #expect(first.pixelsWide == WindowLayout.first.width && first.pixelsHigh == WindowLayout.first.height)
+        #expect(try largestStep(try NativeCapture.png(local, appearance: .dark, size: WindowLayout.first), expanded, rows: Self.sameTop) <= 1)
+        let compactNear = try NativeCapture.png(local, appearance: .dark, size: WindowLayout.meter, layout: .compact)
+        let compactFar = try MonitorCapture.png(shown, appearance: .dark, compact: true)
+        Attachment.record(Attachment(compactFar, named: "board-remote-compact-dark.png"))
+        #expect(try largestStep(compactNear, compactFar, rows: Self.sameTop.lowerBound..<WindowLayout.meter.height) <= 1)
+    }
+
+    @Test func theRemoteCaptureTakesTheLocalCapturesSizeLayoutAndSelection() throws {
+        let base = ["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture", "/o.png"]
+        var expected = MonitorRemote(trust: URL(fileURLWithPath: "/t.json"), port: 7, capture: URL(fileURLWithPath: "/o.png"), appearance: .unspecified)
+        expected.size = "1024x768"; expected.layout = "compact"; expected.place = "numbered:slot-1"
+        #expect(try ControlLaunch.parse(base + ["--capture-size", "1024x768", "--capture-layout", "compact", "--select", "numbered:slot-1"])
+                == .remote(expected))
+        // Each belongs to one capture, takes a word, and the layout is only Compact; the window itself takes none of them.
+        for extra in [["--capture-layout", "track"], ["--capture-size", ""], ["--select", ""], ["--select", String(repeating: "p", count: 129)]] {
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(base + extra) }
+        }
+        for extra in [["--capture-size", "1024x768"], ["--capture-layout", "compact"], ["--select", "numbered:slot-1"]] {
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(["--monitor-remote", "/t.json", "--monitor-port", "7"] + extra) }
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(base + ["--capture-format", "menubar-png"] + extra) }
+        }
+        // A place that is not on the board is refused when the capture draws it, as the local capture refuses it.
+        let shown = remote(try wire(PublishedReading(generation: life, revision: 1, resources: try studioQueues().resources)))
+        #expect(throws: PreviewError.self) { try MonitorCapture.png(shown, select: "numbered:slot-9") }
+        let opened = try MonitorCapture.png(shown, appearance: .light, size: CaptureSize(width: 1024, height: 768), select: "numbered:slot-1")
+        #expect(NSBitmapImageRep(data: opened)?.pixelsWide == 1024)
+    }
+
+    @Test func theViewerBoardsWordsAndSpokenLabelsReadInFiveLanguages() throws {
+        let keys = MonitorHostBlock.keys
+        #expect(keys.allSatisfy { $0.hasPrefix("board.viewer.") } && Set(keys).count == keys.count)
+        #expect(!keys.contains { key in ["help", "hover", "hint", "resting", "tooltip"].contains { key.lowercased().contains($0) } })
+        for language in languages {
+            for key in keys {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
+            }
+            for key in MonitorHostBlock.pluralKeys {
+                let one = ResourceText.count(key, 1, language: language), two = ResourceText.count(key, 2, language: language)
+                #expect(one.contains("1") && two.contains("2") && !one.contains("%"), Comment(rawValue: language + " " + key))
+                if language != "ja" { #expect(one.replacingOccurrences(of: "1", with: "2") != two, Comment(rawValue: language + " plural " + key)) }
+            }
+        }
+        for key in keys where !MonitorHostBlock.pluralKeys.contains(key) {
+            let seen = Set(languages.map { PreviewStrings.bundle($0).localizedString(forKey: key, value: "MISSING", table: nil) })
+            #expect(seen.count == 5, Comment(rawValue: key))
+        }
+        // What the jobs row says: its count of the published jobs in each language, or that they are unknown.
+        let snapshot = MonitorPublisher.snapshot(PublishedReading(generation: life, revision: 1, resources: nil, jobs: JobInspectorContent([], lastKnown: false)),
+                                                 studio: studio)
+        for language in languages {
+            #expect(MonitorHostBlock.jobsSummary(MonitorContent(.connected(snapshot), studio: studio), language: language)
+                    == ResourceText.count(MonitorHostBlock.jobsCountKey, 0, language: language), Comment(rawValue: language))
+            #expect(MonitorHostBlock.jobsSummary(MonitorContent(.unavailable(.unreachable), studio: studio), language: language)
+                    == PreviewStrings.text("monitor.jobs.unknown", language: language), Comment(rawValue: language))
+        }
     }
 }

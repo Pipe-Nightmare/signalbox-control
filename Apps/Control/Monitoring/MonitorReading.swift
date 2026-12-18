@@ -19,6 +19,11 @@ import SignalboxCore
 // The queues (S-88) are drawn by the local window's own queue sections, from a `QueuesContent` rebuilt from the published
 // runners and waits alone: each runner apart from the resource waits, in Lockkeeper's words, with the gate's places as the
 // Studio joined them. A Studio that published no queues, or no runner, shows them unknown; nothing local fills them.
+//
+// Since S-128 the reading is also the board's pools (`resources`): the numbered pool and every other pool the Studio summarised,
+// rebuilt from what was sent alone, so the remote board draws the same numbered row, meters and headline the Studio draws. A
+// place leads to a published job only through the link the Studio sent for a verified join (`links`); a held place without one
+// has no job linked. Pools a Studio did not send, or withheld to fit one reply, are unknown, never none (`otherPools`).
 
 /// The remote mode's connection, as its one refresh session last left it.
 enum MonitorConnection: Equatable {
@@ -87,6 +92,14 @@ struct MonitorContent: Equatable {
     let queues: QueuesContent?
     /// True when the Studio had more runners, branches or waits than one snapshot carries.
     let queuesTruncated: Bool
+    /// The board's pools rebuilt from the reading (S-128): the numbered pool and the other pools the Studio summarised. Nil with
+    /// no reading of this Studio.
+    let resources: ResourceRowsContent?
+    /// How much of the other pools the reading carries (S-128).
+    enum Coverage: String, Equatable { case complete, partial, unknown }
+    let otherPools: Coverage
+    /// Each place's published job, by the place's selection key, only where the Studio sent a link for a verified join (S-128).
+    let links: [String: String]
 
     /// Unknown: no reading, or a reading with no numbered pool.
     var slotsUnknown: Bool { tiles.isEmpty }
@@ -119,10 +132,14 @@ struct MonitorContent: Equatable {
         jobsTruncated = published?.truncated ?? false
         guard let snapshot = reading, snapshot.studio.id == studio.id else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false; queues = nil; queuesTruncated = false
+            resources = nil; otherPools = .unknown; links = [:]
             return
         }
         queues = snapshot.queues?.content
         queuesTruncated = snapshot.queues?.truncated ?? false
+        resources = snapshot.resources
+        otherPools = snapshot.pools.map { $0.withheld ? .unknown : $0.truncated ? .partial : .complete } ?? .unknown
+        links = snapshot.links(jobs: published?.rows)
         guard let pool = snapshot.numbered else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false
             return
@@ -133,7 +150,66 @@ struct MonitorContent: Equatable {
     }
 }
 
+extension MonitorSnapshot {
+    /// The board's pools as this reading sent them (S-128): the numbered pool first, then each other pool, every one rebuilt from
+    /// its published places alone. A reading that is not current is unknown, last known where the Studio kept it, and never free.
+    var resources: ResourceRowsContent {
+        let pools = [numbered?.rows].compactMap { $0 } + (self.pools?.rows.map(\.rows) ?? [])
+        let state = numbered?.state ?? self.pools?.rows.first?.state
+        let lastKnown = state == "lastKnown"
+        return ResourceRowsContent(state: state == "current" ? "observed" : "unknown", reason: state == "current" ? nil : lastKnown ? "stale" : "notReported",
+                                   lastKnown: lastKnown, ageSeconds: lastKnown ? (numbered?.ageSeconds ?? self.pools?.rows.first?.ageSeconds) : nil,
+                                   pools: pools)
+    }
+
+    /// Each place's job by the place's selection key: only a link the Studio sent, in a pool read now, to a job this reading
+    /// publishes. Nothing is joined here by label, branch or held places.
+    func links(jobs: [MonitorJob]?) -> [String: String] {
+        let published = Set((jobs ?? []).map(\.id))
+        var links: [String: String] = [:]
+        for pool in [numbered].compactMap({ $0 }) + (self.pools?.rows ?? []) where pool.isCurrent {
+            for slot in pool.slots {
+                if let job = slot.job, published.contains(job) { links[SlotSelection.key(pool: pool.id, place: slot.id)] = job }
+            }
+        }
+        return links
+    }
+}
+
+extension MonitorContent {
+    /// The jobs a place leads to on the remote board (S-128), as the local inspector's rows: each linked job with exactly the places
+    /// linked to it as its held places, so a selected place opens its own job or none. Nil with no jobs published.
+    var linkedJobs: JobInspectorContent? {
+        guard let jobs else { return nil }
+        var content = JobInspectorContent([], lastKnown: jobsLastKnown)
+        content.rows = jobs.compactMap { job in
+            let keys = links.filter { $0.value == job.id }.map(\.key).sorted()
+            guard !keys.isEmpty else { return nil }
+            let row = MonitorJobDetailContent.row(job, lastKnown: jobsLastKnown)
+            return JobInspectorContent.Row(id: row.id, host: row.host, provenance: row.provenance, provenanceDetail: row.provenanceDetail,
+                                           sourceRevision: row.sourceRevision, repository: row.repository, runID: row.runID, branch: row.branch,
+                                           submittedCommit: row.submittedCommit, candidateCommit: row.candidateCommit, candidateTree: row.candidateTree,
+                                           stage: row.stage, leaseLabel: row.leaseLabel, heldSlots: keys, members: row.members, itemCount: row.itemCount,
+                                           isLastKnown: row.isLastKnown)
+        }
+        return content
+    }
+}
+
 extension MonitorPool {
+    /// This pool `seconds` after it was received with no newer reading: last known and older where it was read, unknown where it
+    /// was not, and with no job link and no waiting count, which only a current reading vouches for.
+    func lastKnown(after seconds: Int) -> MonitorPool {
+        var aged = self
+        if state != "unknown" {
+            aged = MonitorPool(id: id, state: "lastKnown", ageSeconds: (ageSeconds ?? 0) + max(0, seconds), capacity: capacity, slots: slots,
+                               truncated: truncated, poolClass: poolClass, held: held, origin: origin)
+        }
+        aged.waiting = nil; aged.waitersRecorded = nil
+        aged.slots = aged.slots.map { var slot = $0; slot.job = nil; return slot }
+        return aged
+    }
+
     /// Whether this pool was read now on the Studio.
     var isCurrent: Bool { state == "current" }
 
@@ -156,10 +232,13 @@ extension MonitorPool {
                                              exclusive: false, processID: nil, runnerPID: nil)
         }
         let free = places.filter { $0.state == .free }.count
-        return ResourceRowsContent.Pool(id: id, poolClass: "numbered", claimKind: "physical", owner: nil,
-                                        state: isCurrent ? "available" : "unknown", capacity: capacity, capacityOrigin: "published",
-                                        held: nil, unknown: nil, free: isCurrent ? free : nil, claims: claims, slots: slots.map(\.id),
-                                        members: [], waitsRecorded: false, waiting: nil)
+        // The owner's own count where the Studio sent it (S-128); from an older Studio, the held places it sent, where it sent them all.
+        let counted = held ?? (truncated ? nil : places.filter { $0.state == .held || $0.state == .unconfirmed }.count)
+        return ResourceRowsContent.Pool(id: id, poolClass: poolClass ?? "numbered", claimKind: "physical", owner: nil,
+                                        state: isCurrent ? "available" : "unknown", capacity: capacity, capacityOrigin: origin.flatMap { word in MonitorPublisher.originWords.first { $0.value == word }?.key } ?? "published",
+                                        held: state == "unknown" ? nil : counted, unknown: nil, free: isCurrent ? free : nil, claims: claims,
+                                        slots: slots.map(\.id), members: [], waitsRecorded: isCurrent && (waitersRecorded ?? false),
+                                        waiting: isCurrent ? waiting : nil)
     }
 
     /// One tile per published slot, as the local window draws a place.
@@ -232,8 +311,10 @@ extension MonitorRunner {
 extension MonitorWait {
     /// The ticket as a resource wait, numbered in the Studio's order since its own name stays on the Studio.
     func wait(number: Int) -> QueuesContent.Wait {
-        QueuesContent.Wait(id: String(number), kind: QueueKind.resource.rawValue, lane: lane, pool: pool, lanePosition: lanePosition,
-                           ahead: ahead, ageSeconds: ageSeconds, workload: workload, alsoNeeds: alsoNeeds, admission: admission,
-                           state: state, liveness: liveness, reason: reason, reasonSource: reasonSource, holders: holders)
+        var wait = QueuesContent.Wait(id: String(number), kind: QueueKind.resource.rawValue, lane: lane, pool: pool, lanePosition: lanePosition,
+                                      ahead: ahead, ageSeconds: ageSeconds, workload: workload, alsoNeeds: alsoNeeds, admission: admission,
+                                      state: state, liveness: liveness, reason: reason, reasonSource: reasonSource, holders: holders)
+        wait.label = label
+        return wait
     }
 }
