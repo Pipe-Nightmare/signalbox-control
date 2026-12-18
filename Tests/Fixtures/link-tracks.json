@@ -1,0 +1,75 @@
+{
+  "assignments" : [
+    {
+      "ageSeconds" : 312,
+      "generation" : 2,
+      "host" : "10000130",
+      "kind" : "simulatorUnit",
+      "partition" : "unit-residual",
+      "phase" : "granted",
+      "project" : "moon-cola",
+      "run" : "13000000-0130-4000-8000-000000000001"
+    }
+  ],
+  "identity" : {
+    "fingerprint" : "5a1d0c0e01304000800000000000000000000000000000000000000000000130",
+    "installation" : "5a1d0c0e-0130-4000-8000-0000000000a0",
+    "instance" : "5a1d0c0e-0130-4000-8000-0000000000b0",
+    "startCounter" : 3,
+    "state" : "ready"
+  },
+  "pairing" : {
+    "events" : [],
+    "storeUnreadable" : false,
+    "workers" : [
+      {
+        "fingerprint" : "aaaaaaaaaaaa",
+        "hasCredentialReference" : true,
+        "host" : "10000130",
+        "state" : "approved"
+      },
+      {
+        "fingerprint" : "bbbbbbbbbbbb",
+        "hasCredentialReference" : true,
+        "host" : "10000131",
+        "state" : "approved"
+      }
+    ]
+  },
+  "port" : 4433,
+  "startCounter" : 3,
+  "state" : "listening",
+  "workers" : {
+    "capacity" : {
+      "compilationPlaces" : 0,
+      "workerPlaces" : 2
+    },
+    "workers" : [
+      {
+        "acceptsNewWork" : false,
+        "ageSeconds" : 4,
+        "blockers" : [],
+        "host" : "10000130",
+        "lease" : "occupied",
+        "link" : "linked",
+        "places" : [ { "count" : 1, "pool" : "simulator" } ],
+        "power" : "external",
+        "requirementsMismatched" : false,
+        "requirementsSent" : true,
+        "state" : "busy"
+      },
+      {
+        "acceptsNewWork" : true,
+        "ageSeconds" : 6,
+        "blockers" : [],
+        "host" : "10000131",
+        "link" : "linked",
+        "places" : [ { "count" : 1, "pool" : "simulator" } ],
+        "power" : "battery",
+        "requirementsMismatched" : false,
+        "requirementsSent" : true,
+        "state" : "ready"
+      }
+    ]
+  }
+}

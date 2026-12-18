@@ -316,16 +316,28 @@ actor ControlServiceHost: ServiceEndpoint {
     func startObserving() async {
         start()
         await firstRead?.value
+        // The link is published with the first whole reading (S-130), as its own loop would a moment later, so a viewer's first
+        // read already finds the Workers the window would show.
+        if link != nil, lastLink == nil { publishLink() }
     }
     /// What this service has published, for the viewer monitor (S-83): read as it stands, without attaching a client,
     /// starting or refreshing observation, reading the link or changing the admission or the revision.
     /// The jobs are the rows this service shows its own window, unknown until the Studio has been read; the results are
     /// the gates this service life returned (S-87). The slot history is exported as it stands now (S-129), as the window's own
     /// snapshot exports it: reading it keeps, drops and records nothing, so retention and every collector are untouched.
+    /// The devices are the last read, aged by the source's own age as the window presents them, and the link is the reading this
+    /// service last published, which its own loop renews every second while it runs one (S-130). Neither is read again here.
     func publishedReading() -> PublishedReading {
-        PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources,
-                         jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults, queues: resourceReading?.queues,
-                         history: resources == nil ? nil : history.export(monotonic: monotonic.nowNanoseconds()))
+        let now = monotonic.nowNanoseconds()
+        var reading = PublishedReading(generation: epoch, revision: revision, resources: resourceReading?.resources,
+                                       jobs: studio == .notObserved ? nil : studio.inspector, results: recordedResults, queues: resourceReading?.queues,
+                                       history: resources == nil ? nil : history.export(monotonic: now))
+        reading.devices = deviceReading.flatMap { devices in
+            ServiceSnapshot(epoch: epoch, revision: revision, admission: admission, clients: 0, work: [], studio: studio, devices: devices,
+                            freshness: ledger.ages(now: now)).presented.devices
+        }
+        reading.link = lastLink
+        return reading
     }
     func attach() async throws -> ServiceAttachment {
         start()
@@ -517,8 +529,23 @@ extension ObserveOptions {
     /// With `history`, the slot history is kept in that store across a restart (S-74).
     func isolatedService(link: (any LinkSource)? = nil, linkFile: LinkStateFile? = nil, history: (any HoldHistoryStore)? = nil) -> ControlServiceHost {
         ControlServiceHost(observer: ObservationClientObserver(ObservationClient(config: configuration(), executor: executor())),
-                           link: link, linkFile: linkFile, resources: resourceClient(), devices: deviceClient(), history: history)
+                           link: link ?? linkSnapshot.map { RecordedLink(file: $0) }, linkFile: linkFile, resources: resourceClient(),
+                           devices: deviceClient(), history: history)
     }
+}
+
+/// `--link-snapshot <abs .json>` (S-130): one recorded link reading, its Workers, their pairing and the shares their links carry, read
+/// once and published as the link at every reading. It listens, dials and approves nothing. A file that cannot be read is no link
+/// reading at all: the link says it stopped, with no Worker, rather than draw a Worker from nothing.
+struct RecordedLink: LinkSource {
+    let reading: LinkSnapshot
+    init(file: URL) {
+        reading = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder.pairing.decode(LinkSnapshot.self, from: $0) } ?? Self.unread
+    }
+    func snapshot() -> LinkSnapshot { reading }
+    static let unread = LinkSnapshot(state: "stopped", port: 0, startCounter: nil, error: nil, identity: LinkIdentityContent(.setupNeeded(.recordUnreadable)),
+                                     pairing: PairingContent(records: [], events: [], now: Date(timeIntervalSince1970: 0)),
+                                     workers: WorkerContent(workers: [], capacity: CapacityGrouping(studioPlaces: nil, rows: [])), assignments: [])
 }
 
 // MARK: - The live link (S-23)

@@ -12,12 +12,15 @@ if [[ "${SIGNALBOX_MONITOR_PHASE:-}" == leased ]]; then
   pools="$1"; shift
   # Each `--runner-snapshot <abs>` is one Lockkeeper publication the service replays as its runner (S-88), and a
   # `--history-replay <abs .jsonl>` is the day the service publishes as its slot history, with its last pools reading (S-129);
-  # the rest is the window's.
+  # a `--devices-snapshot <abs>` and a `--link-snapshot <abs>` are the devices and the Worker link the service publishes as its
+  # machines (S-130); the rest is the window's.
   served=()
   window=()
   while [[ $# -gt 0 ]]; do
     if [[ "$1" == --runner-snapshot && $# -ge 2 ]]; then served+=(--runner-snapshot "$2"); shift 2
     elif [[ "$1" == --history-replay && $# -ge 2 ]]; then served+=(--history-replay "$2"); shift 2
+    elif [[ "$1" == --devices-snapshot && $# -ge 2 ]]; then served+=(--devices-snapshot "$2"); shift 2
+    elif [[ "$1" == --link-snapshot && $# -ge 2 ]]; then served+=(--link-snapshot "$2"); shift 2
     else window+=("$1"); shift; fi
   done
   work="$(mktemp -d)"
@@ -224,11 +227,13 @@ while [[ $# -gt 0 ]]; do
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'A capture folder needs an absolute path' >&2; exit 2; }
     folder="$2"; shift 2
   elif [[ "$1" == --monitor-loopback ]]; then
-    # `--monitor-loopback <absolute pools report> [--runner-snapshot <abs>]... [--history-replay <abs .jsonl>] --capture <abs>`
+    # `--monitor-loopback <absolute pools report> [--runner-snapshot <abs>]... [--history-replay <abs .jsonl>]`
+    # `[--devices-snapshot <abs>] [--link-snapshot <abs>] --capture <abs>`
     # `[--appearance light|dark] [--capture-size <W>x<H>] [--capture-layout compact] [--select <pool:place>]`
     # (S-83; runner publications S-88; since S-128 the remote window is the Studio's board, drawn at the local capture's
     # size, in Compact, or with a place selected, so the two captures compare region for region; since S-129 a history
-    # replay is the Studio's published day and pools, to compare with the local `--history-replay` capture).
+    # replay is the Studio's published day and pools, to compare with the local `--history-replay` capture; since S-130 a
+    # devices and a link snapshot are the Studio's machines, to compare with the local capture of the same two files).
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'Monitor loopback needs an absolute pools report' >&2; exit 2; }
     monitor="$2"; shift 2
   else
