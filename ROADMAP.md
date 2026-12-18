@@ -1,6 +1,6 @@
 ---
 roadmap:
-  updated: 2026-12-17
+  updated: 2026-12-18
   milestone: "v1.0.0 — Studio verification control"
   state: in-progress
   target: null
@@ -97,6 +97,21 @@ Keep the pilot and installed viewers first. This schedules construction only.
 | ~~Current work on each machine and device~~ | F-38. Show observed assignments beneath the right host with evidence, readiness and local pairing details. | F-38: 3/3 slices; acceptance: not-required |
 | ~~The board on both viewers~~ | F-39. Read the same bounded board on Mac and iPad through the existing authorized Studio connection. | F-39: 4/4 slices; acceptance: not-required |
 | ~~Changes and native review~~ | F-40. Follow real state changes and compare native layouts, accessibility and both appearances. | F-40: 2/2 slices; acceptance: not-required |
+
+## v1.1.2 — Work visibility and interface refinement
+
+Follow the [board redesign](#v111--studio-board-redesign) with the [queue and interface plan](SPEC.md#work-visibility-and-interface-refinement). Earlier MVP work retains priority.
+
+| Feature | Notes | Progress |
+| --- | --- | --- |
+| Reachable boards | F-41. Keep the last queue accessible under a fixed header. | F-41: 0/1 slices; open: S-134; acceptance: not-required |
+| Trustworthy viewer identity | F-42. Name the observed Studio and guide refused viewers to setup. | F-42: 0/2 slices; open: S-135, S-136; acceptance: not-required |
+| Waiting work and its blockers | F-43. Inspect separate queues and follow confirmed links into active work. | F-43: 0/6 slices; open: S-137, S-138, S-139, S-140, S-141, S-142; acceptance: not-required |
+| Queues on every surface | F-44. Keep Compact, menu bar, remote Mac and iPad consistent with the Studio. | F-44: 0/4 slices; open: S-143, S-144, S-145, S-146; acceptance: not-required |
+| Board hierarchy and focus | F-45. Distinguish work, capacity and trouble at short heights and normal sizes. | F-45: 0/4 slices; open: S-147, S-148, S-149, S-150; acceptance: not-required |
+| Work and verdict details | F-46. Lead with observed progress and evidence, including incomplete results. | F-46: 0/3 slices; open: S-151, S-154, S-155; acceptance: not-required |
+| Settings and alerts | F-47. Explain exit effects and open the subject of a notice. | F-47: 0/2 slices; open: S-152, S-153; acceptance: not-required |
+| Native comparison | F-48. Trace a wait into a slot across clients and record limits of the evidence. | F-48: 0/1 slices; open: S-156; acceptance: not-required |
 
 ## v1.2.0 — Verification observations for agents
 
