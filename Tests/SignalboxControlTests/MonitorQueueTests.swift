@@ -354,14 +354,15 @@ private func largestStep(_ one: Data, _ other: Data, rows: Range<Int>, columns: 
 
 extension MonitorQueueTests {
     /// Where the two boards part at 1024 × 768 (measured on the replay's captures, S-128): the header names a different Studio
-    /// above row 33; under the waiting line the Studio says it has no history yet (S-129) from row 271; the left column holds the
-    /// same meters to row 502 and then the Studio's host where the remote board has the Studio it reads; and the merge queues,
-    /// the same rows, start 104 rows higher on the remote board, whose host block is shorter.
-    static let sameTop = 33..<271, sameMeters = 284..<502, meterColumns = 0..<440, sameQueues = 669..<768, queueShift = 104
+    /// above row 33; since S-129 the Studio's history crosses, so both say it has no history yet under the waiting line (rows
+    /// 271 to 283) and the top is the same to row 284; the left column holds the same meters to row 502 and then the Studio's host
+    /// where the remote board has the Studio it reads; and the merge queues, the same rows, start 104 rows higher on the remote
+    /// board, whose host block is shorter.
+    static let sameTop = 33..<284, sameMeters = 284..<502, meterColumns = 0..<440, sameQueues = 669..<768, queueShift = 104
 
     @Test func theRemoteBoardDrawsTheStudiosRowWaitsMetersAndQueuesAsItsOwnWindowDoes() async throws {
         let local = try await studioBoard()
-        let bytes = try wire(PublishedReading(generation: life, revision: 7, resources: local.resources, queues: local.queues))
+        let bytes = try wire(PublishedReading(generation: life, revision: 7, resources: local.resources, queues: local.queues, history: local.history))
         let shown = remote(bytes)
         let board = CardContent.viewer(shown)
 
@@ -372,6 +373,9 @@ extension MonitorQueueTests {
         #expect(remoteTiles.count == 6 && remoteTiles.map(\.title) == localTiles.map(\.title) && remoteTiles.map(\.status) == localTiles.map(\.status))
         #expect(remoteTiles.map(\.spoken) == localTiles.map(\.spoken) && remoteTiles.map(\.state) == localTiles.map(\.state))
         #expect(ResourceRows.headline(try #require(board.resources)) == ResourceRows.headline(try #require(local.resources)))
+        // The Studio's day crosses with it (S-129): none of it covered yet, so both say so, and neither draws a chart.
+        #expect(board.history != nil && ResourceRows.figures(board.history, pool: remotePool) == ResourceRows.figures(local.history, pool: localPool))
+        #expect(ResourceRows.figures(board.history, pool: remotePool)?.none != nil && !ActivityChart.shows(board.history, pool: remotePool))
         let localLine = WaitingLine.line(local.queues, numbered: localPool), remoteLine = WaitingLine.line(board.queues, numbered: remotePool)
         #expect(remoteLine.heading == localLine.heading && remoteLine.entries.map(\.title) == localLine.entries.map(\.title))
         #expect(remoteLine.entries.map(\.age) == localLine.entries.map(\.age))

@@ -24,6 +24,12 @@ import SignalboxCore
 // rebuilt from what was sent alone, so the remote board draws the same numbered row, meters and headline the Studio draws. A
 // place leads to a published job only through the link the Studio sent for a verified join (`links`); a held place without one
 // has no job linked. Pools a Studio did not send, or withheld to fit one reply, are unknown, never none (`otherPools`).
+//
+// Since S-129 the reading is also the numbered pool's activity (`history`): the Studio's spans rebuilt as the history export the
+// local chart is drawn from, against the snapshot's one anchor, so the remote chart's covered time, peaks and gaps are the
+// Studio's. Nothing is kept here between readings: each snapshot's history replaces the last whole, a kept reading ages it (the
+// time since is unknown), and no reading, a refusal or another Studio has none. A Studio that sent none, or withheld it, draws
+// no chart, never an idle one.
 
 /// The remote mode's connection, as its one refresh session last left it.
 enum MonitorConnection: Equatable {
@@ -100,6 +106,8 @@ struct MonitorContent: Equatable {
     let otherPools: Coverage
     /// Each place's published job, by the place's selection key, only where the Studio sent a link for a verified join (S-128).
     let links: [String: String]
+    /// The numbered pool's activity as the Studio sent it (S-129), as the export the local chart reads. Nil where it sent none.
+    let history: HoldHistory.Export?
 
     /// Unknown: no reading, or a reading with no numbered pool.
     var slotsUnknown: Bool { tiles.isEmpty }
@@ -132,7 +140,7 @@ struct MonitorContent: Equatable {
         jobsTruncated = published?.truncated ?? false
         guard let snapshot = reading, snapshot.studio.id == studio.id else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false; queues = nil; queuesTruncated = false
-            resources = nil; otherPools = .unknown; links = [:]
+            resources = nil; otherPools = .unknown; links = [:]; history = nil
             return
         }
         queues = snapshot.queues?.content
@@ -140,6 +148,7 @@ struct MonitorContent: Equatable {
         resources = snapshot.resources
         otherPools = snapshot.pools.map { $0.withheld ? .unknown : $0.truncated ? .partial : .complete } ?? .unknown
         links = snapshot.links(jobs: published?.rows)
+        history = snapshot.numbered.flatMap { pool in snapshot.history?.export(pool: pool) }
         guard let pool = snapshot.numbered else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false
             return
@@ -173,6 +182,47 @@ extension MonitorSnapshot {
             }
         }
         return links
+    }
+}
+
+extension MonitorHistory {
+    /// The history as the local chart reads it (S-129): an export of the numbered pool `pool` with each sent place's spans in
+    /// seconds before the snapshot, every place the pool's own in its row, named by the place the Studio sent in that position.
+    /// A withheld history is none: unknown, never idle.
+    func export(pool: MonitorPool) -> HoldHistory.Export? {
+        guard !withheld else { return nil }
+        let window = max(0, windowSeconds)
+        let seconds = { (milliseconds: Int) in HoldHistory.Export.seconds(Int64(milliseconds) * 1_000_000) }
+        let rows = places.filter { $0.place >= 1 }.map { place in
+            HoldHistory.Export.Place(pool: pool.id, poolClass: "numbered", place: place.place,
+                                     slot: pool.slots.indices.contains(place.place - 1) ? pool.slots[place.place - 1].id : "slot-\(place.place)",
+                                     from: -Double(window), spans: place.spans.compactMap { span in
+                                         guard ["held", "unconfirmed", "idle"].contains(span.state) else { return nil }
+                                         return HoldHistory.Export.Span(state: span.state, from: seconds(span.from), to: seconds(span.to))
+                                     })
+        }
+        return HoldHistory.Export(clockNanoseconds: 0, windowSeconds: window, places: rows)
+    }
+
+    /// This history `seconds` after it was received with no newer reading (S-85's rule): every span moves that much earlier,
+    /// and what falls before the window goes. The time since is covered by no span, so it is unknown, never idle or held.
+    func lastKnown(after seconds: Int) -> MonitorHistory {
+        let shift = max(0, seconds) * 1000, start = -max(0, windowSeconds) * 1000
+        var aged = self
+        aged.places = places.map { place in
+            MonitorHistory.Place(place: place.place, spans: place.spans.compactMap { span in
+                let from = max(start, span.from - shift), to = span.to - shift
+                return to > from ? MonitorHistory.Span(state: span.state, from: from, to: to) : nil
+            })
+        }
+        return aged
+    }
+}
+
+extension HoldHistory.Export.Place {
+    /// A place of an export made from what a viewer was sent (S-129), not from a history this Mac kept.
+    init(pool: String, poolClass: String, place: Int, slot: String, from: Double, spans: [HoldHistory.Export.Span]) {
+        self.pool = pool; self.poolClass = poolClass; self.place = place; self.slot = slot; self.from = from; self.spans = spans
     }
 }
 

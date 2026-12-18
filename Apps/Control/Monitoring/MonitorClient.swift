@@ -244,12 +244,14 @@ extension MonitorSnapshot {
     /// from what the Studio said of it then. A pool the Studio could not read stays unknown, with no age to give.
     /// Its jobs (S-87) are kept, marked last known, and its queues (S-88) are aged as the pool is.
     /// Since S-128 the other pools age with it, and no place keeps its job link: the Studio no longer vouches for the join.
+    /// Its history (S-129) moves back by the time since, which no span covers.
     func lastKnown(after seconds: Int) -> MonitorSnapshot {
         var aged = self
         aged.jobs = jobs.map { MonitorJobs(lastKnown: true, resultsPublished: $0.resultsPublished, rows: $0.rows, truncated: $0.truncated) }
         aged.numbered = numbered?.lastKnown(after: seconds)
         aged.pools = pools.map { var pools = $0; pools.rows = $0.rows.map { $0.lastKnown(after: seconds) }; return pools }
         aged.queues = queues?.lastKnown(after: seconds)
+        aged.history = history?.lastKnown(after: seconds)
         return aged
     }
 }

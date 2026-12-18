@@ -139,11 +139,14 @@ final class MonitorListener: @unchecked Sendable {
 }
 
 /// `--monitor-serve <viewer store> --observe-snapshot <abs> --pools-snapshot <abs> [--results-snapshot <abs>]
-/// [--runner-snapshot <abs>]...`: an isolated service over those replay files, with the monitor listener enabled on
+/// [--runner-snapshot <abs>]... [--history-replay <abs .jsonl>]`: an isolated service over those replay files, with the monitor listener enabled on
 /// loopback, until the process is ended. It answers the viewers the store's owner approved, as the Studio the store
 /// names, and reads the store for every request (S-84). A results file (S-87) is a JSON list of `RecordedResult`s
 /// published as this Studio's recorded results in place of the gates the isolated service returned, which are none.
-/// Each runner snapshot is one Lockkeeper publication replayed as its runner's queue (S-88). It prints one JSON line
+/// Each runner snapshot is one Lockkeeper publication replayed as its runner's queue (S-88). A history replay (S-129) is read
+/// as the local `--history-replay` capture reads it, once: its day is published as this Studio's slot history, and its last
+/// pools reading as the Studio's pools with no queues beside them, as the local replay reads none, so the remote board and the
+/// local replay draw one day. It prints one JSON line
 /// naming its port and nothing else. Nothing live is read: every source is a file the caller names.
 enum MonitorServe {
     struct Options: Equatable {
@@ -153,6 +156,19 @@ enum MonitorServe {
         let port: UInt16
         var resultsSnapshot: URL? = nil
         var runnerSnapshots: [URL] = []
+        var historyReplay: URL? = nil
+    }
+    /// The isolated service's published reading with a history replay's day and last pools reading in place of its own (S-129).
+    /// The service's queues were read beside its own pools, not the replay's, so with the replay's pools none are published.
+    struct ReplayedHistory: MonitorReadingSource {
+        let host: any MonitorReadingSource
+        let history: HoldHistory.Export
+        let pools: ResourceRowsContent?
+        func publishedReading() async -> PublishedReading {
+            let reading = await host.publishedReading()
+            return PublishedReading(generation: reading.generation, revision: reading.revision, resources: pools ?? reading.resources,
+                                    jobs: reading.jobs, results: reading.results, queues: pools == nil ? reading.queues : nil, history: history)
+        }
     }
     /// The isolated service's published reading with the results file's records as its recorded results.
     struct RecordedReading: MonitorReadingSource {
@@ -182,10 +198,11 @@ enum MonitorServe {
             values[arguments[index]] = arguments[index + 1]
             index += 2
         }
-        let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port", "--results-snapshot"]
+        let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port", "--results-snapshot",
+                                    "--history-replay"]
         guard Set(values.keys).isSubset(of: allowed), let viewers = values["--monitor-serve"], let studio = values["--observe-snapshot"],
               let pools = values["--pools-snapshot"], [viewers, studio, pools].allSatisfy({ $0.hasPrefix("/") }),
-              values["--results-snapshot"]?.hasPrefix("/") ?? true else {
+              values["--results-snapshot"]?.hasPrefix("/") ?? true, values["--history-replay"]?.hasPrefix("/") ?? true else {
             throw PreviewError.invalidArguments
         }
         var port: UInt16 = 0
@@ -195,18 +212,21 @@ enum MonitorServe {
         }
         return Options(viewers: URL(fileURLWithPath: viewers), studioSnapshot: URL(fileURLWithPath: studio),
                        poolsSnapshot: URL(fileURLWithPath: pools), port: port,
-                       resultsSnapshot: values["--results-snapshot"].map { URL(fileURLWithPath: $0) }, runnerSnapshots: runners)
+                       resultsSnapshot: values["--results-snapshot"].map { URL(fileURLWithPath: $0) }, runnerSnapshots: runners,
+                       historyReplay: values["--history-replay"].map { URL(fileURLWithPath: $0) })
     }
     /// The service host, its responder and its listener for these options. The host is not started here.
     static func compose(_ options: Options, studio: MonitorStudio, authorization: any MonitorAuthorizing,
-                        results: [RecordedResult]? = nil) -> (host: ControlServiceHost, listener: MonitorListener) {
+                        results: [RecordedResult]? = nil,
+                        replay: (export: HoldHistory.Export, pools: ResourceRowsContent?)? = nil) -> (host: ControlServiceHost, listener: MonitorListener) {
         var observe = ObserveOptions()
         observe.snapshot = options.studioSnapshot
         observe.poolsSnapshot = options.poolsSnapshot
         // Each publication is read once, at its own observation time, as the local replay reads it.
         observe.runnerReplay = options.runnerSnapshots.map { RunnerObservation.read($0) }
         let host = observe.isolatedService()
-        let source: any MonitorReadingSource = results.map { RecordedReading(host: host, results: $0) } ?? host
+        var source: any MonitorReadingSource = results.map { RecordedReading(host: host, results: $0) } ?? host
+        if let replay { source = ReplayedHistory(host: source, history: replay.export, pools: replay.pools) }
         let responder = MonitorResponder(studio: studio, authorization: authorization, source: source)
         return (host, MonitorListener(configuration: .init(enabled: true, port: options.port), responder: responder))
     }
@@ -221,8 +241,13 @@ enum MonitorServe {
             }
             results = decoded
         }
+        var replay: (export: HoldHistory.Export, pools: ResourceRowsContent?)?
+        if let file = options.historyReplay {
+            guard let replayed = try? HoldHistoryReplay.replay(file) else { fputs("History replay could not be read\n", stderr); exit(2) }
+            replay = replayed
+        }
         let (host, listener) = compose(options, studio: registry.studio, authorization: MonitorViewerAuthority(store: store, studio: registry.studio),
-                                       results: results)
+                                       results: results, replay: replay)
         Task.detached {
             // The port is announced only once the first whole reading is in, so no viewer reads an empty service.
             await host.startObserving()
