@@ -108,7 +108,7 @@ Follow the [board redesign](#v111--studio-board-redesign) with the [queue and in
 | Trustworthy viewer identity | F-42. Name the observed Studio and guide refused viewers to setup. | F-42: 0/2 slices; open: S-135, S-136; acceptance: not-required |
 | Waiting work and its blockers | F-43. Inspect separate queues and follow confirmed links into active work. | F-43: 0/6 slices; open: S-137, S-138, S-139, S-140, S-141, S-142; acceptance: not-required |
 | Queues on every surface | F-44. Keep Compact, menu bar, remote Mac and iPad consistent with the Studio. | F-44: 0/4 slices; open: S-143, S-144, S-145, S-146; acceptance: not-required |
-| Board hierarchy and focus | F-45. Distinguish work, capacity and trouble at short heights and normal sizes. | F-45: 0/4 slices; open: S-147, S-148, S-149, S-150; acceptance: not-required |
+| Board hierarchy and focus | F-45. Distinguish work, capacity and trouble at short heights and normal sizes. | F-45: 0/5 slices; open: S-147, S-148, S-149, S-150, S-157; acceptance: not-required |
 | Work and verdict details | F-46. Lead with observed progress and evidence, including incomplete results. | F-46: 0/3 slices; open: S-151, S-154, S-155; acceptance: not-required |
 | Settings and alerts | F-47. Explain exit effects and open the subject of a notice. | F-47: 0/2 slices; open: S-152, S-153; acceptance: not-required |
 | Native comparison | F-48. Trace a wait into a slot across clients and record limits of the evidence. | F-48: 0/1 slices; open: S-156; acceptance: not-required |
