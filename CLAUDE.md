@@ -61,9 +61,13 @@ Every change lands by pull request: `master` is protected, refuses direct and fo
 merges only a pull request whose CI `test` check has passed. No approving review is required. After
 the authorized change and its proportionate checks, commit only owned paths on a branch in the
 owned worktree, fetch, rebase onto `origin/master` and push the branch. Open one pull request per
-slice or issue against `master` (sole exception: the [two chart slices](LANES.md#one-chart-pull-request)
-in [the pair list](docs/landing-pairs.json)), titled as a Conventional Commit ending in its ID, listing the
-checks run, then merge it yourself with `gh pr merge <n> --squash --auto`, which squash-merges once
+slice or issue. In multi-slice runs only, allow [the chart pair](LANES.md#one-chart-pull-request)
+S-121 + S-122 and [ordered visibility pairs](LANES.md#ordered-visibility-pairs)
+S-135 + S-136 (trial), then S-138 + S-139, S-147 + S-148 and S-152 + S-153
+only after the trial review permits expansion. Require agreement with the fetched
+[pair list](docs/landing-pairs.json). Use the [handoff and evidence recipe](docs/SLICE-CHECKS.md).
+Use a Conventional Commit title ending in the ID or both ordered IDs, e.g.
+`(S-135, S-136)`. List the checks run, then merge it yourself with `gh pr merge <n> --squash --auto`, which squash-merges once
 the check passes. A change has landed when its pull request shows merged and its merge commit is on
 `origin/master`; a queued auto-merge is not landed. If CI fails, fix the branch and push again.
 Never bypass the protection, never force push, and never edit or merge in the primary checkout.
