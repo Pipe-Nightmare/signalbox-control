@@ -65,6 +65,9 @@ struct MachineTrack: Equatable, Identifiable {
     let source: ResourceRowsContent
     /// The Worker this track is, as its last report left it (S-50). Nil on the Studio's track.
     var worker: WorkerCardRow? = nil
+    /// What the Worker's own link carried for this Studio when the card was read (S-124): its share of a run, matched by host.
+    /// Nil where none was carried, on the Studio's track, and from a source that sends none.
+    var assignment: WorkerAssignment? = nil
     /// The Studio's day of holders, drawn as a strip under each of its tiles (S-52). Nil on a Worker's track and where the
     /// card carries no history.
     var history: HoldHistory.Export? = nil
@@ -133,18 +136,36 @@ struct MachineTrack: Equatable, Identifiable {
     }
     /// The Workers that have a track, by host, whatever order they were listed in. Where the pairing rows are known, a Worker
     /// with rows of which none is approved (pending, lapsed or revoked) has no track. A replay's Workers, which name no pairing,
-    /// were all paired to report.
-    static func workers(_ workers: WorkerContent?, pairing: PairingContent? = nil) -> [MachineTrack] {
+    /// were all paired to report. Each track takes the assignment its own host's link carried, if any (S-124).
+    static func workers(_ workers: WorkerContent?, pairing: PairingContent? = nil, assignments: [WorkerAssignment]? = nil) -> [MachineTrack] {
         guard let workers else { return [] }
         let rows = pairing?.workers ?? []
         let approved = Set(rows.filter { $0.state == "approved" }.map(\.host)), named = Set(rows.map(\.host))
         return workers.workers.filter { approved.contains($0.host) || !named.contains($0.host) }
-            .sorted { $0.host < $1.host }.map(worker)
+            .sorted { $0.host < $1.host }.map { row in
+                var track = worker(row)
+                track.assignment = assignments?.first { $0.host == row.host }
+                return track
+            }
     }
     /// The Workers a card carries: the link's, where the service runs one, else a readiness replay's.
     static func workers(_ content: CardContent) -> [MachineTrack] {
-        if let link = content.link { return workers(link.link.workers, pairing: link.link.pairing) }
+        if let link = content.link { return workers(link.link.workers, pairing: link.link.pairing, assignments: link.link.assignments) }
         return workers(content.workers, pairing: content.pairing)
+    }
+    /// The Worker's verified current assignment (S-124): carried by its own link, which reads linked now, on a card whose report is
+    /// still current, in a phase this app knows that is current work. Capacity, readiness or a heartbeat alone never gives one,
+    /// and neither does a stale or lost link, an old file or a completed attempt.
+    var current: WorkerAssignment? {
+        guard let assignment, let worker, worker.link == "linked", !Self.notCurrent.contains(worker.state),
+              assignment.known?.isCurrent == true else { return nil }
+        return assignment
+    }
+    /// A completed attempt the Worker's current link still carries: said, never drawn as work.
+    var completed: WorkerAssignment? {
+        guard let assignment, let worker, worker.link == "linked", !Self.notCurrent.contains(worker.state),
+              assignment.known == .completed else { return nil }
+        return assignment
     }
     /// A Worker's blocks: each pool it reported and how many places, in one order whatever order the report gave them.
     var capacity: [WorkerCardRow.Place] {
@@ -186,10 +207,21 @@ struct MachineTrack: Equatable, Identifiable {
             var words = [label(language: language), WorkerCard(row: worker, language: language).accessibilityText]
             if let last = lastKnown(language: language) { words.append(last) }
             if let age = worker.ageSeconds { words.append(PreviewStrings.age(age, language: language)) }
+            words.append(assignmentLine(language: language) ?? PreviewStrings.text(MachineRows.noneKey, language: language))
             return (words + capacity.map { Self.spoken($0, language: language) }).joined(separator: ", ")
         }
         return ([label(language: language)] + (broken ? [PreviewStrings.text(Self.brokenKey, language: language)] : [])
                 + blocks.map { $0.spoken(language: language) }).joined(separator: ", ")
+    }
+    /// The Worker's assignment in one line (S-124): the project and its phase, the kind of work, and the assignment's age where it
+    /// is current. Nil with no current or completed assignment.
+    func assignmentLine(language: String = "en") -> String? {
+        guard let assignment = current ?? completed, let phase = assignment.known else { return nil }
+        let age = current == nil ? nil : assignment.ageSeconds.map {
+            ResourceText.named(MachineRows.ageKey, ResourceText.running($0, language: language), language: language)
+        }
+        return ([MachineRows.work(assignment, phase, language: language), MachineRows.kind(assignment.kind, language: language), age] as [String?])
+            .compactMap { $0 }.joined(separator: " · ")
     }
     /// An allowance's one line: its name, its class, how much of it is used and the places that use it.
     static func note(_ pool: ResourceRowsContent.Pool, language: String = "en") -> String {
@@ -239,9 +271,14 @@ struct MachineTrackView: View {
                     .foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
                 Label(text("worker.state." + row.state), systemImage: WorkerCard.symbol(row.state)).typeStyle(.body)
                     .foregroundStyle(WorkerCard.role(row.state).color).lineLimit(1).fixedSize()
-                RailLine().stroke(WorkerCard.role(row.state).color,
-                                  style: StrokeStyle(lineWidth: Self.rail, dash: MachineTrack.notCurrent.contains(row.state) ? [6, 4] : []))
+                // Solid only for a verified current assignment (S-124): a Worker's readiness, capacity or heartbeat alone is a broken line.
+                // Its dashes are drawn as bars inside the line's own frame: a stroked dash can end a pixel past its path.
+                RailBars(dash: track.current == nil ? (6, 4) : nil)
+                    .fill(track.current == nil ? WorkerCard.role(row.state).color : Palette.held.color)
                     .frame(height: Self.rail).accessibilityHidden(true)
+            }
+            if let line = track.assignmentLine(language: language) {
+                Text(verbatim: line).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
             }
             HStack(spacing: 10) {
                 if let key = card.linkKey, let link = row.link { Text(text(key)).foregroundStyle(WorkerCard.linkRole(link).color) }
@@ -364,6 +401,21 @@ struct RailLine: Shape {
         Path { path in
             path.move(to: CGPoint(x: rect.minX, y: rect.midY))
             path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
+    }
+}
+/// A rail filled rather than stroked (S-124): one bar across the frame, or bars of `dash.on` points with `dash.off` between,
+/// the last one cut at the frame's end, so nothing is drawn past it.
+struct RailBars: Shape {
+    var dash: (on: CGFloat, off: CGFloat)?
+    func path(in rect: CGRect) -> Path {
+        guard let dash, dash.on > 0 else { return Path(rect) }
+        return Path { path in
+            var x = rect.minX
+            while x < rect.maxX {
+                path.addRect(CGRect(x: x, y: rect.minY, width: min(dash.on, rect.maxX - x), height: rect.height))
+                x += dash.on + dash.off
+            }
         }
     }
 }
@@ -705,7 +757,8 @@ struct ResourceMeterDetailView: View {
 // separate facts: a locked, detached or unknown device keeps its claim beside the thing in its way, an old device list never erases a
 // current claim, and a claim never says that a test ran. An available device, a claim feed with no record and a holder nothing
 // confirms each have their own segment and words. Two devices with one name keep that name and a short distinction drawn from their
-// own UDIDs, so the same device is called the same whatever order the list gives. A linked Worker keeps its own track beneath (S-50).
+// own UDIDs, so the same device is called the same whatever order the list gives. Since S-124 each linked Worker is a row at the
+// Studio's level beneath the devices: its rail is solid only for the assignment its own link carries now, and broken otherwise.
 
 struct MachineRows: Equatable {
     /// One segment of a rail.
@@ -720,8 +773,8 @@ struct MachineRows: Equatable {
         case unknown
     }
     struct Row: Equatable, Identifiable {
-        enum Kind: Equatable { case studio, device }
-        /// `studio`, or `device.` and the device's UDID: the same row from read to read.
+        enum Kind: Equatable { case studio, device, worker }
+        /// `studio`, `device.` and the device's UDID, or a Worker's track id: the same row from read to read.
         let id: String
         let kind: Kind
         let symbol: String
@@ -765,6 +818,15 @@ struct MachineRows: Equatable {
                        duplicateKey, spokenKey, moreKey]
     static let pluralKeys: Set<String> = [buildsKey, moreKey]
     static let studioSymbol = "desktopcomputer"
+    /// A Worker's row (S-124): each phase's word, each kind of work's, the project with its phase, the age's spoken words, and
+    /// what a row with no current assignment says.
+    static let phasePrefix = "board.assignment.phase."
+    static let kindPrefix = "board.assignment.kind."
+    static let workKey = "board.assignment.work"
+    static let ageKey = "board.assignment.age"
+    static let noneKey = "board.assignment.none"
+    static let assignmentKeys = WorkerAssignment.Phase.allCases.map { phasePrefix + $0.rawValue } + WorkKind.allCases.map { kindPrefix + $0.rawValue }
+        + [workKey, ageKey, noneKey]
 
     init(resources: ResourceRowsContent, devices: PhysicalDeviceContent?, host: String, simulatorWaitCount: Int? = nil, language: String = "en") {
         studio = Self.studio(resources, name: host, language: language)
@@ -875,6 +937,61 @@ struct MachineRows: Equatable {
                    blocker: blocker?.words, blockerRole: blocker?.role ?? .attention, state: state, stateRole: role, stateSymbol: symbol,
                    elapsed: elapsed, spoken: spoken)
     }
+    /// A phase in words: "Admitted".
+    static func phase(_ phase: WorkerAssignment.Phase, language: String = "en") -> String {
+        PreviewStrings.text(phasePrefix + phase.rawValue, language: language)
+    }
+    /// A kind of work in words, "Unit tests", or as reported where this app has no word for it.
+    static func kind(_ kind: String, language: String = "en") -> String {
+        WorkKind(rawValue: kind) == nil ? kind : PreviewStrings.text(kindPrefix + kind, language: language)
+    }
+    /// The project and its phase: "moon-cola · Admitted".
+    static func work(_ assignment: WorkerAssignment, _ phase: WorkerAssignment.Phase, language: String = "en") -> String {
+        String(format: PreviewStrings.text(workKey, language: language), locale: Locale(identifier: language), assignment.project,
+               Self.phase(phase, language: language))
+    }
+    /// What the row's state says, as the prototype's "Moon Cola · Unit tests": the project and the kind of work once the Worker
+    /// admitted it, and the project and "Waiting" or "Completed" before and after. The phase itself is always spoken.
+    static func shown(_ assignment: WorkerAssignment, _ phase: WorkerAssignment.Phase, language: String = "en") -> String {
+        guard phase == .granted || phase == .returningEvidence else { return work(assignment, phase, language: language) }
+        return String(format: PreviewStrings.text(workKey, language: language), locale: Locale(identifier: language), assignment.project,
+                      kind(assignment.kind, language: language))
+    }
+    /// A linked Worker's row (S-124). Its rail is one solid segment only for a verified current assignment: the project with the
+    /// kind of work (or "Waiting" before admission), the phase its dispatcher observed in the spoken label, and the age of the assignment from when Core assigned it, said as an assignment's age and
+    /// never as running time. Without one the rail is broken, whatever the Worker reports: a ready, busy or setup-blocked Worker
+    /// keeps its own word (setup trouble in the attention role), a Worker whose report is no longer current says what it last read,
+    /// and a completed attempt says so with no age. Capacity, readiness and a heartbeat never fill the line.
+    static func worker(_ track: MachineTrack, language: String = "en") -> Row {
+        let text = { PreviewStrings.text($0, language: language) }
+        let name = track.name(language: language)
+        var rail: [Mark] = [.unknown], state: String?, role = Palette.secondaryText, elapsed: String?, words = [name]
+        if let current = track.current, let phase = current.known {
+            rail = [.active]
+            state = shown(current, phase, language: language)
+            elapsed = current.ageSeconds.map { ResourceText.running($0, language: language) }
+            words += [Self.phase(phase, language: language), current.project, kind(current.kind, language: language)]
+                + (current.ageSeconds.map { [ResourceText.named(ageKey, ResourceText.running($0, language: language), language: language)] } ?? [])
+        } else {
+            if let completed = track.completed {
+                state = work(completed, .completed, language: language)
+                words += [Self.phase(.completed, language: language), completed.project, kind(completed.kind, language: language)]
+            } else if let last = track.lastKnown(language: language) {
+                state = last
+                role = .stale
+                words.append(last)
+            } else if let worker = track.worker {
+                let word = text("worker.state." + worker.state), own = WorkerCard.role(worker.state)
+                state = word
+                role = own == .text ? .secondaryText : own
+                words.append(word)
+            }
+            words.append(text(noneKey))
+        }
+        return Row(id: track.id, kind: .worker, symbol: track.symbol, badge: nil, symbolRole: .secondaryText, symbolOpacity: 1, name: name,
+                   rail: rail, blocker: nil, blockerRole: .attention, state: state, stateRole: role, stateSymbol: nil, elapsed: elapsed,
+                   spoken: words.joined(separator: ", "))
+    }
     /// The line under the shown devices that says how many a render left out.
     static func more(_ count: Int, language: String = "en") -> String { ResourceText.count(moreKey, count, language: language) }
 }
@@ -889,6 +1006,8 @@ struct MachinesView: View {
     var simulatorWaitCount: Int? = nil
     /// Where a sidebar narrows the column (S-66): the Studio's row and how many devices, with no device row.
     var counted = false
+    /// Each linked Worker's track, one row each under the Studio's devices, at the Studio's own level (S-124).
+    var workers: [MachineTrack] = []
     @Environment(\.captureFitting) private var fitting
     @Environment(\.dynamicTypeSize) private var size
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
@@ -928,6 +1047,9 @@ struct MachinesView: View {
         let rows = MachineRows(track, simulatorWaitCount: simulatorWaitCount, language: language)
         let devices = track.branch?.devices
         let columns = (symbol: Self.symbolColumn(rows.devices), name: Self.nameColumn(rows.devices, size: size))
+        let peers = workers.map { ($0, MachineRows.worker($0, language: language)) }
+        // The Studio and the Workers are one level: their rails start in one column, apart from the devices'.
+        let level = [rows.studio] + peers.map(\.1)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(text(MachineRows.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1)
@@ -942,12 +1064,17 @@ struct MachinesView: View {
                 }
             }
             .padding(.top, ResourceMetersView.headingTop).padding(.bottom, ResourceMetersView.headingBottom)
-            MachineRowView(row: rows.studio, language: language, symbolColumn: Self.symbolColumn([rows.studio]),
-                           nameColumn: Self.nameColumn([rows.studio], size: size)) {
+            MachineRowView(row: rows.studio, language: language, symbolColumn: Self.symbolColumn(level),
+                           nameColumn: Self.nameColumn(level, size: size)) {
                 Self.studioDetail(track, language: language, simulatorWaitCount: simulatorWaitCount)
             }
             .grayscale(1 - ResourceRows.saturation(track.source)).opacity(ResourceRows.emphasis(track.source))
             if !counted, let devices { branch(rows, devices, columns: columns) }
+            ForEach(peers, id: \.1.id) { peer in
+                MachineRowView(row: peer.1, language: language, symbolColumn: Self.symbolColumn(level), nameColumn: Self.nameColumn(level, size: size)) {
+                    Self.workerDetail(peer.0, language: language)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -980,6 +1107,10 @@ struct MachinesView: View {
     /// What the Studio's row opens: its track as it has always been drawn, its allowances and every device in full.
     static func studioDetail(_ track: MachineTrack, language: String, simulatorWaitCount: Int?) -> some View {
         MachineTrackView(track: track, language: language, scrolling: true, simulatorWaitCount: simulatorWaitCount)
+    }
+    /// What a Worker's row opens: its whole track as the readiness panel draws it, its state, link, power, age, reasons and pools.
+    static func workerDetail(_ track: MachineTrack, language: String) -> some View {
+        MachineTrackView(track: track, language: language, scrolling: true).padding(16).frame(width: ResourceMeterDetailView.width)
     }
     /// What a device's row opens: its full row as the device list has always drawn it, its facts, claim and waiters.
     static func deviceDetail(_ device: PhysicalDeviceContent.Device, of devices: PhysicalDeviceContent, language: String,

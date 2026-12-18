@@ -547,6 +547,9 @@ struct LinkSnapshot: Codable, Equatable {
     /// One card per approved Worker: its last report, or `notConnected` when it has not linked
     /// since this start. A Worker that is not approved has a pairing row and no card.
     var workers: WorkerContent
+    /// Each approved Worker's current share of a Studio run, as its own link carries it now (S-124). Absent from an older
+    /// service and from a state file it wrote, which then shows no activity; empty where no link carries a unit.
+    var assignments: [WorkerAssignment]? = nil
 }
 
 protocol LinkSource: Sendable {
@@ -609,6 +612,8 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     private let endpoint: PairingEndpoint
     private let registry: WorkerRegistry
     fileprivate let listener: LinkListener
+    /// The listener's working lanes, read for each linked Worker's current assignment (S-124).
+    private let sessions: LinkSessions
     private let port: UInt16
     private let lock = NSLock()
     private var began = false
@@ -625,7 +630,7 @@ final class LiveLink: LinkSource, @unchecked Sendable {
         endpoint = PairingEndpoint(store: store, clock: clock)
         registry = WorkerRegistry(clock: monotonic, requirements: nil)
         registry.setPreparedProduct(preparedProduct)
-        let sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic, ticker: ticker)
+        sessions = LinkSessions(endpoint: endpoint, registry: registry, clock: monotonic, ticker: ticker)
         listener = LinkListener(manager: manager, credentials: credentials, endpoint: endpoint, clock: clock, port: port, bind: bind, sessions: sessions)
     }
 
@@ -694,9 +699,12 @@ final class LiveLink: LinkSource, @unchecked Sendable {
                 link: "notConnected", requirementsSent: false)
         }
         let state = stopped ? "stopped" : started != nil ? "listening" : failure != nil ? "setup" : "starting"
+        // Only an approved Worker's link can carry work to show; a stopped link carries none.
+        let approved = Set(paired.map(\.host))
+        let carried = stopped ? [] : sessions.assignments().filter { approved.contains($0.host) }
         return LinkSnapshot(state: state, port: Int(started?.port ?? port), startCounter: started?.controller.epoch,
                             error: stopped ? nil : failure?.code, identity: known ?? LinkIdentityContent(manager.status()), pairing: pairing,
-                            workers: WorkerContent(workers: paired, capacity: CapacityGrouping(studioPlaces: nil, rows: paired)))
+                            workers: WorkerContent(workers: paired, capacity: CapacityGrouping(studioPlaces: nil, rows: paired)), assignments: carried)
     }
 }
 
