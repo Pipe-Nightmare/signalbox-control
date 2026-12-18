@@ -777,16 +777,62 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
                                                             (CaptureSize(width: 1100, height: 760), .wide), (CaptureSize(width: 1400, height: 900), .wide)]
         for (size, kind) in sizes {
             #expect(CardLayout(size: size.size).sizeClass == kind, Comment(rawValue: "\(size)"))
-            // With nothing selected and with a place in the sidebar (S-66), the drawing ends on the last column before the margin.
-            for selection in [nil, selected] {
-                let png = try NativeCapture.png(content, appearance: .dark, size: size, selection: selection)
-                Attachment.record(Attachment(png, named: "s68-\(size.width)x\(size.height)\(selection == nil ? "" : "-selected")-dark.png"))
-                let picture = try Drawn(png), margin = size.width - Int(CardLayout.margin)
-                let note = Comment(rawValue: "\(size) \(selection == nil ? "plain" : "selected") \(picture.extent)")
-                #expect(picture.wide == size.width && picture.high == size.height, note)
-                #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) } && picture.extent.right <= margin - 1, note)
-                #expect(picture.extent.left == 22 && Drawn.headerInk.contains(picture.extent.top), note)
-            }
+            // With nothing selected, the drawing ends on the last column before the margin.
+            let png = try NativeCapture.png(content, appearance: .dark, size: size)
+            Attachment.record(Attachment(png, named: "s68-\(size.width)x\(size.height)-dark.png"))
+            let picture = try Drawn(png), margin = size.width - Int(CardLayout.margin)
+            let note = Comment(rawValue: "\(size) plain \(picture.extent)")
+            #expect(picture.wide == size.width && picture.high == size.height, note)
+            #expect(!(margin + 1..<size.width).contains { picture.drawn(column: $0, rows: 0..<size.height) } && picture.extent.right <= margin - 1, note)
+            #expect(picture.extent.left == 22 && Drawn.headerInk.contains(picture.extent.top), note)
+            // With a place selected each of these sizes opens a sheet (S-126): the board under it is the same board, dimmed, so its ink
+            // still starts at the margin (B-40: with a sidebar at 1100 it began at 11, 22 points too wide), and the panel's edge ends on
+            // the last column before the margin.
+            #expect(InspectorPresentation.choose(CardLayout(size: size.size), places: 6) == .sheet, note)
+            let selectedPNG = try NativeCapture.png(content, appearance: .dark, size: size, selection: selected)
+            Attachment.record(Attachment(selectedPNG, named: "s68-\(size.width)x\(size.height)-selected-dark.png"))
+            let sheet = try Drawn(selectedPNG), shot = try Capture(selectedPNG)
+            let sheetNote = Comment(rawValue: "\(size) selected \(sheet.extent)")
+            #expect(sheet.wide == size.width && sheet.high == size.height && sheet.extent.left == 22, sheetNote)
+            let edge = try #require(Palette.freeEdge.value(in: .dark))
+            let edges = try (0..<size.width).filter { Capture.steps(try shot.colour($0, size.height / 2), edge) <= 3 }
+            #expect(edges.max() == margin - 1 && edges.min() == margin - Int(InspectorView.width), Comment(rawValue: "\(size) \(edges)"))
+        }
+    }
+
+    @Test func aSelectedPlaceOpensASheetAtLandscapeSizesAndASidebarOnlyWhereTheRowKeepsItsFullSize() async throws {
+        // The rule (STUDIO-BOARD.md § Work): a sheet at landscape size, a side panel only if the numbered places still fit at full size.
+        func shown(_ width: Int, _ height: Int, places: Int = 6, size: DynamicTypeSize = .large) -> InspectorPresentation {
+            InspectorPresentation.choose(CardLayout(size: CGSize(width: width, height: height)), places: places, size: size)
+        }
+        #expect(abs(InspectorPresentation.rowWidth(places: 6) - CGFloat(6 * 156 + 5 * 9)) < 0.001)
+        #expect(shown(1024, 768) == .sheet && shown(1100, 760) == .sheet && shown(1400, 900) == .sheet && shown(640, 600) == .sheet && shown(760, 900) == .sheet)
+        #expect(shown(1440, 900) == .sidebar && shown(2400, 900) == .sidebar)
+        // The least width with room for both: six full tiles, their gaps, both margins, the sidebar and the gap before it.
+        let least = Int(InspectorPresentation.rowWidth(places: 6) + 2 * CardLayout.margin + InspectorView.width + CardLayout.gap)
+        #expect(shown(least, 900) == .sidebar && shown(least - 1, 900) == .sheet, Comment(rawValue: "\(least)"))
+        // No count of six is assumed: twelve places need more, and a larger text size needs more.
+        #expect(shown(1440, 900, places: 12) == .sheet && shown(2600, 900, places: 12) == .sidebar)
+        #expect(shown(1440, 900, size: .accessibility3) == .sheet)
+        // The board beside a sidebar is laid out for the width it leaves, and is wide.
+        let beside = InspectorPresentation.boardLayout(CardLayout(size: CGSize(width: 1440, height: 900)))
+        #expect(beside.size.width == 1440 - InspectorView.width - CardLayout.gap && beside.sizeClass == .wide)
+        // At 1440 × 900 the six places stand on one line at full size with the sidebar open, as they do with nothing selected.
+        let state = try await replayed("pools-full.json")
+        let content = CardContent.service(state).showing(.overview)
+        let selected = SlotSelection.select("numbered:slot-2", in: content.resources)
+        let held = try #require(Palette.held.value(in: .dark))
+        let size = CaptureSize(width: 1440, height: 900)
+        for selection in [nil, selected] {
+            let png = try NativeCapture.png(content, appearance: .dark, size: size, selection: selection)
+            Attachment.record(Attachment(png, named: "s126-1440x900\(selection == nil ? "" : "-selected")-dark.png"))
+            let tiles = try Capture(png).tiles(held)
+            let top = try #require(tiles.map(\.top).min())
+            let line = tiles.filter { abs($0.top - top) <= 1 }
+            #expect(line.count == 6 && line.allSatisfy { $0.wide >= Int(InspectorPresentation.fullTileWidth) - 1 },
+                    Comment(rawValue: "\(selection == nil ? "plain" : "selected") \(line.map(\.wide))"))
+            let picture = try Drawn(png)
+            #expect(picture.extent.left == 22 && picture.extent.right <= size.width - Int(CardLayout.margin) - 1, Comment(rawValue: "\(picture.extent)"))
         }
     }
 
