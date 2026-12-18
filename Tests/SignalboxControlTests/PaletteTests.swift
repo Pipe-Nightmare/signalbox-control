@@ -504,17 +504,23 @@ struct Capture {
                 #expect(allLines.filter { $0 < Int(BoardHeader.contentTop) } == [Int(BoardHeader.height) - 1], Comment(rawValue: "\(note) \(allLines)"))
                 // Since S-119 every pool but the numbered one is a meter in the host's column, so the track draws no block: the
                 // lines across the pools column are the board's, under its row, and the one above the branch of devices.
-                #expect(track.blocks.count == 6 && poolLines.count == 2, Comment(rawValue: "\(note) \(poolLines)"))
+                // Since S-123 the column is "Machines & devices", the Studio's row and its devices' rows under it, with no line
+                // above the branch: the board's line under its row is the only one.
+                #expect(track.blocks.count == 6 && poolLines.count == 1, Comment(rawValue: "\(note) \(poolLines)"))
                 #expect(zip(poolLines, poolLines.dropFirst()).allSatisfy { $1 - $0 > 20 }, Comment(rawValue: "\(note) \(poolLines)"))
                 // In the host's column the line under the host's name and, since S-65, the line that parts the merge queues from
                 // the host and one between each two branches they list. Its devices are on the branch, not beside the track.
                 #expect(hostLines.count >= 2 && hostLines == hostLines.sorted(), Comment(rawValue: "\(note) \(hostLines)"))
                 // On the branch, inset by its line: one hairline between each two devices. Every device fits this frame.
+                // Since S-123 the devices are parted by their rows' height alone, as the study draws them: no hairline crosses the
+                // branch, and each device's row draws its branch's one-point rule, 8 points in, in the free edge's role.
                 let branch = (columns.pools.lowerBound + Int(MachineTrackView.branchIndent))..<columns.pools.upperBound
                 let deviceLines = try capture.lines(hairline, across: branch)
                     .filter { !poolLines.contains($0) && $0 >= Int(BoardHeader.contentTop) && $0 < allLines.last! }
-                #expect(deviceLines.count == devices.devices.count - 1 && deviceLines.allSatisfy { $0 > poolLines.last ?? 0 },
-                        Comment(rawValue: "\(note) \(deviceLines)"))
+                #expect(deviceLines.isEmpty, Comment(rawValue: "\(note) \(deviceLines)"))
+                let rules = try capture.patches(try #require(Palette.freeEdge.value(in: appearance)))
+                    .filter { $0.wide == 1 && $0.left == columns.pools.lowerBound + Int(MachinesView.branchMargin) && $0.high >= 10 }
+                #expect(rules.count == devices.devices.count, Comment(rawValue: "\(note) \(rules.map(\.top))"))
                 // Where a row's border was drawn, a few points above and below its content, is the surface: every row of the gap
                 // next to a hairline, edge to edge, the column's two edges included, where a box's sides and rounded corners stood.
                 let bare = try capture.matcher(surface)
@@ -545,23 +551,18 @@ struct Capture {
             // Since S-49: five between the track's six blocks, and the one above the branch of devices. Since S-119 the track
             // draws no block (the other pools are meters in the host's column): the board's line under its row, and the one
             // above the branch. Between them the track's head and its allowance notes sit closer than either line's gap.
-            try #require(lines.count == 2, Comment(rawValue: "\(name) \(lines)"))
-            // The rows something is drawn on in the pools column, hairlines aside.
+            // Since S-123 the column is "Machines & devices" and the board's line is the only one across it: the section's rows
+            // are grouped by spacing alone, as the study draws them, every row the same height, its devices under the
+            // Studio's row on the branch.
+            try #require(lines.count == 1, Comment(rawValue: "\(name) \(lines)"))
+            let rules = try capture.patches(try #require(Palette.freeEdge.value(in: .dark)))
+                .filter { $0.wide == 1 && $0.left == pools.lowerBound + Int(MachinesView.branchMargin) && $0.high >= 10 }.map(\.top).sorted()
+            let pitch = zip(rules, rules.dropFirst()).map { $1 - $0 }
+            #expect(rules.count == content.devices?.devices.count && pitch.allSatisfy { abs($0 - Int(MachinesView.rowHeight)) <= 1 },
+                    Comment(rawValue: "\(name) \(rules) \(pitch)"))
             let drawn = (0..<capture.height).filter { y in !lines.contains(y) && pools.contains { !bare($0, y) } }
-            // Each pool with a hairline on either side: the widest run of bare rows between two drawn ones within it.
-            var inside = 0
-            for (above, below) in zip(lines, lines.dropFirst()) {
-                let rows = drawn.filter { above < $0 && $0 < below }
-                try #require(!rows.isEmpty, Comment(rawValue: "\(name) between \(above) and \(below)"))
-                inside = max(inside, zip(rows, rows.dropFirst()).map { $1 - $0 - 1 }.max() ?? 0)
-            }
-            // Across each hairline: the bare rows from the last thing drawn above it to the first below, the hairline counted.
-            let between = try lines.map { line in
-                let up = try #require(drawn.last { $0 < line }), down = try #require(drawn.first { $0 > line })
-                return down - up - 1
-            }
-            let least = try #require(between.min())
-            #expect(inside > 0 && inside < least, Comment(rawValue: "\(name) inside \(inside), between \(between)"))
+            let first = try #require(rules.first), last = try #require(rules.last)
+            #expect(drawn.contains { $0 > last } && drawn.first { $0 > lines[0] } ?? 0 < first, Comment(rawValue: "\(name)"))
         }
     }
 

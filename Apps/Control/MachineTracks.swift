@@ -692,3 +692,408 @@ struct ResourceMeterDetailView: View {
         .accessibilityLabel(detail.title)
     }
 }
+
+// MARK: - Machines & devices (S-123)
+// The board's machines (S-123, STUDIO-BOARD.md § Machines): a ruled "Machines & devices" section beside "Other resources", one row per
+// machine, the Studio first, and each physical device once beneath it on a branch. A row is the machine's icon, its name, a rail and
+// its state, with the claim's own age and a chevron that opens what the row stands for. The Studio's rail has one segment per numbered
+// place, mirroring the numbered holds and nothing else; a device's rail is one segment for its one claim. Nothing a device shows is
+// added to the numbered capacity, the waiting builds or the activity history: a device is never a slot.
+//
+// A device row says only what its own source says. Its claim names its holder's own label and that holder's age, never a Studio slot's
+// work; a holder with no label leaves the work unnamed. Connection, inventory freshness, the lease and proof of test execution stay
+// separate facts: a locked, detached or unknown device keeps its claim beside the thing in its way, an old device list never erases a
+// current claim, and a claim never says that a test ran. An available device, a claim feed with no record and a holder nothing
+// confirms each have their own segment and words. Two devices with one name keep that name and a short distinction drawn from their
+// own UDIDs, so the same device is called the same whatever order the list gives. A linked Worker keeps its own track beneath (S-50).
+
+struct MachineRows: Equatable {
+    /// One segment of a rail.
+    enum Mark: String, Equatable, CaseIterable {
+        /// A confirmed hold: a numbered place held, or a device a live run holds.
+        case active
+        /// A holder on record that nothing confirms.
+        case unconfirmed
+        /// Read now and free.
+        case empty
+        /// Not read, or not known: never drawn as free.
+        case unknown
+    }
+    struct Row: Equatable, Identifiable {
+        enum Kind: Equatable { case studio, device }
+        /// `studio`, or `device.` and the device's UDID: the same row from read to read.
+        let id: String
+        let kind: Kind
+        let symbol: String
+        /// The lock of a locked device, drawn after its symbol.
+        let badge: String?
+        let symbolRole: Palette
+        let symbolOpacity: Double
+        let name: String
+        let rail: [Mark]
+        /// What stands in a device's way, said first, in the attention role: "Locked", "Missing".
+        let blocker: String?
+        let blockerRole: Palette
+        /// The row's words at the trailing edge: "5 of 6 builds", the holder's own label, "Available".
+        let state: String?
+        let stateRole: Palette
+        /// The symbol of the simulator-wait advice (S-34), where the state is that advice.
+        let stateSymbol: String?
+        /// The claim's own age, as its owner gives it.
+        let elapsed: String?
+        let spoken: String
+    }
+    let studio: Row
+    let devices: [Row]
+    /// What the device source says above nothing current: a list that is old, missing or from the future, and claims with no record.
+    let notes: [PhysicalDeviceRows.Line]
+
+    static let titleKey = "board.device.title"
+    static let buildsKey = "board.device.builds"
+    static let unreadKey = "board.device.unread"
+    static let openKey = "board.device.open"
+    static let availableKey = "board.device.available"
+    static let unnamedKey = "board.device.unnamed"
+    static let unconfirmedKey = "board.device.unconfirmed"
+    static let claimUnknownKey = "board.device.claimUnknown"
+    static let noClaimsKey = "board.device.noClaims"
+    static let duplicateKey = "board.device.duplicate"
+    static let spokenKey = "board.device.spoken"
+    static let moreKey = "board.device.more"
+    /// Every catalog key the section reads, and those of them whose entry is a plural.
+    static let keys = [titleKey, buildsKey, unreadKey, openKey, availableKey, unnamedKey, unconfirmedKey, claimUnknownKey, noClaimsKey,
+                       duplicateKey, spokenKey, moreKey]
+    static let pluralKeys: Set<String> = [buildsKey, moreKey]
+    static let studioSymbol = "desktopcomputer"
+
+    init(resources: ResourceRowsContent, devices: PhysicalDeviceContent?, host: String, simulatorWaitCount: Int? = nil, language: String = "en") {
+        studio = Self.studio(resources, name: host, language: language)
+        let names = Self.names(devices?.devices ?? [], language: language)
+        self.devices = (devices?.devices ?? []).map { device in
+            Self.device(device, name: names[device.id] ?? device.id, in: devices ?? .notObserved, host: host,
+                        waste: PhysicalDeviceRows.wasteMark(device, simulatorWaitCount: simulatorWaitCount, language: language), language: language)
+        }
+        // A kept read is named once at the heading; the other warnings are the list's and the lease's own.
+        notes = devices.map { content in
+            Array(PhysicalDeviceRows.statusLines(content, language: language).filter(\.warning).dropFirst(content.lastKnown ? 1 : 0))
+        } ?? []
+    }
+    /// The rows for a machine's track: the Studio's pools and the devices on its branch.
+    init(_ track: MachineTrack, simulatorWaitCount: Int? = nil, language: String = "en") {
+        self.init(resources: track.source, devices: track.branch?.devices, host: track.name(language: language),
+                  simulatorWaitCount: simulatorWaitCount, language: language)
+    }
+
+    /// The Studio's row: one segment per numbered place in slot order, and how many of them are held over the numbered capacity.
+    /// A pool that gives no figure draws every segment unknown, and one where there is no numbered pool at all.
+    static func studio(_ resources: ResourceRowsContent, name: String, language: String = "en") -> Row {
+        let text = { PreviewStrings.text($0, language: language) }
+        let headline = resources.headline
+        let places = resources.headlinePool.map(ResourceRowsContent.places) ?? []
+        let figure = headline.occupied.flatMap { occupied in headline.capacity.map { (occupied, $0) } }
+        let rail: [Mark] = figure == nil ? (places.isEmpty ? [.unknown] : places.map { _ in .unknown }) : places.map { place in
+            switch place.state {
+            case .held: .active
+            case .unconfirmed: .unconfirmed
+            case .free: .empty
+            case .unread: .unknown
+            }
+        }
+        let state = figure.map { String(format: text(buildsKey), locale: Locale(identifier: language), $0.0, $0.1) } ?? text(unreadKey)
+        let spoken = ([name, state, resources.lastKnown && figure != nil ? text(ResourceMeters.lastKnownKey) : nil] as [String?]).compactMap { $0 }
+        return Row(id: MachineTrack.studioID, kind: .studio, symbol: studioSymbol, badge: nil, symbolRole: .secondaryText, symbolOpacity: 1, name: name,
+                   rail: rail, blocker: nil, blockerRole: .attention, state: state, stateRole: resources.lastKnown ? .stale : .secondaryText,
+                   stateSymbol: nil, elapsed: nil, spoken: spoken.joined(separator: ", "))
+    }
+
+    /// The name a device is called by: its own name, else its first alias, else the end of its UDID. Where two devices share a name,
+    /// each adds the shortest end of its own UDID that tells them apart, so a device keeps its name whatever order the list gives.
+    static func names(_ devices: [PhysicalDeviceContent.Device], language: String = "en") -> [String: String] {
+        func base(_ device: PhysicalDeviceContent.Device) -> String {
+            device.name.flatMap { $0.isEmpty ? nil : $0 } ?? device.aliases.first ?? String(device.id.suffix(8))
+        }
+        var names: [String: String] = [:]
+        for group in Dictionary(grouping: devices, by: { base($0).lowercased() }).values {
+            guard group.count > 1 else { group.forEach { names[$0.id] = base($0) }; continue }
+            let longest = group.map(\.id.count).max() ?? 0
+            var length = min(4, longest)
+            while length < longest, Set(group.map { $0.id.suffix(length) }).count < Set(group.map(\.id)).count { length += 1 }
+            for device in group {
+                names[device.id] = String(format: PreviewStrings.text(duplicateKey, language: language), locale: Locale(identifier: language),
+                                          base(device), String(device.id.suffix(length)).uppercased())
+            }
+        }
+        return names
+    }
+
+    /// The segment a device's one claim draws: held by a live run, a holder nothing confirms, free and read now, or not known.
+    static func mark(_ device: PhysicalDeviceContent.Device) -> Mark {
+        if device.lease == LeasePresentation.occupied.rawValue { return .active }
+        if device.holder != nil { return .unconfirmed }
+        return device.lease == LeasePresentation.available.rawValue ? .empty : .unknown
+    }
+    /// What stands in a device's way: its state where it is locked, missing or not connected, else Developer Mode off, else not
+    /// paired. Nil for an attached device with nothing in its way, and for one whose connection nothing current says: its glyph is
+    /// the unknown symbol, and the line under the devices says why, so the row keeps its room for the claim.
+    static func blocker(_ device: PhysicalDeviceContent.Device, language: String = "en") -> (words: String, role: Palette)? {
+        let text = { PreviewStrings.text($0, language: language) }
+        if device.state == "unknown" { return nil }
+        if device.state != "attached" { return (PhysicalDeviceRows.stateWord(device.state, language: language), .attention) }
+        if device.developerMode == "disabled" { return (text("devices.developerMode.disabled"), .attention) }
+        if device.readiness == DeviceReadiness.unpaired.rawValue { return (text("devices.unpaired"), .attention) }
+        return nil
+    }
+    /// The device's row. Its claim is its holder's own label and age, never anything of the Studio's.
+    static func device(_ device: PhysicalDeviceContent.Device, name: String, in content: PhysicalDeviceContent, host: String,
+                       waste: PhysicalDeviceRows.WasteMark? = nil, language: String = "en") -> Row {
+        let text = { PreviewStrings.text($0, language: language) }
+        let mark = mark(device)
+        let label = device.holder?.label.flatMap { $0.isEmpty ? nil : $0 }
+        var state: String?, role = Palette.secondaryText, symbol: String?
+        switch mark {
+        case .active:
+            state = label ?? text(unnamedKey)
+            if label == nil { role = .attention }
+        case .unconfirmed:
+            state = ResourceText.named(unconfirmedKey, label ?? text(unnamedKey), language: language)
+            role = .unconfirmed
+        case .empty:
+            if let waste { state = waste.words; role = waste.role; symbol = waste.symbol }
+            else if device.state == "attached" { state = text(availableKey) }
+        case .unknown:
+            // No record to read at all is its own fact, apart from one device whose claim the record leaves unknown.
+            state = text(content.claims == "available" ? claimUnknownKey : noClaimsKey)
+            role = content.claims == "available" ? .secondaryText : .attention
+        }
+        let glyph = PhysicalDeviceRows.glyph(device)
+        let blocker = blocker(device, language: language)
+        let elapsed = device.holder?.ageSeconds.map { ResourceText.running($0, language: language) }
+        let spoken = String(format: text(spokenKey), locale: Locale(identifier: language), name, host,
+                            PhysicalDeviceRows.accessibilityText(device, waste: waste, language: language))
+        return Row(id: "device." + device.id, kind: .device, symbol: glyph.symbol, badge: glyph.badge,
+                   symbolRole: glyph.role == .text ? .secondaryText : glyph.role, symbolOpacity: glyph.opacity, name: name, rail: [mark],
+                   blocker: blocker?.words, blockerRole: blocker?.role ?? .attention, state: state, stateRole: role, stateSymbol: symbol,
+                   elapsed: elapsed, spoken: spoken)
+    }
+    /// The line under the shown devices that says how many a render left out.
+    static func more(_ count: Int, language: String = "en") -> String { ResourceText.count(moreKey, count, language: language) }
+}
+
+/// The section on the board (S-123): "Machines & devices", the devices source's state where it is not current, the Studio's row, its
+/// devices on their branch, and what the device source says is not current. A render shows the device rows that fit and says how many
+/// it left out; a window shows them all and scrolls them where they do not fit.
+struct MachinesView: View {
+    let track: MachineTrack
+    var language = "en"
+    var scrolling = false
+    var simulatorWaitCount: Int? = nil
+    /// Where a sidebar narrows the column (S-66): the Studio's row and how many devices, with no device row.
+    var counted = false
+    @Environment(\.captureFitting) private var fitting
+    @Environment(\.dynamicTypeSize) private var size
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    /// The study's machine rows at 1024 × 768 (DESIGN-REFERENCE: machines & devices).
+    static let rowHeight: CGFloat = 43
+    static let gap: CGFloat = 9
+    static let symbolWidth: CGFloat = 22
+    static let nameWidth: CGFloat = 84
+    static let railHeight: CGFloat = 7
+    static let railCorner: CGFloat = 3
+    static let railGap: CGFloat = 3
+    static let railLeast: CGFloat = 36
+    /// The study's 166 points is too narrow for a holder's own label beside a blocker: the board gives the state 210.
+    static let stateWidth: CGFloat = 210
+    static let timeWidth: CGFloat = 36
+    /// The room a badge (the lock) takes beside a row's icon.
+    static let badgeWidth: CGFloat = 12
+    /// A device's branch: a one-point rule 8 points in, and its icon 12 points beyond it.
+    static let branchMargin: CGFloat = 8
+    static let branchInset: CGFloat = 12
+    static let branchRule: CGFloat = 1
+
+    /// The study gives every name the same 84 points, so the rails of one level start in one column. A device's name longer than
+    /// that widens the column for every device on the branch, not its own alone: the widest name's width in the name style, at
+    /// this type size. The Studio's row is its own level, so no device moves it.
+    static func nameColumn(_ rows: [MachineRows.Row], size: DynamicTypeSize) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: TypeScale.scaled(15, size), weight: .semibold)
+        let widest = rows.map { NSAttributedString(string: $0.name, attributes: [.font: font]).size().width }.max() ?? 0
+        return max(TypeScale.scaled(nameWidth, size), ceil(widest))
+    }
+    /// The icon's column on the branch, with room for a badge where any device has one, so a badge moves no name.
+    static func symbolColumn(_ rows: [MachineRows.Row]) -> CGFloat {
+        symbolWidth + (rows.contains { $0.badge != nil } ? badgeWidth : 0)
+    }
+
+    var body: some View {
+        let rows = MachineRows(track, simulatorWaitCount: simulatorWaitCount, language: language)
+        let devices = track.branch?.devices
+        let columns = (symbol: Self.symbolColumn(rows.devices), name: Self.nameColumn(rows.devices, size: size))
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(text(MachineRows.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1)
+                Spacer(minLength: 8)
+                // A devices source that is not current is named once, at this section (S-116).
+                if let devices, let state = SourceState.devices(devices, language: language) {
+                    SourceStateLabel(state: state, sectionKey: MachineRows.titleKey, language: language)
+                }
+                if counted, let devices, !devices.devices.isEmpty {
+                    Text(ResourceText.count("devices.count", devices.devices.count, language: language)).typeStyle(.body)
+                        .foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+                }
+            }
+            .padding(.top, ResourceMetersView.headingTop).padding(.bottom, ResourceMetersView.headingBottom)
+            MachineRowView(row: rows.studio, language: language, symbolColumn: Self.symbolColumn([rows.studio]),
+                           nameColumn: Self.nameColumn([rows.studio], size: size)) {
+                Self.studioDetail(track, language: language, simulatorWaitCount: simulatorWaitCount)
+            }
+            .grayscale(1 - ResourceRows.saturation(track.source)).opacity(ResourceRows.emphasis(track.source))
+            if !counted, let devices { branch(rows, devices, columns: columns) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text(MachineRows.titleKey))
+    }
+    /// The device rows, as many as the room allows: all of them in a window, which scrolls them where they do not fit, and in a
+    /// render the most that fit, then the line that says how many were left out. A capture fitted to its pools (B-09) measures
+    /// the branch at its smallest.
+    @ViewBuilder private func branch(_ rows: MachineRows, _ devices: PhysicalDeviceContent, columns: (symbol: CGFloat, name: CGFloat)) -> some View {
+        let all = rows.devices.count
+        Group {
+            if fitting {
+                shown(rows, devices, count: 0, columns: columns)
+            } else if scrolling {
+                ViewThatFits(in: .vertical) {
+                    shown(rows, devices, count: all, columns: columns)
+                    ScrollView { shown(rows, devices, count: all, columns: columns) }
+                }
+            } else {
+                ViewThatFits(in: .vertical) {
+                    ForEach(Array((0...all).reversed()), id: \.self) { count in shown(rows, devices, count: count, columns: columns) }
+                }
+            }
+        }
+        // The devices lose their colour as their own source ages (S-60), apart from the pools'.
+        .grayscale(1 - PhysicalDeviceRows.saturation(devices))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(MachineTrack.Branch(devices: devices).spoken(host: track.name(language: language), language: language))
+    }
+    /// What the Studio's row opens: its track as it has always been drawn, its allowances and every device in full.
+    static func studioDetail(_ track: MachineTrack, language: String, simulatorWaitCount: Int?) -> some View {
+        MachineTrackView(track: track, language: language, scrolling: true, simulatorWaitCount: simulatorWaitCount)
+    }
+    /// What a device's row opens: its full row as the device list has always drawn it, its facts, claim and waiters.
+    static func deviceDetail(_ device: PhysicalDeviceContent.Device, of devices: PhysicalDeviceContent, language: String,
+                             simulatorWaitCount: Int?) -> some View {
+        PhysicalDeviceRows(content: devices.only(device), language: language, simulatorWaitCount: simulatorWaitCount, scrolling: true)
+            .padding(16).frame(width: ResourceMeterDetailView.width)
+    }
+    private func shown(_ rows: MachineRows, _ devices: PhysicalDeviceContent, count: Int, columns: (symbol: CGFloat, name: CGFloat)) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.devices.prefix(count))) { row in
+                if let device = devices.devices.first(where: { "device." + $0.id == row.id }) {
+                    MachineRowView(row: row, nested: true, language: language, symbolColumn: columns.symbol, nameColumn: columns.name) {
+                        Self.deviceDetail(device, of: devices, language: language, simulatorWaitCount: simulatorWaitCount)
+                    }
+                }
+            }
+            if rows.devices.count > count {
+                Text(verbatim: MachineRows.more(rows.devices.count - count, language: language)).typeStyle(.body)
+                    .foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                    .padding(.leading, Self.branchMargin + Self.branchRule + Self.branchInset)
+                    .frame(minHeight: TypeScale.scaled(ResourceMetersView.rowHeight, size), alignment: .leading)
+            }
+            ForEach(rows.notes, id: \.self) { line in
+                Text(verbatim: line.text).typeStyle(.body).foregroundStyle((line.warning ? Palette.attention : .secondaryText).color)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+            }
+        }
+    }
+}
+
+/// One machine's row: its icon, name, rail, state and time, and a chevron; a device's beneath its host on the branch. The row is a
+/// button that opens what it stands for.
+struct MachineRowView<Detail: View>: View {
+    let row: MachineRows.Row
+    var nested = false
+    var language = "en"
+    var symbolColumn = MachinesView.symbolWidth
+    var nameColumn = MachinesView.nameWidth
+    @ViewBuilder let detail: () -> Detail
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var open = false
+
+    var body: some View {
+        Button { open = true } label: {
+            HStack(alignment: .center, spacing: MachinesView.gap) {
+                HStack(spacing: 0) {
+                    if nested {
+                        Rectangle().fill(Palette.freeEdge.color).frame(width: MachinesView.branchRule, height: TypeScale.scaled(20, size))
+                            .padding(.leading, MachinesView.branchMargin).padding(.trailing, MachinesView.branchInset)
+                    }
+                    HStack(spacing: 1) {
+                        Image(systemName: row.symbol)
+                        if let badge = row.badge { Image(systemName: badge).imageScale(.small) }
+                    }
+                    .typeStyle(.body).imageScale(.large).foregroundStyle(row.symbolRole.color).opacity(row.symbolOpacity)
+                    .frame(width: symbolColumn, alignment: .leading)
+                }
+                .accessibilityHidden(true)
+                // Device names and aliases are display data from the source, shown verbatim.
+                Text(verbatim: row.name).typeStyle(.name).lineLimit(1).fixedSize()
+                    .frame(minWidth: nameColumn, alignment: .leading)
+                MachineRail(marks: row.rail).frame(minWidth: MachinesView.railLeast, maxWidth: .infinity)
+                state.frame(width: TypeScale.scaled(MachinesView.stateWidth, size), alignment: .trailing)
+                Text(verbatim: row.elapsed ?? "").typeStyle(.body).foregroundStyle(Palette.text.color).lineLimit(1).fixedSize()
+                    .frame(minWidth: TypeScale.scaled(MachinesView.timeWidth, size), alignment: .trailing)
+                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(MachinesView.rowHeight, size), alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(row.spoken)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(row.spoken)
+        .accessibilityHint(PreviewStrings.text(MachineRows.openKey, language: language))
+        .accessibilityAddTraits(.isButton)
+        .popover(isPresented: $open, arrowEdge: .trailing) {
+            ScrollView { detail() }.frame(maxHeight: RunnerDetailView.mostHeight)
+        }
+    }
+    /// The blocker in its role, then the state in its own: the claim's holder, or what the row knows instead. The holder's label
+    /// gives way at its end, so the start of the work it names stays.
+    private var state: some View {
+        var words = Text(verbatim: "")
+        if let blocker = row.blocker {
+            words = Text(verbatim: blocker).foregroundStyle(row.blockerRole.color)
+            if row.state != nil { words = words + Text(verbatim: " · ").foregroundStyle(Palette.secondaryText.color) }
+        }
+        if let symbol = row.stateSymbol { words = words + Text(Image(systemName: symbol)).foregroundStyle(row.stateRole.color) + Text(verbatim: " ") }
+        if let state = row.state { words = words + Text(verbatim: state).foregroundStyle(row.stateRole.color) }
+        return words.typeStyle(.body).lineLimit(1).truncationMode(.tail)
+    }
+}
+
+/// A row's rail: one segment per place for the Studio, 3 points apart, and one for a device's claim. Held in the held colour,
+/// unconfirmed in its own, free in the free edge, and unknown a dashed outline, so it is never read as free.
+struct MachineRail: View {
+    let marks: [MachineRows.Mark]
+    var body: some View {
+        HStack(spacing: MachinesView.railGap) {
+            ForEach(Array(marks.enumerated()), id: \.offset) { _, mark in
+                let shape = RoundedRectangle(cornerRadius: MachinesView.railCorner)
+                Group {
+                    switch mark {
+                    case .active: shape.fill(Palette.held.color)
+                    case .unconfirmed: shape.fill(Palette.unconfirmed.color)
+                    case .empty: shape.fill(Palette.freeEdge.color)
+                    case .unknown: shape.strokeBorder(Palette.capacityText.color, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    }
+                }
+                .frame(height: MachinesView.railHeight)
+            }
+        }
+        .frame(height: MachinesView.railHeight)
+        .accessibilityHidden(true)
+    }
+}

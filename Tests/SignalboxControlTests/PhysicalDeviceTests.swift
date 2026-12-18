@@ -1076,3 +1076,207 @@ private func json(_ object: Any) throws -> String { String(decoding: try JSONSer
         }
     }
 }
+
+// MARK: - One track per physical device (S-123)
+
+/// The board's numbered pool with these slots held, and every other slot of `capacity` free, read now.
+private func numbered(held: [String] = [], capacity: Int = 3) -> ResourceRowsContent {
+    let slots = (1...capacity).map { "slot-\($0)" }
+    let claims = held.map { ResourceRowsContent.Claim(id: $0, lease: "occupied", label: "verify-app.sh studio-" + $0, liveness: "live", ageSeconds: 1_234,
+                                                      workload: nil, reason: nil, exclusive: false, processID: nil, runnerPID: nil) }
+    let pool = ResourceRowsContent.Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: "available",
+                                        capacity: capacity, capacityOrigin: "configuration", held: held.count, unknown: 0,
+                                        free: capacity - held.count, claims: claims, slots: slots, members: [], waitsRecorded: true, waiting: 0)
+    return ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: [pool])
+}
+@MainActor private func board(_ resources: ResourceRowsContent, _ devices: PhysicalDeviceContent?) -> CardContent {
+    CardContent.service(.connected(ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved,
+                                                   resources: ResourceReading(resources: resources, queues: .notObserved), devices: devices))).showing(.overview)
+}
+private func machines(_ resources: ResourceRowsContent, _ devices: PhysicalDeviceContent?, waits: Int? = nil, language: String = "en") -> MachineRows {
+    MachineRows(resources: resources, devices: devices, host: PreviewStrings.text("Mac Studio", language: language), simulatorWaitCount: waits, language: language)
+}
+
+extension PhysicalDeviceTests {
+    @Test func aClaimedTabletNamesItsOwnWorkBelowItsHostWhenNoStudioSlotIsHeld() throws {
+        let blocked = try shown("devices-blocked.json"), idle = numbered()
+        let section = machines(idle, blocked)
+        // The Studio's row: one segment per numbered place, none of them held.
+        #expect(section.studio.rail == [.empty, .empty, .empty] && section.studio.state == "0 of 3 builds" && section.studio.kind == .studio)
+        // The held iPad, beneath its host: its own holder's label and that holder's age, and a held segment of its own.
+        let ipad = try #require(section.devices.first)
+        #expect(ipad.kind == .device && ipad.id == "device." + udids[0] && ipad.name == "Bench iPad")
+        #expect(ipad.state == "verify-app.sh orchard-ios --device bench-ipad" && ipad.elapsed == ResourceText.running(540) && ipad.elapsed == "9 min")
+        #expect(ipad.rail == [.active] && ipad.blocker == nil && ipad.symbolRole == .held && ipad.stateRole == .secondaryText)
+        #expect(ipad.spoken.hasPrefix("Bench iPad, under Mac Studio: ") && ipad.spoken.contains("verify-app.sh orchard-ios --device bench-ipad"))
+        // With a Studio slot held, the iPad still says only its own work and its own age, never the slot's.
+        let busy = machines(numbered(held: ["slot-1"]), blocked)
+        #expect(busy.devices.first?.state == ipad.state && busy.devices.first?.elapsed == ipad.elapsed && busy.studio.rail == [.active, .empty, .empty])
+        #expect(!busy.devices.contains { ($0.state ?? "").contains("studio-slot") || $0.elapsed == ResourceText.running(1_234) })
+        // The other devices carry no work and no age: none of them is held.
+        #expect(section.devices.dropFirst().allSatisfy { $0.elapsed == nil && $0.rail != [.active] })
+        // A holder with no label leaves the work unnamed: the claim stands, and nothing is borrowed to name it.
+        let unlabelled = PhysicalDeviceContent(try DeviceReport.decode(try changed("devices-blocked.json") { object in
+            var all = try rows(object, "devices")
+            var claim = try #require(all[0]["claim"] as? [String: Any]), holder = try #require(claim["holder"] as? [String: Any])
+            holder["label"] = NSNull(); claim["holder"] = holder; all[0]["claim"] = claim
+            object["devices"] = all
+        }), failure: nil, ageSeconds: nil)
+        let unnamed = try #require(machines(numbered(held: ["slot-1"]), unlabelled).devices.first)
+        #expect(unnamed.state == "Work not named" && unnamed.rail == [.active] && unnamed.elapsed == "9 min" && unnamed.name == "Bench iPad")
+        // In the picture: no held tile above, and the iPad's held rail in the machines column, below the places.
+        for appearance in [CaptureAppearance.dark, .light] {
+            let png = try NativeCapture.png(board(idle, blocked), appearance: appearance, size: CaptureSize(width: 1024, height: 768))
+            Attachment.record(Attachment(png, named: "s123-claimed-tablet-no-slot-\(appearance.rawValue).png"))
+            let capture = try Capture(png), held = try #require(Palette.held.value(in: appearance))
+            #expect(try capture.tiles(held).isEmpty, Comment(rawValue: "\(appearance): no numbered place is held"))
+            let column = Int(CardLayout.margin + CardLayout(size: CaptureSize(width: 1024, height: 768).size).hostColumn + CardLayout.gap)
+            let rails = try capture.patches(held).filter { (5...9).contains($0.high) && $0.wide > 60 && $0.left > column }
+            #expect(rails.count == 1, Comment(rawValue: "\(appearance): \(rails.map { "\($0.left),\($0.top) \($0.wide)x\($0.high)" })"))
+        }
+    }
+
+    @Test func twoDevicesWithOneNameKeepDistinctStableShortLabelsInAnyOrder() throws {
+        func renamed(reversed: Bool) throws -> PhysicalDeviceContent {
+            PhysicalDeviceContent(try DeviceReport.decode(try changed("devices-mixed.json") { object in
+                var all = try rows(object, "devices")
+                var described = try #require(all[4]["device"] as? [String: Any])
+                described["name"] = "Bench iPad"; all[4]["device"] = described
+                object["devices"] = reversed ? Array(all.reversed()) : all
+            }), failure: nil, ageSeconds: nil)
+        }
+        let listed = try renamed(reversed: false), backwards = try renamed(reversed: true)
+        let names = MachineRows.names(listed.devices), again = MachineRows.names(backwards.devices)
+        #expect(names[udids[0]] == "Bench iPad · 0001" && names[udids[4]] == "Bench iPad · 0005", Comment(rawValue: "\(names)"))
+        // The same device is called the same whatever order the list gives; a name nobody shares stays as it is.
+        #expect(names == again && names[udids[1]] == "Bench iPhone" && names[udids[2]] == "spare-ipad" && names[udids[3]] == "Old iPhone")
+        #expect(Set(names.values).count == listed.devices.count)
+        // The rows follow the list's order and keep their names and ids.
+        let listedRows = machines(numbered(), listed).devices, back = machines(numbered(), backwards).devices
+        #expect(listedRows.map(\.name) == listed.devices.compactMap { names[$0.id] } && back.reversed().map(\.id) == listedRows.map(\.id))
+        #expect(back.reversed().map(\.name) == listedRows.map(\.name))
+        // Two UDIDs that end alike are told apart by as much of their ends as it takes.
+        let twins = [listed.devices[0], listed.devices[4]].enumerated().map { index, device in
+            PhysicalDeviceContent.Device(id: ["AAAA-1234", "BBBB-1234"][index], aliases: [], configured: true, pool: device.pool, state: device.state,
+                                         connection: device.connection, readiness: device.readiness, lock: device.lock, name: "Tablet", model: nil,
+                                         osVersion: nil, connectionState: nil, transport: nil, developerMode: nil, lastKnownState: nil,
+                                         lastKnownAgeSeconds: nil, claim: device.claim, lease: device.lease, holder: nil, waitingState: "idle", waiting: [])
+        }
+        let told = MachineRows.names(twins)
+        #expect(told["AAAA-1234"] == "Tablet · A-1234" && told["BBBB-1234"] == "Tablet · B-1234", Comment(rawValue: "\(told)"))
+        for appearance in [CaptureAppearance.dark, .light] {
+            let png = try NativeCapture.png(board(numbered(held: ["slot-2"]), listed), appearance: appearance, size: CaptureSize(width: 1024, height: 768))
+            Attachment.record(Attachment(png, named: "s123-same-name-\(appearance.rawValue).png"))
+            #expect(png.count > 10_000)
+        }
+    }
+
+    @Test func aLockedDetachedOrOldListedHeldDeviceKeepsItsClaimAndBlocker() throws {
+        // Locked and held: the lock is said first, and the holder's own label and age stay.
+        let mixed = try shown("devices-mixed.json")
+        let phone = machines(numbered(), mixed).devices[1]
+        #expect(phone.blocker == "Locked" && phone.blockerRole == .attention && phone.badge == PhysicalDeviceRows.lockSymbol)
+        #expect(phone.state == "verify-app.sh tidepool --device bench-phone" && phone.rail == [.active] && phone.elapsed == "95 s")
+        // Detached and held: missing, or not connected, keeps the claim beside the word.
+        for (state, word) in [("missing", "Missing"), ("unavailable", "Not connected")] {
+            let detached = PhysicalDeviceContent(try DeviceReport.decode(try changed("devices-blocked.json") { object in
+                var all = try rows(object, "devices")
+                all[0]["state"] = state
+                object["devices"] = all
+            }), failure: nil, ageSeconds: nil)
+            let row = machines(numbered(), detached).devices[0]
+            #expect(row.blocker == word && row.state == "verify-app.sh orchard-ios --device bench-ipad" && row.rail == [.active] && row.elapsed == "9 min",
+                    Comment(rawValue: state))
+            #expect(row.symbolOpacity == PhysicalDeviceRows.dimmedOpacity && row.symbolRole == .held, Comment(rawValue: state))
+        }
+        // An old device list never erases a current claim: the connection is unknown, and the claim, its label and age stand.
+        let stale = try shown("devices-stale.json")
+        let old = machines(numbered(), stale)
+        #expect(stale.inventory == "stale" && stale.devices[0].state == "unknown")
+        #expect(old.devices[0].state == "verify-app.sh orchard-ios --device bench-ipad" && old.devices[0].rail == [.active] && old.devices[0].elapsed == "9 min")
+        #expect(old.devices[0].blocker == nil && old.devices[0].symbol == PhysicalDeviceRows.unknownSymbol)
+        // The old list is said once, under the devices, in the attention role; the idle devices are not "Available", which only a current list says.
+        #expect(old.notes.map(\.text) == [ResourceText.named("devices.inventory.stale", ResourceText.age(300), language: "en")] && old.notes.allSatisfy(\.warning))
+        #expect(old.devices.dropFirst().allSatisfy { $0.state == nil && $0.rail == [.empty] })
+        // A claim never says a test ran: no row of any fixture reads as passed, tested or landed.
+        for row in old.devices + machines(numbered(), mixed).devices {
+            for word in ["pass", "test ran", "landed", "verified"] { #expect(!(row.state ?? "").lowercased().contains(word) && !row.spoken.lowercased().contains(word)) }
+        }
+        for appearance in [CaptureAppearance.dark, .light] {
+            for (name, devices) in [("locked", mixed), ("stale", stale)] {
+                let png = try NativeCapture.png(board(numbered(), devices), appearance: appearance, size: CaptureSize(width: 1024, height: 768))
+                Attachment.record(Attachment(png, named: "s123-\(name)-held-\(appearance.rawValue).png"))
+                #expect(png.count > 10_000)
+            }
+        }
+    }
+
+    @Test func anAvailableDeviceAMissingClaimFeedAndAnUnconfirmedOwnerLookDifferent() throws {
+        let mixed = machines(numbered(), try shown("devices-mixed.json"))
+        let available = mixed.devices[0], unconfirmed = mixed.devices[4]
+        let missing = machines(numbered(), try shown("devices-no-lease.json")).devices[0]
+        #expect(available.rail == [.empty] && available.state == "Available" && available.stateRole == .secondaryText)
+        #expect(missing.rail == [.unknown] && missing.state == "No claim record" && missing.stateRole == .attention && missing.elapsed == nil)
+        #expect(unconfirmed.rail == [.unconfirmed] && unconfirmed.state == "xcodebuild test -destination id=(raw UDID) · not confirmed"
+                && unconfirmed.stateRole == .unconfirmed && unconfirmed.elapsed == ResourceText.running(4_000))
+        // Each of the three by its segment, its words and its role.
+        for one in [available, missing, unconfirmed] {
+            for other in [available, missing, unconfirmed] where one.id != other.id || one.state != other.state {
+                #expect(one.rail != other.rail && one.state != other.state && one.stateRole != other.stateRole)
+            }
+        }
+        // A claim the record leaves unknown for one device is not the feed's absence.
+        let kept = machines(numbered(), PhysicalDeviceContent(try report("devices-mixed.json"), failure: "adapterFailed", ageSeconds: 90))
+        #expect(kept.devices[0].rail == [.unknown] && kept.devices[0].state == "Claim unknown" && kept.devices[0].stateRole == .secondaryText)
+        // The held phone of a kept read stays held, drawn fading as its source ages, and the heading names it last known.
+        #expect(kept.devices[1].rail == [.active] && kept.notes.isEmpty)
+        // S-34's advice still takes the place of "Available" on the one idle attached device, with its symbol, and nowhere else.
+        let advised = machines(numbered(), try shown("devices-mixed.json"), waits: 2)
+        let mark = try #require(PhysicalDeviceRows.wasteMark(try shown("devices-mixed.json").devices[0], simulatorWaitCount: 2))
+        #expect(advised.devices[0].state == mark.words && advised.devices[0].stateRole == .waste && advised.devices[0].stateSymbol == ResourceRows.wasteSymbol)
+        #expect(advised.devices.dropFirst().allSatisfy { $0.stateSymbol == nil } && mixed.devices.allSatisfy { $0.stateSymbol == nil })
+        #expect(advised.devices[0].spoken.contains(mark.words))
+        for appearance in [CaptureAppearance.dark, .light] {
+            for (name, devices) in [("no-lease", try shown("devices-no-lease.json")), ("mixed", try shown("devices-mixed.json"))] {
+                let png = try NativeCapture.png(board(numbered(held: ["slot-1"]), devices), appearance: appearance, size: CaptureSize(width: 1024, height: 768))
+                Attachment.record(Attachment(png, named: "s123-\(name)-\(appearance.rawValue).png"))
+                #expect(png.count > 10_000)
+            }
+        }
+    }
+
+    @Test func theBoardsDeviceWordsAndSpokenLabelsExistInEveryLanguage() throws {
+        let blocked = try shown("devices-blocked.json")
+        var seen: [String: Set<String>] = [:]
+        for language in languages {
+            for key in MachineRows.keys {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key && key.hasPrefix("board.device."), Comment(rawValue: "\(language) \(key)"))
+                seen[key, default: []].insert(value)
+            }
+            // The plural forms: a different sentence for one and for two, each with its figure.
+            let one = MachineRows.more(1, language: language), two = MachineRows.more(2, language: language)
+            #expect(one.contains("1") && two.contains("2") && one != two, Comment(rawValue: language))
+            let section = machines(numbered(held: ["slot-1"], capacity: 1), blocked, language: language)
+            let host = PreviewStrings.text("Mac Studio", language: language)
+            #expect(section.studio.state?.contains("1") == true && section.studio.spoken.hasPrefix(host), Comment(rawValue: language))
+            // A device is spoken by its name, under its host, then in full: its state, its claim and its waiters.
+            let ipad = section.devices[0]
+            #expect(ipad.spoken.contains("Bench iPad") && ipad.spoken.contains(host)
+                    && ipad.spoken.contains(PhysicalDeviceRows.accessibilityText(blocked.devices[0], language: language)), Comment(rawValue: language))
+            #expect(ipad.spoken.contains(PhysicalDeviceRows.waitText(blocked.devices[0], language: language)), Comment(rawValue: language))
+        }
+        // Words are translated; the two formats that hold only source text and figures may read alike.
+        for key in MachineRows.keys where key != MachineRows.duplicateKey && !MachineRows.pluralKeys.contains(key) {
+            #expect((seen[key]?.count ?? 0) > 1, Comment(rawValue: key))
+        }
+        #expect(MachineRows.pluralKeys.isSubset(of: Set(MachineRows.keys)))
+        let builds = { (language: String, held: Int, capacity: Int) in
+            String(format: PreviewStrings.text(MachineRows.buildsKey, language: language), locale: Locale(identifier: language), held, capacity)
+        }
+        #expect(builds("en", 1, 1) == "1 of 1 build" && builds("en", 2, 6) == "2 of 6 builds")
+        #expect(builds("es", 1, 1) == "1 de 1 compilación" && builds("de", 2, 6) == "2 von 6 Builds" && builds("fr", 0, 1) == "0 sur 1 build")
+        #expect(builds("ja", 2, 6) == "6 件中 2 件のビルド")
+        #expect(MachineRows.more(1) == "1 more device not shown" && MachineRows.more(3) == "3 more devices not shown")
+    }
+}
