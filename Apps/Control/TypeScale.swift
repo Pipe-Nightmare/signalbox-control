@@ -10,8 +10,9 @@ import SwiftUI
 //
 // On the Mac each style starts from the Studio board's reference size (D-52, STUDIO-BOARD.md § Window): a 36-point
 // numeral, 17-point titles, 15-point names and 13-point body text and identifiers at the default text size, the board's
-// section headings, project and Studio names, and secondary text (S-117 adds the names, Greg 2026-12-17). The iPad keeps the system's text style for each (S-89) until its own slices restyle it.
-// Either follows the text size the environment names. SwiftUI on the Mac draws a fixed size whatever
+// section headings, project and Studio names, and secondary text (S-117 adds the names, Greg 2026-12-17). Since S-131 the
+// iPad draws the same board at the same sizes, as the approved prototype at 1024 × 768 does: it kept the system's text styles
+// (S-89) only until its board was the Studio's. Both follow the text size the environment names. SwiftUI on the Mac draws a fixed size whatever
 // `dynamicTypeSize` says, so the scale is applied here: each style's default size, times the step the larger or
 // smaller text size takes its text style to. The steps are those of the system's own table for each style on iOS, so
 // a large numeral grows less than body text does. The five reference sizes are the only sizes named here.
@@ -47,19 +48,13 @@ enum TypeStyle: String, CaseIterable {
     /// The weight the style draws in, where it is not its text style's own.
     var weight: Font.Weight? {
         switch self {
-        case .numeral, .name: .semibold
-        #if os(macOS)
-        // The board's headings are semibold (D-52), where the Mac's headline text style is bold.
-        case .title: .semibold
-        #else
-        case .title: nil
-        #endif
+        // The board's headings are semibold (D-52), where the headline text style is bold.
+        case .numeral, .name, .title: .semibold
         case .body, .identifier: nil
         }
     }
-    #if os(macOS)
-    /// The style's size at the default text size on the Mac: the board's reference dimensions (D-52). Secondary text is
-    /// body text in the secondary role, so body text and identifiers share its size.
+    /// The style's size at the default text size: the board's reference dimensions (D-52), on the Mac and the iPad alike.
+    /// Secondary text is body text in the secondary role, so body text and identifiers share its size.
     var reference: CGFloat {
         switch self {
         case .numeral: 36
@@ -68,27 +63,10 @@ enum TypeStyle: String, CaseIterable {
         case .body, .identifier: 13
         }
     }
-    #endif
     var design: Font.Design { self == .identifier ? .monospaced : .default }
 }
 
 enum TypeScale {
-    // The Mac draws each style at its reference size (D-52, S-116), so only the iPad asks the system for a text style's size.
-    #if !os(macOS)
-    /// The UIKit text style a style's text style is, for the size the system gives it (S-89).
-    static func systemStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
-        switch style {
-        case .largeTitle: .largeTitle
-        case .headline: .headline
-        default: .body
-        }
-    }
-    /// The size the system gives a text style at the default text size, whatever size the iPad is set to now.
-    static func systemSize(_ style: Font.TextStyle) -> CGFloat {
-        UIFont.preferredFont(forTextStyle: systemStyle(style), compatibleWith: UITraitCollection(preferredContentSizeCategory: .large)).pointSize
-    }
-    #endif
-
     /// The step a text size takes a text style to from the default, as the system's own table for that style does:
     /// the large title's steps for the large title, and the body's for everything else.
     static func step(_ size: DynamicTypeSize, for style: Font.TextStyle = .body) -> CGFloat {
@@ -98,27 +76,15 @@ enum TypeScale {
         let index = DynamicTypeSize.allCases.firstIndex(of: size) ?? 3
         return sizes[min(index, sizes.count - 1)] / sizes[3]
     }
-    /// The size a style is drawn at by default: the board's reference on the Mac, the system text style's on the iPad.
-    static func defaultSize(_ style: TypeStyle) -> CGFloat {
-        #if os(macOS)
-        style.reference
-        #else
-        systemSize(style.textStyle)
-        #endif
-    }
+    /// The size a style is drawn at by default: the board's reference (D-52, S-116, and on the iPad since S-131).
+    static func defaultSize(_ style: TypeStyle) -> CGFloat { style.reference }
     /// The size a style is drawn at, at a text size.
     static func pointSize(_ style: TypeStyle, _ size: DynamicTypeSize = .large) -> CGFloat {
         defaultSize(style) * step(size, for: style.textStyle)
     }
-    /// The font of a style at a text size. On the iPad at the default it is the system text style itself.
+    /// The font of a style at a text size: its reference size scaled by the text size's step, on both platforms.
     static func font(_ style: TypeStyle, _ size: DynamicTypeSize = .large) -> Font {
-        #if os(macOS)
-        let font: Font = .system(size: pointSize(style, size), weight: style.weight ?? .regular, design: style.design)
-        #else
-        let font: Font = size == .large ? .system(style.textStyle, design: style.design, weight: style.weight)
-                                        : .system(size: pointSize(style, size), weight: style.weight ?? (style == .title ? .bold : .regular), design: style.design)
-        #endif
-        return font.monospacedDigit()
+        Font.system(size: pointSize(style, size), weight: style.weight ?? .regular, design: style.design).monospacedDigit()
     }
     /// A length at the default text size, made the length the same text needs at another.
     static func scaled(_ length: CGFloat, _ size: DynamicTypeSize) -> CGFloat { length * step(size) }

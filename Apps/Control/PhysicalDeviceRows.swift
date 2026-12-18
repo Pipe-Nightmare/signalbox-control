@@ -99,6 +99,8 @@ struct PhysicalDeviceContent: Codable, Equatable {
         self.inventoryAgeSeconds = inventoryAgeSeconds; self.lockAsked = lockAsked; self.devices = devices
     }
 
+    // The service reads the report; the iPad (S-131) only draws what a viewer was sent.
+    #if os(macOS)
     /// `report` is the latest good report; `failure` says the latest read was not it.
     init(_ report: DeviceReport?, failure: String?, ageSeconds: Int?) {
         let kept = failure != nil
@@ -144,6 +146,7 @@ struct PhysicalDeviceContent: Codable, Equatable {
                           waitingState: row.waitingState, waiting: row.waiting.map(owner))
         }
     }
+    #endif
 
     /// The one lease word to draw beside a device, or nil when there is nothing to offer: a held or
     /// unconfirmed lease always shows, and a free one shows only for a device that is attached now.
@@ -388,9 +391,12 @@ struct PhysicalDeviceRows: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("devices.title"))
+        #if os(macOS)
+        // A device that connects pulses its symbol (S-62). The iPad draws a viewer's devices, which say no attachment change.
         .onChange(of: content) { old, new in
             for id in SymbolMotion.connected(from: old, to: new) { connections[id, default: 0] += 1 }
         }
+        #endif
     }
     /// The space either side of the hairline between two devices, as between two pools: a device's own lines are 2 apart (S-37).
     static let rowGap: CGFloat = ResourceRows.poolGap

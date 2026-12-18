@@ -42,35 +42,6 @@ enum DeliveryEvent: Equatable, Sendable {
     case refused
 }
 
-/// One paired Worker's current share of a Studio run, as its own authenticated link carries it (S-124). It names the attempt
-/// exactly (machine by host, run, partition and generation), the phase the dispatcher has observed, the project and kind of
-/// work, and how long ago Core assigned it on this Mac's monotonic clock. The phases are the dispatcher's own: waiting for the
-/// Worker's admission, granted, returning evidence (the evidence offer is when `.started` is observed, so this never dates
-/// test execution), and completed once a result was collected. Public values only.
-struct WorkerAssignment: Codable, Equatable, Sendable {
-    enum Phase: String, Codable, CaseIterable, Sendable {
-        case waitingAdmission, granted, returningEvidence, completed
-        /// Whether the phase is current work. A completion is not.
-        var isCurrent: Bool { self != .completed }
-    }
-    /// The Worker's host as its card names it: the first eight characters of its installation ID.
-    let host: String
-    /// The run's ID, lowercased.
-    let run: String
-    let partition: String
-    let generation: UInt64
-    /// A `Phase` raw value. Kept as text so a phase this app does not know is read as no assignment, not as a decode failure.
-    let phase: String
-    /// The gate's repository key: the project the work is for.
-    let project: String
-    /// A `WorkKind` raw value.
-    let kind: String
-    /// Seconds since Core assigned this attempt, on this Mac's monotonic clock. Nil once it is completed.
-    let ageSeconds: Int?
-    /// The phase, where this app knows it.
-    var known: Phase? { Phase(rawValue: phase) }
-}
-
 final class LinkSessions: @unchecked Sendable {
     struct Limits: Equatable, Sendable {
         /// A Worker drops its link when nothing arrives on `control` for 30 seconds. A heartbeat leaves this often.

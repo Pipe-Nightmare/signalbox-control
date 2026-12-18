@@ -51,7 +51,7 @@ struct InfoNotes: Equatable {
     static func calls(for note: Note, _ content: CardContent) -> Bool {
         switch note {
         case .readOnly: unconfirmedHolder(content) || branchNeedsHim(content)
-        case .notEvidence: content.gate != nil
+        case .notEvidence: isGate(content)
         }
     }
     /// A place or a device held by a claim nothing current confirms, in the overview, which is where they are drawn.
@@ -69,6 +69,18 @@ struct InfoNotes: Equatable {
     }
     /// A card that shows a replayed panel beside the host: pairing, readiness, transfer, partition or recovery, or gate.
     static func isPanelReplay(_ content: CardContent) -> Bool {
+        #if os(macOS)
         content.pairing != nil || content.workers != nil || content.transfer != nil || content.partition != nil || content.gate != nil
+        #else
+        false
+        #endif
+    }
+    /// A gate evidence replay: the Mac's alone. The iPad (S-131) replays none.
+    static func isGate(_ content: CardContent) -> Bool {
+        #if os(macOS)
+        content.gate != nil
+        #else
+        false
+        #endif
     }
 }

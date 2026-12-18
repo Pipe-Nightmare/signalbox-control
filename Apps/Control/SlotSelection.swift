@@ -135,6 +135,17 @@ struct SlotGrid: Equatable {
 /// A key the selection answers to.
 enum SlotKey: Equatable, CaseIterable {
     case left, right, up, down, escape
+    /// The key SwiftUI reports, or nil for any other: the four arrows and Escape (an iPad's keyboard, S-131).
+    init?(_ key: KeyEquivalent) {
+        switch key {
+        case .leftArrow: self = .left
+        case .rightArrow: self = .right
+        case .downArrow: self = .down
+        case .upArrow: self = .up
+        case .escape: self = .escape
+        default: return nil
+        }
+    }
     /// The key for a key code, or nil for any other: the four arrows and Escape.
     init?(keyCode: UInt16) {
         switch keyCode {
@@ -239,6 +250,12 @@ private struct SlotKeys: ViewModifier {
                 }
                 #if os(macOS)
                 .background(KeyMonitor { key in press(key) })
+                #else
+                // An iPad's hardware keyboard (S-131): the same keys, while the places have focus, set the same selection.
+                .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .escape]) { press in
+                    guard let key = SlotKey(press.key) else { return .ignored }
+                    return self.press(key) ? .handled : .ignored
+                }
                 #endif
                 .onChange(of: selection?.key) { _, new in if new != nil { ghost = nil } }
         }

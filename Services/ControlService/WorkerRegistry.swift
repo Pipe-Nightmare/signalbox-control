@@ -161,43 +161,6 @@ struct CapacityGrouping: Codable, Equatable {
     }
 }
 
-/// One Worker machine card. Public values only.
-struct WorkerCardRow: Codable, Equatable, Identifiable {
-    struct Place: Codable, Equatable { let pool: String; let count: Int }
-    /// What the Worker's last report says the machine is, as it sent it. Shown verbatim.
-    struct Capabilities: Codable, Equatable {
-        let architecture: String
-        /// Version and build, as `27.2 (24C101)`.
-        let operatingSystem: String
-        let xcode: String
-    }
-    var id: String { host }
-    let host: String
-    /// A `WorkerEligibility` raw value.
-    let state: String
-    let acceptsNewWork: Bool
-    /// `ReadinessBlocker` raw values, in the order reported. Empty for ready and for "reason not reported".
-    let blockers: [String]
-    /// A `LeasePresentation` raw value, kept as the admission reason of a busy Worker.
-    let lease: String?
-    let requirementsMismatched: Bool
-    /// What the card showed before it went stale, so an old label never reads as current.
-    let lastKnownState: String?
-    let ageSeconds: Int?
-    /// `external`, `battery` or `unknown`.
-    let power: String
-    /// Resource groups this host reports (one simulator place on the MacBook).
-    let places: [Place]
-    /// Absent until a report carries capabilities.
-    var capabilities: Capabilities? = nil
-    /// `linked` while this Worker's lanes are open on the link listener, `lost` once they closed.
-    /// Absent for a Worker no listener has answered: a fixture's Worker claims no link.
-    var link: String? = nil
-    /// False when this Mac holds no requirements to send, so no Worker can have been told what the
-    /// work needs. Present only beside `link`.
-    var requirementsSent: Bool? = nil
-}
-
 /// What the readiness card renders and what `--capture-format inspector-json` exports.
 struct WorkerContent: Codable, Equatable {
     var workers: [WorkerCardRow]

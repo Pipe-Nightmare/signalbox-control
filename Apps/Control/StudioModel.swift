@@ -2,6 +2,8 @@ import Combine
 import Foundation
 import SignalboxCore
 
+// The iPad (S-131) draws the board from a viewer's reading alone: it compiles the card's content, not the Mac's observation.
+#if os(macOS)
 /// What the native Studio row shows. `unknown` is never idle and never offers capacity.
 struct StudioState: Equatable {
     enum Status: Equatable { case testing, idle, unknown }
@@ -59,6 +61,8 @@ struct StudioState: Equatable {
     }
 }
 
+#endif
+
 /// Everything the card renders, shared by fixtures and live observation.
 struct CardContent: Equatable {
     var headerKey: String
@@ -75,6 +79,7 @@ struct CardContent: Equatable {
     var inspector: JobInspectorContent? = nil
     /// Copy keys for service facts shown under the overview (quit and drain behaviour).
     var serviceNotes: [String] = []
+    #if os(macOS)
     /// Worker pairing state replayed through the controller endpoint (fixture peers only).
     var pairing: PairingContent? = nil
     /// Worker readiness replayed through the pairing endpoint and registry (fixture peers only).
@@ -87,6 +92,7 @@ struct CardContent: Equatable {
     var gate: GateContent? = nil
     /// The Worker link as the service holds it, or as a state file said it was (S-23).
     var link: LinkPanelContent? = nil
+    #endif
     /// This Mac's configured pools and who holds them, when the source observes them (S-04).
     var resources: ResourceRowsContent? = nil
     /// The merge queues and the resource waits, kept apart, when the source observes them (S-04).
@@ -101,6 +107,7 @@ struct CardContent: Equatable {
     /// Which part of the window the card shows. `automatic` is the card as it was before S-04.
     var destination: Destination = .automatic
 
+    #if os(macOS)
     static func live(_ state: StudioState) -> CardContent {
         let status: String, detail: String, symbol: String
         switch state.status {
@@ -119,8 +126,10 @@ struct CardContent: Equatable {
                            jobLabels: state.jobLabels, ageSeconds: state.ageSeconds,
                            inspector: JobInspectorContent(state.identities, lastKnown: state.identitiesAreLastKnown))
     }
+    #endif
 }
 
+#if os(macOS)
 @MainActor final class StudioModel: ObservableObject {
     @Published private(set) var state = StudioState.notObserved
     nonisolated private let client: ObservationClient
@@ -138,3 +147,4 @@ struct CardContent: Equatable {
         }
     }
 }
+#endif
