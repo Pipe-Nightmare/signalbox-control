@@ -465,3 +465,133 @@ private struct Picture {
         #expect(try Capture(png).height == CaptureSize.standard.height)
     }
 }
+
+// MARK: - Machines & devices (S-123)
+
+extension MachineTrackTests {
+    @Test func theStudioRowIsOneSegmentPerNumberedPlaceAndNeverFreeWhereItWasNotRead() throws {
+        // The partial fixture: five numbered places held and one free, in slot order.
+        let partial = try pools("pools-partial.json")
+        let row = MachineRows.studio(partial, name: "Mac Studio")
+        let places = ResourceRowsContent.places(try #require(partial.headlinePool))
+        #expect(row.rail.count == places.count && row.rail.count == 6 && row.state == "5 of 6 builds", Comment(rawValue: "\(row.rail)"))
+        #expect(row.rail == places.map { $0.state == .free ? MachineRows.Mark.empty : .active })
+        // A holder nothing confirms is its own segment, and it still occupies its place.
+        let claim = ResourceRowsContent.Claim(id: "slot-1", lease: "unknown", label: "verify-app.sh doubted", liveness: "unknown", ageSeconds: 60,
+                                              workload: nil, reason: nil, exclusive: false, processID: nil, runnerPID: nil)
+        let doubted = shown([ResourceRowsContent.Pool(id: "numbered", poolClass: "numbered", claimKind: "physical", owner: "build-lease", state: "available",
+                                                      capacity: 3, capacityOrigin: "configuration", held: 1, unknown: 1, free: 2, claims: [claim],
+                                                      slots: ["slot-1", "slot-2", "slot-3"], members: [], waitsRecorded: true, waiting: 0)])
+        #expect(MachineRows.studio(doubted, name: "Mac Studio").rail == [.unconfirmed, .empty, .empty])
+        // Unread, failed or with no numbered pool: every segment unknown, never free, and the words say it was not read.
+        for resources in [try pools("pools-unavailable.json"), ResourceRowsContent.notObserved, ResourceRowsContent(nil, failure: "adapterFailed", ageSeconds: nil)] {
+            let unread = MachineRows.studio(resources, name: "Mac Studio")
+            #expect(!unread.rail.isEmpty && unread.rail.allSatisfy { $0 == .unknown } && unread.state == "Not read", Comment(rawValue: "\(unread.rail)"))
+        }
+        // A read kept after a failure keeps its figure, said as last known, in the stale role.
+        let kept = MachineRows.studio(try pools(try fixture("pools-partial.json"), failure: "adapterFailed"), name: "Mac Studio")
+        #expect(kept.state == "5 of 6 builds" && kept.stateRole == .stale && kept.spoken.contains(PreviewStrings.text(ResourceMeters.lastKnownKey)))
+        // The rows come from the board's own track: the Studio's name and pools, and the devices on its branch, in their order.
+        let content = overview(partial, devices: try devices("devices-mixed.json"))
+        let track = try #require(MachineTrack.tracks(content).first)
+        let rows = MachineRows(track)
+        #expect(rows.studio == row && rows.devices.map(\.id) == track.branch?.ids.map { "device." + $0 })
+        #expect(MachineRows(try #require(MachineTrack.tracks(overview(partial, devices: nil)).first)).devices.isEmpty)
+    }
+
+    @Test func noPhysicalDeviceAltersNumberedCapacityWaitingBuildsOrActivityHistory() throws {
+        let resources = try pools("pools-partial.json")
+        let bare = overview(resources, devices: nil)
+        let studio = MachineRows.studio(resources, name: "Mac Studio")
+        var pictures: [Data] = []
+        for name in ["devices-mixed.json", "devices-blocked.json", "devices-no-lease.json", "devices-stale.json"] {
+            let content = overview(resources, devices: try devices(name))
+            // The figures the board's top is drawn from are the same with and without the devices.
+            #expect(content.resources?.headline == bare.resources?.headline && content.queues == bare.queues && content.history == bare.history, Comment(rawValue: name))
+            #expect(WaitingLine.line(content.queues, numbered: resources.headlinePool) == WaitingLine.line(bare.queues, numbered: resources.headlinePool))
+            let track = try #require(MachineTrack.tracks(content).first)
+            #expect(MachineRows(track).studio == studio && track.history == MachineTrack.tracks(bare).first?.history, Comment(rawValue: name))
+            #expect(track.source == resources && !track.blocks.contains { $0.pool.id == "physical_device" })
+            // In the picture: nothing above the lower columns moves, and nothing in the meters' column either.
+            let size = CaptureSize(width: 1024, height: 768)
+            let with = try NativeCapture.png(content, appearance: .dark, size: size), without = try NativeCapture.png(bare, appearance: .dark, size: size)
+            Attachment.record(Attachment(with, named: "s123-unchanged-top-\(name.replacingOccurrences(of: ".json", with: "")).png"))
+            let changed = try #require(try Picture(with).difference(from: try Picture(without)), Comment(rawValue: name))
+            let column = Int(CardLayout.margin + CardLayout(size: size.size).hostColumn + CardLayout.gap)
+            let held = try #require(Palette.held.value(in: .dark))
+            let lowestTile = try Capture(without).tiles(held).map(\.bottom).max() ?? 0
+            #expect(lowestTile > 100, Comment(rawValue: "\(name): the places are drawn"))
+            #expect(changed.top > lowestTile && changed.left >= column - 1, Comment(rawValue: "\(name): changed from \(changed.left),\(changed.top), tiles to \(lowestTile)"))
+            pictures.append(with)
+        }
+        #expect(Set(pictures).count == pictures.count)
+    }
+
+    @Test func theMachinesColumnIsOfferedTheHeightBesideItWhereAStackWouldGiveItLess() throws {
+        // A column 300 high beside a choice of 250 or 10: offered no height, the choice still gets the 300 beside it, and takes 250.
+        let view = LowerColumns(leading: 100, spacing: 20, trailing: nil) {
+            Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 100, height: 300)
+            ViewThatFits(in: .vertical) {
+                Color(.sRGB, red: 0, green: 1, blue: 0).frame(height: 250)
+                Color(.sRGB, red: 0, green: 0, blue: 1).frame(height: 10)
+            }
+        }
+        let renderer = ImageRenderer(content: view)
+        renderer.proposedSize = ProposedViewSize(width: 400, height: 40)
+        renderer.scale = 1
+        let png = try NativeCapture.encode(renderer.nsImage)
+        let capture = try Capture(png)
+        let greens: [Capture.Patch] = try capture.patches(Palette.Value(red: 0, green: 1, blue: 0))
+        let blues: [Capture.Patch] = try capture.patches(Palette.Value(red: 0, green: 0, blue: 1))
+        #expect(capture.height == 300 && blues.isEmpty, Comment(rawValue: "\(capture.width)x\(capture.height)"))
+        let green = try #require(greens.first)
+        let placed: Bool = green.left == 120 && green.wide == 280 && green.high == 250
+        #expect(greens.count == 1 && placed, Comment(rawValue: "\(green.left) \(green.wide)x\(green.high)"))
+        // With a sidebar it stands at the trailing edge and the machines take what is between.
+        let three = LowerColumns(leading: 100, spacing: 20, trailing: 80) {
+            Color(.sRGB, red: 1, green: 0, blue: 0).frame(width: 100, height: 50)
+            Color(.sRGB, red: 0, green: 1, blue: 0)
+            Color(.sRGB, red: 0, green: 0, blue: 1)
+        }.frame(width: 400, height: 50)
+        let threeRenderer = ImageRenderer(content: three)
+        threeRenderer.scale = 1
+        let sides = try Capture(try NativeCapture.encode(threeRenderer.nsImage))
+        let middles: [Capture.Patch] = try sides.patches(Palette.Value(red: 0, green: 1, blue: 0))
+        let rights: [Capture.Patch] = try sides.patches(Palette.Value(red: 0, green: 0, blue: 1))
+        let middle = try #require(middles.first), right = try #require(rights.first)
+        let between: Bool = middle.left == 120 && middle.wide == 180
+        let trailing: Bool = right.left == 320 && right.wide == 80
+        #expect(between && trailing, Comment(rawValue: "\(middle.left) \(middle.wide) \(right.left) \(right.wide)"))
+    }
+
+    @Test func theStudioRowOpensItsWholeTrackAndADeviceRowOpensThatDeviceAlone() throws {
+        // The board's rows are one line each; what they open is the detail the board used to draw in place (S-49, S-48).
+        let resources = try pools("pools-full.json"), mixed = try devices("devices-mixed.json")
+        let track = MachineTrack.studio(resources, devices: mixed)
+        func picture(_ view: some View, width: CGFloat) throws -> Capture {
+            let renderer = ImageRenderer(content: view.frame(width: width).background(Palette.surface.color).environment(\.colorScheme, .dark))
+            renderer.scale = 1
+            return try Capture(try NativeCapture.encode(renderer.nsImage))
+        }
+        // The Studio's opens its track with every device on its branch, each a full row: far taller than the board's rows.
+        let studio = try picture(MachinesView.studioDetail(track, language: "en", simulatorWaitCount: 2), width: 520)
+        #expect(studio.height > mixed.devices.count * Int(MachinesView.rowHeight), Comment(rawValue: "\(studio.height)"))
+        // The same track drawn in place, as a Worker's still is, fits its rows to the room it has, and a narrow room still names
+        // the branch and how many devices it holds.
+        let roomy = try picture(MachineTrackView(track: track, language: "en").frame(height: 900, alignment: .top), width: 520)
+        let cramped = try picture(MachineTrackView(track: track, language: "en").frame(height: 120, alignment: .top), width: 520)
+        #expect(roomy.height == 900 && cramped.height == 120)
+        let bare = try roomy.matcher(try #require(Palette.surface.value(in: .dark)))
+        let lowest = (0..<roomy.height).last { y in (0..<roomy.width).contains { !bare($0, y) } } ?? 0
+        #expect(lowest > 120, Comment(rawValue: "drawn to row \(lowest)"))
+        // A device's opens that device and no other: the same full row the device list draws for it alone.
+        let device = try #require(mixed.devices.first)
+        var alone = mixed; alone.devices = [device]
+        #expect(mixed.only(device) == alone)
+        let one = try picture(MachinesView.deviceDetail(device, of: mixed, language: "en", simulatorWaitCount: nil), width: ResourceMeterDetailView.width)
+        let full = try picture(PhysicalDeviceRows(content: alone, language: "en", scrolling: true).padding(16)
+            .frame(width: ResourceMeterDetailView.width), width: ResourceMeterDetailView.width)
+        #expect(one.height > Int(MachinesView.rowHeight) && one.height == full.height && one.height < studio.height,
+                Comment(rawValue: "\(one.height) \(full.height) \(studio.height)"))
+    }
+}

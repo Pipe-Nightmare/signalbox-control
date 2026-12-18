@@ -153,6 +153,13 @@ struct PhysicalDeviceContent: Codable, Equatable {
         return device.state == "attached" ? device.lease : nil
     }
 
+    /// The same reading with this device alone: what the device's row on the board opens (S-123).
+    func only(_ device: Device) -> PhysicalDeviceContent {
+        var copy = self
+        copy.devices = [device]
+        return copy
+    }
+
     /// Sorted keys so two exports of one state are byte-identical.
     func json() throws -> Data {
         let encoder = JSONEncoder()
