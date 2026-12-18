@@ -457,6 +457,8 @@ struct ServiceStudioView: View {
     /// The selected place (S-66): kept by its key through every new reading, and cleared when its place is gone or the
     /// sidebar is closed.
     @State private var selection: SlotSelection?
+    /// The compact meter's mark whose details were last closed (S-127): ringed until another place is chosen.
+    @State private var rested: String?
     /// The region of a wide card that has keyboard focus, which a view shortcut moves (S-71).
     @FocusState private var region: ViewShortcut.Region?
     /// The card this window shows: what was picked, else what the launch asked for, else its opening view, the board (S-115).
@@ -467,17 +469,16 @@ struct ServiceStudioView: View {
     static func header(_ content: CardContent, requested: Destination?, picked: Destination?) -> CardHeader {
         CardHeader(shown(content, requested: requested, picked: picked))
     }
+    /// The window's one Compact / Expand command (S-127), or nil where nothing can make the view compact.
+    private var command: CompactCommand? { compact.map { CompactCommand(mode: $0, on: compacted) } }
     var body: some View {
         let content = model.content
         Group {
-            // Compact (S-69): the header with Expand, then the headline and the tile rows alone, scrolling what does not fit.
+            // Compact (S-69, S-127): the header with Expand, the headline, one row of marks, the waits and the one alert, scrolling
+            // what does not fit. A selected mark opens its details over it; closing them returns to the same meter, that mark ringed.
             if compacted {
-                VStack(alignment: .leading, spacing: 0) {
-                    BoardHeader(header: CardHeader(content), compact: true)
-                    CompactMeter(content: content, scrolling: true, size: size)
-                }
-                .foregroundStyle(Palette.text.color)
-                .background { Palette.surface.color.ignoresSafeArea() }
+                CompactMeter(content: content, scrolling: true, size: size, rested: rested)
+                    .environment(\.dismissSlotSelection, { rested = CompactMeter.resting(after: selection); selection = nil })
             }
             else { StudioCard(content: Self.shown(content, requested: requested, picked: picked), layout: WindowLayout.card(size)) }
         }
@@ -487,7 +488,7 @@ struct ServiceStudioView: View {
             .environment(\.viewFade, fade)
             // A click on a tile selects its place and opens its job in the sidebar; closing the sidebar clears it (S-66).
             .environment(\.slotSelection, selection)
-            .environment(\.selectSlot, { key in selection = SlotSelection.select(key, in: model.content.resources) })
+            .environment(\.selectSlot, { key in selection = SlotSelection.select(key, in: model.content.resources); rested = nil })
             .environment(\.dismissSlotSelection, { selection = nil })
             // A link update moves nothing the person chose: the place stays selected while it is read, and the view picked stays.
             .onChange(of: model.content) { _, new in selection = selection?.following(new.resources) }
@@ -499,12 +500,12 @@ struct ServiceStudioView: View {
             // Command-1 to Command-3 (S-71): a wide card's regions take focus, and the View menu acts on this window.
             .environment(\.focusRegion, $region)
             .focusedSceneValue(\.viewShortcut, choose)
-            // The header's Compact / Expand (S-116) and the View menu's Compact (S-69) are one command. Choosing it again gives
-            // back the frame, the layout and the level.
-            .environment(\.compactToggle, compact.map { mode in { mode.toggle() } })
+            // The header's Compact / Expand (S-116) and the View menu's Compact (S-69) are one command (S-127): the same value
+            // runs both. Choosing it again gives back the frame, the least size, the layout and the level.
+            .environment(\.compactToggle, command?.toggle)
             // While notices are not delivered, what needs action marks the header too (S-73).
             .environment(\.boardAttention, attention)
-            .focusedSceneValue(\.compactCommand, CompactCommand(on: compacted, toggle: { compact?.toggle() }))
+            .focusedSceneValue(\.compactCommand, command)
             // No view switch (S-66): the inspector is the sidebar a selected place opens. S-71's shortcuts pick views by `pick`.
             .onAppear { Self.opened(model) }
             .onDisappear { Self.closed(model) }

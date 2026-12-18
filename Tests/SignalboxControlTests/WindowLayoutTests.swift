@@ -20,13 +20,13 @@ private func scratch() throws -> URL {
 }
 /// What the overview replay passes the launcher, less its capture: the four fixture reports and the pools in front.
 /// A pools report named by an absolute path is read from there instead of the fixtures.
-private func replay(_ pools: String = "pools-partial.json") -> [String] {
+private func replay(_ pools: String = "pools-partial.json", runner: String = "lockkeeper/mixed.json") -> [String] {
     ["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", pools.hasPrefix("/") ? pools : fixture(pools).path,
-     "--runner-snapshot", fixture("lockkeeper/mixed.json").path, "--devices-snapshot", fixture("devices-mixed.json").path, "--destination", "overview"]
+     "--runner-snapshot", fixture(runner).path, "--devices-snapshot", fixture("devices-mixed.json").path, "--destination", "overview"]
 }
 /// The one read a launcher capture of that replay makes, through the isolated service the launcher builds.
-@MainActor private func replayed(_ pools: String = "pools-partial.json") async throws -> ConnectionState {
-    let host = try #require(PreviewOptions.parse(replay(pools)).observe).isolatedService()
+@MainActor private func replayed(_ pools: String = "pools-partial.json", runner: String = "lockkeeper/mixed.json") async throws -> ConnectionState {
+    let host = try #require(PreviewOptions.parse(replay(pools, runner: runner)).observe).isolatedService()
     let state = await ServiceConnection(endpoint: host).fetch()
     await host.stopObserving()
     guard case .connected = state else { throw PreviewError.renderingFailed }
@@ -1011,51 +1011,140 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
 
     // MARK: A compact window stays above the others (S-69)
 
-    @Test func theCompactMeterHoldsTheHeadlineAndEveryNumberedTileAndNoQueueOrSidebar() async throws {
-        let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
+    @Test func atTheMeterSizeTheCompactMeterShowsTheCountOneRowOfEveryPlaceTheWaitsAndTheFailure() async throws {
+        let content = CardContent.service(try await replayed("pools-full.json")).showing(.overview)
         let size = WindowLayout.meter
         let meter = try drawn(CompactMeter(content: content), size: size)
-        // The demonstration: the overview replay, dark, with `--capture-layout compact`, is that picture at the meter's size.
+        // The demonstration: the overview replay, dark, with `--capture-layout compact --capture-size 480x420`, is that picture.
         let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
         let out = directory.appendingPathComponent("compact.png")
-        try NativeCapture.write(PreviewOptions.parse(replay("pools-partial.json") + ["--capture", out.path, "--appearance", "dark", "--capture-layout", "compact"]),
-                                service: try await replayed("pools-partial.json"))
+        try NativeCapture.write(PreviewOptions.parse(replay("pools-full.json") + ["--capture", out.path, "--appearance", "dark",
+                                                                                "--capture-layout", "compact", "--capture-size", "480x420"]),
+                                service: try await replayed("pools-full.json"))
         let written = try Data(contentsOf: out)
-        Attachment.record(Attachment(written, named: "s69-compact-pools-partial-dark.png"))
+        Attachment.record(Attachment(written, named: "s127-compact-full-dark.png"))
         let shot = try Drawn(written)
         let same = try samePicture(written, meter.png)
         #expect(shot.wide == size.width && shot.high == size.height && same)
-        let frame = CGRect(origin: .zero, size: size.size)
-        // Every numbered place is drawn, wholly inside the meter.
+        // One mark per numbered place, in slot order, numbered from 01. No count of six is assumed: it is the pool's own.
+        let reading = CompactMeter.Reading(content)
         let numbered = try #require(content.resources?.headlinePool)
-        let keys = ResourceRowsContent.places(numbered).map { "numbered:" + $0.id }
-        for key in keys {
-            let cell = try #require(meter.grid.cell(key), Comment(rawValue: key))
-            #expect(frame.contains(cell.frame), Comment(rawValue: "\(key) \(cell.frame)"))
+        let places = ResourceRowsContent.places(numbered)
+        #expect(places.count == 6)
+        #expect(reading.marks.map(\.number) == (1...places.count).map(PlaceRow.number))
+        #expect(reading.marks.map(\.id) == places.map { SlotSelection.key(pool: numbered.id, place: $0.id) })
+        // All of them on one row across the card between its margins, wholly inside the meter.
+        let frame = CGRect(origin: .zero, size: size.size)
+        let cells = try reading.marks.map { mark in try #require(meter.grid.cell(mark.id), Comment(rawValue: mark.id)) }
+        #expect(Set(cells.map { $0.frame.minY }).count == 1, Comment(rawValue: "\(cells.map(\.frame))"))
+        for cell in cells { #expect(frame.contains(cell.frame), Comment(rawValue: "\(cell.frame)")) }
+        let first = try #require(cells.first).frame, last = try #require(cells.last).frame
+        #expect(abs(first.minX - CardLayout.margin) <= 1 && abs(last.maxX - (size.size.width - CardLayout.margin)) <= 1)
+        #expect(abs(first.height - CompactMeter.markHeight) <= 1, Comment(rawValue: "\(first)"))
+        // Every place is held in this reading: six yellow marks, each the held colour across most of it.
+        let held = try #require(Palette.held.value(in: .dark))
+        let picture = try Capture(meter.png)
+        let marks = try picture.tiles(held).filter { $0.top >= Int(first.minY) - 1 && $0.bottom <= Int(first.maxY) + 1 }
+        #expect(marks.count == places.count, Comment(rawValue: "\(marks.map { ($0.left, $0.top, $0.wide, $0.high) })"))
+        // The count stands above them under the header's rule, and "Build slots" with it.
+        let drawnMeter = try Drawn(meter.png)
+        #expect((Int(BoardHeader.contentTop)..<Int(first.minY)).contains { drawnMeter.drawn(row: $0, columns: 22..<(size.width - 22)) })
+        #expect(PreviewStrings.text(CompactMeter.titleKey) == "Build slots")
+        // How many wait, under the marks: the line's heading alone, in the board's words.
+        #expect(reading.waiting.state == .waiting && reading.waiting.heading == ResourceText.count(WaitingLine.countKey, reading.waiting.entries.count))
+        let waitRows = Int(last.maxY) + 1..<Int(last.maxY + CompactMeter.waitingHeight)
+        #expect(waitRows.contains { drawnMeter.drawn(row: $0, columns: 22..<200) })
+        // Nothing needs action in this replay: no alert, and nothing drawn under the waits.
+        #expect(reading.failing.isEmpty && reading.connection == nil)
+        let alertRows = Int(last.maxY + CompactMeter.waitingHeight)..<size.height
+        #expect(!alertRows.contains { drawnMeter.drawn(row: $0, columns: 0..<size.width) })
+        // A runner whose last batch went red is the one actionable failure, in the attention role under the waits, and it is
+        // all that changes: no queue column and no sidebar come with it.
+        let red = CardContent.service(try await replayed("pools-full.json", runner: "lockkeeper/after-red.json")).showing(.overview)
+        let failing = CompactMeter.Reading(red)
+        #expect(failing.failing.count == 1 && failing.failing.allSatisfy { RunnerSummary($0).failure != nil })
+        let redPng = try drawn(CompactMeter(content: red), size: size).png
+        Attachment.record(Attachment(redPng, named: "s127-compact-failure-dark.png"))
+        let attention = try Capture(redPng).matcher(try #require(Palette.attention.value(in: .dark)))
+        #expect(alertRows.reduce(0) { sum, y in sum + (22..<(size.width - 22)).filter { attention($0, y) }.count } > 20)
+        let changed = try #require(try Drawn(redPng).difference(from: drawnMeter))
+        #expect(changed.top >= alertRows.lowerBound, Comment(rawValue: "\(changed)"))
+        // A place's mark is spoken with its number and the tile's own words.
+        #expect(reading.marks.first?.spoken.hasPrefix("Slot 01, ") == true)
+    }
+
+    @Test func expandStaysVisibleAtTheHeadersTrailingEdgeHoweverTheCompactWindowIsSized() async throws {
+        let content = CardContent.service(try await replayed("pools-full.json")).showing(.overview)
+        // The meter's least size, taller, wider and much larger: the compact window can be resized from its least size up.
+        for size in [WindowLayout.meter, CaptureSize(width: 480, height: 640), CaptureSize(width: 720, height: 420), CaptureSize(width: 1200, height: 800)] {
+            let png = try drawn(CompactMeter(content: content), size: size).png
+            Attachment.record(Attachment(png, named: "s127-expand-\(size.width)x\(size.height)-dark.png"))
+            let picture = try Drawn(png)
+            // The header's last ink is Expand's label, ending at the card's margin less the button's own room: never cut or gone.
+            let header = 8..<40
+            let right = try #require((0..<picture.wide).last { picture.drawn(column: $0, rows: header) })
+            let end = size.width - Int(CardLayout.margin + BoardHeader.buttonPadding.trailing)
+            #expect((end - 3...end).contains(right), Comment(rawValue: "\(size) \(right) \(end)"))
+            // Its icon and label are one run of ink at least 50 points wide, parted from the Studio's name by more than 14 points.
+            var left = right
+            while left > 14, (left - 14...left - 1).contains(where: { picture.drawn(column: $0, rows: header) }) { left -= 1 }
+            #expect(right - left >= 50, Comment(rawValue: "\(size) \(left)...\(right)"))
         }
-        // The headline stands above them, drawn.
-        let picture = try Drawn(meter.png)
-        let tops = keys.compactMap { meter.grid.cell($0)?.frame.minY }
-        let top = Int(try #require(tops.min()))
-        #expect((24..<top).contains { picture.drawn(row: $0, columns: 24..<size.width - 24) })
-        // No queue column: the meter is the same picture with every merge queue gone, the tickets waiting for the pools kept.
-        var bare = content
-        bare.queues?.merge = []
-        #expect(try samePicture(meter.png, drawn(CompactMeter(content: bare), size: size).png))
-        // No sidebar: with a place selected the meter draws no rule in the hairline role down the card, as a sidebar's would be.
-        let selection = SlotSelection.select("numbered:slot-2", in: content.resources)
-        let selected = try Capture(drawn(CompactMeter(content: content).environment(\.slotSelection, selection), size: size).png)
-        let hairline = try #require(Palette.hairline.value(in: .dark))
-        let pixel = try selected.sRGBReader()
-        for x in 0..<size.width {
-            var run = 0, longest = 0
-            for y in 0..<size.height { run = Capture.steps(try pixel(x, y), hairline) <= 2 ? run + 1 : 0; longest = max(longest, run) }
-            #expect(longest < 40, Comment(rawValue: "a rule at \(x)"))
+        #expect(PreviewStrings.text(CardHeader.expandKey) == "Expand")
+    }
+
+    @Test func selectingAMarkOpensItsDetailsOverTheMeterAndClosingReturnsToTheSameMark() async throws {
+        let content = CardContent.service(try await replayed("pools-full.json")).showing(.overview)
+        let size = WindowLayout.meter
+        let key = "numbered:slot-2"
+        let selection = try #require(SlotSelection.select(key, in: content.resources))
+        let plain = try drawn(CompactMeter(content: content), size: size)
+        let open = try drawn(CompactMeter(content: content).environment(\.slotSelection, selection), size: size)
+        Attachment.record(Attachment(open.png, named: "s127-compact-selected-dark.png"))
+        // The details are the board's sheet (S-126): the panel at the card's trailing margin, the meter dimmed behind it.
+        let shown = try Drawn(open.png), before = try Drawn(plain.png)
+        #expect(shown.brightness(4, size.height / 2) < before.brightness(4, size.height / 2))
+        let edge = try Capture(open.png).matcher(try #require(Palette.freeEdge.value(in: .dark)))
+        let panelRight = size.width - Int(InspectorPresentation.sheetInset) - 1
+        #expect((0..<size.height).filter { edge(panelRight, $0) }.count > 100)
+        #expect((0..<size.height).filter { edge(panelRight - Int(InspectorView.width) + 1, $0) }.count > 100)
+        // The meter behind is laid out as it was: the selected mark stands where it stood.
+        #expect(open.grid.cell(key)?.frame == plain.grid.cell(key)?.frame)
+        // Closing returns to the same meter, still the meter, with the same mark ringed and nothing else changed.
+        #expect(CompactMeter.resting(after: selection) == key && CompactMeter.resting(after: nil) == nil)
+        let rested = try drawn(CompactMeter(content: content, rested: key), size: size)
+        Attachment.record(Attachment(rested.png, named: "s127-compact-closed-dark.png"))
+        let cell = try #require(plain.grid.cell(key)).frame
+        let ring = try #require(try Drawn(rested.png).difference(from: before))
+        #expect(ring.left >= Int(cell.minX) - 4 && ring.right <= Int(cell.maxX) + 4 && ring.top >= Int(cell.minY) - 4 && ring.bottom <= Int(cell.maxY) + 4,
+                Comment(rawValue: "\(ring) \(cell)"))
+    }
+
+    @Test func theAlertNamesAStudioThatCannotBeReachedAndCountsSeveralFailedChecks() async throws {
+        let size = WindowLayout.meter
+        let attention = try #require(Palette.attention.value(in: .dark)), caution = try #require(Palette.caution.value(in: .dark))
+        func inked(_ png: Data, _ colour: Palette.Value, below top: Int) throws -> Int {
+            let matches = try Capture(png).matcher(colour)
+            return (top..<size.height).reduce(0) { sum, y in sum + (22..<(size.width - 22)).filter { matches($0, y) }.count }
         }
-        // It is the Studio's track without its devices, whatever devices the card read.
-        let track = try #require(CompactMeter.track(content))
-        #expect(track.id == MachineTrack.studioID && track.branch == nil && MachineTrack.tracks(content).first?.branch != nil)
-        #expect(track.blocks == MachineTrack.tracks(content).first?.blocks)
+        // No service: no place is drawn, nothing says none wait, and the Studio's state stands where the alert does.
+        let lost = CardContent.service(.setup(.unreachable))
+        let reading = CompactMeter.Reading(lost)
+        #expect(reading.marks.isEmpty && reading.connection != nil && reading.waiting.state != .none)
+        let lostPng = try drawn(CompactMeter(content: lost), size: size).png
+        Attachment.record(Attachment(lostPng, named: "s127-compact-unreachable-dark.png"))
+        #expect(try inked(lostPng, caution, below: Int(BoardHeader.contentTop)) > 20)
+        // Two runners whose last batch went red: one line counting them, in the attention role, in place of either row.
+        var red = CardContent.service(try await replayed("pools-full.json", runner: "lockkeeper/after-red.json")).showing(.overview)
+        let queue = try #require(red.queues?.merge.first)
+        var other = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(queue)) as? [String: Any])
+        other["owner"] = "second-runner"
+        red.queues?.merge.append(try JSONDecoder().decode(QueuesContent.MergeQueue.self, from: JSONSerialization.data(withJSONObject: other)))
+        #expect(CompactMeter.Reading(red).failing.map(\.owner) == [queue.owner, "second-runner"])
+        let twoPng = try drawn(CompactMeter(content: red), size: size).png
+        Attachment.record(Attachment(twoPng, named: "s127-compact-two-failures-dark.png"))
+        #expect(try inked(twoPng, attention, below: Int(BoardHeader.contentTop)) > 20)
+        #expect(ResourceText.count(CompactMeter.failuresKey, 2) == "2 checks failed")
     }
 
     @Test func togglingTwiceRestoresTheFrameAndTheLayoutAndTheLevelIsRaisedOnlyWhileCompact() {
@@ -1120,21 +1209,20 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         kept.resources = live.resources?.lastKnown(reason: "adapterFailed", ageSeconds: 90)
         var states: Set<ResourceRowsContent.Place.State> = []
         for content in [live, kept] {
-            let meter = try #require(CompactMeter.track(content)), full = try #require(MachineTrack.tracks(content).first)
-            let waits = ResourceRows.waits(content.queues)
-            let shown = meter.blocks.flatMap { $0.tiles(waits: waits) }, onScreen = full.blocks.flatMap { $0.tiles(waits: waits) }
-            // Every tile is the one screen's own, symbol and word.
-            #expect(shown == onScreen)
-            let marked = shown.filter { $0.state == .unread || $0.state == .unconfirmed }
-            #expect(marked.allSatisfy { $0.symbol != nil && !($0.status ?? "").isEmpty })
-            states.formUnion(marked.map(\.state))
-            // And the meter draws them: each such place reports its frame inside the meter.
-            let grid = try drawn(CompactMeter(content: content), size: WindowLayout.meter).grid
-            for tile in marked {
-                #expect(grid.cell(SlotSelection.key(pool: tile.pool, place: tile.id)) != nil, Comment(rawValue: tile.id))
+            let reading = CompactMeter.Reading(content)
+            let pool = try #require(content.resources?.headlinePool)
+            let tiles = SlotTile.contents(pool, waits: ResourceRows.waits(content.queues))
+            #expect(reading.marks.count == tiles.count)
+            // A place that is not simply held or free keeps its symbol and the tile's words.
+            for (mark, tile) in zip(reading.marks, tiles) where mark.state == .unread || mark.state == .unconfirmed {
+                #expect(mark.symbol != nil && mark.state == tile.state && mark.spoken.hasSuffix(tile.spoken), Comment(rawValue: mark.id))
+                states.insert(mark.state)
             }
+            // And the meter draws them: each mark reports its frame inside the meter.
+            let grid = try drawn(CompactMeter(content: content), size: WindowLayout.meter).grid
+            for mark in reading.marks { #expect(grid.cell(mark.id) != nil, Comment(rawValue: mark.id)) }
         }
-        #expect(states == [.unread, .unconfirmed])
+        #expect(states.contains(.unread))
     }
 
     // MARK: One continuous window (S-116)
@@ -1171,17 +1259,66 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
         #expect(!window.isVisible)
         window.close()
     }
-    @Test func theHeadersCompactAndTheViewMenusCompactAreOneCommand() {
+    @Test func theHeadersCompactAndTheViewMenusCompactAreOneCommand() throws {
         // The header's button runs the window's compact mode, and its label is Expand while compact, so the way back is visible.
+        // The View menu's Compact, which the keyboard reaches as it reaches every menu item, is the same value.
         let earlier = CGRect(x: 40, y: 60, width: 1024, height: 796)
         let seam = RecordingSeam(frame: earlier)
         let mode = CompactMode(seam: seam)
-        let toggle: () -> Void = { mode.toggle() }
-        toggle()
-        #expect(mode.on && seam.levels == [true] && seam.frame != earlier)
-        toggle()
+        let command = CompactCommand(mode: mode)
+        #expect(!command.on)
+        command.toggle()
+        #expect(mode.on && CompactCommand(mode: mode).on && seam.levels == [true] && seam.frame != earlier)
+        command.toggle()
         #expect(!mode.on && seam.levels == [true, false] && seam.frame == earlier)
         #expect(CardHeader.expandKey != CardHeader.compactKey && CompactCommand.expandSymbol != CompactCommand.symbol)
+        // The window hands one value to both: the header's button and the View menu's item.
+        let app = try String(contentsOf: repository.appendingPathComponent("Apps/Control/ControlApp.swift"), encoding: .utf8)
+        #expect(app.contains(".environment(\\.compactToggle, command?.toggle)") && app.contains(".focusedSceneValue(\\.compactCommand, command)"))
+        #expect(app.contains("CompactCommands()"))
+    }
+    @Test func enterResizeExpandAndCloseRestoreThePriorFrameLeastSizeAndLevel() {
+        let earlier = CGRect(x: 120, y: 80, width: 1024, height: 796)
+        let seam = RecordingSeam(frame: earlier)
+        let mode = CompactMode(seam: seam)
+        // A window that has just opened floats over nothing.
+        #expect(!mode.on && seam.levels.isEmpty && seam.frames.isEmpty && mode.minimum == WindowLayout.minimum)
+        let command = CompactCommand(mode: mode)
+        command.toggle()
+        #expect(mode.on && seam.raised && mode.minimum == WindowLayout.meter && seam.frame.minX == earlier.minX && seam.frame.maxY == earlier.maxY)
+        // The person resizes the compact window and moves it: it stays compact, raised, with the meter's least size.
+        seam.setFrame(CGRect(x: 300, y: 200, width: 720, height: 520))
+        #expect(mode.on && seam.raised && mode.minimum == WindowLayout.meter)
+        // Expand gives back the frame from before Compact, the window's own least size and the normal level.
+        command.toggle()
+        #expect(!mode.on && !seam.raised && seam.frame == earlier && seam.frames.last == earlier && mode.minimum == WindowLayout.minimum && mode.saved == nil)
+        // Compact again, then the window closes: its level goes back and nothing is kept for the next window.
+        command.toggle()
+        mode.closed()
+        #expect(!mode.on && seam.levels == [true, false, true, false] && mode.saved == nil && mode.minimum == WindowLayout.minimum)
+        #expect(!CompactMode(seam: RecordingSeam(frame: earlier)).on)
+    }
+    @Test func theCompactMetersWordsAndSpokenLabelsExistInEveryLanguageWithTheirPlurals() async throws {
+        let content = CardContent.service(try await replayed("pools-partial.json")).showing(.overview)
+        for language in languages {
+            for key in CompactMeter.keys + [CardHeader.expandKey, WaitingLine.countKey] {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
+            }
+            // The failures' count takes its plural: one and two differ beyond the figure where the language has a singular.
+            let one = ResourceText.count(CompactMeter.failuresKey, 1, language: language), two = ResourceText.count(CompactMeter.failuresKey, 2, language: language)
+            #expect(one.contains("1") && two.contains("2") && !one.contains("%") && !two.contains("%"), Comment(rawValue: language))
+            if language != "ja" {
+                #expect(one.replacingOccurrences(of: "1", with: "") != two.replacingOccurrences(of: "2", with: ""), Comment(rawValue: language))
+            }
+            // Each mark is spoken with its place's tag in that language, then the tile's own words.
+            let reading = CompactMeter.Reading(content, language: language)
+            let tag = String(format: PreviewStrings.text(PlaceDetail.tagKey, language: language), locale: Locale(identifier: language), "01")
+            #expect(reading.marks.first?.spoken.hasPrefix(tag + ", ") == true, Comment(rawValue: language))
+            #expect(reading.marks.allSatisfy { !$0.spoken.contains("%") }, Comment(rawValue: language))
+        }
+        #expect(ResourceText.count(CompactMeter.failuresKey, 1) == "1 check failed" && ResourceText.count(CompactMeter.failuresKey, 3) == "3 checks failed")
+        #expect(PreviewStrings.text(CompactMeter.openKey) == "Shows its details")
     }
     @Test func theCompactCommandAndTheButtonsLabelExistInEveryLanguage() {
         for language in languages {

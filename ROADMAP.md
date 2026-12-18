@@ -91,7 +91,7 @@ Keep the pilot and installed viewers first. This schedules construction only.
 
 | Feature | Notes | Progress |
 | --- | --- | --- |
-| One board on launch | F-35. Open on the Studio, keep source failures local and bring the compact meter back to full size. | F-35: 2/3 slices; open: S-127; acceptance: not-required |
+| ~~One board on launch~~ | F-35. Open on the Studio, keep source failures local and bring the compact meter back to full size. | F-35: 3/3 slices; acceptance: not-required |
 | ~~Numbered slots and waiting work~~ | F-36. Keep all six places together in landscape, then show waits, secondary pools and merge runners separately. | F-36: 5/5 slices; acceptance: not-required |
 | ~~Studio activity by time and slot~~ | F-37. Inspect a covered interval in the total and per-slot views over one, six or 24 hours. | F-37: 2/2 slices; acceptance: not-required |
 | ~~Current work on each machine and device~~ | F-38. Show observed assignments beneath the right host with evidence, readiness and local pairing details. | F-38: 3/3 slices; acceptance: not-required |
