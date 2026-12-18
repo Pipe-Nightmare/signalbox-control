@@ -452,7 +452,6 @@ struct BoardSlots: View {
     var history: HoldHistory.Export? = nil
     /// The waiting line under the places (S-118). Nil draws none, as before S-118.
     var line: WaitingLine? = nil
-    @Environment(\.poolChanges) private var changes
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     /// The room above and below the headline's line (STUDIO-BOARD.md: 11 points round each heading row).
     static let padding: CGFloat = 11
@@ -474,7 +473,7 @@ struct BoardSlots: View {
         let words = ResourceRows.headline(resources, language: language)
         let pool = resources.headlinePool
         VStack(alignment: .leading, spacing: 0) {
-            headline(words).padding(.vertical, Self.padding)
+            SlotsHeadline(resources: resources, words: words, language: language).padding(.vertical, Self.padding)
             if let pool {
                 let tiles = SlotTile.contents(pool, waits: waits, language: language)
                 // No strip under a tile: the activity chart's By slot draws each place's day on one time axis (S-122).
@@ -492,39 +491,6 @@ struct BoardSlots: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text(Self.titleKey))
     }
-    /// "6 / 6  Studio build slots ... At capacity". A figure kept from an earlier read is drawn in the stale role with its mark;
-    /// with no figure the unknown words stand where it was, in body text with their symbol.
-    @ViewBuilder private func headline(_ words: ResourceRows.HeadlineWords) -> some View {
-        let headline = resources.headline
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            if words.figure != nil, let occupied = headline.occupied, let capacity = headline.capacity {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    RollingCount(old: ResourceRows.previousOccupied(resources, changes: changes).map { String($0) }, new: String(occupied))
-                        .tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
-                        .foregroundStyle((resources.lastKnown ? Palette.stale : Palette.text).color)
-                    Text(String(format: text(Self.capacityKey), locale: Locale(identifier: language), capacity))
-                        .fontWeight(.regular).tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
-                        .foregroundStyle(Palette.capacityText.color)
-                }
-                // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
-                .padding(.vertical, -4)
-            }
-            Text(text(Self.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
-            if let unknown = words.unknown {
-                Label(unknown, systemImage: ResourceRows.unknownSymbol).typeStyle(.body).foregroundStyle(ResourceRows.unreadRole(resources).color)
-                    .lineLimit(1)
-            }
-            if let lastKnown = words.lastKnown {
-                Label(lastKnown, systemImage: ResourceRows.lastKnownSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
-            }
-            Spacer(minLength: 12)
-            if ResourceRows.atCapacity(resources) {
-                Text(text(Self.atCapacityKey)).typeStyle(.name).lineLimit(1).fixedSize()
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(Self.atCapacityKey)] : [])).joined(separator: ", "))
-    }
     /// Under the row, in secondary text: who waits and where the capacity comes from and the holders nothing confirms, each as
     /// the pool's own line said them. Under the waiting line (S-118) who waits is that line's. Then the pool's day (S-53), until
     /// the history covers some of it: from then the activity chart under the board states the figures over its range (S-121).
@@ -537,6 +503,50 @@ struct BoardSlots: View {
             .compactMap { $0 }.filter { !$0.isEmpty }
         return Text(verbatim: line.joined(separator: " · ")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The numbered pool's headline (S-117): "6 / 6  Studio build slots ... At capacity". A figure kept from an earlier read is drawn
+/// in the stale role with its mark; with no figure the unknown words stand where it was, in body text with their symbol. The
+/// compact meter (S-127) draws the same line under its own shorter title.
+struct SlotsHeadline: View {
+    let resources: ResourceRowsContent
+    let words: ResourceRows.HeadlineWords
+    var language = "en"
+    /// The title after the figure: the board's "Studio build slots", or the compact meter's "Build slots".
+    var titleKey = BoardSlots.titleKey
+    @Environment(\.poolChanges) private var changes
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    var body: some View {
+        let headline = resources.headline
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if words.figure != nil, let occupied = headline.occupied, let capacity = headline.capacity {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    RollingCount(old: ResourceRows.previousOccupied(resources, changes: changes).map { String($0) }, new: String(occupied))
+                        .tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
+                        .foregroundStyle((resources.lastKnown ? Palette.stale : Palette.text).color)
+                    Text(String(format: text(BoardSlots.capacityKey), locale: Locale(identifier: language), capacity))
+                        .fontWeight(.regular).tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
+                        .foregroundStyle(Palette.capacityText.color)
+                }
+                // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
+                .padding(.vertical, -4)
+            }
+            Text(text(titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
+            if let unknown = words.unknown {
+                Label(unknown, systemImage: ResourceRows.unknownSymbol).typeStyle(.body).foregroundStyle(ResourceRows.unreadRole(resources).color)
+                    .lineLimit(1)
+            }
+            if let lastKnown = words.lastKnown {
+                Label(lastKnown, systemImage: ResourceRows.lastKnownSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color).lineLimit(1)
+            }
+            Spacer(minLength: 12)
+            if ResourceRows.atCapacity(resources) {
+                Text(text(BoardSlots.atCapacityKey)).typeStyle(.name).lineLimit(1).fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(BoardSlots.atCapacityKey)] : [])).joined(separator: ", "))
     }
 }
 
@@ -1476,8 +1486,9 @@ private extension CaptureAppearance {
     ///
     /// `from` is the view a change of view left (`--motion-from-view`, S-61): the card is drawn that far through the crossfade.
     ///
-    /// `layout` `.compact` draws the compact meter at `size` instead (S-69, `--capture-layout compact`): since S-117 the pools'
-    /// rows of small tiles, with what waits behind them, are drawn for the numbered pool there and not on the board.
+    /// `layout` `.compact` draws the compact meter at `size` instead (S-69, S-127, `--capture-layout compact`). `.track` draws the
+    /// Studio's track alone: since S-117 the pools' rows of small tiles, with what waits behind them, are drawn for the numbered
+    /// pool there and not on the board.
     static func png(_ content: CardContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
                     point: MotionPoint = .rest, changes: PoolMotion.Changes = .none, size: CaptureSize = .standard,
                     from: Destination? = nil, selection: SlotSelection? = nil, layout: CaptureLayout? = nil) throws -> Data {
@@ -1490,6 +1501,9 @@ private extension CaptureAppearance {
                                           selection: SlotSelection? = nil, layout: CaptureLayout? = nil) -> some View {
         if layout == .compact {
             CompactMeter(content: content, language: language, size: size.size).frame(width: size.size.width, height: size.size.height)
+                .environment(\.slotSelection, selection)
+        } else if layout == .track {
+            TrackCapture(content: content, language: language, size: size.size).frame(width: size.size.width, height: size.size.height)
                 .environment(\.slotSelection, selection)
         } else {
             StudioCard(content: content, language: language, layout: CardLayout(size: size.size))
@@ -1520,12 +1534,11 @@ private extension CaptureAppearance {
                                 selection: SlotSelection? = nil) throws -> Data {
         // The meter is drawn only from a service reading (S-54); no other route draws a card in its place.
         guard options.captureFormat != .menubarPNG else { throw PreviewError.invalidArguments }
-        // The compact meter (S-69): its layout alone, at the capture's size. A capture raises no window.
-        if options.captureLayout == .compact {
-            let size = options.captureSize.size
-            return try render(CompactMeter(content: content, size: size).frame(width: size.width, height: size.height)
-                                .environment(\.motionPoint, options.motionPoint).environment(\.poolChanges, changes)
-                                .environment(\.slotSelection, selection), appearance: options.appearance)
+        // The compact meter (S-69, S-127), or the Studio's track alone: that layout, at the capture's size. A capture raises no window.
+        if let layout = options.captureLayout {
+            let size = options.captureSize
+            return try render(card(content, language: "en", size: size, selection: selection, layout: layout)
+                                .environment(\.motionPoint, options.motionPoint).environment(\.poolChanges, changes), appearance: options.appearance)
         }
         // A capture that names no size grows to fit its pools (B-09); a strip's frames all take the height its point needs.
         let size = options.captureFits ? fitted(content, point: options.motionPoint, changes: changes, from: options.motionFromView,

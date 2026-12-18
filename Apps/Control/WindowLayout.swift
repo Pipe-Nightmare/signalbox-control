@@ -289,37 +289,254 @@ enum WindowChrome {
             && buttons.allSatisfy { window.standardWindowButton($0).map { !$0.isHidden && $0.isEnabled } == true }
     }
 }
-/// The compact meter: the Studio's headline figure and its tile rows, and nothing else. No queue column, no sidebar, no host
-/// lines and no devices. Honest occupancy holds at this size: the rows are the one screen's own, so an unread pool still
-/// draws unknown, unconfirmed keeps its colour and symbol, and a track with nothing read is drawn broken. Compact drops
-/// detail, not truth. A card with no pools read is the compact card itself, which says what it does know.
+/// The compact meter (S-69, S-127), as the board's study draws its `mini` state: the header with the mark, the Studio and an
+/// always visible Expand; the numbered pool's headline under the shorter "Build slots"; one row of small marks, one per numbered
+/// place in slot order, each only its number; how many wait; and the one actionable alert where there is one. No queue column,
+/// no sidebar, no host lines, no other pools and no devices.
+///
+/// Honest occupancy holds at this size. Each mark is filled and edged as the board's tile for its place, and a place that is not
+/// simply held or free keeps its symbol. A reading that is not current (kept after a failed read, a source the service no longer
+/// reads, an offline Studio) is drawn muted at once, and none of its places is drawn free: a lost feed never shows idle. The
+/// menu bar keeps its own rule for the same reading, the one unknown mark (D-24).
+///
+/// A click on a mark, or the arrow keys, select its place and open its details as the board's sheet over the meter (S-126).
+/// Closing them returns to the same meter, still compact, with that mark ringed where the keyboard left it.
 struct CompactMeter: View {
     let content: CardContent
     var language = "en"
     /// A window scrolls what does not fit; a capture runs off the bottom.
     var scrolling = false
     var size = WindowLayout.meter.size
-    /// The Studio's track as the one screen draws it, without its devices.
-    static func track(_ content: CardContent) -> MachineTrack? {
-        guard let resources = content.resources else { return nil }
-        var track = MachineTrack.studio(resources, devices: nil)
-        track.history = content.history
-        return track
-    }
-    var body: some View {
-        if let track = Self.track(content) {
-            // The arrow keys move the selection here as on the one screen (S-70); in a capture they do nothing.
-            let rows = MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues))
-                .slotKeys(headline: content.resources?.headlinePool?.id)
-            Group {
-                if scrolling { ScrollView(.vertical) { rows.padding(CardLayout.margin) } } else { rows.padding(CardLayout.margin) }
+    /// The place whose details were last closed here, ringed until another is chosen. Nil in a capture.
+    var rested: String? = nil
+    @Environment(\.slotSelection) private var selection
+    @Environment(\.dismissSlotSelection) private var dismissSelection
+
+    /// The marks' height and the room between them: the study's 48-point `mini` tiles, 6 points apart.
+    static let markHeight: CGFloat = 48
+    static let markGap: CGFloat = 6
+    /// The waiting line's least height under the marks (the study's 45 points in `mini`).
+    static let waitingHeight: CGFloat = 45
+    static let titleKey = "board.compact.title"
+    static let openKey = "board.compact.open"
+    static let failuresKey = "board.compact.failures"
+    /// Every catalog key the meter reads of its own.
+    static let keys = [titleKey, openKey, failuresKey]
+    /// The mark ringed once the details of `selection` close: the same place, so closing returns to the meter as it was left.
+    static func resting(after selection: SlotSelection?) -> String? { selection?.key }
+
+    /// What the meter draws, as a value a test reads without drawing.
+    struct Reading: Equatable {
+        struct Mark: Equatable, Identifiable {
+            /// The place's selection key, `pool:place`.
+            let id: String
+            /// "01": its position in slot order, never its id.
+            let number: String
+            /// How it is drawn. A place of a reading that is not current is never free.
+            let state: ResourceRowsContent.Place.State
+            let wasted: Bool
+            /// The symbol beside the number of a place that is not simply held or free.
+            let symbol: String?
+            /// "Slot 03, harbour-ios, 4 min": the tile's own words after its number.
+            let spoken: String
+        }
+        let resources: ResourceRowsContent
+        let marks: [Mark]
+        /// The reading is current: read now, not kept, and the Studio answers. Otherwise the meter is muted.
+        let current: Bool
+        let waiting: WaitingLine
+        /// The runners whose last batch went red, in configured order: the actionable failures.
+        let failing: [QueuesContent.MergeQueue]
+        /// The connection's own words where the Studio cannot be reached or set up, or nothing it reads is current.
+        let connection: String?
+        /// How strongly the marks are drawn: the board's emphasis, and its retained emphasis whenever the reading is not current.
+        var emphasis: Double { current ? ResourceRows.emphasis(resources) : ResourceRows.retainedEmphasis }
+        /// Its colour fades with the kept reading's age, as the board's places do (S-60); the emphasis alone mutes it at once.
+        var saturation: Double { ResourceRows.saturation(resources) }
+
+        init(_ content: CardContent, language: String = "en") {
+            let header = CardHeader(content)
+            let resources = content.resources ?? .notObserved
+            self.resources = resources
+            current = content.resources != nil && resources.state == "observed" && !resources.lastKnown
+                && AttentionNotices.current(content, SourceAge.pools) && !header.reportsProblem
+            let pool = resources.headlinePool
+            let tiles = pool.map { SlotTile.contents($0, waits: ResourceRows.waits(content.queues), language: language) } ?? []
+            let current = current
+            marks = tiles.enumerated().map { index, tile in
+                let number = PlaceRow.number(index + 1)
+                // A place nothing current vouches for is unknown, never free.
+                let state: ResourceRowsContent.Place.State = !current && tile.state == .free ? .unread : tile.state
+                let symbol: String? = switch state {
+                case .held: nil
+                case .free: tile.wasted ? (tile.symbol ?? ResourceRows.wasteSymbol) : nil
+                case .unconfirmed, .unread: (state == tile.state ? tile.symbol : nil) ?? SlotTile.symbol(state)
+                }
+                let tag = String(format: PreviewStrings.text(PlaceDetail.tagKey, language: language), locale: Locale(identifier: language), number)
+                let words = state == tile.state ? tile.spoken : PreviewStrings.text(SlotTile.wordKey(state) ?? "pools.tile.unread", language: language)
+                return Mark(id: SlotSelection.key(pool: tile.pool, place: tile.id), number: number, state: state,
+                            wasted: state == .free && tile.wasted, symbol: symbol, spoken: tag + ", " + words)
             }
-            .frame(minWidth: 0, idealWidth: size.width, maxWidth: .infinity, minHeight: 0, idealHeight: size.height, maxHeight: .infinity, alignment: .topLeading)
-            .foregroundStyle(Palette.text.color)
-            .typeStyle(.body)
-            .background(Palette.surface.color)
-        } else {
-            StudioCard(content: content, language: language, layout: CardLayout(size: size, scrolling: scrolling))
+            waiting = WaitingLine.line(content.queues, numbered: pool, language: language)
+            failing = (content.queues?.merge ?? []).filter { RunnerSummary($0, language: language).failure != nil }
+            connection = header.reportsProblem ? PreviewStrings.text(header.connectionKey, language: language) : nil
+        }
+    }
+
+    var body: some View {
+        let reading = Reading(content, language: language)
+        let meter = VStack(alignment: .leading, spacing: 0) {
+            SlotsHeadline(resources: reading.resources, words: ResourceRows.headline(reading.resources, language: language),
+                          language: language, titleKey: Self.titleKey)
+                .padding(.vertical, BoardSlots.padding)
+            if !reading.marks.isEmpty {
+                CompactMarks(marks: reading.marks, selected: selection?.key ?? rested, language: language)
+                    // A reading that is not current is muted at once (S-116) and loses its colour with age (S-60), as the board's places do.
+                    .grayscale(1 - reading.saturation).opacity(reading.emphasis)
+            }
+            CompactWaiting(line: reading.waiting, language: language)
+            CompactAlert(reading: reading, language: language)
+        }
+        .padding(.horizontal, CardLayout.margin)
+        .padding(.bottom, CardLayout.margin)
+        // The arrow keys move the selection over the marks as over the board's places (S-70); in a capture they do nothing.
+        .slotKeys(headline: reading.resources.headlinePool?.id)
+        VStack(alignment: .leading, spacing: 0) {
+            BoardHeader(header: CardHeader(content), language: language, compact: true)
+            Group {
+                if scrolling { ScrollView(.vertical) { meter } } else { meter }
+            }
+            .padding(.top, BoardHeader.gap)
+            if !scrolling { Spacer(minLength: 0) }
+        }
+        .frame(minWidth: 0, idealWidth: size.width, maxWidth: .infinity, minHeight: 0, idealHeight: size.height, maxHeight: .infinity, alignment: .topLeading)
+        // The selected place's details as the board's sheet (S-126), over the meter, which stays as it was, dimmed behind.
+        .overlay {
+            if let selection, let detail = PlaceDetail.make(selection, resources: content.resources, inspector: content.inspector,
+                                                           waits: ResourceRows.waits(content.queues), history: content.history, language: language) {
+                InspectorSheet(detail: detail, language: language, scrolling: scrolling, dismiss: dismissSelection)
+            }
+        }
+        .foregroundStyle(Palette.text.color)
+        .typeStyle(.body)
+        .background { Palette.surface.color.ignoresSafeArea() }
+    }
+}
+/// The compact meter's row (S-127): one mark per numbered place, as wide as the row shares out, at most `SlotTile.mostPerLine` to a
+/// line and the rest wrapping in order. No count of six is assumed.
+struct CompactMarks: View {
+    let marks: [CompactMeter.Reading.Mark]
+    /// The place ringed: the one selected, or the one whose details were last closed.
+    var selected: String? = nil
+    var language = "en"
+    @Environment(\.selectSlot) private var select
+    @Environment(\.dynamicTypeSize) private var size
+    var body: some View {
+        VStack(alignment: .leading, spacing: CompactMeter.markGap) {
+            ForEach(Array(SlotTile.lines(marks, perLine: SlotTile.mostPerLine).enumerated()), id: \.offset) { _, line in
+                HStack(spacing: CompactMeter.markGap) {
+                    ForEach(line) { mark in view(mark) }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(PreviewStrings.text(CompactMeter.titleKey, language: language))
+    }
+    private func view(_ mark: CompactMeter.Reading.Mark) -> some View {
+        let tile = PlaceRow.tile(mark.state, wasted: mark.wasted)
+        let shape = RoundedRectangle(cornerRadius: PlaceRow.corner)
+        let ringed = selected == mark.id
+        return HStack(spacing: 3) {
+            Text(verbatim: mark.number).fontWeight(.medium).typeStyle(.name).monospacedDigit()
+            if let symbol = mark.symbol { Image(systemName: symbol).typeStyle(.body).accessibilityHidden(true) }
+        }
+        .lineLimit(1)
+        .foregroundStyle(SlotTile.textRole(mark.state, wasted: mark.wasted).color)
+        .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(CompactMeter.markHeight, size), maxHeight: TypeScale.scaled(CompactMeter.markHeight, size))
+        .background(shape.fill(tile.fill))
+        .overlay(shape.strokeBorder(tile.edge, lineWidth: 1))
+        // Where the place stands, for the arrow keys (S-70).
+        .anchorPreference(key: SlotCells.self, value: .bounds) {
+            [SlotCells.Item(key: mark.id, pool: SlotSelection.parts(mark.id)?.pool ?? "", anchor: $0)]
+        }
+        // The selected place is ringed outside its own shape, as on the board (S-66).
+        .overlay {
+            if ringed {
+                RoundedRectangle(cornerRadius: PlaceRow.corner + SlotTile.ringGap).strokeBorder(Palette.text.color, lineWidth: SlotTile.ringWidth)
+                    .padding(-SlotTile.ringGap).accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { select?(mark.id) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(mark.spoken)
+        .accessibilityHint(PreviewStrings.text(CompactMeter.openKey, language: language))
+        .accessibilityAddTraits(ringed ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { select?(mark.id) }
+    }
+}
+/// How many wait (S-127): the waiting line's heading alone, in its own words and role, "3 waiting" in semibold. Where tickets
+/// wait it opens the full list, as the board's fold does.
+struct CompactWaiting: View {
+    let line: WaitingLine
+    var language = "en"
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var listShown = false
+    var body: some View {
+        let heading = Text(verbatim: line.heading).fontWeight(line.state == .waiting ? .semibold : .regular).typeStyle(.body)
+            .foregroundStyle(line.headingRole.color).lineLimit(1)
+        Group {
+            if line.entries.isEmpty {
+                heading
+            } else {
+                Button { listShown = true } label: { heading.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(line.spoken(showing: 0, language: language))
+                    .accessibilityHint(line.moreSpoken(language: language))
+                    .popover(isPresented: $listShown, arrowEdge: .bottom) {
+                        ScrollView { WaitingListView(line: line, language: language) }.frame(width: WaitingListView.width)
+                            .frame(maxHeight: WaitingListView.mostHeight)
+                    }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(CompactMeter.waitingHeight, size), alignment: .leading)
+    }
+}
+/// The one actionable alert under the meter (S-127): the Studio that cannot be reached or set up, in the caution role; else a
+/// runner's failed check as its board row says it, which opens that runner's detail; or, where several failed, how many, which
+/// opens each one's. Nothing where there is nothing to act on.
+struct CompactAlert: View {
+    let reading: CompactMeter.Reading
+    var language = "en"
+    @State private var listShown = false
+    var body: some View {
+        if let connection = reading.connection {
+            Text(verbatim: connection).typeStyle(.body).foregroundStyle(Palette.caution.color).lineLimit(1)
+        } else if reading.failing.count == 1, let queue = reading.failing.first {
+            RunnerRow(summary: RunnerSummary(queue, language: language), queue: queue, language: language, failureRow: true)
+        } else if reading.failing.count > 1 {
+            let words = ResourceText.count(CompactMeter.failuresKey, reading.failing.count, language: language)
+            Button { listShown = true } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: words)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").imageScale(.small).accessibilityHidden(true)
+                }
+                .foregroundStyle(Palette.attention.color)
+                .typeStyle(.body)
+                .frame(minHeight: RunnerRowsView.rowHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(words)
+            .popover(isPresented: $listShown, arrowEdge: .top) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(reading.failing) { queue in RunnerDetailView(queue: queue, language: language) }
+                    }
+                }
+                .frame(maxHeight: RunnerDetailView.mostHeight)
+            }
         }
     }
 }
@@ -327,6 +544,13 @@ struct CompactMeter: View {
 struct CompactCommand {
     let on: Bool
     let toggle: () -> Void
+    /// The window's own command (S-127): the header's Compact / Expand and the View menu's Compact both run this one, so the
+    /// pointer and the keyboard reach the same mode. `on` is the window's as last drawn.
+    @MainActor init(mode: CompactMode, on: Bool? = nil) {
+        self.on = on ?? mode.on
+        toggle = { [weak mode] in mode?.toggle() }
+    }
+    init(on: Bool, toggle: @escaping () -> Void) { self.on = on; self.toggle = toggle }
     static let titleKey = "window.compact"
     /// The toolbar button's label.
     static let buttonKey = "window.compact.button"
@@ -368,5 +592,37 @@ struct CompactWindow<Content: View>: View {
 }
 /// `--capture-layout`: a layout a capture draws in place of the card (S-69).
 enum CaptureLayout: String, Equatable {
+    /// The compact meter (S-127), as the compact window draws it.
     case compact
+    /// The Studio's track alone (`TrackCapture`): the numbered pool's small tiles and their motion, which no window draws since
+    /// S-127 gave the compact window its own meter.
+    case track
+}
+/// The Studio's pools as their track draws them, without the devices: each pool's row of small tiles with what waits behind
+/// it. It was the compact meter from S-69 to S-127; a capture still draws it so the small tiles' motion (S-29, S-59) can be
+/// looked at and pinned for the numbered pool. A card with no pools read is the card itself, which says what it does know.
+struct TrackCapture: View {
+    let content: CardContent
+    var language = "en"
+    var size = CaptureSize.standard.size
+    /// The Studio's track as the one screen draws it, without its devices.
+    static func track(_ content: CardContent) -> MachineTrack? {
+        guard let resources = content.resources else { return nil }
+        var track = MachineTrack.studio(resources, devices: nil)
+        track.history = content.history
+        return track
+    }
+    var body: some View {
+        if let track = Self.track(content) {
+            MachineTrackView(track: track, language: language, scrolling: false, waits: ResourceRows.waits(content.queues))
+                .slotKeys(headline: content.resources?.headlinePool?.id)
+                .padding(CardLayout.margin)
+                .frame(minWidth: 0, idealWidth: size.width, maxWidth: .infinity, minHeight: 0, idealHeight: size.height, maxHeight: .infinity, alignment: .topLeading)
+                .foregroundStyle(Palette.text.color)
+                .typeStyle(.body)
+                .background(Palette.surface.color)
+        } else {
+            StudioCard(content: content, language: language, layout: CardLayout(size: size, scrolling: false))
+        }
+    }
 }

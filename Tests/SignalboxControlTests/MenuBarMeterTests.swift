@@ -202,6 +202,69 @@ private struct FixedSource: MonitorReadingSource {
         #expect(!model.isRunning)
     }
 
+    // MARK: The compact window beside the meter (S-127)
+
+    @Test func aLostFeedMutesTheCompactMeterAndNeverShowsIdleWhileTheMenuBarKeepsItsUnknownMark() throws {
+        let report = try PoolReport.decode(try Data(contentsOf: fixture("pools-partial.json")))
+        let live = ResourceRowsContent(report, failure: nil, ageSeconds: nil)
+        let kept = ResourceRowsContent(report, failure: "adapterFailed", ageSeconds: 3)
+        func card(_ resources: ResourceRowsContent) -> CardContent { CardContent.service(.connected(snapshot(resources))).showing(.overview) }
+        let now = CompactMeter.Reading(card(live)), lost = CompactMeter.Reading(card(kept))
+        // Read now: drawn at full strength, its free place free.
+        #expect(now.current && now.emphasis == 1 && now.marks.map(\.state) == [.held, .held, .held, .held, .free, .held])
+        // The feed lost and the reading kept: muted at once, every place it held still there, and none free.
+        #expect(!lost.current && lost.emphasis == ResourceRows.retainedEmphasis && lost.emphasis < 1)
+        #expect(lost.marks.map(\.id) == now.marks.map(\.id) && !lost.marks.contains { $0.state == .free })
+        for (before, after) in zip(now.marks, lost.marks) {
+            if before.state == .free { #expect(after.state == .unread && after.symbol != nil) } else { #expect(after.state == before.state) }
+        }
+        // D-24: the window shows the kept figure, muted; the menu bar shows the one unknown mark, never last-known segments.
+        #expect(MenuBarMeter.segments(kept) == [.unknown] && MenuBarMeter.segments(live) == now.marks.map { $0.state == .free ? .free : .held })
+        // Drawn: five yellow marks read now; muted after the loss, so no mark is the held colour or the free fill at full strength.
+        let held = try #require(Palette.held.value(in: .dark)), free = try #require(Palette.freeFill.value(in: .dark))
+        let nowPng = try NativeCapture.png(card(live), appearance: .dark, size: WindowLayout.meter, layout: .compact)
+        Attachment.record(Attachment(nowPng, named: "s127-compact-now-dark.png"))
+        let lostPng = try NativeCapture.png(card(kept), appearance: .dark, size: WindowLayout.meter, layout: .compact)
+        Attachment.record(Attachment(lostPng, named: "s127-compact-lost-dark.png"))
+        let nowPicture = try Capture(nowPng), lostPicture = try Capture(lostPng)
+        let nowHeld = try nowPicture.tiles(held).filter { $0.high >= 40 }, lostHeld = try lostPicture.tiles(held)
+        #expect(nowHeld.count == 5, Comment(rawValue: "\(nowHeld.map { ($0.left, $0.top, $0.wide, $0.high) })"))
+        #expect(lostHeld.isEmpty, Comment(rawValue: "\(lostHeld.count)"))
+        // The fifth place, between the fourth and sixth held marks: drawn free read now, in the free fill a step off the surface;
+        // after the loss it is no longer the free fill, so nothing on the meter says a place stands idle.
+        let fourth = try #require(nowHeld.count == 5 ? nowHeld[3] : nil)
+        let inside = (x: fourth.right + Int(CompactMeter.markGap) + 4, y: fourth.top + 4)
+        let surface = try #require(Palette.surface.value(in: .dark))
+        let nowFree = try nowPicture.colour(inside.x, inside.y), lostFree = try lostPicture.colour(inside.x, inside.y)
+        #expect(Capture.steps(nowFree, free) < Capture.steps(nowFree, surface) && Capture.steps(nowFree, surface) > 2, Comment(rawValue: nowFree.hex))
+        #expect(Capture.steps(lostFree, nowFree) > 2, Comment(rawValue: nowFree.hex + " " + lostFree.hex))
+        // With no reading at all, nothing is drawn as a place and nothing says none are waiting.
+        for state in [ConnectionState.connecting, .setup(.unreachable)] {
+            let reading = CompactMeter.Reading(CardContent.service(state))
+            #expect(reading.marks.isEmpty && !reading.current && reading.waiting.state != .none, Comment(rawValue: "\(state)"))
+        }
+        // A Studio the service cannot reach says so where the alert stands.
+        #expect(CompactMeter.Reading(CardContent.service(.setup(.unreachable))).connection == PreviewStrings.text(CardHeader.Connection.setup.key))
+    }
+    @Test func closingTheCompactWindowLeavesOneFeedReadingTheSameModel() throws {
+        let service = Steady(snapshot(try pools("pools-partial.json")))
+        let model = ServiceModel(connection: ServiceConnection(endpoint: service))
+        defer { model.stop() }
+        // The app's one feed starts the one loop; the window opens, is made compact, and closes.
+        let feed = MenuBarFeed(.local(model))
+        let mode = CompactMode()
+        ServiceStudioView.opened(model)
+        CompactCommand(mode: mode).toggle()
+        #expect(mode.on)
+        mode.closed()
+        ServiceStudioView.closed(model)
+        // The meter still reads the same model through the same feed, and nothing started a second loop or a remote session.
+        #expect(!mode.on && model.isRunning && model.loopsStarted == 1)
+        guard case .local(let reading)? = feed.source else { Issue.record("the feed lost its source"); return }
+        #expect(reading === model && feed.remoteModel == nil)
+        #expect(feed.reading == .local(model.content.resources))
+    }
+
     // MARK: Capture
 
     @Test func menubarPNGDrawsTheMeterOnALightAndADarkBar() throws {
