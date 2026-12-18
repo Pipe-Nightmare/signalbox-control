@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 struct StudioCard: View {
@@ -19,11 +23,17 @@ struct StudioCard: View {
     @Environment(\.focusRegion) private var focus
     /// True while `NativeCapture.fitted` measures the card's own height (B-09).
     @Environment(\.captureFitting) private var fitting
+    /// True where the card stands in a scroll view that moves it (S-131, the iPad): it is as tall as what it draws.
+    @Environment(\.boardGrows) private var grows
+    /// True where whoever shows the board draws a place's details itself (S-131, the iPad): over its screen, or on its stack.
+    @Environment(\.boardHostsDetails) private var hostsDetails
     /// The remote board's own parts (S-128): its header, its host and the sections it does not receive. Nil on the Studio.
     @Environment(\.boardViewer) private var viewer
+    #if os(macOS)
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
+    #endif
     init(content: CardContent, language: String = "en", scrolling: Bool = false) {
         self.init(content: content, language: language, layout: CardLayout(scrolling: scrolling))
     }
@@ -61,7 +71,7 @@ struct StudioCard: View {
         // fit a render runs off the bottom: the header and the title above it stay in the picture.
         // A capture being fitted to its pools (B-09) asks for the card's own height instead.
         .frame(minWidth: 0, idealWidth: CaptureSize.standard.size.width, maxWidth: .infinity,
-               minHeight: 0, idealHeight: fitting ? nil : CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
+               minHeight: 0, idealHeight: fitting || grows ? nil : CaptureSize.standard.size.height, maxHeight: .infinity, alignment: .top)
         // The surface and the text written on it come from one palette, whichever panel the card shows. Text no style is
         // named for is body text (S-36). The surface runs on behind the window's transparent titlebar (S-116).
         // The selected place's details as a sheet (S-126): over the board, which stays laid out as it was, dimmed behind them.
@@ -78,7 +88,7 @@ struct StudioCard: View {
     /// The selected place's details and where they stand (S-126): on the board alone, a sidebar only where the board beside it
     /// still holds its numbered places on one line at full size, else a sheet. Nil with no selection or no such place.
     var placeDetail: (detail: PlaceDetail, presentation: InspectorPresentation)? {
-        guard content.destination == .overview, let resources = content.resources, let selection,
+        guard !hostsDetails, content.destination == .overview, let resources = content.resources, let selection,
               let detail = PlaceDetail.make(selection, resources: resources, inspector: content.inspector, waits: ResourceRows.waits(content.queues),
                                             history: content.history, language: language) else { return nil }
         let places = resources.headlinePool.map { ResourceRowsContent.places($0).count } ?? 0
@@ -106,7 +116,21 @@ struct StudioCard: View {
                 QueuesView(content: queues, language: language, scrolling: scrolling)
             } else if content.destination == .overview, let resources = content.resources {
                 pools(resources)
-            } else if content.destination == .machines, let link = content.link {
+            } else {
+                panel
+            }
+            // The footer is drawn only where something shown calls for it, or where it is a replay's label (S-42).
+            ForEach(notes.footerLines, id: \.self) { key in
+                Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+            }
+            // The space left. A card being fitted (B-09) has none: its height ends at its last line and its margin.
+            if !fitting && !grows { Spacer() }
+    }
+    /// A panel beside the host, or the host alone. The iPad (S-131) has none of this Mac's link, pairing, Workers, transfer,
+    /// partition or gate panels: a viewer reads none of them.
+    #if os(macOS)
+    @ViewBuilder private var panel: some View {
+            if content.destination == .machines, let link = content.link {
                 // The link's setup, opened from Machines on the board (S-115): the same link panel, with the way back.
                 beside {
                     VStack(alignment: .leading, spacing: 10) {
@@ -131,13 +155,16 @@ struct StudioCard: View {
             } else {
                 overview
             }
-            // The footer is drawn only where something shown calls for it, or where it is a replay's label (S-42).
-            ForEach(notes.footerLines, id: \.self) { key in
-                Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-            }
-            // The space left. A card being fitted (B-09) has none: its height ends at its last line and its margin.
-            if !fitting { Spacer() }
     }
+    #else
+    @ViewBuilder private var panel: some View {
+            if let inspector = content.inspector {
+                beside { JobIdentityView(content: inspector, language: language, scrolling: scrolling) }
+            } else {
+                overview
+            }
+    }
+    #endif
     /// The host card with one panel: beside it where the card is wide, and under it where it is compact.
     @ViewBuilder private func beside<Panel: View>(@ViewBuilder _ panel: () -> Panel) -> some View {
         if layout.sizeClass == .compact {
@@ -247,10 +274,12 @@ struct StudioCard: View {
     }
     /// Machines on the board (S-115): where a running Worker link's setup is one selection away. A card with no link has none.
     @ViewBuilder private var machines: some View {
+        #if os(macOS)
         if let link = content.link {
             Hairline()
             MachinesEntry(link: link, language: language)
         }
+        #endif
     }
     /// How the one screen sets its two regions (S-65): the pools and the merge queues beside each other where the card is
     /// wide, the queues under the pools where it is compact. Nil where the card draws no merge queues.
@@ -273,6 +302,7 @@ struct StudioCard: View {
         if let viewer { viewer.machines } else { localTracks }
     }
     @ViewBuilder private var localTracks: some View {
+        #if os(macOS)
         let all = MachineTrack.tracks(content).map(Self.belowTheRow)
         // Since S-123 the Studio's track is the board's "Machines & devices": the Studio's row, its numbered places as
         // segments, and each device beneath it as a row of its own that names the device's own claim.
@@ -281,6 +311,7 @@ struct StudioCard: View {
                          simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
                          workers: all.filter { $0.worker != nil }, link: content.link?.link)
         }
+        #endif
     }
     /// The Studio's track under the board's places (S-117): its numbered pool is the row above, and since S-119 every other pool
     /// of places is its meter under "Other resources", so the track draws its head, its allowances and its devices.
@@ -528,22 +559,44 @@ struct SlotsHeadline: View {
     var titleKey = BoardSlots.titleKey
     @Environment(\.poolChanges) private var changes
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+    /// The iPad's board, which scrolls (S-131): where the headline's one line does not fit a narrow window or the largest text, its
+    /// parts go one under another, each whole. A Mac window never sets it.
+    @Environment(\.boardGrows) private var grows
     var body: some View {
-        let headline = resources.headline
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            if words.figure != nil, let occupied = headline.occupied, let capacity = headline.capacity {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    RollingCount(old: ResourceRows.previousOccupied(resources, changes: changes).map { String($0) }, new: String(occupied))
-                        .tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
-                        .foregroundStyle((resources.lastKnown ? Palette.stale : Palette.text).color)
-                    Text(String(format: text(BoardSlots.capacityKey), locale: Locale(identifier: language), capacity))
-                        .fontWeight(.regular).tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
-                        .foregroundStyle(Palette.capacityText.color)
+        Group {
+            if grows {
+                ViewThatFits(in: .horizontal) {
+                    line
+                    VStack(alignment: .leading, spacing: 6) {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .firstTextBaseline, spacing: 12) { figure; title }
+                            VStack(alignment: .leading, spacing: 6) { figure; wrappingTitle }
+                        }
+                        if let unknown = words.unknown {
+                            Label(unknown, systemImage: ResourceRows.unknownSymbol).typeStyle(.body).foregroundStyle(ResourceRows.unreadRole(resources).color)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let lastKnown = words.lastKnown {
+                            Label(lastKnown, systemImage: ResourceRows.lastKnownSymbol).typeStyle(.body).foregroundStyle(Palette.stale.color)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if ResourceRows.atCapacity(resources) {
+                            Text(text(BoardSlots.atCapacityKey)).typeStyle(.name).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
-                // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
-                .padding(.vertical, -4)
+            } else {
+                line
             }
-            Text(text(titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(BoardSlots.atCapacityKey)] : [])).joined(separator: ", "))
+    }
+    /// The headline on one line, as every Mac window draws it.
+    private var line: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            figure
+            title
             if let unknown = words.unknown {
                 Label(unknown, systemImage: ResourceRows.unknownSymbol).typeStyle(.body).foregroundStyle(ResourceRows.unreadRole(resources).color)
                     .lineLimit(1)
@@ -556,8 +609,29 @@ struct SlotsHeadline: View {
                 Text(text(BoardSlots.atCapacityKey)).typeStyle(.name).lineLimit(1).fixedSize()
             }
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(([words.spoken] + (ResourceRows.atCapacity(resources) ? [text(BoardSlots.atCapacityKey)] : [])).joined(separator: ", "))
+    }
+    /// "4 / 6": the places held, then the capacity, where the figure is known.
+    @ViewBuilder private var figure: some View {
+        let headline = resources.headline
+        if words.figure != nil, let occupied = headline.occupied, let capacity = headline.capacity {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                RollingCount(old: ResourceRows.previousOccupied(resources, changes: changes).map { String($0) }, new: String(occupied))
+                    .tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
+                    .foregroundStyle((resources.lastKnown ? Palette.stale : Palette.text).color)
+                Text(String(format: text(BoardSlots.capacityKey), locale: Locale(identifier: language), capacity))
+                    .fontWeight(.regular).tracking(-2).typeStyle(.numeral).lineLimit(1).fixedSize()
+                    .foregroundStyle(Palette.capacityText.color)
+            }
+            // Numerals leave the top and bottom of a line of this size empty: the row takes back four points of each.
+            .padding(.vertical, -4)
+        }
+    }
+    private var title: some View {
+        Text(text(titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
+    }
+    /// The title on as many lines as it takes: the iPad's narrow window at the largest text.
+    private var wrappingTitle: some View {
+        Text(text(titleKey)).tracking(-0.35).typeStyle(.title).fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -802,10 +876,7 @@ struct RunnerRowsView: View {
             if ruled {
                 Hairline().padding(.bottom, TypeScale.scaled(Self.headingTop, size))
             }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(text(MergeQueueColumn.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
+            SectionHeading(title: text(MergeQueueColumn.titleKey), fixedTitle: true) {
                 // The source that could not be read is named once, here (S-44); else how many gates run.
                 if let state = SourceState.merge(content, language: language) {
                     SourceStateLabel(state: state, sectionKey: MergeQueueColumn.titleKey, language: language)
@@ -1048,23 +1119,64 @@ struct BoardHeader: View {
     /// The Compact button's own room round its label, as the board's other plain buttons have.
     static let buttonPadding = EdgeInsets(top: 6, leading: 9, bottom: 6, trailing: 9)
     @Environment(\.compactToggle) private var toggle
+    #if os(macOS)
     @Environment(\.boardAttention) private var attention
+    #endif
+    /// The iPad's board, which scrolls (S-131): where the header's one line does not fit a narrow window or the largest text, the
+    /// Studio and its connection go under the wordmark, each whole. A Mac window never sets it, so its header is the one line.
+    @Environment(\.boardGrows) private var grows
+    @Environment(\.dynamicTypeSize) private var size
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
-        HStack(alignment: .center, spacing: Self.spacing) {
-            HStack(spacing: Self.markGap) {
-                CardHeader.Mark()
-                // The wordmark: the title style, bold and drawn tight, as the board's study has it.
-                if !compact { Text(text(CardHeader.nameKey)).fontWeight(.bold).tracking(-0.5).typeStyle(.title).lineLimit(1).fixedSize() }
+        if grows {
+            ViewThatFits(in: .horizontal) {
+                line
+                VStack(alignment: .leading, spacing: 6) {
+                    wordmark
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: Self.spacing) { studio; if !compact { connection } }
+                        VStack(alignment: .leading, spacing: 4) { studio; if !compact { connection } }
+                    }
+                }
+                .padding(.horizontal, CardLayout.margin).padding(.vertical, 10)
+                .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(Self.height, size), alignment: .leading)
+                .overlay(alignment: .bottom) { Hairline().padding(.horizontal, CardLayout.margin) }
+                .typeStyle(.body)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(header.spoken(language: language))
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text(CardHeader.nameKey))
+        } else {
+            line
+        }
+    }
+    /// The mark and the wordmark.
+    private var wordmark: some View {
+        HStack(spacing: Self.markGap) {
+            CardHeader.Mark()
+            // The wordmark: the title style, bold and drawn tight, as the board's study has it.
+            if !compact { Text(text(CardHeader.nameKey)).fontWeight(.bold).tracking(-0.5).typeStyle(.title).lineLimit(1).fixedSize() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text(CardHeader.nameKey))
+    }
+    /// The Studio's name in the names' 15-point semibold tier (S-117).
+    private var studio: some View {
+        Text(verbatim: header.studioName(language: language)).typeStyle(.name).lineLimit(1).fixedSize()
+    }
+    /// The header's one line, as every Mac window draws it.
+    private var line: some View {
+        HStack(alignment: .center, spacing: Self.spacing) {
+            wordmark
             Spacer(minLength: 12)
+            #if os(macOS)
             // While notices are not delivered, what needs action marks the header too (S-73).
             if let attention { AttentionMark(model: attention).typeStyle(.body).lineLimit(1).fixedSize() }
-            // The Studio's name in the names' 15-point semibold tier (S-117), between the wordmark and the secondary words.
-            Text(verbatim: header.studioName(language: language)).typeStyle(.name).lineLimit(1).fixedSize()
+            #endif
+            // The Studio's name, between the wordmark and the secondary words.
+            studio
             if !compact { connection }
+            // Compact is a Mac window's (S-69). The iPad's board has no window buttons (S-131): it draws none.
+            #if os(macOS)
             Button { toggle?() } label: {
                 Label(text(compact ? CardHeader.expandKey : CardHeader.compactKey), systemImage: compact ? CompactCommand.expandSymbol : CompactCommand.symbol)
                     .lineLimit(1).fixedSize()
@@ -1074,6 +1186,7 @@ struct BoardHeader: View {
             .buttonStyle(.plain)
             .foregroundStyle(Palette.text.color)
             .help(text(compact ? CardHeader.expandKey : CardHeader.compactKey))
+            #endif
         }
         .typeStyle(.body)
         .padding(.horizontal, CardLayout.margin)
@@ -1116,6 +1229,7 @@ extension EnvironmentValues {
         set { self[CompactToggleKey.self] = newValue }
     }
 }
+#if os(macOS)
 private struct BoardAttentionKey: EnvironmentKey { static let defaultValue: AttentionModel? = nil }
 extension EnvironmentValues {
     /// The notices whose mark the header carries while they are not delivered (S-73). Nil in a render.
@@ -1124,6 +1238,7 @@ extension EnvironmentValues {
         set { self[BoardAttentionKey.self] = newValue }
     }
 }
+#endif
 
 // Each observed source's own state and age in words (S-15): one short label a source. Only `current` reads as current; a
 // source gone unread says so and says for how long, and one whose age cannot be told shows no age rather than a made-up
@@ -1334,6 +1449,7 @@ struct HostTitle: Equatable {
     }
 }
 
+#if os(macOS)
 /// Machines on the board (S-115): where the Worker link's setup is reached from while the board stays the window's first view.
 /// One heading and one row for the link, with what it needs at the trailing edge: the pairing requests waiting for the owner's
 /// approval, or a listener that could not bind, else the listener's own words. Selecting the row opens the existing link panel
@@ -1398,6 +1514,8 @@ struct MachinesEntry: View {
         }
     }
 }
+#endif
+
 private struct PickViewKey: EnvironmentKey { static let defaultValue: ((Destination) -> Void)? = nil }
 extension EnvironmentValues {
     /// How a window changes its view (S-115): Machines opens the link's setup and its Back returns to the board. A render
@@ -1408,6 +1526,7 @@ extension EnvironmentValues {
     }
 }
 
+#if os(macOS)
 // The Worker link beside the Studio card (S-23): whether this Mac is listening and on which port,
 // its own identity, one machine card per paired Worker and one row per pairing request. It renders
 // `LinkPanelContent`, which is also what a state-file capture exports, so a picture and its JSON
@@ -1752,6 +1871,8 @@ private extension CaptureAppearance {
     }
 }
 
+#endif
+
 /// A change of view (S-61, D-10). In a compact card, where the three views are shown one at a time, the outgoing view's
 /// opacity falls as the incoming one's rises over S-29's progress, with no slide, so nothing seems to move to a place it does
 /// not hold. In a wide card nothing is replaced, so nothing fades. Both layers are drawn from the reading the card holds now,
@@ -1785,6 +1906,57 @@ extension EnvironmentValues {
     var viewFade: ViewFade? {
         get { self[ViewFadeKey.self] }
         set { self[ViewFadeKey.self] = newValue }
+    }
+}
+/// A board section's heading (S-131): its 17-point title and what it says at its trailing edge, on one line as every Mac window draws
+/// it. On the iPad's board, where the line does not fit a narrow window or the largest text, the trailing words go under the title
+/// and each is drawn whole.
+struct SectionHeading<Trailing: View>: View {
+    let title: String
+    /// Whether the title keeps its whole width on the line, as the merge queues' does, where the others' may be cut.
+    var fixedTitle = false
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.boardGrows) private var grows
+    var body: some View {
+        if grows {
+            ViewThatFits(in: .horizontal) {
+                line
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: title).tracking(-0.35).typeStyle(.title).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) { trailing }
+                }
+            }
+        } else {
+            line
+        }
+    }
+    private var line: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: title).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize(horizontal: fixedTitle, vertical: fixedTitle)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            trailing
+        }
+    }
+}
+
+private struct BoardGrowsKey: EnvironmentKey { static let defaultValue = false }
+private struct BoardHostsDetailsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// True where the board's holder draws a selected place's details (S-131): the iPad, whose board scrolls under a sheet that
+    /// must not, and whose narrow window pushes them as a page. The card then draws neither sheet nor sidebar; the selection, its
+    /// ring and every way to select are the card's as ever.
+    var boardHostsDetails: Bool {
+        get { self[BoardHostsDetailsKey.self] }
+        set { self[BoardHostsDetailsKey.self] = newValue }
+    }
+    /// True where the board is drawn in a scroll view that moves it (S-131): the iPad's, whose narrow window and largest text make it
+    /// taller than the screen. The card then asks for no default height and leaves no space after its last line, and every section
+    /// draws all its rows, as a window does. A Mac window, which scrolls its parts instead, never sets it.
+    var boardGrows: Bool {
+        get { self[BoardGrowsKey.self] }
+        set { self[BoardGrowsKey.self] = newValue }
     }
 }
 private struct CaptureFittingKey: EnvironmentKey { static let defaultValue = false }

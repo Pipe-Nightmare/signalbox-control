@@ -501,9 +501,7 @@ struct QueuesView {
         guard let age = queue.ageSeconds else { return PreviewStrings.text("queues.stale.undated", language: language) }
         return ResourceText.named("queues.stale", ResourceText.age(age, language: language), language: language)
     }
-    #if os(macOS)
     static let staleSymbol = FreshnessStrip.symbol(SourceAge.stale)
-    #endif
     /// The line under a queue's name when its owner publishes no order for any branch it lists (S-45). A queue with no
     /// branches, or one that could not be read, has none: there it would claim what is not known.
     static func orderLine(_ queue: QueuesContent.MergeQueue, language: String = "en") -> String? {
@@ -624,8 +622,8 @@ struct QueuesView {
     static func stateWord(_ item: QueuesContent.MergeItem) -> String { item.state }
 }
 
-#if os(macOS)
-/// The queues as the Mac's window draws them, with the card's source states and hairlines.
+/// The queues as the Mac's window draws them, with the card's source states and hairlines. Since S-131 the iPad's board draws
+/// its runners' detail with the same rows.
 extension QueuesView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 24) {
@@ -1018,7 +1016,11 @@ extension CardContent {
         content.destination = destination ?? .automatic
         // The link's setup with no link to show is the board (S-115): a reconnect that drops the link for a reading keeps
         // the window's choice, and the board stands in until the link is read again.
+        #if os(macOS)
         if content.destination == .machines && content.link == nil { content.destination = .overview }
+        #else
+        if content.destination == .machines { content.destination = .overview }
+        #endif
         if content.destination == .overview && content.resources == nil { content.resources = .notObserved }
         if content.destination == .overview && content.devices == nil { content.devices = .notObserved }
         if content.destination == .queues && content.queues == nil { content.queues = .notObserved }
@@ -1046,7 +1048,7 @@ extension CardContent {
         self.resources = resources
     }
 }
-#endif
+
 
 extension QueuesContent {
     /// The build-lease places each current runner's gate holds (S-82), joined from the pools read now: a place whose holder

@@ -8,10 +8,12 @@ import SwiftUI
 //
 // Since S-50 the readiness panel draws each Worker as a track under the Studio's (`MachineTrack.worker`), its state, symbol
 // and reasons at the head as this card gives them, and the overview draws the link's Workers the same way. The link panel
-// keeps a card per Worker beside its pairing requests.
+// keeps a card per Worker beside its pairing requests. Since S-131 the iPad compiles the card's words for a viewer's Worker rows;
+// the readiness panel and its card stay the Mac's.
 //
 // Drawn like the overview (S-39): cards sit on the card's one surface parted by hairlines, words are in the four
 // type styles, and colours are the palette's roles. A state is told apart by its own symbol and word, never by colour alone.
+#if os(macOS)
 struct WorkersPanel: View {
     let content: WorkerContent
     var language = "en"
@@ -50,6 +52,7 @@ struct WorkersPanel: View {
         .accessibilityLabel(text("worker.title"))
     }
 }
+#endif
 
 struct WorkerCard: View {
     let row: WorkerCardRow
@@ -141,6 +144,7 @@ struct WorkerCard: View {
     }
 }
 
+#if os(macOS)
 extension CardContent {
     /// The Studio card with the Worker machine cards beside it. The Studio overview stays unknown:
     /// Worker readiness claims nothing about the lease source or the Studio's capacity.
@@ -159,3 +163,4 @@ extension CardContent {
         return content
     }
 }
+#endif

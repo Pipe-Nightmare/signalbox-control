@@ -160,6 +160,17 @@
 		5A1D0C0E1B2C3D4E5F618919 /* SignalboxCore in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1D0C0E1B2C3D4E5F618918 /* SignalboxCore */; };
 		5A1D0C0E1B2C3D4E5F61891E /* PadDashboardTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F618905 /* PadDashboardTests.swift */; };
 		5A1D0C0E1B2C3D4E5F6189A3 /* PadInspectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6189A1 /* PadInspectionTests.swift */; };
+		5A1D0C0E1B2C3D4E5F613101 /* WorkerValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F613100 /* WorkerValues.swift */; };
+		5A1D0C0E1B2C3D4E5F613102 /* WorkerValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F613100 /* WorkerValues.swift */; };
+		5A1D0C0E1B2C3D4E5F613103 /* StudioCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F06D7E1DC5B0A4DB90001BA3 /* StudioCard.swift */; };
+		5A1D0C0E1B2C3D4E5F613104 /* WindowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61014B /* WindowLayout.swift */; };
+		5A1D0C0E1B2C3D4E5F613105 /* InspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610181 /* InspectorView.swift */; };
+		5A1D0C0E1B2C3D4E5F613106 /* MachineTracks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610171 /* MachineTracks.swift */; };
+		5A1D0C0E1B2C3D4E5F613107 /* StudioModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F600003 /* StudioModel.swift */; };
+		5A1D0C0E1B2C3D4E5F613108 /* PhysicalDeviceRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610131 /* PhysicalDeviceRows.swift */; };
+		5A1D0C0E1B2C3D4E5F613109 /* InfoNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610169 /* InfoNotes.swift */; };
+		5A1D0C0E1B2C3D4E5F61310A /* MacMonitorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610195 /* MacMonitorView.swift */; };
+		5A1D0C0E1B2C3D4E5F61310B /* WorkerCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6100D5 /* WorkerCard.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -308,6 +319,7 @@
 		5A1D0C0E1B2C3D4E5F61891A /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Resources/InfoPlist.xcstrings; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F618906 /* SignalboxControlPad.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = SignalboxControlPad.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A1D0C0E1B2C3D4E5F618907 /* SignalboxControlPadTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = SignalboxControlPadTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A1D0C0E1B2C3D4E5F613100 /* WorkerValues.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WorkerValues.swift; path = Services/ControlService/WorkerValues.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -363,6 +375,7 @@
 				36E10101A7ACDF2CB13966FC /* ControlApp.swift */,
 				4536CAAAA57A72B5AA6DF451 /* FixturePresentation.swift */,
 				F06D7E1DC5B0A4DB90001BA3 /* StudioCard.swift */,
+				5A1D0C0E1B2C3D4E5F613100 /* WorkerValues.swift */,
 				8A941B9A364029F5DFECA61A /* FixtureTests.swift */,
 				5A1D0C0E1B2C3D4E5F600005 /* ObservationTests.swift */,
 				5A1D0C0E1B2C3D4E5F600001 /* ObservationClient.swift */,
@@ -735,6 +748,7 @@
 				5A1D0C0E1B2C3D4E5F610182 /* InspectorView.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610184 /* SlotSelection.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618902 /* FreshnessContract.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613101 /* WorkerValues.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -792,6 +806,16 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				5A1D0C0E1B2C3D4E5F61310B /* WorkerCard.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F61310A /* MacMonitorView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613109 /* InfoNotes.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613108 /* PhysicalDeviceRows.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613107 /* StudioModel.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613106 /* MachineTracks.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613105 /* InspectorView.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613104 /* WindowLayout.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613103 /* StudioCard.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F613102 /* WorkerValues.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618920 /* MonitorClient.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618921 /* MonitorReading.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618705 /* MonitorJobDetail.swift in Sources */,

@@ -358,6 +358,8 @@ struct SlotTile: View {
         .onTapGesture { select?(SlotSelection.key(pool: content.pool, place: content.id)) }
         .accessibilityAddTraits(Self.selected(content, selection) ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select?(SlotSelection.key(pool: content.pool, place: content.id)) }
+        // VoiceOver comes back to the place whose details were closed (S-131), where a window gives it the seam.
+        .modifier(PlaceFocus(key: SlotSelection.key(pool: content.pool, place: content.id)))
         .onChange(of: shown) { old, new in
             guard Self.starts(from: old, to: new) else { return }
             driven = new
@@ -402,6 +404,9 @@ struct SlotFace: View, Animatable {
         set { position = newValue }
     }
     @Environment(\.dynamicTypeSize) private var size
+    /// The iPad's board, which scrolls (S-131): a board tile alone on its line may be narrower than its least width, so a narrow window
+    /// at the largest text keeps it inside the window. Its ideal width is the least still, so a line of several never takes it.
+    @Environment(\.boardGrows) private var grows
 
     /// A state's or the waste's word is longer than a running time: the symbol stands beside the first line instead, so
     /// the word has the whole second line. A place with no name to show keeps its symbol below.
@@ -465,7 +470,7 @@ struct SlotFace: View, Animatable {
         }
         .foregroundStyle(SlotTile.textRole(content.state, wasted: content.wasted).color)
         .padding(PlaceRow.padding)
-        .frame(minWidth: PlaceRow.least(size), idealWidth: PlaceRow.least(size), maxWidth: PlaceRow.most(size),
+        .frame(minWidth: grows ? 0 : PlaceRow.least(size), idealWidth: PlaceRow.least(size), maxWidth: PlaceRow.most(size),
                minHeight: PlaceRow.height(size), maxHeight: PlaceRow.height(size), alignment: .topLeading)
     }
     /// The state's mark at the top of a board tile: a filled bar for a place occupied, a hollow one for a free place, and
@@ -1055,6 +1060,23 @@ extension SlotTile {
 
 /// The resting text on a tile (S-63): its help, shown when the pointer rests on it, and the same text as its accessibility
 /// hint. Both are verbatim text, never a localized key or markup.
+/// The place VoiceOver is on, by its key, as a window holds it (S-131): closing a place's details puts VoiceOver back on that place, as
+/// the keyboard's focus goes back to the places (S-126). Nil in a capture and in a window that does not hold one.
+private struct PlaceFocusKey: EnvironmentKey { static let defaultValue: AccessibilityFocusState<String?>.Binding? = nil }
+extension EnvironmentValues {
+    var placeFocus: AccessibilityFocusState<String?>.Binding? {
+        get { self[PlaceFocusKey.self] }
+        set { self[PlaceFocusKey.self] = newValue }
+    }
+}
+struct PlaceFocus: ViewModifier {
+    let key: String
+    @Environment(\.placeFocus) private var focus
+    func body(content: Content) -> some View {
+        if let focus { content.accessibilityFocused(focus, equals: key) } else { content }
+    }
+}
+
 struct RestingText: ViewModifier {
     let text: String?
     /// What the modifier gives the tile: the text shown on resting and its accessibility hint, one text for both. Nil, or
@@ -1218,6 +1240,11 @@ enum TileMenu {
     }
     /// The entries for a place's claim. A gate place's claim also names its runner, which gets a second entry.
     static func entries(_ claim: ResourceRowsContent.Claim?, language: String, worktrees: WorktreeLocations, canReveal: Bool) -> [Entry] {
+        #if !os(macOS)
+        // Copy a process number and Reveal a worktree are this Mac's own commands (S-63). An iPad has neither the Studio's processes
+        // nor its folders, so it offers neither, not even disabled (S-131).
+        return []
+        #else
         guard let claim else { return [] }
         let text = { PreviewStrings.text($0, language: language) }
         var entries = [Entry(action: .copyProcessID, title: text(Action.copyProcessID.titleKey), value: claim.processID.map { String($0) })]
@@ -1228,6 +1255,7 @@ enum TileMenu {
             entries.append(Entry(action: .revealWorktree, title: text(Action.revealWorktree.titleKey), value: path))
         }
         return entries
+        #endif
     }
     enum Choice: Equatable { case disabled, completed, worktreeUnavailable }
     static let worktreeUnavailableKey = "tile.menu.worktreeUnavailable"

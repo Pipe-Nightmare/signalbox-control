@@ -1853,6 +1853,45 @@ the iPad app and its hosted tests. Its manifest declares only `.macOS(.v14)`, an
 its default minimum, below iPadOS 17. No Core change or handoff was needed. A Mac build proves nothing here, so the gate
 for this slice also builds and tests `SignalboxControlPad` on an iPad simulator. The physical iPad route is S-91.
 
+# The iPad draws the Studio's own board — S-131
+
+The iPad no longer has a dashboard of its own. `PadBoard` (`Apps/Control/iPad/PadDashboard.swift`) draws the very board the
+Mac's viewer draws (`MacMonitorView` over `StudioCard`, S-128 to S-130) from the same reading: six places across, the
+waiting line apart from them, the Studio's activity, "Other resources", "Machines & devices" with the devices nested under the
+Studio and each Worker's share, the merge queues, and the host block with "Jobs and results" and "Viewer setup". To compile
+it for iOS the board's files joined the iPad target (`StudioCard`, `WindowLayout`, `InspectorView`, `MachineTracks`,
+`StudioModel`, `PhysicalDeviceRows`, `InfoNotes`, `MacMonitorView`, `WorkerCard`), with everything that is the Mac's alone
+behind `#if os(macOS)`: AppKit, the compact meter and window, the header's Compact, the link, pairing, Workers, transfer,
+partition and gate panels, `CardContent`'s service fields and `StudioModel`, the Mac viewer's window and capture, and Copy a
+process number / Reveal a worktree (an iPad offers neither, not even disabled). `SourceAge` moved to
+`FreshnessContract.swift`; `WorkerCardRow` and `WorkerAssignment` moved to `Services/ControlService/WorkerValues.swift`, so
+the iPad draws a Worker's row with the Studio's types and runs no link (`LinkSnapshot` is `Never` there).
+
+The board is laid out for its space (`PadBoardMode`): a wide board (1024 points and up) at an ordinary text size is the Mac
+window's two-column board, at least as tall as the screen; narrower, or at an accessibility size, it is the compact column.
+Either way it stands in a scroll view and is as tall as it draws (`boardGrows`), so a busy Studio's merge queues, under the
+first 768 points, are a scroll away and never cut. Under `boardGrows` the shared sections fall back, through `ViewThatFits`,
+to a stacked form wherever their one line does not fit a 375-point window or accessibility3: the header, the slots headline,
+the activity heading (its time labels thin out, and the chart's own labels stop at xxxLarge), the section headings
+(`SectionHeading`), the meters, the machine rows, the host block's rows, and a board tile alone on its line. A Mac window
+never sets `boardGrows`, so its board is the one line it was. A pushed place page wraps its facts and history the same way.
+The board's own header names the Studio, so the stack's bar is hidden over it. A touch, VoiceOver's activate and a hardware keyboard's arrows and Escape (`onKeyPress` in `slotKeys`) set the one
+selection. `PadNavigation` holds what is open and `PadNavigator` lays it out by width (`PadWidth`, 600 points): regular draws
+a place's details as the board's sheet over the screen (`boardHostsDetails`, so the card draws none of its own) and the
+jobs in place of the board, as on the Mac; narrow pushes a place's details (`InspectorPresentation.page`), the jobs list and a
+job's result on the native stack, with its own way back. A width change keeps what is open. Closing a place, by Close, the
+dimmed board, Escape or back, returns VoiceOver (`placeFocus` on the tile) and the keyboard (`.pools`) to that place. A
+machine's row and the chart open their read-only popovers, sheets at compact width. The fixture route's header says
+"Fixture preview" where a live Studio says "Live". Two `board.pad.*` strings replace S-90's seven `pad.*` strings.
+
+`PadFixture` is now the approved prototype's busy board: four of six places held, two jobs linked, the other pools, six hours
+of activity with a fifteen-minute stretch nobody observed, the Studio's iPad and one Worker, and one runner. `PadCapture`
+draws the board at a size (`board`), a pushed page (`page`) or one part (`part`), with the chart's "Now" fixed in UTC.
+`PadDashboardTests` covers the landscape board's sections and an older Studio's honest lines, the shared selection and its
+return, a chart gap, a device, a Worker and a job, 375 points at accessibility3, the lifecycle, refusal and last known, no Mac
+command, and `board.pad.*` with the jobs plural in five languages. With `TEST_RUNNER_SIGNALBOX_PAD_CAPTURES=<abs folder>`
+it writes each capture dark and light.
+
 # The Studio owner starts one pilot gate through the running service — S-108
 
 `PilotRunner` (`Services/ControlService/PilotRun.swift`) is the running service's caller for the S-92 to S-98

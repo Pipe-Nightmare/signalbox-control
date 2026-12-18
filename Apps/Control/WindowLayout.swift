@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SwiftUI
 
 // The window and a capture draw one card but no longer share one frame (S-31). The card lays out in
@@ -234,6 +238,7 @@ protocol WindowSeam: AnyObject {
     /// The least content size the window may take: the meter's while compact, else the window's own minimum (S-68).
     var minimum: CaptureSize { on ? WindowLayout.meter : WindowLayout.minimum }
 }
+#if os(macOS)
 /// AppKit's window, behind the seam.
 final class AppKitWindowSeam: WindowSeam {
     weak var window: NSWindow?
@@ -289,6 +294,9 @@ enum WindowChrome {
             && buttons.allSatisfy { window.standardWindowButton($0).map { !$0.isHidden && $0.isEnabled } == true }
     }
 }
+#endif
+// The compact meter and its window are the Mac's (S-69): an iPad window is sized by the system, and has no Compact (S-131).
+#if os(macOS)
 /// The compact meter (S-69, S-127), as the board's study draws its `mini` state: the header with the mark, the Studio and an
 /// always visible Expand; the numbered pool's headline under the shorter "Build slots"; one row of small marks, one per numbered
 /// place in slot order, each only its number; how many wait; and the one actionable alert where there is one. No queue column,
@@ -593,6 +601,7 @@ struct CompactWindow<Content: View>: View {
             .onDisappear { compact.closed() }
     }
 }
+#endif
 /// `--capture-layout`: a layout a capture draws in place of the card (S-69).
 enum CaptureLayout: String, Equatable {
     /// The compact meter (S-127), as the compact window draws it.

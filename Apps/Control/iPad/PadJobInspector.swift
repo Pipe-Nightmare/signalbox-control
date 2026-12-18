@@ -1,90 +1,104 @@
 import SignalboxCore
 import SwiftUI
 
-// A touch opens Studio work and its result (S-90). On the iPad's dashboard a slot tile and a row of the Studio's published
-// jobs are touch-sized controls. Touching one opens its native detail: a held slot opens the job whose held slots name it, a
-// job row opens that job, and either shows the result the Studio recorded for it through the Mac's own detail (S-87), with
-// the Studio verifier's verdict apart from each host's share and the Studio named as its provenance. A slot no job holds
-// opens the place itself, saying whether it is free, unread or held with no job linked.
+// What a touch opens on the iPad's board (S-90, S-131). Since S-131 the board is the Studio's own (PadDashboard.swift), so a touch
+// opens what a click opens on the Mac's: a place opens its details (S-126's panel), a machine or a device its own (S-125, read only),
+// a runner its detail, the chart's instant its reading, and "Studio jobs" the Studio's published jobs, each of which opens the
+// result the Studio recorded for it (S-87). VoiceOver's activate and a keyboard's are the same actions as a touch: each control
+// answers one selection seam.
 //
-// The detail is opened by identity: the job's stable key, or the place's `pool:slot`. A new reading keeps it on that
-// identity, and when the reading no longer has it the detail says so and opens nothing else in its place. The selection the
-// person touched stays marked on the dashboard while the detail is open and after they go back, and VoiceOver returns to it.
+// The same navigation is laid out by width. A regular window keeps the board in place and draws a place's details as the board's
+// sheet and the jobs where the board was, as the Mac does. A narrow window uses the native stack: the place's details, the jobs list
+// and a job's result are each pushed as a page of their own, with the stack's own way back. The state is the navigator's, not the
+// layout's, so a window that changes width keeps what is open. Closing a place's details, by Close, a tap on the dimmed board or the
+// stack's back, returns VoiceOver to that place.
 //
-// The same navigation is laid out by width. A regular window sets the detail beside the dashboard; a narrow one pushes it on
-// the navigation stack. The state is the navigator's, not the layout's, so a window that changes width keeps what is open.
-// A resource wait has no job identity on the wire (its ticket and process stay on the Studio), so it opens nothing.
+// The detail is kept by identity: the place's `pool:slot`, which follows each new reading and closes when the place is gone, and the
+// job's stable key, whose page says so when the reading no longer has it and opens nothing else in its place. A resource wait has no
+// job identity on the wire (its ticket and process stay on the Studio), so it opens nothing but its line's list.
 
-/// What the person touched on the dashboard, which stays marked as the selection to return to.
+/// What the person touched on the board, which VoiceOver returns to when its detail closes.
 enum PadSource: Hashable {
-    /// A slot tile, by `pool:slot`.
+    /// A place, by `pool:slot`.
     case slot(String)
     /// A row of the Studio's published jobs, by the job's stable key.
     case job(String)
 }
 
-/// The detail that is open.
+/// A page pushed on a narrow window's stack.
 enum PadRoute: Hashable {
+    /// A place's details, by `pool:slot`.
+    case place(String)
+    /// The Studio's published jobs.
+    case jobs
     /// A published job and its recorded result, by the job's stable key.
     case job(String)
-    /// A place no job held when it was touched, by `pool:slot`.
-    case slot(String)
 }
 
-/// The iPad's navigation: what was touched and what it opened. A pure value, so a test reads it with no view.
+/// The iPad's navigation: what is open and what to return to. A pure value, so a test reads it with no view.
 struct PadNavigation: Equatable {
-    /// The selection the person touched: kept while its detail is open and after they go back.
+    /// The selected place, kept by its key through each reading (S-66): the board's sheet where the window is regular, a pushed page
+    /// where it is narrow.
+    private(set) var selection: SlotSelection?
+    /// The Studio's jobs are open: in place of the board where the window is regular, pushed where it is narrow.
+    private(set) var jobsShown = false
+    /// The job whose result is open, beside the list where the window is regular, pushed over it where it is narrow.
+    private(set) var job: String?
+    /// What was touched last: where VoiceOver goes back to when its detail closes.
     private(set) var source: PadSource?
-    /// The detail that is open, or nil on the dashboard.
-    private(set) var route: PadRoute?
 
-    /// The detail a touch opens in this reading: a held slot opens the first job, in the Studio's order, whose held slots name
-    /// it; any other slot opens the place; a job row opens its job.
-    static func route(for source: PadSource, in content: MonitorContent) -> PadRoute {
-        switch source {
-        case .job(let id): return .job(id)
-        case .slot(let key):
-            return content.jobs?.first { $0.heldSlots.contains(key) }.map { .job($0.id) } ?? .slot(key)
-        }
+    /// Selects a place in a board's reading, closing whatever else was open. A key the reading has no place for selects nothing.
+    mutating func select(_ key: String, in card: CardContent) {
+        guard let selected = SlotSelection.select(key, in: card.resources) else { return }
+        selection = selected; jobsShown = false; job = nil; source = .slot(key)
     }
-    /// Opens what a touch names, replacing whatever was open.
-    mutating func open(_ source: PadSource, in content: MonitorContent) {
-        self.source = source
-        route = Self.route(for: source, in: content)
+    /// Close, a tap on the dimmed board or the stack's back: the details close and the place is the one to return to.
+    mutating func closePlace() { selection = nil }
+    /// The Studio's jobs, opened from the board's host block, or closed by their way back with any open result.
+    mutating func showJobs(_ shown: Bool) {
+        jobsShown = shown
+        if shown { selection = nil } else { job = nil }
     }
-    /// Closes the detail and returns to the dashboard, where the touched selection stays marked.
-    mutating func back() { route = nil }
+    /// A job's result opened from the jobs list, or closed with nil.
+    mutating func open(job id: String?) {
+        job = id
+        guard let id else { return }
+        jobsShown = true; selection = nil; source = .job(id)
+    }
+    /// A new reading: the selected place stays selected while the reading has it, says so once its holder has changed, and closes
+    /// once it is gone, so a refusal or another Studio closes it.
+    mutating func follow(_ card: CardContent) { selection = selection?.following(card.resources) }
 
-    /// The selected slot as the tiles ring it.
-    var slotSelection: SlotSelection? {
-        guard case .slot(let key) = source else { return nil }
-        return SlotSelection(key: key, holder: nil)
+    /// The narrow stack's pages, in the order they were pushed. A regular window pushes nothing.
+    func path(_ width: PadWidth) -> [PadRoute] {
+        guard width == .narrow else { return [] }
+        if let selection { return [.place(selection.key)] }
+        return jobsShown ? [.jobs] + (job.map { [.job($0)] } ?? []) : []
     }
-    /// The job row marked selected.
-    var selectedJob: String? {
-        guard case .job(let id) = source else { return nil }
-        return id
+    /// What the stack's own back leaves: every page it no longer holds is closed. Only a narrow stack can pop.
+    mutating func pop(to path: [PadRoute], width: PadWidth) {
+        guard width == .narrow, path.count < self.path(width).count else { return }
+        if !path.contains(where: { if case .place = $0 { true } else { false } }) { selection = nil }
+        if !path.contains(.jobs) { jobsShown = false; job = nil }
+        if !path.contains(where: { if case .job = $0 { true } else { false } }) { job = nil }
     }
 }
 
-/// The navigation the iPad's window holds, and the width it is laid out at. A width change moves the open detail between
-/// the stack and the split, never closes it.
+/// The navigation the iPad's window holds, and the width it is laid out at. A width change moves what is open between the board and
+/// the stack, never closes it.
 @MainActor final class PadNavigator: ObservableObject {
     @Published private(set) var navigation: PadNavigation
     @Published var width: PadWidth
     init(_ navigation: PadNavigation = PadNavigation(), width: PadWidth = .regular) {
         self.navigation = navigation; self.width = width
     }
-    func open(_ source: PadSource, in content: MonitorContent) { navigation.open(source, in: content) }
-    func back() { navigation.back() }
-    /// The narrow layout's stack: the open detail pushed on the dashboard. The regular layout pushes nothing; its detail
-    /// stands beside the dashboard.
-    var path: [PadRoute] { width == .narrow ? navigation.route.map { [$0] } ?? [] : [] }
-    /// What the stack's own pop asks for. Only a narrow stack can pop, and a pop is a return to the dashboard.
-    func setPath(_ path: [PadRoute]) {
-        guard width == .narrow, path.isEmpty, navigation.route != nil else { return }
-        back()
-    }
+    func select(_ key: String, in card: CardContent) { navigation.select(key, in: card) }
+    func closePlace() { navigation.closePlace() }
+    func showJobs(_ shown: Bool) { navigation.showJobs(shown) }
+    func open(job id: String?) { navigation.open(job: id) }
+    func follow(_ card: CardContent) { navigation.follow(card) }
+    var path: [PadRoute] { navigation.path(width) }
+    func setPath(_ path: [PadRoute]) { navigation.pop(to: path, width: width) }
 }
 
 /// The least height of a touch control, in points, as the platform's guidelines give it.
@@ -92,133 +106,75 @@ enum PadTouch {
     static let minimum: CGFloat = 44
 }
 
-/// What the open detail says, made from the navigation and the reading alone.
+/// What a job's page says, made from the reading alone.
 struct PadDetailContent: Equatable {
     enum Body: Equatable {
         /// The job and the result the Studio recorded for it, as the Mac's detail reads it.
         case job(MonitorJobDetailContent)
-        /// A place no job held: its tile, and what it says.
-        case place(SlotTile.Content, note: String)
         /// The reading no longer has what was opened: this says so, and nothing else is opened in its place.
         case gone(key: String)
-        /// The reading has no such source at all: no reading, or one that publishes no jobs or no slots.
+        /// The reading has no such source at all: no reading, or one that publishes no jobs.
         case unknown(key: String)
     }
-    let route: PadRoute
-    let source: PadSource
+    let id: String
     let body: Body
     let language: String
-    /// The connection's state when the reading is not current, so the detail is marked as the dashboard is. Nil when connected.
+    /// The connection's state when the reading is not current, so the page is marked as the board is. Nil when connected.
     let mark: String?
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
-    private func format(_ key: String, _ argument: String) -> String {
-        String(format: text(key), locale: Locale(identifier: language), argument)
-    }
 
-    init(route: PadRoute, source: PadSource, reading: MonitorContent, language: String = "en") {
-        self.route = route; self.source = source; self.language = language
+    init(job id: String, reading: MonitorContent, language: String = "en") {
+        self.id = id; self.language = language
         mark = reading.connected ? nil : PreviewStrings.text(reading.stateKey, language: language)
-        switch route {
-        case .job(let id):
-            if reading.jobs == nil {
-                body = .unknown(key: "monitor.jobs.unknown")
-            } else if let job = reading.job(id) {
-                body = .job(MonitorJobDetailContent(job, studioName: reading.studioName, studioID: reading.studioID,
-                                                    resultsPublished: reading.resultsPublished, lastKnown: reading.jobsLastKnown || !reading.connected))
-            } else {
-                body = .gone(key: "monitor.job.gone")
-            }
-        case .slot(let key):
-            if reading.slotsUnknown {
-                body = .unknown(key: "monitor.slots.unknown")
-            } else if let tile = reading.tiles.first(where: { SlotSelection.key(pool: $0.pool, place: $0.id) == key }) {
-                let note: String
-                switch tile.state {
-                case .free: note = "pools.tile.free"
-                case .unread: note = "pools.tile.unread"
-                case .held, .unconfirmed: note = "inspector.selection.noJob"
-                }
-                body = .place(tile, note: note)
-            } else {
-                body = .gone(key: "pad.slot.gone")
-            }
+        if reading.jobs == nil {
+            body = .unknown(key: "monitor.jobs.unknown")
+        } else if let job = reading.job(id) {
+            body = .job(MonitorJobDetailContent(job, studioName: reading.studioName, studioID: reading.studioID,
+                                                resultsPublished: reading.resultsPublished, lastKnown: reading.jobsLastKnown || !reading.connected))
+        } else {
+            body = .gone(key: "monitor.job.gone")
         }
     }
 
-    /// Where the detail was opened from: the slot by its name, or the job list.
-    var origin: String {
-        switch source {
-        case .slot(let key): format("pad.route.slot", Self.slotName(key))
-        case .job: text("pad.route.jobs")
-        }
-    }
-    /// The control that goes back, in words: the selection it returns to.
-    var back: String {
-        switch source {
-        case .slot(let key): format("pad.back.slot", Self.slotName(key))
-        case .job: text("pad.back.jobs")
-        }
-    }
-    /// A slot's name in words: the place after the pool.
-    static func slotName(_ key: String) -> String { SlotSelection.parts(key)?.place ?? key }
-
-    /// What VoiceOver says for the detail: where it was opened from, whether the reading is current, then the detail itself.
+    /// What VoiceOver says for the page: whether the reading is current, then the detail itself.
     var spoken: String {
-        var parts = [origin]
+        var parts: [String] = []
         if let mark { parts.append(mark) }
         switch body {
         case .job(let detail): parts.append(detail.spoken(language: language))
-        case .place(let tile, let note): parts += [tile.spoken, text(note)]
         case .gone(let key), .unknown(let key): parts.append(text(key))
         }
         return parts.joined(separator: ", ")
     }
-    /// Every catalog key the detail draws, so a test can hold each to its translations.
+    /// Every catalog key the page draws, so a test can hold each to its translations.
     var keys: [String] {
-        var keys = [source.isSlot ? "pad.route.slot" : "pad.route.jobs", source.isSlot ? "pad.back.slot" : "pad.back.jobs"]
         switch body {
         case .job(let detail):
-            keys += ["monitor.result.title", detail.resultKey]
+            var keys = ["monitor.result.title", detail.resultKey]
             if let verdict = detail.verdictKey { keys.append(verdict) }
             keys += detail.claims.flatMap { [$0.key, "gate.state." + $0.state] } + detail.shares.flatMap { [$0.key, $0.stateKey] }
             keys += detail.showsProof ? ["monitor.result.recordedBy", "monitor.result.verdict", "monitor.share.partitions"] : ["monitor.result.noProof"]
-        case .place(_, let note): keys.append(note)
-        case .gone(let key), .unknown(let key): keys.append(key)
+            return keys
+        case .gone(let key), .unknown(let key): return [key]
         }
-        return keys
     }
 }
 
-extension PadSource {
-    var isSlot: Bool { if case .slot = self { true } else { false } }
-}
-
-/// The open detail: a touch-sized control back to the selection, where it was opened from, the reading's state when it is
-/// not current, then the job's recorded result or the place.
+/// A job's page: the reading's state when it is not current, then the job's recorded result, or why there is none. The stack's own
+/// back returns to the jobs list.
 struct PadJobInspector: View {
     let content: PadDetailContent
-    /// Goes back to the dashboard. Nil in a capture, where nothing is touched; the control is still drawn.
-    var back: (() -> Void)?
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: content.language) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button { back?() } label: {
-                Label(content.back, systemImage: "chevron.backward").typeStyle(.body)
-                    .frame(minHeight: PadTouch.minimum, alignment: .leading).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).foregroundStyle(Palette.text.color)
-            .accessibilityLabel(content.back)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(content.origin).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
-                if let mark = content.mark {
-                    Label(mark, systemImage: "clock.arrow.circlepath").typeStyle(.body).foregroundStyle(Palette.stale.color)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            if let mark = content.mark {
+                Label(mark, systemImage: "clock.arrow.circlepath").typeStyle(.body).foregroundStyle(Palette.stale.color)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             detail
         }
-        .padding(16)
+        .padding(CardLayout.margin)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Palette.surface.color)
         .foregroundStyle(Palette.text.color)
@@ -229,20 +185,48 @@ struct PadJobInspector: View {
         case .job(let job):
             MonitorJobDetail(content: job, language: content.language)
                 .accessibilityLabel(content.spoken)
-        case .place(let tile, let note):
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(format: text("pad.slot.title"), locale: Locale(identifier: content.language), tile.id))
-                    .typeStyle(.title)
-                SlotTile(content: tile, help: tile.spoken, language: content.language).frame(maxWidth: SlotTile.maximumWidth)
-                Text(text(note)).typeStyle(.body).fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(content.spoken)
         case .gone(let key), .unknown(let key):
             Label(text(key), systemImage: "questionmark.circle").typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityLabel(content.spoken)
         }
+    }
+}
+
+/// The Studio's published jobs as a narrow window pushes them: each a touch-sized row that opens its result, or why there are none.
+struct PadJobsList: View {
+    let reading: MonitorContent
+    var language = "en"
+    var selected: String? = nil
+    var open: ((String) -> Void)? = nil
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if reading.jobsLastKnown {
+                Text(text("monitor.jobs.lastKnown")).typeStyle(.body).foregroundStyle(Palette.stale.color)
+            }
+            if let jobs = reading.jobs {
+                if jobs.isEmpty {
+                    Text(text("monitor.jobs.none")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                }
+                ForEach(jobs, id: \.id) { job in
+                    PadJobRow(job: job, resultsPublished: reading.resultsPublished, selected: selected == job.id, language: language,
+                              open: open.map { open in { open(job.id) } })
+                }
+                if reading.jobsTruncated {
+                    Text(text("monitor.jobs.truncated")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                Label(text("monitor.jobs.unknown"), systemImage: "questionmark.circle").typeStyle(.body)
+                    .foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(CardLayout.margin)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Palette.surface.color)
+        .foregroundStyle(Palette.text.color)
     }
 }
 
@@ -282,22 +266,5 @@ struct PadJobRow: View {
         .accessibilityLabel(MonitorJobList.spoken(job, resultsPublished: resultsPublished, language: language))
         .accessibilityHint(text("monitor.job.open"))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// One slot tile as a touch-sized control: the tile itself, given at least a touch's height, ringed when it is the selection.
-struct PadSlotCell: View {
-    let tile: SlotTile.Content
-    var language = "en"
-    var open: (() -> Void)?
-    var body: some View {
-        SlotTile(content: tile, help: tile.spoken, language: language)
-            // The tile answers a touch on itself through the selection seam (S-66); the cell answers the rest of its height.
-            .environment(\.selectSlot, open.map { open in { _ in open() } })
-            .frame(minHeight: PadTouch.minimum)
-            .contentShape(Rectangle())
-            .onTapGesture { open?() }
-            .accessibilityLabel(tile.spoken)
-            .accessibilityHint(PreviewStrings.text("pad.slot.open", language: language))
     }
 }

@@ -2,19 +2,24 @@ import Foundation
 import SignalboxCore
 import SwiftUI
 import Testing
+import UIKit
 @testable import SignalboxControlPad
 
-// S-89: an iPad reads the Studio in a native dashboard. These run hosted in the iPad app, so every type here is the iPad
-// target's own compile of the shared client, reading and tiles. Every reply comes from a scripted or fixture transport,
-// every time from an injected clock, and the loop's wait is a pause the test controls: nothing reads a real Studio and
-// no test sleeps for the interval.
+// S-89, S-131: an iPad reads the Studio and draws the Studio's own board. These run hosted in the iPad app, so every type here is
+// the iPad target's own compile of the shared client, reading and board. Every reply comes from a scripted or fixture transport,
+// every time from an injected clock, and the loop's wait is a pause the test controls: nothing reads a real Studio and no test
+// sleeps for the interval.
 //
-// `SIGNALBOX_PAD_CAPTURES` (passed to the runner as `TEST_RUNNER_SIGNALBOX_PAD_CAPTURES`) names a folder for the
-// regular and narrow captures; without it they are drawn and checked but not written.
+// `SIGNALBOX_PAD_CAPTURES` (passed to the runner as `TEST_RUNNER_SIGNALBOX_PAD_CAPTURES`) names a folder for the board's
+// captures: landscape, narrow, the largest text, last known and refused, each dark and light. Without it they are drawn and
+// checked but not written.
 
 private let languages = ["en", "es", "de", "fr", "ja"]
 private let studio = PadFixture.studio
 private let second: UInt64 = 1_000_000_000
+private let landscape = CGSize(width: 1024, height: 768)
+private let narrow = CGSize(width: 375, height: 812)
+private let utc = TimeZone(identifier: "UTC") ?? .current
 
 private final class StepClock: MonotonicClock, @unchecked Sendable {
     private let lock = NSLock()
@@ -67,36 +72,225 @@ private func capture(_ name: String, _ data: Data) throws {
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     try data.write(to: url.appendingPathComponent(name))
 }
+/// The board at a size in both appearances, written as `<name>-<appearance>.png`. Returns the dark one's height.
+@MainActor @discardableResult private func both(_ name: String, _ content: PadDashboardContent, size: CGSize, textSize: DynamicTypeSize = .large,
+                                                navigation: PadNavigation = PadNavigation(), whole: Bool = false) throws -> CGFloat {
+    let dark = try PadCapture.board(content, size: size, appearance: .dark, textSize: textSize, navigation: navigation, whole: whole)
+    let light = try PadCapture.board(content, size: size, appearance: .light, textSize: textSize, navigation: navigation, whole: whole)
+    // Each appearance draws in its own catalogue colours.
+    #expect(dark.data != light.data && dark.height == light.height)
+    try capture(name + "-dark.png", dark.data)
+    try capture(name + "-light.png", light.data)
+    return dark.height
+}
+/// The height a view takes at a width, as UIKit lays it out.
+@MainActor private func height<V: View>(_ view: V, width: CGFloat, size: DynamicTypeSize = .large) -> CGFloat {
+    UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+        .sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+}
+private func reading(_ snapshot: MonitorSnapshot = PadFixture.snapshot) -> MonitorContent { MonitorContent(.connected(snapshot), studio: studio) }
 
 @MainActor struct PadDashboardTests {
-    @Test func theAuthenticatedStudioDrawsItsSlotsAtRegularAndNarrowWidthsWithSpokenLabels() async throws {
+    @Test func theLandscapeBoardDrawsSixPlacesTheWaitsTheChartMetersNestedTracksAndRunners() async throws {
         let model = await PadFixture.current.model(clock: StepClock())
-        let content = PadDashboardContent(model.content, language: "en")
         #expect(model.connection == .connected(PadFixture.snapshot))
-        #expect(content.reading.tiles.map(\.id) == ["1", "2", "3", "4"])
-        // The header says which Studio, by the name and identifier the viewer trusted, and that it is connected.
-        #expect(content.spokenStudio.hasPrefix("Remote Studio, Fixture Studio, 5a1d0c0e, "))
-        #expect(content.spokenStudio.hasSuffix(PreviewStrings.text("monitor.state.connected")))
-        // Each slot is spoken by its number and what holds it; a free one says it is free.
-        let held = try #require(content.reading.tiles.first)
-        #expect(held.spoken.contains("1") && held.spoken.contains("fixture build"))
-        #expect(content.reading.tiles.dropFirst().allSatisfy { !$0.spoken.isEmpty && !$0.spoken.contains("fixture build") })
-        #expect(content.notes.isEmpty && content.poolNote == nil)
+        let content = PadDashboardContent(model.content, language: "en", fixture: true)
+        let card = content.card
+        let resources = try #require(card.resources)
+        // Six numbered places across in one row, four held, two free; each spoken by its number and what holds it.
+        let pool = try #require(resources.headlinePool)
+        #expect(pool.id == PadFixture.pool && ResourceRowsContent.places(pool).count == 6 && pool.held == 4 && pool.free == 2)
+        #expect(content.spokenPlaces.count == 6 && content.spokenPlaces[0].contains("moon-cola") && content.spokenPlaces[3].contains("yield"))
+        #expect(SlotTile.contents(pool).map(\.state) == [.held, .held, .held, .held, .free, .free])
+        // The waiting line stands apart from the places and the runners: no build waits, and the Studio records its waiters.
+        let line = WaitingLine.line(card.queues, numbered: pool)
+        #expect(line.state == .none && line.entries.isEmpty)
+        // The Studio's activity over six hours, from the history it sent.
+        #expect(ActivityChart.shows(card.history, pool: pool))
+        // "Other resources": each other pool its own meter, by the board's name.
+        let meters = ResourceMeters(resources).rows
+        #expect(meters.count == 5 && meters.map(\.pool.id).sorted() == ["gate", "interactive", "ui", "ui-gate-ios", "ui-gate-macos"])
+        // "Machines & devices": the Studio's row, its iPad nested beneath it, and the Worker at work on its share.
+        guard case .tracks(let studioTrack, let workers, let partial) = MonitorMachinesSection.shown(content.reading) else {
+            Issue.record("the machines were not drawn"); return
+        }
+        let rows = MachineRows(studioTrack)
+        #expect(!partial && rows.devices.map(\.name) == ["Studio iPad"] && rows.studio.spoken.contains("4"))
+        #expect(workers.count == 1 && workers[0].current?.project == "moon-cola")
+        #expect(MachineRows.worker(workers[0]).spoken.contains("MacBook"))
+        // "Merge queues": the runner's row, testing the batch in place 3, two branches waiting behind it.
+        let queues = try #require(card.queues)
+        #expect(queues.merge.map(\.owner) == ["glass-darkly"] && queues.merge[0].waiting == ["slice/13-harbour", "slice/14-lantern"])
+        // A fixture says so where a live Studio says "Live"; a Studio's reading says "Live".
+        #expect(content.header.connection == .label(PadDashboardContent.fixtureLabel))
+        #expect(PadDashboardContent(model.content).header.connection == .live)
 
-        #expect(PadWidth(1024) == .regular && PadWidth(PadWidth.regularFrom) == .regular)
-        #expect(PadWidth(375) == .narrow && PadWidth(PadWidth.regularFrom - 1) == .narrow)
-        let regular = try PadCapture.png(content, width: 1024, appearance: .light)
-        let narrow = try PadCapture.png(content, width: 375, appearance: .light)
-        // The narrow layout stacks the header and wraps the tiles into more rows: it is taller, and neither is empty.
-        #expect(regular.height > 100 && narrow.height > regular.height)
-        try capture("pad-regular-light.png", regular.data)
-        try capture("pad-narrow-light.png", narrow.data)
-        let regularDark = try PadCapture.png(content, width: 1024, appearance: .dark)
-        let narrowDark = try PadCapture.png(content, width: 375, appearance: .dark)
-        // Each appearance draws in its own catalogue colours.
-        #expect(regularDark.data != regular.data && narrowDark.data != narrow.data)
-        try capture("pad-regular-dark.png", regularDark.data)
-        try capture("pad-narrow-dark.png", narrowDark.data)
+        // 1024 × 768 fills the screen as the Mac's window does; the board is a window's at an ordinary text size.
+        #expect(PadBoardMode(width: 1024, size: .large) == .window && PadBoardMode(width: 1024, size: .xxxLarge) == .window)
+        #expect(PadBoardMode(width: 1024, size: .accessibility1) == .stacked && PadBoardMode(width: 999, size: .large) == .stacked)
+        #expect(PadWidth(1024) == .regular && PadWidth(PadWidth.regularFrom) == .regular && PadWidth(375) == .narrow)
+        #expect(try both("board-1024x768", content, size: landscape) == landscape.height)
+        // The screen scrolls the whole board: what is under its first view, a busy Studio's merge queues among it, is a scroll away.
+        #expect(try both("board-1024x768-whole", content, size: landscape, whole: true) > landscape.height)
+        try both("board-1366x1024", content, size: CGSize(width: 1366, height: 1024))
+        // A Studio from before S-128, S-129 and S-130: the sections it does not send say so, and none is drawn idle or empty.
+        var old = PadFixture.snapshot
+        old.pools = nil; old.history = nil; old.machines = nil
+        let peer = PadDashboardContent(reading(old), fixture: true)
+        #expect(MonitorMachinesSection.shown(peer.reading) == .note(MonitorHostBlock.machinesKey))
+        #expect(MonitorHostBlock.poolsNote(peer.reading) == MonitorHostBlock.poolsUnknownKey)
+        #expect(!ActivityChart.shows(peer.card.history, pool: peer.card.resources?.headlinePool))
+        #expect(peer.keys.contains(MonitorHostBlock.machinesKey) && peer.keys.contains(MonitorHostBlock.poolsUnknownKey))
+        try both("board-older-studio-1024x768", peer, size: landscape)
+    }
+
+    @Test func touchVoiceOverAndTheKeyboardShareOneSelectionAndClosingReturnsToThePlace() throws {
+        let content = PadDashboardContent(reading(), fixture: true)
+        let navigator = PadNavigator(width: .regular)
+        // A touch, VoiceOver's activate and a keyboard's arrows all call the board's one selection seam: the place opens its details.
+        let actions = PadActions(navigator) { content.card }
+        actions.select(PadFixture.key(1))
+        #expect(navigator.navigation.selection?.key == PadFixture.key(1) && navigator.navigation.source == .slot(PadFixture.key(1)))
+        let detail = try #require(PadBoard.detail(content, navigation: navigator.navigation))
+        #expect(detail.tag == ResourceText.named(PlaceDetail.tagKey, PlaceRow.number(1)) && detail.title == "moon-cola")
+        #expect(detail.jobs.map(\.id) == [PadFixture.job.id])
+        // A regular window draws them as the board's sheet: nothing is pushed.
+        #expect(navigator.path.isEmpty)
+        // The keyboard's keys are the same four arrows and Escape the Mac's window answers.
+        #expect(SlotKey(KeyEquivalent.leftArrow) == .left && SlotKey(KeyEquivalent.downArrow) == .down && SlotKey(KeyEquivalent.escape) == .escape)
+        #expect(SlotKey(KeyEquivalent("a")) == nil)
+        // A key with no place selects nothing.
+        actions.select("numbered:slot-9")
+        #expect(navigator.navigation.selection?.key == PadFixture.key(1))
+        let sheet = try PadCapture.board(content, size: landscape, appearance: .dark, navigation: navigator.navigation)
+        try capture("inspect-place-sheet-1024x768-dark.png", sheet.data)
+        // Close, a tap on the dimmed board or Escape: the details close and the place is the one to return to.
+        actions.close()
+        #expect(navigator.navigation.selection == nil && navigator.navigation.source == .slot(PadFixture.key(1)))
+
+        // A narrow window pushes the same details as a page, and the stack's back returns to the place.
+        navigator.width = .narrow
+        actions.select(PadFixture.key(3))
+        #expect(navigator.path == [.place(PadFixture.key(3))])
+        let page = PadPage(route: .place(PadFixture.key(3)), content: content, navigation: navigator.navigation)
+        #expect(page.title == ResourceText.named(PlaceDetail.tagKey, PlaceRow.number(3)))
+        let pushed = try PadCapture.page(.place(PadFixture.key(3)), content: content, navigation: navigator.navigation, width: narrow.width,
+                                         appearance: .dark)
+        try capture("inspect-place-page-375-dark.png", pushed.data)
+        // A width change keeps it open: beside the board as its sheet again, then pushed again.
+        navigator.width = .regular
+        navigator.setPath([])
+        #expect(navigator.path.isEmpty && navigator.navigation.selection?.key == PadFixture.key(3))
+        navigator.width = .narrow
+        navigator.setPath([])
+        #expect(navigator.navigation.selection == nil && navigator.navigation.source == .slot(PadFixture.key(3)))
+
+        // A gap in the chart is inspected as the Mac's chart is: an instant nobody observed is said to be, never idle.
+        let pool = try #require(content.card.resources?.headlinePool)
+        let chart = ActivityChart(try #require(content.card.history), pool: pool.id)
+        let gap = (PadFixture.unobserved.from + 300) * 1_000, busy = -60 * 1_000
+        #expect(chart.reading(at: gap, now: PadCapture.now, timeZone: utc).hasSuffix("Not observed"))
+        #expect(chart.spokenReading(at: gap, now: PadCapture.now, timeZone: utc).hasSuffix("not observed"))
+        #expect(chart.reading(at: busy, now: PadCapture.now, timeZone: utc).hasSuffix("4 of 6"))
+        let instant = PadCapture.now.addingTimeInterval(Double(gap) / 1_000)
+        let inspected = try PadCapture.part(ActivitySection(history: try #require(content.card.history), pool: pool, selected: instant),
+                                            width: landscape.width, appearance: .dark)
+        try capture("inspect-chart-gap-1024-dark.png", inspected.data)
+
+        // A device and a Worker open their details to read: no Diagnostics, no Mac command.
+        guard case .tracks(let studioTrack, let workers, _) = MonitorMachinesSection.shown(content.reading) else {
+            Issue.record("the machines were not drawn"); return
+        }
+        let rows = MachineRows(studioTrack)
+        let devices = try #require(studioTrack.branch?.devices)
+        let device = MachineDetail.device(devices.devices[0], row: rows.devices[0], host: studioTrack.name(language: "en")).read(only: true)
+        #expect(device.title == "Studio iPad" && device.diagnostics.isEmpty && device.path == nil && !device.facts.isEmpty)
+        let workerRow = MachineRows.worker(workers[0])
+        let worker = MachineDetail.worker(workers[0], row: workerRow).read(only: true)
+        #expect(worker.title == "MacBook" && worker.diagnostics.isEmpty && worker.path == nil)
+        // Its share is current work: the detail says how long ago it was assigned, which only a current share has.
+        #expect(worker.facts.contains { $0.label == PreviewStrings.text(MachineDetail.assignedKey) })
+        try capture("inspect-device-dark.png", try PadCapture.part(
+            MachinesView.deviceDetail(devices.devices[0], row: rows.devices[0], of: devices, host: studioTrack.name(language: "en"), language: "en",
+                                      simulatorWaitCount: nil, readOnly: true), width: InspectorView.width + 2 * CardLayout.margin, appearance: .dark).data)
+        try capture("inspect-worker-dark.png", try PadCapture.part(
+            MachinesView.workerDetail(workers[0], row: workerRow, language: "en", readOnly: true),
+            width: InspectorView.width + 2 * CardLayout.margin, appearance: .dark).data)
+
+        // A job opens from "Jobs and results": in place of the board where the window is regular, pushed where it is narrow.
+        let jobs = PadNavigator(width: .narrow)
+        let opens = PadActions(jobs) { content.card }
+        opens.showJobs(true)
+        opens.openJob(PadFixture.job.id)
+        #expect(jobs.path == [.jobs, .job(PadFixture.job.id)] && jobs.navigation.source == .job(PadFixture.job.id))
+        jobs.width = .regular
+        #expect(jobs.path.isEmpty && jobs.navigation.jobsShown && jobs.navigation.job == PadFixture.job.id)
+        let regularJobs = try PadCapture.board(content, size: landscape, appearance: .dark, navigation: jobs.navigation)
+        try capture("inspect-job-1024x768-dark.png", regularJobs.data)
+        jobs.width = .narrow
+        // The stack's back from the result returns to the list, then to the board.
+        jobs.setPath([.jobs])
+        #expect(jobs.navigation.jobsShown && jobs.navigation.job == nil)
+        jobs.setPath([])
+        #expect(!jobs.navigation.jobsShown && jobs.path.isEmpty)
+        // Selecting a place closes the jobs: one detail is open at a time.
+        opens.showJobs(true)
+        opens.select(PadFixture.key(2))
+        #expect(jobs.path == [.place(PadFixture.key(2))] && !jobs.navigation.jobsShown)
+    }
+
+    @Test func aNarrowWindowAtTheLargestTextStacksNativelyWithFullLabelsAndTouchTargets() throws {
+        let content = PadDashboardContent(reading(), fixture: true)
+        // Narrow at every size, and wide at an accessibility size, the board is one column in a scroll view: as tall as it draws.
+        #expect(PadBoardMode(width: narrow.width, size: .large) == .stacked && PadBoardMode(width: narrow.width, size: .accessibility3) == .stacked)
+        // Every section of the board fits the narrow window's column at the default and the largest text: each falls back to its
+        // stacked form rather than run past the window's edge (a section wider than the column would push the whole board off it).
+        let card = content.card
+        let resources = try #require(card.resources), queues = try #require(card.queues), history = try #require(card.history)
+        let column = narrow.width - 2 * CardLayout.margin
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            func width<V: View>(_ view: V) -> CGFloat {
+                UIHostingController(rootView: view.environment(\.dynamicTypeSize, size).environment(\.boardGrows, true))
+                    .sizeThatFits(in: CGSize(width: column, height: CGFloat.greatestFiniteMagnitude)).width
+            }
+            let sections: [(String, CGFloat)] = [
+                ("header", width(BoardHeader(header: content.header))),
+                ("places", width(BoardSlots(resources: resources, waits: ResourceRows.waits(card.queues), history: card.history,
+                                            line: WaitingLine.line(card.queues, numbered: resources.headlinePool)))),
+                ("activity", width(ActivitySection(history: history, pool: resources.headlinePool))),
+                ("meters", width(ResourceMetersView(content: resources, waits: ResourceRows.waits(card.queues), history: card.history))),
+                ("host", width(MonitorHostBlock(content: content.reading, offersSetup: true))),
+                ("machines", width(MonitorMachinesSection(content: content.reading))),
+                ("runners", width(RunnerRowsView(content: queues)))]
+            for (name, drawn) in sections {
+                #expect(drawn <= column + 0.5, "\(name) is \(drawn) wide at \(size), past the \(column)-point column")
+            }
+        }
+        let large = try both("board-375", content, size: narrow)
+        let largest = try both("board-375-accessibility3", content, size: narrow, textSize: .accessibility3)
+        // The same words at the largest size take more height: nothing is dropped to fit the width.
+        #expect(large > narrow.height && largest > large)
+        try both("board-1024-accessibility3", content, size: landscape, textSize: .accessibility3)
+        // The pushed pages at the largest size: a place's details, the jobs list and a job's result, each whole.
+        var navigation = PadNavigation()
+        navigation.select(PadFixture.key(1), in: content.card)
+        for (route, name) in [(PadRoute.place(PadFixture.key(1)), "place"), (.jobs, "jobs"), (.job(PadFixture.job.id), "job")] {
+            let page = try PadCapture.page(route, content: content, navigation: navigation, width: narrow.width, appearance: .dark,
+                                           textSize: .accessibility3)
+            let regular = try PadCapture.page(route, content: content, navigation: navigation, width: narrow.width, appearance: .dark)
+            #expect(page.height > regular.height, "\(name) did not grow with the text")
+            try capture("page-\(name)-375-accessibility3-dark.png", page.data)
+        }
+        // The controls a narrow window adds are at least a touch high, at every size.
+        #expect(PadTouch.minimum >= 44)
+        for size in [DynamicTypeSize.large, .accessibility3] {
+            #expect(height(PadJobRow(job: PadFixture.job, resultsPublished: true, selected: false), width: narrow.width, size: size) >= PadTouch.minimum)
+        }
+        // B-15 is checked apart, not fixed here: the job detail at the largest size, drawn for a look at its word breaks.
+        let b15 = try PadCapture.page(.job(PadFixture.job.id), content: content, width: narrow.width, appearance: .light, textSize: .accessibility3)
+        try capture("b15-job-detail-375-accessibility3-light.png", b15.data)
+        // What VoiceOver says does not depend on the text size.
+        #expect(!content.spokenStudio.isEmpty && content.spokenPlaces.allSatisfy { !$0.isEmpty })
     }
 
     @Test func aReturnToTheForegroundReadsAtOnceAndNeverStartsASecondSession() async throws {
@@ -136,19 +330,28 @@ private func capture(_ name: String, _ data: Data) throws {
         #expect(!model.isReading)
     }
 
-    @Test func aRefusedViewerStaysRefusedThroughEveryReturnToTheForeground() async throws {
+    @Test func aRefusalHidesEveryPriorStudioWorkAndALastKnownBoardIsNeverDrawnCurrent() async throws {
         let transport = Counting()
         let model = MonitorModel(client: MonitorClient(trust: PadFixture.trust, transport: transport), clock: StepClock(), pause: parked)
         model.resume()
         try await settle(transport, reads: 1)
+        // A place is open when the Studio refuses: the refusal closes it.
+        let navigator = PadNavigator(width: .narrow)
+        navigator.select(PadFixture.key(1), in: CardContent.viewer(model.content))
+        #expect(navigator.path == [.place(PadFixture.key(1))])
         transport.refuse()
         model.resume()
         try await settle(transport, reads: 2)
         #expect(model.connection == .unavailable(.refused))
+        navigator.follow(CardContent.viewer(model.content))
+        #expect(navigator.path.isEmpty && navigator.navigation.selection == nil)
         let refused = PadDashboardContent(model.content, language: "en")
-        #expect(refused.reading.stateKey == MonitorFailure.refused.key && refused.reading.slotsUnknown && refused.reading.retryStopped)
-        #expect(refused.notes.contains(PreviewStrings.text("monitor.refused.detail")))
-        // Returning to the foreground reads nothing more and shows no slot the Studio refused to give.
+        // Every place, job, pool, history and machine the Studio had sent is gone: an honest empty board, never an idle one.
+        #expect(refused.reading.stateKey == MonitorFailure.refused.key && refused.reading.retryStopped)
+        #expect(refused.spokenPlaces.isEmpty && refused.reading.jobs == nil && refused.reading.machines == nil && refused.card.history == nil)
+        #expect(refused.card.resources?.pools.isEmpty == true && refused.card.resources?.state == "unknown")
+        #expect(refused.header.connection == .setup && refused.keys.contains("monitor.refused.detail"))
+        // Returning to the foreground reads nothing more and shows nothing the Studio refused to give.
         for _ in 0..<3 {
             model.resume()
             for _ in 0..<10 { await Task.yield() }
@@ -156,12 +359,37 @@ private func capture(_ name: String, _ data: Data) throws {
         try await Task.sleep(for: .milliseconds(50))
         #expect(transport.reads == 2 && model.connection == .unavailable(.refused) && model.content.slotsUnknown)
 
-        // The fixture route's refused Studio says the same.
+        // The fixture route's refused Studio says the same, and its last-known one keeps its places as last known, never free.
         let fixture = await PadFixture.refused.model(clock: StepClock())
         #expect(fixture.content.stateKey == MonitorFailure.refused.key && fixture.content.slotsUnknown)
-        let lastKnown = await PadFixture.lastKnown.model(clock: StepClock())
-        #expect(lastKnown.content.stateKey == "monitor.state.lastKnown" && lastKnown.content.tiles.count == 4)
-        #expect(PadDashboardContent(lastKnown.content).poolNote != nil)
+        try both("board-refused-1024x768", PadDashboardContent(fixture.content), size: landscape)
+        try both("board-refused-375", PadDashboardContent(fixture.content), size: narrow)
+        let lastKnown = PadDashboardContent(await PadFixture.lastKnown.model(clock: StepClock()).content)
+        #expect(lastKnown.reading.stateKey == "monitor.state.lastKnown" && lastKnown.header.connection == .offline)
+        let kept = try #require(lastKnown.card.resources?.headlinePool)
+        #expect(lastKnown.card.resources?.lastKnown == true && kept.free == nil)
+        #expect(SlotTile.contents(kept).allSatisfy { $0.state != .free })
+        try both("board-lastknown-1024x768", lastKnown, size: landscape)
+        try both("board-lastknown-375", lastKnown, size: narrow)
+    }
+
+    @Test func theIPadOffersNoMacCommandOrLocalProbe() throws {
+        let content = PadDashboardContent(reading(), fixture: true)
+        let resources = try #require(content.card.resources)
+        // No Copy a process number, no Reveal a worktree: not on a tile's menu, not in a place's details.
+        for pool in resources.pools {
+            #expect(SlotTile.contents(pool).allSatisfy { $0.menu.isEmpty }, "\(pool.id) offers a Mac command")
+        }
+        var navigation = PadNavigation()
+        for number in 1...6 {
+            navigation.select(PadFixture.key(number), in: content.card)
+            #expect(PadBoard.detail(content, navigation: navigation)?.actions.isEmpty == true)
+        }
+        // An iPad holds none of the Studio's folders.
+        #expect(WorktreeLocations.local.roots.isEmpty)
+        // Its words are a viewer's: no Compact, no Diagnostics, no setup of the Studio's link.
+        let keys = Set(content.keys)
+        #expect(!keys.contains { $0.hasPrefix("board.compact") || $0.contains("diagnostics") || $0.hasPrefix("link.") })
     }
 
     @Test func nativeSetupSelectsAndTrustsTheStudioThroughTheCredentialSeam() throws {
@@ -223,46 +451,50 @@ private func capture(_ name: String, _ data: Data) throws {
         fixture.model?.stop()
     }
 
-    @Test func largerTextKeepsEveryLabelAndWrapsRatherThanCutting() throws {
-        let content = PadDashboardContent(PadFixture.snapshotContent, language: "en")
-        let large = try PadCapture.png(content, width: 375)
-        let largest = try PadCapture.png(content, width: 375, size: .accessibility3)
-        // The same words at the largest size take more height: nothing is dropped to fit the width.
-        #expect(largest.height > large.height)
-        try capture("pad-narrow-accessibility3.png", largest.data)
-        let regularLargest = try PadCapture.png(content, width: 1024, size: .accessibility3)
-        #expect(regularLargest.height > (try PadCapture.png(content, width: 1024)).height)
-        try capture("pad-regular-accessibility3.png", regularLargest.data)
-        // What VoiceOver says does not depend on the text size.
-        #expect(!content.spokenStudio.isEmpty && content.reading.tiles.allSatisfy { !$0.spoken.isEmpty })
-    }
-
-    @Test func everyWordTheDashboardDrawsIsTranslated() async throws {
-        let connected = PadFixture.snapshotContent
+    @Test func everyBoardPadWordAndSpokenLabelIsTranslatedWithItsPlurals() async throws {
+        let connected = reading()
         let refused = await PadFixture.refused.model(clock: StepClock()).content
         let lastKnown = await PadFixture.lastKnown.model(clock: StepClock()).content
         let connecting = MonitorContent(.connecting, studio: studio)
-        var keys = Set<String>()
-        for reading in [connected, refused, lastKnown, connecting] { keys.formUnion(PadDashboardContent(reading).keys) }
-        keys.formUnion(["monitor.slots.notCurrent", "freshness.lastKnown.undated", "pools.lastKnown"])
-        #expect(keys.contains("monitor.state.connecting") && keys.contains("monitor.slots.unknown") && keys.contains("monitor.refused.detail"))
-        for key in keys.sorted() {
+        var keys = Set(PadText.keys)
+        for reading in [connected, refused, lastKnown, connecting] {
+            keys.formUnion(PadDashboardContent(reading).keys)
+            keys.formUnion(PadDashboardContent(reading, fixture: true).keys)
+        }
+        #expect(keys.isSuperset(of: ["board.pad.title", "board.pad.place", "monitor.state.connecting", "monitor.refused.detail", "Fixture preview"]))
+        for key in keys.sorted() where key != MonitorHostBlock.jobsCountKey {
             let english = PreviewStrings.text(key, language: "en")
-            #expect(english != key, "\(key) has no English text in the iPad app")
+            // The fixture's label is a catalog key written as its own English, as the Mac's fixtures' are.
+            #expect(english != key || key == PadDashboardContent.fixtureLabel, "\(key) has no English text in the iPad app")
             for language in languages.dropFirst() {
                 let translated = PreviewStrings.text(key, language: language)
                 #expect(translated != key && !translated.isEmpty, "\(key) has no \(language) text in the iPad app")
             }
         }
-        // The header is spoken in each language, with the Studio's own name untranslated.
         for language in languages {
+            // The Studio's block is spoken in each language, with the Studio's own name untranslated.
             let spoken = PadDashboardContent(connected, language: language).spokenStudio
             #expect(spoken.contains("Fixture Studio") && spoken.contains("5a1d0c0e"))
+            // The places are spoken in each language, each by its number and what holds it, the holder's label as sent.
+            let places = PadDashboardContent(connected, language: language).spokenPlaces
+            #expect(places.count == 6 && places[0].contains("moon-cola") && places.allSatisfy { !$0.contains("%") })
+            // The jobs row's count is a plural in every language: one job and two jobs are each whole, with no format left.
+            let one = MonitorHostBlock.jobsSummary(reading(oneJob), language: language)
+            let two = MonitorHostBlock.jobsSummary(connected, language: language)
+            #expect(one.contains("1") && two.contains("2") && !one.contains("%") && !two.contains("%"))
+            #expect(one.replacingOccurrences(of: "1", with: "") != two.replacingOccurrences(of: "2", with: "") || language == "ja",
+                    "\(language) has one form for one job and two")
+            // The pushed pages are titled in each language.
+            let content = PadDashboardContent(connected, language: language)
+            #expect(PadPage(route: .jobs, content: content).title == PreviewStrings.text(MonitorHostBlock.jobsKey, language: language))
+            #expect(PadPage(route: .place("numbered:slot-9"), content: content).title == PreviewStrings.text(PadText.placeKey, language: language))
         }
     }
 }
 
-extension PadFixture {
-    /// The connected fixture as the dashboard reads it, without a session.
-    static var snapshotContent: MonitorContent { MonitorContent(.connected(snapshot), studio: studio) }
+/// The fixture with one published job, for the plural's "one".
+private var oneJob: MonitorSnapshot {
+    var snapshot = PadFixture.snapshot
+    snapshot.jobs = MonitorJobs(lastKnown: false, resultsPublished: true, rows: [PadFixture.job], truncated: false)
+    return snapshot
 }

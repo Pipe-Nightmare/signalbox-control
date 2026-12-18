@@ -1,4 +1,8 @@
+#if os(macOS)
 import AppKit
+#else
+import UIKit
+#endif
 import SignalboxCore
 import SwiftUI
 
@@ -53,13 +57,17 @@ struct MacMonitorView: View {
     var compact = false
     /// The compact meter's mark whose details were last closed, ringed until another is chosen.
     var rested: String? = nil
+    /// What the header says in place of the connection where the reading is not a live Studio's: the iPad's fixture (S-131).
+    var label: String? = nil
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     var body: some View {
         let card = CardContent.viewer(content)
         Group {
             if compact {
+                #if os(macOS)
                 CompactMeter(content: card, language: language, scrolling: scrolling, size: size, rested: rested)
+                #endif
             } else if jobsShown || selectedJob != nil {
                 jobsPage
             } else {
@@ -72,7 +80,7 @@ struct MacMonitorView: View {
     /// The remote board's own parts (S-128): the header naming the configured Studio, the host block, the machines it does not
     /// receive, and what it says of pools it did not wholly receive.
     var viewer: BoardViewer {
-        BoardViewer(header: Self.header(content, language: language),
+        BoardViewer(header: Self.header(content, language: language, label: label),
                     host: AnyView(MonitorHostBlock(content: content, language: language, offersSetup: onSetup != nil || offersSetup,
                                                    onSetup: onSetup, onShowJobs: onShowJobs)),
                     machines: AnyView(MonitorMachinesSection(content: content, language: language, scrolling: scrolling)),
@@ -83,10 +91,11 @@ struct MacMonitorView: View {
 
     /// The board's header for a remote reading (S-128): the configured Studio's name, live while it answers, offline while
     /// only a kept reading or none can be shown, and setup needed where only trusting it again can help.
-    static func header(_ content: MonitorContent, language: String = "en") -> CardHeader {
+    static func header(_ content: MonitorContent, language: String = "en", label: String? = nil) -> CardHeader {
         let connection: CardHeader.Connection
         switch content.stateKey {
-        case "monitor.state.connected": connection = .live
+        // A fixture's reading is never called live (S-116): it says what it is where "Live" would be.
+        case "monitor.state.connected": connection = label.map { .label($0) } ?? .live
         case "monitor.state.connecting": connection = .connecting
         default: connection = content.retryStopped ? .setup : .offline
         }
@@ -97,7 +106,7 @@ struct MacMonitorView: View {
     /// The Studio's published jobs and, beside them, the selected one's recorded result (S-87), opened from the board (S-128).
     private var jobsPage: some View {
         VStack(alignment: .leading, spacing: 0) {
-            BoardHeader(header: Self.header(content, language: language), language: language)
+            BoardHeader(header: Self.header(content, language: language, label: label), language: language)
             VStack(alignment: .leading, spacing: 16) {
                 Button { onSelectJob?(nil); onShowJobs?(false) } label: {
                     Label(text(MonitorHostBlock.backKey), systemImage: "chevron.left")
@@ -171,6 +180,9 @@ struct MonitorHostBlock: View {
     var offersSetup = false
     var onSetup: (() -> Void)? = nil
     var onShowJobs: ((Bool) -> Void)? = nil
+    /// The iPad's board, which scrolls (S-131): a row whose words do not fit one line puts what it says at its end under its title,
+    /// each whole. A Mac window never sets it.
+    @Environment(\.boardGrows) private var grows
     static let jobsKey = "board.viewer.jobs"
     static let jobsCountKey = "board.viewer.jobs.count"
     static let jobsOpenKey = "board.viewer.jobs.open"
@@ -239,22 +251,47 @@ struct MonitorHostBlock: View {
         .fixedSize(horizontal: false, vertical: true)
     }
     private var studio: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Label(content.studioName, systemImage: "desktopcomputer").typeStyle(.title).fixedSize()
-            Text(verbatim: content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).fixedSize()
+        // The identifier under the name where both do not fit one line: the iPad's narrow window at the largest text (S-131).
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) { studioName; studioID }
+            VStack(alignment: .leading, spacing: 2) { studioName; studioID }
         }
+    }
+    private var studioName: some View {
+        Label(content.studioName, systemImage: "desktopcomputer").typeStyle(.title).fixedSize()
+    }
+    private var studioID: some View {
+        Text(verbatim: content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).fixedSize()
     }
     private var state: some View {
         Text(PreviewStrings.text(content.stateKey, language: language)).typeStyle(.body).foregroundStyle(Self.stateRole(content).color)
     }
     /// One plain row that opens something: its words, what it says at its trailing edge and a chevron.
     private func row(_ title: String, trailing: String?, hint: String?, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(verbatim: title).lineLimit(1)
-                Spacer(minLength: 8)
-                if let trailing { Text(verbatim: trailing).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
-                Image(systemName: "chevron.right").foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+        let line = HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(verbatim: title).lineLimit(1)
+            Spacer(minLength: 8)
+            if let trailing { Text(verbatim: trailing).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
+            Image(systemName: "chevron.right").foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+        }
+        return Button(action: action) {
+            Group {
+                if grows {
+                    ViewThatFits(in: .horizontal) {
+                        line
+                        HStack(alignment: .center, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(verbatim: title).fixedSize(horizontal: false, vertical: true)
+                                if let trailing { Text(verbatim: trailing).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true) }
+                            }
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right").foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                } else {
+                    line
+                }
             }
             .typeStyle(.body)
             .frame(minHeight: ResourceMetersView.rowHeight)
@@ -382,6 +419,8 @@ struct MonitorMachinesNote: View {
     }
 }
 
+// The Mac's window, its capture and its launch. The iPad (S-131) draws the same board in its own navigation (PadDashboard.swift).
+#if os(macOS)
 /// The remote window, refreshed by the app's one session (S-83), laid out as the Studio's own board for the window's size, with
 /// its Compact / Expand command (S-128): the header's and the View menu's run one value, as on the Studio. A selected place opens
 /// its details as the board's sheet; the selection follows each new reading and clears when its place is gone, so a refusal or
@@ -650,3 +689,4 @@ struct MonitorViewerWindow: View {
         .navigationTitle(PreviewStrings.text("monitor.title"))
     }
 }
+#endif

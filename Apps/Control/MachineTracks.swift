@@ -1,6 +1,12 @@
 import SignalboxCore
 import SwiftUI
 
+#if !os(macOS)
+/// The iPad (S-131) runs no Worker link: where the Mac's machine rows take this Mac's link, the iPad's have none to give, so the
+/// value never exists there and every row that would read one is the Mac's alone.
+typealias LinkSnapshot = Never
+#endif
+
 // The Studio and its devices are one track with block sections (S-49), in the manner of a signal-box diagram: one
 // horizontal track per machine, divided into blocks. A block is one of the machine's pools of places, and inside it
 // stand that pool's tiles (S-27), the same `Place` ids as S-25's. The track is the thin line and the labels that join
@@ -124,6 +130,7 @@ struct MachineTrack: Equatable, Identifiable {
                             blocks: ordered.filter { !isAllowance($0) }.map(Block.init), allowances: ordered.filter(isAllowance),
                             branch: devices.map { Branch(devices: $0) }, source: resources)
     }
+    #if os(macOS)
     /// The tracks a card draws, top to bottom: the Studio's, where its pools are shown, then each paired Worker's (S-50).
     static func tracks(_ content: CardContent) -> [MachineTrack] {
         guard let resources = content.resources else { return [] }
@@ -131,12 +138,14 @@ struct MachineTrack: Equatable, Identifiable {
         studio.history = content.history
         return [studio] + workers(content)
     }
+    #endif
     /// One Worker's track: its report at the head, and a block for each pool it reported. It has no pool read of the
     /// Studio's, no allowance and no branch, and it is never drawn broken: a Worker with no report says so in its state.
     static func worker(_ row: WorkerCardRow) -> MachineTrack {
         MachineTrack(id: workerPrefix + row.host, nameKey: row.host, symbol: workerSymbol, broken: false, blocks: [], allowances: [],
                      branch: nil, source: .notObserved, worker: row)
     }
+    #if os(macOS)
     /// The Workers that have a track, by host, whatever order they were listed in. Where the pairing rows are known, a Worker
     /// with rows of which none is approved (pending, lapsed or revoked) has no track. A replay's Workers, which name no pairing,
     /// were all paired to report. Each track takes the assignment its own host's link carried, if any (S-124).
@@ -156,6 +165,7 @@ struct MachineTrack: Equatable, Identifiable {
         if let link = content.link { return workers(link.link.workers, pairing: link.link.pairing, assignments: link.link.assignments) }
         return workers(content.workers, pairing: content.pairing)
     }
+    #endif
     /// The Worker's verified current assignment (S-124): carried by its own link, which reads linked now, on a card whose report is
     /// still current, in a phase this app knows that is current work. Capacity, readiness or a heartbeat alone never gives one,
     /// and neither does a stale or lost link, an old file or a completed attempt.
@@ -613,9 +623,7 @@ struct ResourceMetersView: View {
     var body: some View {
         let meters = ResourceMeters(content, language: language)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(text(ResourceMeters.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1)
-                Spacer(minLength: 8)
+            SectionHeading(title: text(ResourceMeters.titleKey)) {
                 // A pools source that is not current is named once, at this section (S-116).
                 if let state = SourceState.pools(content, language: language) {
                     SourceStateLabel(state: state, sectionKey: ResourceMeters.titleKey, language: language)
@@ -645,26 +653,25 @@ struct ResourceMeterRow: View {
     var language = "en"
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.slotSelection) private var selection
+    /// The iPad's board, which scrolls (S-131): where the row's one line does not fit, the pool's name goes whole above its meter and
+    /// count. A Mac window never sets it.
+    @Environment(\.boardGrows) private var grows
     @State private var open = false
 
     var body: some View {
         Button { open = true } label: {
-            HStack(alignment: .center, spacing: ResourceMetersView.countGap) {
-                Text(verbatim: row.name).typeStyle(.body).lineLimit(1).truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if row.counted {
-                    meter.frame(width: ResourceMeters.width, alignment: .leading)
-                        // A read kept as last known is muted at once and fades with its age, as the places are (S-60, S-116).
-                        .grayscale(1 - ResourceRows.saturation(content)).opacity(ResourceRows.emphasis(content))
-                    Text(verbatim: row.count).typeStyle(.body).foregroundStyle((content.lastKnown ? Palette.stale : Palette.secondaryText).color)
-                        .lineLimit(1).fixedSize()
-                        .frame(minWidth: TypeScale.scaled(ResourceMetersView.countWidth, size), alignment: .trailing)
+            Group {
+                if grows {
+                    ViewThatFits(in: .horizontal) {
+                        line
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: row.name).typeStyle(.body).fixedSize(horizontal: false, vertical: true)
+                            HStack(alignment: .center, spacing: ResourceMetersView.countGap) { figures }
+                        }
+                        .padding(.vertical, 4)
+                    }
                 } else {
-                    // No figure: the words stand where the meter and the count would, quietly, and no free segment is drawn. The
-                    // heading's state says the source failed, once, in its own role.
-                    Text(verbatim: row.count).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
-                        .frame(minWidth: ResourceMeters.width + ResourceMetersView.countGap + TypeScale.scaled(ResourceMetersView.countWidth, size),
-                               alignment: .trailing)
+                    line
                 }
             }
             .frame(minHeight: TypeScale.scaled(ResourceMetersView.rowHeight, size))
@@ -678,6 +685,31 @@ struct ResourceMeterRow: View {
         .accessibilityAddTraits(.isButton)
         .popover(isPresented: $open, arrowEdge: .trailing) {
             ResourceMeterDetailView(pool: row.pool, content: content, waits: waits, history: history, language: language)
+        }
+    }
+    /// The row on one line, as every Mac window draws it: the name, cut at its end where the column is short, then the figures.
+    private var line: some View {
+        HStack(alignment: .center, spacing: ResourceMetersView.countGap) {
+            Text(verbatim: row.name).typeStyle(.body).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            figures
+        }
+    }
+    /// The meter and the count, or the words that stand for them.
+    @ViewBuilder private var figures: some View {
+        if row.counted {
+            meter.frame(width: ResourceMeters.width, alignment: .leading)
+                // A read kept as last known is muted at once and fades with its age, as the places are (S-60, S-116).
+                .grayscale(1 - ResourceRows.saturation(content)).opacity(ResourceRows.emphasis(content))
+            Text(verbatim: row.count).typeStyle(.body).foregroundStyle((content.lastKnown ? Palette.stale : Palette.secondaryText).color)
+                .lineLimit(1).fixedSize()
+                .frame(minWidth: TypeScale.scaled(ResourceMetersView.countWidth, size), alignment: .trailing)
+        } else {
+            // No figure: the words stand where the meter and the count would, quietly, and no free segment is drawn. The
+            // heading's state says the source failed, once, in its own role.
+            Text(verbatim: row.count).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                .frame(minWidth: ResourceMeters.width + ResourceMetersView.countGap + TypeScale.scaled(ResourceMetersView.countWidth, size),
+                       alignment: .trailing)
         }
     }
     /// One segment per place, in slot order, each where the arrow keys find it (S-70) and ringed when it is selected (S-66).
@@ -1009,10 +1041,15 @@ struct MachineRows: Equatable {
     /// lapsed or ended one waits for the Worker to ask again. Each is in the attention role, with a broken line: none is a machine
     /// that works here. Revoked is the owner's own decision and asks nothing more.
     static func setup(_ link: LinkSnapshot?, language: String = "en") -> [Row] {
+        #if os(macOS)
         guard let link else { return [] }
         let requests = link.pairing.workers.filter { $0.state != "approved" && $0.state != "revoked" }.sorted { $0.host < $1.host }
         return (link.state == "setup" ? [Self.link(link, language: language)] : []) + requests.map { request($0, language: language) }
+        #else
+        return []
+        #endif
     }
+    #if os(macOS)
     /// A pairing request's row: the name the Worker shows on its own screen, and the request's state.
     static func request(_ row: PairingContent.Row, language: String = "en") -> Row {
         let text = { PreviewStrings.text($0, language: language) }
@@ -1029,6 +1066,7 @@ struct MachineRows: Equatable {
                    rail: [.unknown], blocker: nil, blockerRole: .attention, state: state, stateRole: .attention, stateSymbol: nil, elapsed: nil,
                    spoken: [name, state, LinkPanel.listener(link, language: language)].joined(separator: ", "))
     }
+    #endif
 }
 
 /// The section on the board (S-123): "Machines & devices", the devices source's state where it is not current, the Studio's row, its
@@ -1079,7 +1117,11 @@ struct MachinesView: View {
     /// that widens the column for every device on the branch, not its own alone: the widest name's width in the name style, at
     /// this type size. The Studio's row is its own level, so no device moves it.
     static func nameColumn(_ rows: [MachineRows.Row], size: DynamicTypeSize) -> CGFloat {
+        #if os(macOS)
         let font = NSFont.systemFont(ofSize: TypeScale.scaled(15, size), weight: .semibold)
+        #else
+        let font = UIFont.systemFont(ofSize: TypeScale.scaled(15, size), weight: .semibold)
+        #endif
         let widest = rows.map { NSAttributedString(string: $0.name, attributes: [.font: font]).size().width }.max() ?? 0
         return max(TypeScale.scaled(nameWidth, size), ceil(widest))
     }
@@ -1098,9 +1140,7 @@ struct MachinesView: View {
         let level = [rows.studio] + peers.map(\.1) + setup
         let ids = level.map(\.id) + rows.devices.map(\.id)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(text(MachineRows.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1)
-                Spacer(minLength: 8)
+            SectionHeading(title: text(MachineRows.titleKey)) {
                 // A devices source that is not current is named once, at this section (S-116).
                 if let devices, let state = SourceState.devices(devices, language: language) {
                     SourceStateLabel(state: state, sectionKey: MachineRows.titleKey, language: language)
@@ -1129,7 +1169,9 @@ struct MachinesView: View {
             ForEach(setup) { row in
                 MachineRowView(row: row, open: opened(row.id), language: language, symbolColumn: Self.symbolColumn(level),
                                nameColumn: Self.nameColumn(level, size: size)) {
+                    #if os(macOS)
                     if let link { Self.setupDetail(row, link: link, language: language, dismiss: close(row.id), open: follow) }
+                    #endif
                 }
                 .focused($focus, equals: row.id)
             }
@@ -1191,7 +1233,9 @@ struct MachinesView: View {
         MachineDetailView(detail: .studio(track, row: row, link: link, language: language).read(only: readOnly), language: language, dismiss: dismiss,
                           open: open, diagnosticsShown: diagnosticsShown, diagnosticsOffered: !readOnly) {
             MachineTrackView(track: track, language: language, scrolling: true, simulatorWaitCount: simulatorWaitCount)
+            #if os(macOS)
             if let link { LinkIdentityRow(identity: link.identity, language: language) }
+            #endif
         }
     }
     /// What a Worker's row opens (S-125): its work, capacity, activity and setup in the study's panel, and in diagnostics its name, the
@@ -1214,6 +1258,7 @@ struct MachinesView: View {
     }
     /// What a request's or the link's row opens (S-125): its state and how the owner answers it on this Mac, and the way to the existing
     /// Worker link panel. In diagnostics the request's own pairing row, or this Mac's link identity.
+    #if os(macOS)
     @ViewBuilder static func setupDetail(_ row: MachineRows.Row, link: LinkSnapshot, language: String, dismiss: (() -> Void)? = nil,
                                          open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
         if row.kind == .link {
@@ -1227,6 +1272,7 @@ struct MachinesView: View {
             }
         }
     }
+    #endif
     private func shown(_ rows: MachineRows, _ devices: PhysicalDeviceContent, count: Int, columns: (symbol: CGFloat, name: CGFloat)) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.devices.prefix(count))) { row in
@@ -1265,31 +1311,18 @@ struct MachineRowView<Detail: View>: View {
     var nameColumn = MachinesView.nameWidth
     @ViewBuilder let detail: () -> Detail
     @Environment(\.dynamicTypeSize) private var size
+    /// The iPad's board, which scrolls (S-131): where the row's one line does not fit, its rail and its state go under its name, the
+    /// state whole. A Mac window never sets it.
+    @Environment(\.boardGrows) private var grows
 
     var body: some View {
         Button { open = true } label: {
-            HStack(alignment: .center, spacing: MachinesView.gap) {
-                HStack(spacing: 0) {
-                    if nested {
-                        Rectangle().fill(Palette.freeEdge.color).frame(width: MachinesView.branchRule, height: TypeScale.scaled(20, size))
-                            .padding(.leading, MachinesView.branchMargin).padding(.trailing, MachinesView.branchInset)
-                    }
-                    HStack(spacing: 1) {
-                        Image(systemName: row.symbol)
-                        if let badge = row.badge { Image(systemName: badge).imageScale(.small) }
-                    }
-                    .typeStyle(.body).imageScale(.large).foregroundStyle(row.symbolRole.color).opacity(row.symbolOpacity)
-                    .frame(width: symbolColumn, alignment: .leading)
+            Group {
+                if grows {
+                    ViewThatFits(in: .horizontal) { line; stacked }
+                } else {
+                    line
                 }
-                .accessibilityHidden(true)
-                // Device names and aliases are display data from the source, shown verbatim.
-                Text(verbatim: row.name).typeStyle(.name).lineLimit(1).fixedSize()
-                    .frame(minWidth: nameColumn, alignment: .leading)
-                MachineRail(marks: row.rail).frame(minWidth: MachinesView.railLeast, maxWidth: .infinity)
-                state.frame(width: TypeScale.scaled(MachinesView.stateWidth, size), alignment: .trailing)
-                Text(verbatim: row.elapsed ?? "").typeStyle(.body).foregroundStyle(Palette.text.color).lineLimit(1).fixedSize()
-                    .frame(minWidth: TypeScale.scaled(MachinesView.timeWidth, size), alignment: .trailing)
-                Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(MachinesView.rowHeight, size), alignment: .leading)
             .contentShape(Rectangle())
@@ -1304,6 +1337,69 @@ struct MachineRowView<Detail: View>: View {
             ScrollView { detail() }.frame(maxHeight: RunnerDetailView.mostHeight)
         }
     }
+    /// The row on one line, as every Mac window draws it.
+    private var line: some View {
+        HStack(alignment: .center, spacing: MachinesView.gap) {
+            symbols(symbolColumn)
+            // Device names and aliases are display data from the source, shown verbatim.
+            Text(verbatim: row.name).typeStyle(.name).lineLimit(1).fixedSize()
+                .frame(minWidth: nameColumn, alignment: .leading)
+            MachineRail(marks: row.rail).frame(minWidth: MachinesView.railLeast, maxWidth: .infinity)
+            state.lineLimit(1).truncationMode(.tail).frame(width: TypeScale.scaled(MachinesView.stateWidth, size), alignment: .trailing)
+            elapsed
+            chevron
+        }
+    }
+    /// The row in a narrow window or at the largest text (S-131): the symbol, the name and the chevron, the name with the line to
+    /// itself so it breaks only between words; the rail across the width under them; then the state and the running time, whole, on as
+    /// many lines as they take.
+    private var stacked: some View {
+        // The symbol grows with the text, so its column does too.
+        let column = max(symbolColumn, TypeScale.scaled(symbolColumn, size))
+        let indent = column + (nested ? MachinesView.branchMargin + MachinesView.branchRule + MachinesView.branchInset : 0) + MachinesView.gap
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: MachinesView.gap) {
+                symbols(column)
+                // Device names and aliases are display data from the source, shown verbatim and whole.
+                Text(verbatim: row.name).typeStyle(.name).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                Spacer(minLength: 0)
+                chevron
+            }
+            MachineRail(marks: row.rail).frame(minWidth: MachinesView.railLeast, maxWidth: .infinity).padding(.leading, indent)
+            HStack(alignment: .firstTextBaseline, spacing: MachinesView.gap) {
+                state.fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let time = row.elapsed {
+                    Text(verbatim: time).typeStyle(.body).foregroundStyle(Palette.text.color).lineLimit(1).fixedSize()
+                }
+            }
+            .padding(.leading, indent)
+        }
+        .padding(.vertical, 4)
+    }
+    /// The branch's rule where the row is a device, then the machine's symbol and its badge.
+    private func symbols(_ column: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            if nested {
+                Rectangle().fill(Palette.freeEdge.color).frame(width: MachinesView.branchRule, height: TypeScale.scaled(20, size))
+                    .padding(.leading, MachinesView.branchMargin).padding(.trailing, MachinesView.branchInset)
+            }
+            HStack(spacing: 1) {
+                Image(systemName: row.symbol)
+                if let badge = row.badge { Image(systemName: badge).imageScale(.small) }
+            }
+            .typeStyle(.body).imageScale(.large).foregroundStyle(row.symbolRole.color).opacity(row.symbolOpacity)
+            .frame(width: column, alignment: .leading)
+        }
+        .accessibilityHidden(true)
+    }
+    private var elapsed: some View {
+        Text(verbatim: row.elapsed ?? "").typeStyle(.body).foregroundStyle(Palette.text.color).lineLimit(1).fixedSize()
+            .frame(minWidth: TypeScale.scaled(MachinesView.timeWidth, size), alignment: .trailing)
+    }
+    private var chevron: some View {
+        Image(systemName: "chevron.right").imageScale(.small).foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+    }
     /// The blocker in its role, then the state in its own: the claim's holder, or what the row knows instead. The holder's label
     /// gives way at its end, so the start of the work it names stays.
     private var state: some View {
@@ -1314,7 +1410,7 @@ struct MachineRowView<Detail: View>: View {
         }
         if let symbol = row.stateSymbol { words = words + Text(Image(systemName: symbol)).foregroundStyle(row.stateRole.color) + Text(verbatim: " ") }
         if let state = row.state { words = words + Text(verbatim: state).foregroundStyle(row.stateRole.color) }
-        return words.typeStyle(.body).lineLimit(1).truncationMode(.tail)
+        return words.typeStyle(.body)
     }
 }
 
@@ -1543,6 +1639,7 @@ struct MachineDetail: Equatable {
                              facts: facts, diagnostics: diagnostics)
     }
 
+    #if os(macOS)
     /// A pairing request's detail: its state, how long its code is open and how many tries are left, and how the owner answers it,
     /// which is on this Mac with the code read from the Worker's own screen. It approves nothing; it leads to the Worker link panel.
     static func request(_ request: PairingContent.Row, link: LinkSnapshot? = nil, language: String = "en") -> MachineDetail {
@@ -1593,6 +1690,10 @@ struct MachineDetail: Equatable {
         }
         return facts
     }
+    #else
+    static func identity(_ link: LinkSnapshot?, language: String) -> [Fact] { [] }
+    static func trust(_ host: String, link: LinkSnapshot?, language: String) -> [Fact] { [] }
+    #endif
 }
 
 /// Which machine's detail is open, by its row's id, and which row focus returns to (S-125). An id is a device's UDID, a Worker's host or a

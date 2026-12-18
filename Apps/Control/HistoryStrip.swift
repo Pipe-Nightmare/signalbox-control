@@ -510,6 +510,9 @@ struct ActivitySection: View {
     @State private var selected: Date?
     /// By slot (S-122) in place of the Total.
     @State private var bySlot: Bool
+    /// The iPad's board, which scrolls (S-131): where the heading's one line does not fit, its figures and its controls go under the
+    /// title, each whole, and the coverage wraps. A Mac window never sets it.
+    @Environment(\.boardGrows) private var grows
 
     init(history: HoldHistory.Export, pool: ResourceRowsContent.Pool? = nil, language: String = "en", range: ActivityChart.Range = .six,
          selected: Date? = nil, bySlot: Bool = false) {
@@ -525,30 +528,63 @@ struct ActivitySection: View {
         let chart = ActivityChart(history, pool: pool?.id, range: range)
         let figures = chart.figures(language: language)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: Self.spacing) {
-                Text(text(Self.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: Self.spacing)
-                ActivityFiguresView(figures: figures, language: language)
-                ActivityRangeControl(range: $range, language: language)
-                // "By slot" switches to the lanes and "Total" back, keeping the range and the inspected instant (S-122).
-                Button { bySlot.toggle() } label: {
-                    Text(text(bySlot ? "board.bySlot.total" : "board.bySlot.show")).typeStyle(.body).lineLimit(1).fixedSize()
-                        .foregroundStyle(Palette.text.color).contentShape(Rectangle())
+            Group {
+                if grows {
+                    ViewThatFits(in: .horizontal) {
+                        heading(figures)
+                        VStack(alignment: .leading, spacing: 8) {
+                            title
+                            ViewThatFits(in: .horizontal) {
+                                ActivityFiguresView(figures: figures, language: language)
+                                ActivityFiguresView(figures: figures, language: language, stacked: true)
+                            }
+                            ViewThatFits(in: .horizontal) {
+                                HStack(alignment: .center, spacing: Self.spacing) { ActivityRangeControl(range: $range, language: language); bySlotButton }
+                                VStack(alignment: .leading, spacing: 8) { ActivityRangeControl(range: $range, language: language); bySlotButton }
+                            }
+                        }
+                    }
+                } else {
+                    heading(figures)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(text(bySlot ? "board.bySlot.totalSpoken" : "board.bySlot.showSpoken"))
             }
             .padding(.bottom, ActivityChart.headingRoom)
             ActivityChartView(chart: chart, selected: $selected, bySlot: bySlot, language: language)
                 .frame(height: ActivityChart.height)
+                // The chart's own labels stand in its fixed geometry: on the iPad's board (S-131) they stop growing at the largest
+                // ordinary text size, where they still fit it. The chart's figures above it and its spoken reading grow on.
+                .dynamicTypeSize(grows ? DynamicTypeSize.xSmall ... .xxxLarge : DynamicTypeSize.xSmall ... .accessibility5)
             if let coverage = figures.coverage {
-                Text(verbatim: coverage).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1)
+                Text(verbatim: coverage).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(grows ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: grows)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text(Self.titleKey))
+    }
+    private var title: some View {
+        Text(text(Self.titleKey)).tracking(-0.35).typeStyle(.title).lineLimit(1).fixedSize()
+            .accessibilityAddTraits(.isHeader)
+    }
+    /// The heading's one line, as every Mac window draws it: the title, the figures, the range and By slot.
+    private func heading(_ figures: ActivityChart.Figures) -> some View {
+        HStack(alignment: .center, spacing: Self.spacing) {
+            title
+            Spacer(minLength: Self.spacing)
+            ActivityFiguresView(figures: figures, language: language)
+            ActivityRangeControl(range: $range, language: language)
+            bySlotButton
+        }
+    }
+    /// "By slot" switches to the lanes and "Total" back, keeping the range and the inspected instant (S-122).
+    private var bySlotButton: some View {
+        Button { bySlot.toggle() } label: {
+            Text(text(bySlot ? "board.bySlot.total" : "board.bySlot.show")).typeStyle(.body).lineLimit(1).fixedSize()
+                .foregroundStyle(Palette.text.color).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(text(bySlot ? "board.bySlot.totalSpoken" : "board.bySlot.showSpoken"))
     }
 }
 
@@ -557,9 +593,13 @@ struct ActivitySection: View {
 struct ActivityFiguresView: View {
     let figures: ActivityChart.Figures
     var language = "en"
+    /// One figure to a line: the iPad's narrow window at the largest text (S-131).
+    var stacked = false
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: ActivitySection.spacing) {
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: ActivitySection.spacing))
+        layout {
             if let none = figures.none {
                 Text(verbatim: none).foregroundStyle(Palette.secondaryText.color)
             }
@@ -617,6 +657,22 @@ struct ActivityChartView: View {
     @Environment(\.activityNow) private var fixedNow
     @Environment(\.timeZone) private var timeZone
     @Environment(\.displayScale) private var scale
+    /// The iPad's board (S-131), whose narrow window or largest text leaves the time labels too little room: they thin out rather than
+    /// run into each other. A Mac window never sets it.
+    @Environment(\.boardGrows) private var grows
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// The room one time label ("06:00") needs beside the next at the default text size, its gap included.
+    static let tickRoom: CGFloat = 52
+
+    /// The time labels drawn: every one where a Mac window draws them; on the iPad's board, every second or third where they would
+    /// otherwise touch, and none so close to "Now" that it would touch it.
+    private func shownTicks(_ ticks: [Int], plot: CGRect) -> [Int] {
+        guard grows, ticks.count > 1 else { return ticks }
+        let room = TypeScale.scaled(Self.tickRoom, textSize)
+        let pitch = abs(chart.x(ticks[1], in: plot) - chart.x(ticks[0], in: plot))
+        let every = max(1, Int((room / max(pitch, 1)).rounded(.up)))
+        return ticks.enumerated().filter { $0.offset % every == 0 && plot.maxX - chart.x($0.element, in: plot) >= room }.map(\.element)
+    }
 
     var body: some View {
         let now = fixedNow ?? Date()
@@ -657,7 +713,7 @@ struct ActivityChartView: View {
                 }
                 // The time axis: the viewer's clock at whole steps, and "Now" at the end.
                 // A label at the range's start begins at its instant, as the study's first label does; the others are centred on theirs.
-                ForEach(chart.ticks(now: now, timeZone: timeZone), id: \.self) { tick in
+                ForEach(shownTicks(chart.ticks(now: now, timeZone: timeZone), plot: plot), id: \.self) { tick in
                     let first = tick < -chart.range.milliseconds + chart.range.milliseconds / 12
                     Text(verbatim: ActivityChart.time(now.addingTimeInterval(Double(tick) / 1000), timeZone: timeZone, language: language))
                         .typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize()

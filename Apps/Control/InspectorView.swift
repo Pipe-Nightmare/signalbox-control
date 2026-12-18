@@ -15,6 +15,9 @@ enum InspectorPresentation: Equatable {
     case sheet
     /// Beside the board, which then has the width the sidebar leaves.
     case sidebar
+    /// A page of its own, pushed on a narrow iPad window's navigation (S-131): the whole width, on the surface, with the stack's own
+    /// way back in place of Close.
+    case page
 
     /// A place's tile at its full size (STUDIO-BOARD.md § Window: about 156 × 115 at 1024 × 768).
     static let fullTileWidth: CGFloat = 156
@@ -208,10 +211,11 @@ struct InspectorView: View {
                 content
             }
         }
-        .frame(width: InspectorPresentation.panelWidth(size), alignment: .topLeading)
+        .frame(width: presentation == .page ? nil : InspectorPresentation.panelWidth(size), alignment: .topLeading)
+        .frame(maxWidth: presentation == .page ? .infinity : nil, alignment: .topLeading)
         .foregroundStyle(Palette.text.color)
-        .background(Palette.freeFill.color, in: RoundedRectangle(cornerRadius: Self.corner))
-        .overlay { RoundedRectangle(cornerRadius: Self.corner).strokeBorder(Palette.freeEdge.color, lineWidth: 1) }
+        .background((presentation == .page ? Palette.surface : Palette.freeFill).color, in: RoundedRectangle(cornerRadius: presentation == .page ? 0 : Self.corner))
+        .overlay { if presentation != .page { RoundedRectangle(cornerRadius: Self.corner).strokeBorder(Palette.freeEdge.color, lineWidth: 1) } }
         .shadow(color: presentation == .sheet ? .black.opacity(scheme == .dark ? 0.4 : 0.16) : .clear, radius: 35, x: 0, y: 18)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(detail.spoken(language: language))
@@ -223,13 +227,15 @@ struct InspectorView: View {
                 Text(verbatim: detail.tag).typeStyle(.body).fontWeight(.semibold).lineLimit(1)
                     .foregroundStyle((scheme == .dark ? Palette.held : Palette.text).color)
                 Spacer(minLength: 8)
-                // Drawn in a capture too, as the window shows it; there nothing is clicked.
-                Button { dismiss?() } label: {
-                    Text(text(PlaceDetail.closeKey)).typeStyle(.body).padding(.horizontal, 9).padding(.vertical, 6)
-                        .background(Palette.hairline.color, in: RoundedRectangle(cornerRadius: Self.closeCorner))
+                // Drawn in a capture too, as the window shows it; there nothing is clicked. A page has the stack's own way back.
+                if presentation != .page {
+                    Button { dismiss?() } label: {
+                        Text(text(PlaceDetail.closeKey)).typeStyle(.body).padding(.horizontal, 9).padding(.vertical, 6)
+                            .background(Palette.hairline.color, in: RoundedRectangle(cornerRadius: Self.closeCorner))
+                    }
+                    .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                    .accessibilityLabel(text(PlaceDetail.closeSpokenKey))
                 }
-                .buttonStyle(.plain).keyboardShortcut(.cancelAction)
-                .accessibilityLabel(text(PlaceDetail.closeSpokenKey))
             }
             .frame(minHeight: TypeScale.scaled(28, size))
             // Labels are display data from the source, shown verbatim and never executed.
@@ -243,7 +249,7 @@ struct InspectorView: View {
                     .padding(.top, 4)
             }
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(detail.facts.enumerated()), id: \.offset) { _, fact in Self.row(fact, size: size) }
+                ForEach(Array(detail.facts.enumerated()), id: \.offset) { _, fact in Self.row(fact, size: size, wraps: presentation == .page) }
                 if let history = detail.history { historyRow(history) }
             }
             .padding(.top, Self.factsTop)
@@ -261,11 +267,27 @@ struct InspectorView: View {
     }
     /// The place's day: its label at the leading edge, the strip at the trailing edge, spoken as its summary.
     private func historyRow(_ history: HistoryStrip) -> some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Text(text(PlaceDetail.historyKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
-                Spacer(minLength: 8)
-                HistoryStripView(strip: history, language: language).frame(width: TypeScale.scaled(Self.stripWidth, size))
+        let line = HStack(spacing: 12) {
+            Text(text(PlaceDetail.historyKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+            Spacer(minLength: 8)
+            HistoryStripView(strip: history, language: language).frame(width: TypeScale.scaled(Self.stripWidth, size))
+        }
+        return VStack(spacing: 0) {
+            Group {
+                // A page in a narrow window (S-131) puts the strip under its label, across the width, where both do not fit one line.
+                if presentation == .page {
+                    ViewThatFits(in: .horizontal) {
+                        line
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(text(PlaceDetail.historyKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HistoryStripView(strip: history, language: language).frame(maxWidth: .infinity)
+                        }
+                        .padding(.vertical, 6)
+                    }
+                } else {
+                    line
+                }
             }
             .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(Self.factHeight, size))
             Hairline()
@@ -273,16 +295,36 @@ struct InspectorView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(text(PlaceDetail.historyKey) + ", " + history.summary(language: language))
     }
-    /// One row: the label in secondary text at the leading edge, the value at the trailing edge in its role, a hairline under it.
-    static func row(_ fact: MachineDetail.Fact, size: DynamicTypeSize) -> some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(verbatim: fact.label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
-                Spacer(minLength: 8)
-                Text(verbatim: fact.value).typeStyle(fact.identifier ? .identifier : .body).fontWeight(fact.identifier ? nil : .medium)
-                    .foregroundStyle(fact.role.color).lineLimit(2).multilineTextAlignment(.trailing).truncationMode(.middle)
+    /// One row: the label in secondary text at the leading edge, the value at the trailing edge in its role, a hairline under it. A row
+    /// that `wraps` (a page in a narrow window, S-131) puts the value whole under its label where both do not fit one line.
+    static func row(_ fact: MachineDetail.Fact, size: DynamicTypeSize, wraps: Bool = false) -> some View {
+        let value = Text(verbatim: fact.value).typeStyle(fact.identifier ? .identifier : .body).fontWeight(fact.identifier ? nil : .medium)
+            .foregroundStyle(fact.role.color)
+        let line = HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: fact.label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+            Spacer(minLength: 8)
+            value.lineLimit(2).multilineTextAlignment(.trailing).truncationMode(.middle)
+        }
+        return VStack(spacing: 0) {
+            Group {
+                if wraps {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 12) {
+                            Text(verbatim: fact.label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+                            Spacer(minLength: 8)
+                            value.lineLimit(1).fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: fact.label).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+                            value.fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.vertical, 6)
+                    }
+                } else {
+                    line
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(factHeight, size))
+            .frame(maxWidth: .infinity, minHeight: TypeScale.scaled(factHeight, size), alignment: .leading)
             Hairline()
         }
         .accessibilityElement(children: .ignore)
