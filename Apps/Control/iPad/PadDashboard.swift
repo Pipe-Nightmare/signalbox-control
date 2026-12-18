@@ -18,6 +18,8 @@ import UIKit
 // One session reads. It is resumed, with a fresh read at once, each time the app returns to the foreground; it stops in the
 // background; it keeps reading through a brief interruption. Resuming never starts a second loop, and a viewer the Studio refused
 // stays refused until it is trusted again. Setup is the board's own row (the host block's "Viewer setup") over the S-84 model.
+// Since S-135 a refusal, another Studio's identity or an incompatible protocol draws no panel at all: the header, the one reason
+// and Viewer setup, and every place, job or result open on the stack is closed.
 //
 // What a touch opens is in PadJobInspector.swift: the same places, details and pages as the Mac's board, by the same selection.
 
@@ -76,11 +78,14 @@ struct PadDashboardContent: Equatable {
     /// Every catalog key the iPad's own parts of the board draw in this state, so a test can hold each to its translations. The
     /// board's shared sections are held to theirs by the Mac's tests of the same views.
     var keys: [String] {
+        // Once retry has stopped the board is its header, one reason and Viewer setup (S-135): nothing else is drawn.
+        if let failure = reading.stopped {
+            return ["monitor.title", reading.stateKey, PadText.titleKey, header.connection.key, MonitorStoppedBoard.reasonKey(failure),
+                    MonitorHostBlock.setupKey, MonitorStoppedBoard.setupOpenKey] + (fixture ? [Self.fixtureLabel] : [])
+        }
         var keys = ["monitor.title", reading.stateKey, PadText.titleKey, PadText.placeKey, MonitorHostBlock.jobsKey, MonitorHostBlock.jobsCountKey,
                     MonitorHostBlock.jobsOpenKey, MonitorHostBlock.backKey, header.connection.key, PlaceDetail.closeKey, PlaceDetail.closeSpokenKey]
         if fixture { keys.append(Self.fixtureLabel) }
-        if reading.stateKey == MonitorFailure.refused.key { keys.append("monitor.refused.detail") }
-        if reading.retryStopped { keys.append("monitor.retry.stopped") }
         if let note = MonitorHostBlock.poolsNote(reading) { keys.append(note) }
         if case .note(let key) = MonitorMachinesSection.shown(reading) { keys.append(key) }
         if let jobs = reading.jobs {
@@ -333,10 +338,16 @@ struct PadDashboardScreen: View {
         // Each new reading keeps the selected place while it has it, and closes it once it is gone or the Studio refused. The board's
         // places fill and drain from what it changed (S-132), and nothing else is compared.
         .onChange(of: model.content) { old, new in
-            navigator.follow(CardContent.viewer(new))
+            Self.follow(navigator, to: new)
             changes = PoolMotion.viewer(from: old, to: new)
         }
         .toolbar(.hidden, for: .navigationBar)
+    }
+    /// What a new reading leaves open: the selected place while the reading has it, and nothing once retry has stopped (S-135), which
+    /// closes the jobs and any result pushed on the stack as it closes a place.
+    static func follow(_ navigator: PadNavigator, to content: MonitorContent) {
+        navigator.follow(CardContent.viewer(content))
+        if content.retryStopped { navigator.showJobs(false) }
     }
 }
 

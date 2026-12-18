@@ -35,6 +35,11 @@ import SwiftUI
 // machines the Studio sent: the Studio's row, its devices beneath it on their branch, and each Worker's row with the share its link
 // carries. Each row opens its detail to read, with no Diagnostics and no way to the Studio's link. A Studio from before S-130 still
 // gets the line that says its machines are not sent, and one whose machines did not fit one reply says that instead.
+//
+// Since S-135 a failure that stops retry (a refusal, another Studio's identity, a protocol this app does not read) replaces every
+// panel with one reason and Viewer setup (`MonitorStoppedBoard`): no places, meters, chart, machines, queues, jobs or sheet, here, in
+// Compact or on the iPad. Only an authorized reading that lacks machines says the Studio does not send them; with no reading the
+// section says it is not read, as the other sections do (B-42).
 
 struct MacMonitorView: View {
     let content: MonitorContent
@@ -64,7 +69,10 @@ struct MacMonitorView: View {
     var body: some View {
         let card = CardContent.viewer(content)
         Group {
-            if compact {
+            if let failure = content.stopped {
+                MonitorStoppedBoard(failure: failure, header: Self.header(content, language: language, label: label), language: language,
+                                    offersSetup: onSetup != nil || offersSetup, onSetup: onSetup, size: size, compact: compact)
+            } else if compact {
                 #if os(macOS)
                 CompactMeter(content: card, language: language, scrolling: scrolling, size: size, rested: rested)
                 #endif
@@ -203,9 +211,11 @@ struct MonitorHostBlock: View {
     static let machinesKey = "board.viewer.machines"
     static let machinesWithheldKey = "board.viewer.machines.withheld"
     static let machinesPartialKey = "board.viewer.machines.partial"
+    /// The machines of no reading (S-135, B-42): not read, as the board's other sections say, never the older Studio's line.
+    static let machinesUnreadKey = "board.viewer.machines.unread"
     /// Every `board.viewer.*` key, and those whose entry is a plural.
     static let keys = [jobsKey, jobsCountKey, jobsOpenKey, setupKey, backKey, poolsPartialKey, poolsUnknownKey, machinesKey, machinesWithheldKey,
-                       machinesPartialKey]
+                       machinesPartialKey, machinesUnreadKey] + MonitorStoppedBoard.keys
     static let pluralKeys: Set<String> = [jobsCountKey]
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
@@ -245,14 +255,6 @@ struct MonitorHostBlock: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            if content.stateKey == MonitorFailure.refused.key {
-                Text(text("monitor.refused.detail")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if content.retryStopped {
-                Text(text("monitor.retry.stopped")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             row(text(Self.jobsKey), trailing: Self.jobsSummary(content, language: language), hint: text(Self.jobsOpenKey)) { onShowJobs?(true) }
             if offersSetup {
                 row(text(Self.setupKey), trailing: nil, hint: nil) { onSetup?() }
@@ -326,7 +328,9 @@ struct MonitorMachinesSection: View {
         case note(String)
     }
     static func shown(_ content: MonitorContent) -> Shown {
-        guard let machines = content.machines, let resources = content.resources else { return .note(MonitorHostBlock.machinesKey) }
+        // No authorized reading of this Studio: not read. Only a reading that came without machines is a Studio that does not send them.
+        guard let resources = content.resources else { return .note(MonitorHostBlock.machinesUnreadKey) }
+        guard let machines = content.machines else { return .note(MonitorHostBlock.machinesKey) }
         if machines.withheld { return .note(MonitorHostBlock.machinesWithheldKey) }
         var studio = machines.studio(resources)
         studio.history = content.history
@@ -411,8 +415,8 @@ extension MonitorMachines {
     }
 }
 
-/// The line a remote board's machines section says in place of its rows: a Studio from before S-130 does not send them, and one whose
-/// machines would not fit one reply withheld them. Never an empty or idle track.
+/// The line a remote board's machines section says in place of its rows: a Studio from before S-130 does not send them, one whose
+/// machines would not fit one reply withheld them, and with no reading they are not read. Never an empty or idle track.
 struct MonitorMachinesNote: View {
     var language = "en"
     var key = MonitorHostBlock.machinesKey
@@ -426,6 +430,78 @@ struct MonitorMachinesNote: View {
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A remote board once retry has stopped (S-135): the header naming the configured Studio, then, in place of every panel, the one
+/// reason retry stopped and the way to Viewer setup. Nothing the Studio sent before is drawn, and nothing is drawn unknown, free or
+/// idle in its place: there is no reading to describe. The same on the Mac, in Compact and on the iPad.
+struct MonitorStoppedBoard: View {
+    let failure: MonitorFailure
+    let header: CardHeader
+    var language = "en"
+    /// Whether setup is offered: a capture of a viewer with setup draws the control without an action.
+    var offersSetup = false
+    var onSetup: (() -> Void)? = nil
+    var size: CGSize = CaptureSize.standard.size
+    /// The compact window's header (S-128): the Studio and Expand, with no wordmark, so it fits the meter's narrow window.
+    var compact = false
+    static let wrongStudioKey = "board.viewer.stopped.wrongStudio"
+    static let incompatibleKey = "board.viewer.stopped.incompatible"
+    static let setupOpenKey = "board.viewer.setup.open"
+    static let keys = [wrongStudioKey, incompatibleKey, setupOpenKey]
+    /// The widest the reason runs, so a wide window still reads it as one short paragraph.
+    static let width: CGFloat = 520
+    /// The one sentence that says why, and what to do in setup.
+    static func reasonKey(_ failure: MonitorFailure) -> String {
+        switch failure {
+        case .wrongStudio: wrongStudioKey
+        case .incompatible: incompatibleKey
+        case .refused, .unreachable, .unreadable: "monitor.refused.detail"
+        }
+    }
+    static func symbol(_ failure: MonitorFailure) -> String {
+        failure == .incompatible ? "exclamationmark.triangle" : "lock.slash"
+    }
+    /// What the board says below its header, in order: the state, the reason, and Viewer setup where it is offered.
+    static func words(_ failure: MonitorFailure, offersSetup: Bool, language: String = "en") -> [String] {
+        [failure.key, reasonKey(failure)].map { PreviewStrings.text($0, language: language) }
+            + (offersSetup ? [PreviewStrings.text(MonitorHostBlock.setupKey, language: language)] : [])
+    }
+    @Environment(\.boardGrows) private var grows
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BoardHeader(header: header, language: language, compact: compact)
+            VStack(alignment: .leading, spacing: 16) {
+                // The state and its reason are one element, spoken together; Viewer setup is the one control.
+                VStack(alignment: .leading, spacing: 8) {
+                    Label {
+                        Text(text(failure.key)).typeStyle(.title).fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: Self.symbol(failure)).foregroundStyle(Palette.caution.color)
+                    }
+                    Text(text(Self.reasonKey(failure))).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+                if offersSetup {
+                    Button(text(MonitorHostBlock.setupKey)) { onSetup?() }
+                        .buttonStyle(SetupButtonStyle(prominent: true, minHeight: grows ? 44 : nil))
+                        .accessibilityHint(text(Self.setupOpenKey))
+                }
+            }
+            .frame(maxWidth: Self.width, alignment: .leading)
+            .padding(.top, BoardHeader.gap + 16)
+            .padding([.horizontal, .bottom], CardLayout.margin)
+        }
+        .frame(minWidth: 0, idealWidth: size.width, maxWidth: .infinity, minHeight: 0, idealHeight: size.height, maxHeight: .infinity, alignment: .topLeading)
+        .foregroundStyle(Palette.text.color)
+        .typeStyle(.body)
+        .background { Palette.surface.color.ignoresSafeArea() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(text("monitor.accessibility"))
     }
 }
 
@@ -453,6 +529,11 @@ struct MacMonitorWindow: View {
     static func kept(_ selection: SlotSelection?, after content: MonitorContent) -> SlotSelection? {
         selection?.following(CardContent.viewer(content).resources)
     }
+    /// The jobs page and result a new reading leaves open (S-135): as they were, unless retry has stopped, which closes both, so
+    /// nothing the Studio sent before stays on screen.
+    static func jobs(shown: Bool, selected: String?, after content: MonitorContent) -> (shown: Bool, selected: String?) {
+        content.retryStopped ? (false, nil) : (shown, selected)
+    }
     var body: some View {
         MacMonitorView(content: model.content, onSetup: onSetup, selectedJob: selectedJob, onSelectJob: { selectedJob = $0 },
                        jobsShown: jobsShown, onShowJobs: { jobsShown = $0 }, scrolling: true, size: size, compact: compacted, rested: rested)
@@ -464,6 +545,7 @@ struct MacMonitorWindow: View {
             })
             .onChange(of: model.content) { old, new in
                 selection = Self.kept(selection, after: new)
+                (jobsShown, selectedJob) = Self.jobs(shown: jobsShown, selected: selectedJob, after: new)
                 changes = PoolMotion.viewer(from: old, to: new)
             }
             .environment(\.poolChanges, changes)
@@ -535,6 +617,8 @@ struct MacMonitorWindow: View {
             let jobsUnknown: Bool; let jobsLastKnown: Bool?; let jobs: [Job]?; let detail: Detail?
             let queuesUnknown: Bool; let runners: [Runner]?; let waits: [Wait]?; let waitsState: String?
             let board: Board
+            /// What the board says in place of its panels once retry has stopped (S-135): the state, the reason and Viewer setup.
+            let stopped: [String]?
         }
         /// The board as drawn (S-128): its header, headline, waiting line, meters, runner rows, which places link to a job, and
         /// how much of the other pools the reading carried.
@@ -591,7 +675,8 @@ struct MacMonitorWindow: View {
                           frame: frame, poolAgeSeconds: frame == nil ? nil : content.poolAgeSeconds, retrying: frame == nil ? nil : !content.retryStopped,
                           jobsUnknown: content.jobs == nil, jobsLastKnown: content.jobs == nil ? nil : content.jobsLastKnown, jobs: jobs, detail: detail,
                           queuesUnknown: queues == nil, runners: runners, waits: waits,
-                          waitsState: queues.map { SourceState.waits($0)?.words() ?? $0.resourceState }, board: board)
+                          waitsState: queues.map { SourceState.waits($0)?.words() ?? $0.resourceState }, board: board,
+                          stopped: content.stopped.map { MonitorStoppedBoard.words($0, offersSetup: true) })
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(drawn)

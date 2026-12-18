@@ -32559,6 +32559,142 @@
         }
       }
     },
+    "board.viewer.machines.unread": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not read"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sin leer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht gelesen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Non lu"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未読み取り"
+          }
+        }
+      }
+    },
+    "board.viewer.stopped.wrongStudio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This address answered as a different Studio, so nothing it sent is shown. Check the Studio and its address in Viewer setup."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta dirección respondió como otro Studio, así que no se muestra nada de lo que envió. Comprueba el Studio y su dirección en Configuración del visor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unter dieser Adresse hat ein anderes Studio geantwortet, daher wird nichts davon angezeigt. Prüfe das Studio und seine Adresse in der Viewer-Einrichtung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette adresse a répondu comme un autre Studio : rien de ce qu’il a envoyé n’est affiché. Vérifiez le Studio et son adresse dans Configuration du lecteur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このアドレスは別のStudioとして応答したため、送信された内容は表示されません。ビューアの設定でStudioとそのアドレスを確認してください。"
+          }
+        }
+      }
+    },
+    "board.viewer.stopped.incompatible": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This Studio sends a version this app cannot read, so nothing it sent is shown. Update Signalbox on the Studio or on this device, then try again in Viewer setup."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Studio envía una versión que esta app no puede leer, así que no se muestra nada de lo que envió. Actualiza Signalbox en el Studio o en este dispositivo y vuelve a intentarlo en Configuración del visor."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Studio sendet eine Version, die diese App nicht lesen kann, daher wird nichts davon angezeigt. Aktualisiere Signalbox auf dem Studio oder auf diesem Gerät und versuche es dann in der Viewer-Einrichtung erneut."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ce Studio envoie une version que cette app ne sait pas lire : rien de ce qu’il a envoyé n’est affiché. Mettez à jour Signalbox sur le Studio ou sur cet appareil, puis réessayez dans Configuration du lecteur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このStudioはこのアプリが読み取れないバージョンを送信しているため、送信された内容は表示されません。StudioまたはこのデバイスのSignalboxを更新してから、ビューアの設定でもう一度お試しください。"
+          }
+        }
+      }
+    },
+    "board.viewer.setup.open": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens this viewer's setup to trust the Studio again"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre la configuración de este visor para volver a confiar en el Studio"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Einrichtung dieses Viewers, um dem Studio wieder zu vertrauen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvre la configuration de ce lecteur pour faire de nouveau confiance au Studio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このビューアの設定を開いて、Studioを再び信頼します"
+          }
+        }
+      }
+    },
     "board.pad.title": {
       "localizations": {
         "en": {

@@ -798,3 +798,46 @@ extension MonitorConnectionTests {
         #expect(MonitorPublisher.machines(devices: nil, link: unread)?.workers == [])
     }
 }
+
+// S-135, B-42: only an authorized reading that came without machines says the Studio does not send them. A refusal, another Studio's
+// reply, a protocol this app does not read, an unreadable reply or no reply at all is no reading, and its machines are not read.
+extension MonitorConnectionTests {
+    @Test func onlyAnAuthorizedReadingWithoutMachinesGetsTheOlderStudiosLineAndNoReadingIsNotRead() throws {
+        var reading = PublishedReading(generation: UUID(), revision: 4, resources: try pools("pools-full.json"))
+        reading.devices = try devices("devices-blocked.json"); reading.link = try linkTracks()
+        let snapshot = MonitorPublisher.snapshot(reading, studio: studio)
+        let data = try JSONEncoder().encode(MonitorReply(snapshot))
+        // A Studio from before S-130, through the wire: its reading is authorized and has no machines.
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var inner = try #require(object["snapshot"] as? [String: Any])
+        inner.removeValue(forKey: "machines"); object["snapshot"] = inner
+        let older = MonitorClient.accept(try JSONSerialization.data(withJSONObject: object), studio: studio)
+        guard case .connected(let olderSnapshot) = older else { Issue.record("no reading: \(older)"); return }
+        #expect(MonitorMachinesSection.shown(MonitorContent(older, studio: studio)) == .note(MonitorHostBlock.machinesKey))
+        // Kept through a temporary loss it is still that authorized reading, and says the same.
+        let kept = MonitorContent(.lastKnown(olderSnapshot.lastKnown(after: 20), .unreachable), studio: studio)
+        #expect(kept.read && kept.stopped == nil && MonitorMachinesSection.shown(kept) == .note(MonitorHostBlock.machinesKey))
+        // A new Studio's reading draws its machines.
+        let current = MonitorClient.accept(data, studio: studio)
+        guard case .tracks = MonitorMachinesSection.shown(MonitorContent(current, studio: studio)) else { Issue.record("no machines"); return }
+
+        // No reading: each says not read, and only the failures retrying cannot mend stop the board.
+        let another = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0083-4000-8000-0000000000C3")!, name: "Another Studio")
+        let elsewhere = try JSONEncoder().encode(MonitorReply(MonitorPublisher.snapshot(reading, studio: another)))
+        let replies: [(Data, MonitorFailure)] = [(try JSONEncoder().encode(MonitorReply(MonitorRefusal.unauthorized)), .refused),
+                                                 (try JSONEncoder().encode(MonitorReply(MonitorRefusal.unsupportedVersion)), .incompatible),
+                                                 (elsewhere, .wrongStudio), (Data("not json".utf8), .unreadable)]
+        for (reply, failure) in replies {
+            let connection = MonitorClient.accept(reply, studio: studio)
+            #expect(connection == .unavailable(failure), "\(failure)")
+            let content = MonitorContent(connection, studio: studio)
+            #expect(!content.read && content.machines == nil && content.stopped == (failure.stopsRetry ? failure : nil), "\(failure)")
+            #expect(MonitorMachinesSection.shown(content) == .note(MonitorHostBlock.machinesUnreadKey), "\(failure)")
+        }
+        for connection in [MonitorConnection.connecting, .unavailable(.unreachable)] {
+            let content = MonitorContent(connection, studio: studio)
+            #expect(content.stopped == nil && MonitorMachinesSection.shown(content) == .note(MonitorHostBlock.machinesUnreadKey))
+        }
+        #expect(MonitorMachinesSection.spoken(MonitorContent(.connecting, studio: studio)) == ["Not read"])
+    }
+}
