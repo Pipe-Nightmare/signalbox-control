@@ -208,3 +208,32 @@ Pending [S-112](slices/v1.1.0/S-112.md). Record each installed app version,
 one dispatched item, submitted revision, run and product, both hosts' test counts,
 combined verdict and confirmed remote commit. Keep a sanitized reference to the
 device observations from S-91. No viewer action can authorize execution.
+
+## Studio board review (F-40, constructed by S-133)
+
+S-133 reviewed the redesigned board through construction evidence only: fixture captures through
+`scripts/run-control.sh --built` (the overview, compact, loopback, history and recovery replays),
+the hosted `WindowLayoutTests`, `FixtureTests` and `FreshnessTests` renders, and the iPad's
+`PadDashboardTests` renders on a simulator. Each matrix cell of
+[the review](STUDIO-BOARD.md#review) has a render, a state check and a mechanical check of its own
+bytes (size, ink, side margins, foot). The index of those renders is private evidence, outside the
+repository. None of it ticks a box below. Greg's approval of the design direction does not
+certify the implementation, and nothing here was approved by him.
+
+A bitmap cannot prove these. Each needs a real host, the physical iPad or Greg:
+
+- [ ] **Real titlebar.** The board under the native Mac titlebar on one continuous surface, with
+      real traffic lights, dragging, double-click zoom and the window menus, at 1024 × 768 and
+      at the 640 × 600 minimum (B-43 says what a capture suggests there).
+- [ ] **VoiceOver output.** What VoiceOver actually says for the places, the waiting line, the
+      chart, the meters, the machines and the merge queues, in order, on the Mac and the iPad.
+      The tests hold the labels and their order, not the speech.
+- [ ] **Keyboard and focus on a real window.** Command-1 to -3, the arrows, Return and Escape
+      moving real focus, and the focus ring drawn.
+- [ ] **Motion smoothness.** An admission, a release and a reconnect watched on a live board,
+      against S-132's frames. Frames prove the positions, not the smoothness.
+- [ ] **Physical iPad.** The board on the Studio iPad in landscape, in a narrow split window and
+      at accessibility3, by touch and with a keyboard. The review's iPad renders are a simulator's.
+- [ ] **Installed build.** The same states on the installed Control app reading the real Studio,
+      not a fixture.
+- [ ] **Greg's visual verdict** on the implementation against the approved prototype.

@@ -32,6 +32,62 @@ private func replay(_ pools: String = "pools-partial.json", runner: String = "lo
     guard case .connected = state else { throw PreviewError.renderingFailed }
     return state
 }
+/// One state of the review matrix (S-133, STUDIO-BOARD.md § Review) as the launcher's overview replay reads it: the fixture reports with
+/// these pools, runner, devices and, where named, a Worker link. A name with a leading slash is read from there instead.
+@MainActor private func reviewed(_ pools: String, runner: String = "lockkeeper/mixed.json", devices: String = "devices-mixed.json",
+                                 link: String? = nil) async throws -> CardContent {
+    func path(_ name: String) -> String { name.hasPrefix("/") ? name : fixture(name).path }
+    var arguments = ["--observe-snapshot", fixture("studio-full.json").path, "--pools-snapshot", path(pools), "--runner-snapshot", path(runner),
+                     "--devices-snapshot", path(devices), "--destination", "overview"]
+    if let link { arguments += ["--link-snapshot", path(link)] }
+    let host = try #require(PreviewOptions.parse(arguments).observe).isolatedService()
+    let state = await ServiceConnection(endpoint: host).fetch()
+    await host.stopObserving()
+    guard case .connected = state else { throw PreviewError.renderingFailed }
+    return CardContent.service(state).showing(.overview)
+}
+/// `pools-full.json` with the numbered places in `free` idle and unheld and every other holder labelled `label(place)` where given
+/// (S-133's idle, mixed and long-label states). Where any place is free nothing waits: its tickets and lanes are emptied.
+private func numberedReport(free: Set<Int>, label: ((Int) -> String)? = nil, in directory: URL, name: String) throws -> URL {
+    var report = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture("pools-full.json"))) as? [String: Any])
+    var pools = try #require(report["pools"] as? [[String: Any]])
+    let index = try #require(pools.firstIndex { $0["id"] as? String == "numbered" })
+    var pool = pools[index], places = try #require(pool["slots"] as? [[String: Any]])
+    for (offset, place) in places.enumerated() {
+        let number = offset + 1
+        var changed = place
+        if free.contains(number) {
+            changed["holder"] = NSNull(); changed["state"] = "idle"
+        } else if let label, var holder = place["holder"] as? [String: Any] {
+            holder["label"] = label(number); changed["holder"] = holder
+        }
+        places[offset] = changed
+    }
+    pool["slots"] = places
+    pool["held"] = places.count - free.count; pool["free"] = free.count
+    if !free.isEmpty {
+        pool["waits"] = ["recorded": true, "tickets": [String]()] as [String: Any]
+        var waits = try #require(report["resource_waits"] as? [String: Any])
+        waits["tickets"] = [Any](); waits["lanes"] = [Any]()
+        report["resource_waits"] = waits
+    }
+    pools[index] = pool
+    report["pools"] = pools
+    let url = directory.appendingPathComponent(name)
+    try JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]).write(to: url)
+    return url
+}
+/// `link-tracks.json` with its second Worker's pairing waiting for the owner's approval: the board's pending setup (S-133).
+private func pendingLink(in directory: URL) throws -> URL {
+    var link = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: fixture("link-tracks.json"))) as? [String: Any])
+    var pairing = try #require(link["pairing"] as? [String: Any]), workers = try #require(pairing["workers"] as? [[String: Any]])
+    try #require(workers.count >= 2)
+    workers[1]["state"] = "pending"
+    pairing["workers"] = workers; link["pairing"] = pairing
+    let url = directory.appendingPathComponent("link-setup.json")
+    try JSONSerialization.data(withJSONObject: link, options: [.sortedKeys]).write(to: url)
+    return url
+}
 /// `pools-full.json` as a Mac whose build cap is 13 reports it (B-09): the numbered pool and the simulator gate that follows
 /// the cap each have 13 places, the added ones held by copies of the pool's first holder under their own process.
 private func thirteenSlotReport(in directory: URL) throws -> URL {
@@ -1328,5 +1384,102 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             }
         }
         #expect(PreviewStrings.text(CompactCommand.titleKey) == "Compact" && PreviewStrings.text(CompactCommand.buttonKey) == "Compact Window")
+    }
+    // MARK: The review matrix (S-133)
+
+    @Test func everyReviewStateIsWholeInsideEveryRequiredSizeInBothAppearancesAndSaysItsOwnState() async throws {
+        // STUDIO-BOARD.md § Review: idle, mixed, full, one free, long labels, a blocked device, pending setup, failed checks, a stale
+        // source and an unavailable observer, dark and light, at 1024 × 768; the selected place at 1100 × 760; the wide and the
+        // narrow window and the compact meter for the pool states. Each picture is read from its own bytes (`ReviewPicture`): the
+        // size asked for, drawn, its first ink on the side margin and nothing in the trailing margin or at the foot.
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let long = { (place: Int) in "verify-app.sh croisquessein-companion-extended-edition-\(place) S-1234 (unit tests and coverage)" }
+        let idle = try numberedReport(free: Set(1...6), in: directory, name: "pools-idle.json").path
+        let mixed = try numberedReport(free: [2, 4, 6], in: directory, name: "pools-mixed.json").path
+        let labelled = try numberedReport(free: [], label: long, in: directory, name: "pools-long.json").path
+        let setup = try pendingLink(in: directory).path
+        struct State { let name: String; let content: CardContent; let held: Int? }
+        let states = [
+            State(name: "idle", content: try await reviewed(idle, runner: "lockkeeper/idle.json"), held: 0),
+            State(name: "mixed", content: try await reviewed(mixed), held: 3),
+            State(name: "full", content: try await reviewed("pools-full.json"), held: 6),
+            State(name: "onefree", content: try await reviewed("pools-partial.json"), held: 5),
+            State(name: "long", content: try await reviewed(labelled), held: 6),
+            State(name: "blocked", content: try await reviewed("pools-partial.json", devices: "devices-blocked.json"), held: 5),
+            State(name: "setup", content: try await reviewed("pools-partial.json", link: setup), held: 5),
+            State(name: "linked", content: try await reviewed("pools-partial.json", link: "link-tracks.json"), held: 5),
+            State(name: "failed", content: try await reviewed("pools-partial.json", runner: "lockkeeper/after-red.json"), held: 5),
+            State(name: "stale", content: try await reviewed("pools-partial.json", devices: "devices-stale.json"), held: 5),
+            State(name: "unavailable", content: try await reviewed("pools-unavailable.json"), held: nil),
+        ]
+        let board = CaptureSize(width: 1024, height: 768)
+        for state in states {
+            // The state says itself before it is drawn: the headline's figure is the fixture's count of held places, "At capacity"
+            // only when all six are held, and an unread pools report has no figure at all.
+            let resources = try #require(state.content.resources, Comment(rawValue: state.name))
+            let words = ResourceRows.headline(resources)
+            if let held = state.held {
+                #expect(resources.headlinePool?.held == held && resources.headlinePool.map { ResourceRowsContent.places($0).count } == 6,
+                        Comment(rawValue: state.name))
+                #expect(words.figure != nil && ResourceRows.atCapacity(resources) == (held == 6), Comment(rawValue: state.name))
+            } else {
+                #expect(words.figure == nil && words.unknown != nil && !ResourceRows.atCapacity(resources), Comment(rawValue: state.name))
+            }
+            for appearance in [CaptureAppearance.dark, .light] {
+                let png = try NativeCapture.png(state.content, appearance: appearance, size: board)
+                Attachment.record(Attachment(png, named: "s133-\(state.name)-1024x768-\(appearance.rawValue).png"))
+                let picture = try #require(ReviewPicture(png), Comment(rawValue: state.name))
+                let note = Comment(rawValue: "\(state.name) \(appearance.rawValue) \(picture.left),\(picture.top)-\(picture.right),\(picture.bottom)")
+                #expect(picture.faults(board).isEmpty && picture.dark == (appearance == .dark), note)
+                #expect(Drawn.headerInk.contains(picture.top), note)
+            }
+        }
+        // The states' own words: a pending request is the link's setup; a failed check, a stale or blocked device are each the
+        // fixture's; a linked Studio's merge queues stay inside the window with the link's row beside the host (S-133).
+        let named = Dictionary(uniqueKeysWithValues: states.map { ($0.name, $0.content) })
+        let pending = try #require(named["setup"]?.link?.link), quiet = try #require(named["linked"]?.link?.link)
+        #expect(MachinesEntry.needsSetup(pending) && MachinesEntry.summary(pending) == "1 request waiting for approval" && !MachinesEntry.needsSetup(quiet))
+        #expect(named["failed"]?.queues?.merge.contains { $0.lastRed != nil } == true && named["onefree"]?.queues?.merge.allSatisfy { $0.lastRed == nil } == true)
+        #expect(named["stale"]?.devices?.inventory == "stale" && named["onefree"]?.devices?.inventory != "stale")
+        #expect(named["blocked"]?.devices != nil && named["blocked"]?.devices != named["onefree"]?.devices)
+
+        // The pool states at the other required sizes. The wide window gives its room to the tiles; the narrow one is the compact column,
+        // which runs on below 640 × 600 (B-43), so only its sides and its first lines are held here; the compact meter holds one row.
+        let held = try #require(Palette.held.value(in: .dark))
+        for state in states where ["idle", "onefree", "full", "long"].contains(state.name) {
+            for appearance in [CaptureAppearance.dark, .light] {
+                for (size, foot) in [(CaptureSize(width: 1440, height: 900), true), (CaptureSize(width: 640, height: 600), false)] {
+                    let png = try NativeCapture.png(state.content, appearance: appearance, size: size)
+                    Attachment.record(Attachment(png, named: "s133-\(state.name)-\(size.width)x\(size.height)-\(appearance.rawValue).png"))
+                    let picture = try #require(ReviewPicture(png))
+                    #expect(picture.faults(size, foot: foot).isEmpty, Comment(rawValue: "\(state.name) \(size) \(appearance.rawValue) \(picture.right),\(picture.bottom)"))
+                    if appearance == .dark, let count = state.held, count > 0 {
+                        // Every held place is drawn, whole, on one line of tiles at the wide size and inside the sides at the narrow one.
+                        let tiles = try Capture(png).tiles(held)
+                        let top = try #require(tiles.map(\.top).min())
+                        let line = tiles.filter { abs($0.top - top) <= 1 }
+                        #expect(line.allSatisfy { $0.left >= 22 && $0.right <= size.width - 23 && $0.wide >= Int(SlotTile.minimumWidth) - 1 },
+                                Comment(rawValue: "\(state.name) \(size) \(line.map(\.wide))"))
+                        if size.width == 1440 { #expect(line.count == count, Comment(rawValue: "\(state.name) \(line.count) of \(count)")) }
+                    }
+                }
+                let png = try NativeCapture.png(state.content, appearance: appearance, size: WindowLayout.meter, layout: .compact)
+                Attachment.record(Attachment(png, named: "s133-compact-\(state.name)-480x420-\(appearance.rawValue).png"))
+                #expect(ReviewPicture.faults(png, WindowLayout.meter).isEmpty, Comment(rawValue: "compact \(state.name) \(appearance.rawValue)"))
+            }
+        }
+        // The selected place at 1100 × 760: its sheet over the dimmed board, tagged with the place's number. In light the sheet's soft
+        // shadow reaches the trailing edge, so the trailing margin is held by `atEveryWidthNothingIsCutAtTheSideAndTheClassIsAsStated`.
+        let onefree = try #require(named["onefree"])
+        let selection = try #require(SlotSelection.select("numbered:slot-3", in: onefree.resources))
+        let detail = try #require(PlaceDetail.make(selection, resources: onefree.resources, inspector: onefree.inspector,
+                                                   waits: ResourceRows.waits(onefree.queues), history: onefree.history))
+        #expect(detail.tag == ResourceText.named(PlaceDetail.tagKey, PlaceRow.number(3)) && detail.tag == "Slot 03")
+        #expect(InspectorPresentation.choose(CardLayout(size: wide.size), places: 6) == .sheet)
+        for appearance in [CaptureAppearance.dark, .light] {
+            let png = try NativeCapture.png(onefree, appearance: appearance, size: wide, selection: selection)
+            Attachment.record(Attachment(png, named: "s133-selected-1100x760-\(appearance.rawValue).png"))
+            #expect(ReviewPicture.faults(png, wide).filter { $0 != .rightEdge }.isEmpty, Comment(rawValue: "selected \(appearance.rawValue)"))
+        }
     }
 }

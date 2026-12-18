@@ -39,6 +39,17 @@ private final class Counting: MonitorTransport, @unchecked Sendable {
         return try JSONEncoder().encode(refuse ? MonitorReply(MonitorRefusal.unauthorized) : MonitorReply(PadFixture.snapshot))
     }
 }
+/// Answers each read from a script, in order: a snapshot, or nil for a Studio that does not answer; unreachable once it runs out.
+private final class Scripted: MonitorTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var replies: [MonitorSnapshot?]
+    init(_ replies: [MonitorSnapshot?]) { self.replies = replies }
+    func exchange(_ request: Data) async throws -> Data {
+        let next: MonitorSnapshot?? = lock.withLock { replies.isEmpty ? .none : .some(replies.removeFirst()) }
+        guard case .some(.some(let snapshot)) = next else { throw MonitorTransportError.unreachable }
+        return try JSONEncoder().encode(MonitorReply(snapshot))
+    }
+}
 private final class MemoryKeychain: MonitorCredentialKeychain, @unchecked Sendable {
     private let lock = NSLock()
     private var items: [UUID: String] = [:]
@@ -113,6 +124,31 @@ private func pixelsApart(_ one: Data, _ other: Data) throws -> Int {
     for index in stride(from: 0, to: first.bytes.count, by: 4)
     where (0..<4).contains(where: { abs(Int(first.bytes[index + $0]) - Int(second.bytes[index + $0])) > 1 }) { apart += 1 }
     return apart
+}
+
+/// What is wrong with a board's capture as S-133's review reads it, from its own bytes: not the width (or height) asked for, next to
+/// nothing drawn, its first ink off the side margin, ink in the trailing margin, or (`foot`) ink in its last rows.
+private func faults(_ data: Data, width: Int, height: Int? = nil, foot: Bool = false) throws -> [String] {
+    let picture = try pixels(data)
+    let bytes = picture.bytes, wide = picture.width, high = picture.height, corner = (2 * wide + 2) * 4
+    var columns = [Bool](repeating: false, count: wide), rows = [Bool](repeating: false, count: high), ink = 0
+    for y in 0..<high {
+        for x in 0..<wide {
+            let index = (y * wide + x) * 4
+            if (0..<3).contains(where: { abs(Int(bytes[index + $0]) - Int(bytes[corner + $0])) > 6 }) { columns[x] = true; rows[y] = true; ink += 1 }
+        }
+    }
+    let margin = Int(CardLayout.margin)
+    var found: [String] = []
+    if wide != width || (height.map { $0 != high } ?? false) { found.append("size \(wide)x\(high)") }
+    guard Double(ink) / Double(wide * high) >= 0.005 else { return found + ["blank"] }
+    let left = columns.firstIndex(of: true) ?? -1, right = columns.lastIndex(of: true) ?? -1, bottom = rows.lastIndex(of: true) ?? -1
+    // A symbol's anti-aliased edge can reach one pixel into the margin (the last-known mark at accessibility3): a board shifted or
+    // pushed wider than its column starts well before it.
+    if abs(left - margin) > 1 { found.append("left \(left)") }
+    if right > wide - margin - 1 { found.append("right \(right)") }
+    if foot && bottom > high - 9 { found.append("foot \(bottom) of \(high)") }
+    return found
 }
 
 @MainActor struct PadDashboardTests {
@@ -552,6 +588,80 @@ private func pixelsApart(_ one: Data, _ other: Data) throws -> Int {
             #expect(frames.allSatisfy { $0.height == plain.height }, Comment(rawValue: appearance.rawValue))
             #expect(try pixelsApart(frames[2].data, plain.data) == 0, Comment(rawValue: appearance.rawValue))
             #expect(try pixelsApart(frames[0].data, plain.data) > 0 && pixelsApart(frames[1].data, plain.data) > 0, Comment(rawValue: appearance.rawValue))
+        }
+    }
+
+    @Test func everyReviewStateDrawsWholeInLandscapeAndAtTheNarrowLargestTextInBothAppearances() async throws {
+        // STUDIO-BOARD.md § Review on the iPad: idle, full, one free, long labels, a stale and an unread pools report, viewer setup, the
+        // Studio lost and then recovered, and refused; each in landscape (the screen's first view, and dark the whole board as it scrolls)
+        // and at 375 points with accessibility3, dark and light. A blocked device and a failed check are the Mac's review (S-133).
+        func pool(_ held: Set<Int>, label: (Int) -> String = { "verify-app.sh place-\($0) (build)" }, state: String = "current",
+                  age: Int? = nil) -> MonitorPool {
+            let slots = (1...6).map { number in
+                held.contains(number) ? MonitorSlot(id: PadFixture.place(number), state: "held", label: label(number), ageSeconds: 60 * number)
+                                      : MonitorSlot(id: PadFixture.place(number), state: "free", label: nil, ageSeconds: nil)
+            }
+            return MonitorPool(id: PadFixture.pool, state: state, ageSeconds: age, capacity: 6, slots: slots, truncated: false, held: held.count,
+                               origin: "configuration", waiting: 0, waitersRecorded: true)
+        }
+        func board(_ numbered: MonitorPool?) -> PadDashboardContent {
+            var snapshot = PadFixture.snapshot
+            snapshot.numbered = numbered
+            return PadDashboardContent(reading(snapshot), fixture: true)
+        }
+        let long = { (place: Int) in "verify-app.sh croisquessein-companion-extended-edition-\(place) S-1234 (unit tests and coverage)" }
+        // Lost, then answering again: the one session keeps the reading as last known, then shows the fresh one as current.
+        let script = Scripted([PadFixture.snapshot, nil, PadFixture.snapshot])
+        let session = MonitorModel(client: MonitorClient(trust: PadFixture.trust, transport: script), clock: StepClock())
+        await session.refresh(); await session.refresh()
+        let lost = PadDashboardContent(session.content, fixture: true)
+        #expect(lost.reading.stateKey == "monitor.state.lastKnown" && lost.header.connection == .offline && lost.card.resources?.lastKnown == true)
+        await session.refresh()
+        let recovered = PadDashboardContent(session.content, fixture: true)
+        #expect(session.connection == .connected(PadFixture.snapshot) && recovered.card.resources?.lastKnown == false)
+        #expect(recovered.header.connection == .label(PadDashboardContent.fixtureLabel) && recovered.spokenPlaces == board(PadFixture.snapshot.numbered).spokenPlaces)
+        let refused = PadDashboardContent(await PadFixture.refused.model(clock: StepClock()).content)
+        let states: [(name: String, content: PadDashboardContent, held: Int?)] = [
+            ("idle", board(pool([])), 0), ("full", board(pool(Set(1...6))), 6), ("onefree", board(pool(Set(1...5))), 5),
+            ("long", board(pool(Set(1...6), label: long)), 6), ("stale", board(pool(Set(1...4), state: "stale", age: 40)), 4),
+            ("unavailable", board(nil), nil), ("setup", PadDashboardContent(reading(), fixture: false), 4),
+            ("lost", lost, 4), ("recovered", recovered, 4), ("refused", refused, nil)]
+        for (name, content, held) in states {
+            // The state says itself: as many places as the Studio sent, in their order, each spoken by its id first, so VoiceOver and the
+            // keyboard meet them 1 to 6; a held count where the reading is current; none drawn free where the reading is not.
+            if let held {
+                let tiles = try #require(content.card.resources?.headlinePool.map { SlotTile.contents($0) }, Comment(rawValue: name))
+                #expect(content.spokenPlaces.count == 6, Comment(rawValue: name))
+                for (index, spoken) in content.spokenPlaces.enumerated() { #expect(spoken.hasPrefix(PadFixture.place(index + 1)), Comment(rawValue: "\(name) \(spoken)")) }
+                if name == "lost" {
+                    #expect(content.card.resources?.lastKnown == true && tiles.allSatisfy { $0.state != .free }, Comment(rawValue: name))
+                } else if name != "stale" {
+                    #expect(tiles.filter { $0.state == .held }.count == held && tiles.filter { $0.state == .free }.count == 6 - held, Comment(rawValue: name))
+                }
+            } else {
+                #expect(content.spokenPlaces.isEmpty, Comment(rawValue: name))
+            }
+            for appearance in [CaptureAppearance.dark, .light] {
+                let first = try PadCapture.board(content, size: landscape, appearance: appearance)
+                try capture("review-\(name)-1024x768-\(appearance.rawValue).png", first.data)
+                let firstFaults = try faults(first.data, width: 1024, height: 768)
+                #expect(firstFaults.isEmpty, Comment(rawValue: "\(name) 1024x768 \(appearance.rawValue) \(firstFaults)"))
+                let narrowest = try PadCapture.board(content, size: narrow, appearance: appearance, textSize: .accessibility3)
+                try capture("review-\(name)-375-accessibility3-\(appearance.rawValue).png", narrowest.data)
+                let narrowFaults = try faults(narrowest.data, width: 375, foot: true)
+                #expect(narrowFaults.isEmpty, Comment(rawValue: "\(name) 375 ax3 \(appearance.rawValue) \(narrowFaults)"))
+                if appearance == .dark {
+                    let whole = try PadCapture.board(content, size: landscape, appearance: appearance, whole: true)
+                    try capture("review-\(name)-1024x768-whole-dark.png", whole.data)
+                    let wholeFaults = try faults(whole.data, width: 1024, foot: true)
+                    #expect(whole.height >= landscape.height && wholeFaults.isEmpty, Comment(rawValue: "\(name) whole \(whole.height) \(wholeFaults)"))
+                }
+            }
+        }
+        // The places are spoken in the same order in every language: each language's labels start with the place's id.
+        for language in languages {
+            let spoken = PadDashboardContent(reading(), language: language, fixture: true).spokenPlaces
+            #expect(spoken.count == 6 && spoken.enumerated().allSatisfy { $0.element.hasPrefix(PadFixture.place($0.offset + 1)) }, Comment(rawValue: language))
         }
     }
 }
