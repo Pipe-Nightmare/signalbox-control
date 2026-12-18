@@ -53,6 +53,41 @@ Work [v1.1.2](docs/slices/v1.1.2/) in order from S-134 through S-156. The shared
 | [B-45](docs/issues/B-45.md) | [S-149](docs/slices/v1.1.2/S-149.md) |
 | [B-46](docs/issues/B-46.md) | [S-149](docs/slices/v1.1.2/S-149.md) |
 
+### Ordered visibility pairs
+
+Keep S-134 separate. In a multi-slice pull request run, try only the viewer pair first.
+Use the [receipt comparison](docs/SLICE-CHECKS.md#receipt) before expanding. Leave the
+other rows as singles unless the trial lowers token use per accepted slice against
+comparable singles on the same client without extra rework or missing proof.
+Unknown or mixed evidence means singles. Follow [Landing](CLAUDE.md#landing).
+
+| First → second | Reserve together (CONTROL lanes) | Keep distinct |
+|---|---|---|
+| S-135 → S-136 | Presentation and Integration, B-42 and B-41 | Refusal hides private data before selected Studio and contact checks |
+| S-138 → S-139 | Observation and Integration | Resource order and counts separate from runner blockers |
+| S-147 → S-148 | Presentation and Integration, B-44 | Pointer and keyboard focus before cursor intervals and gaps |
+| S-152 → S-153 | Integration, Coordination (PairingView), Observation (StudioModel), Presentation (SelectionTests) | Settings and Quit effects before alert routing and missing subjects |
+
+Check both records against fetched master and the [ordered list](docs/landing-pairs.json).
+Both must be open, unclaimed, in scope and version, with room for two. The first must
+be next and ready. Only the first may still block the second. Give one fresh worker
+one branch and worktree keyed by the first ID. Reserve all named lanes, issues and
+the union of both records’ Owns and Tests paths through merge. Record temporary
+transfers at the exact base, respect [hub rules](#hub-files) and exclusive windows,
+then return ownership. If any check fails or is uncertain, use normal single dispatch.
+
+1. Complete the first independently, including tests, coverage, demonstration and
+   its tracker changes. Save its commit and evidence as the checkpoint.
+2. Measure the second from that commit. Keep its own tests, coverage, demonstration,
+   issue proof and tracker changes in a separate commit with separate evidence.
+   Recheck both affected behaviours on the final tree. Run one full local gate and
+   require GitHub `test`. Count both separately only after verifying the shared
+   squash commit on fetched master. Keep human and device acceptance separate.
+3. If the second blocks or review becomes unwieldy, preserve the branch and evidence.
+   Check the first stands alone in a fresh owned checkout at its checkpoint, run its
+   standalone gates and land only that item. Recheck claims and readiness after
+   merge before resuming the second. Never close an incomplete item.
+
 ## Studio board redesign
 
 For v1.1.1 start with S-115. Use the queues in the four lane records below, skipping
@@ -83,7 +118,7 @@ pairing. At most two workers in different lanes, one when ownership overlaps.
 
 [Activity totals](docs/slices/v1.1.1/S-121.md) and
 [slot comparison](docs/slices/v1.1.1/S-122.md) share the history chart.
-For [this pair only](docs/landing-pairs.json), make one assignment keyed by S-121
+For [this chart pair](docs/landing-pairs.json), make one assignment keyed by S-121
 when both are in scope, open and unclaimed, S-121 is next and ready, and only
 S-121 blocks S-122 (including a check that S-52 landed). Reserve both Observation
 and Presentation for that owner, including the union of their named paths and
