@@ -570,6 +570,9 @@ struct PadFixtureTransport: MonitorTransport {
         let view = drawn
             .frame(width: width, height: height, alignment: .topLeading)
             .fixedSize(horizontal: false, vertical: height == nil)
+            // A picture as tall as what it draws is rounded up to a whole point, and that last part row was left unpainted, a black
+            // line across the foot of every stacked capture (S-133): the surface runs one point on under it.
+            .background(alignment: .top) { Palette.surface.color.padding(.bottom, -1) }
             .environment(\.colorScheme, appearance == .dark ? .dark : .light)
             .environment(\.dynamicTypeSize, size)
             .environment(\.activityNow, now)

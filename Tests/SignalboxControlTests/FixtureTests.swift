@@ -88,6 +88,96 @@ private struct Pixels {
 /// are compared this way, and never byte for byte.
 func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distance(one, other).largest <= 1 }
 
+/// A capture as the review matrix reads it (S-133), from its own bytes: its size, whether its bare surface (the top-left corner's
+/// colour) is dark, the box its ink fills, how many separate bands of ink run down it and what share of it is ink. A launcher that
+/// exits zero can still leave an empty, truncated or clipped picture: `faults` is what says so, whatever the exit said.
+struct ReviewPicture {
+    enum Fault: String, Equatable {
+        /// Not a whole 8-bit picture: empty, truncated or not a PNG at all.
+        case corrupt
+        /// Not the size it was asked for.
+        case wrongSize
+        /// Next to nothing drawn: less than half a percent ink, or fewer than three bands of it.
+        case blank
+        /// The first ink is not at the side margin: the card is shifted or cut on its leading side.
+        case leftMargin
+        /// Ink inside the trailing margin: something runs past the board's edge.
+        case rightEdge
+        /// Ink in the last rows: something runs off the foot of the window.
+        case bottomEdge
+    }
+    let wide: Int, high: Int
+    let dark: Bool
+    let left: Int, top: Int, right: Int, bottom: Int
+    let bands: Int
+    let ink: Double
+    /// The rows at the foot that must stay bare: a line cut by the window's edge reaches them.
+    static let foot = 8
+
+    /// A PNG's first eight bytes, and its last: the end chunk and its checksum. A file cut short has no end, though a decoder may still
+    /// draw what it has.
+    static let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    static let end: [UInt8] = [0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]
+
+    init?(_ png: Data) {
+        guard png.count > 16, Array(png.prefix(8)) == Self.signature, Array(png.suffix(8)) == Self.end,
+              let bitmap = NSBitmapImageRep(data: png), bitmap.bitsPerSample == 8, bitmap.samplesPerPixel >= 3, !bitmap.isPlanar,
+              let data = bitmap.bitmapData, bitmap.pixelsWide > 4, bitmap.pixelsHigh > 4 else { return nil }
+        let wide = bitmap.pixelsWide, high = bitmap.pixelsHigh, stride = bitmap.bytesPerRow, samples = bitmap.samplesPerPixel
+        let corner = data + 2 * stride + 2 * samples
+        let surface = (Int(corner[0]), Int(corner[1]), Int(corner[2]))
+        var columns = [Bool](repeating: false, count: wide), rows = [Bool](repeating: false, count: high), count = 0
+        for y in 0..<high {
+            let row = data + y * stride
+            for x in 0..<wide {
+                let pixel = row + x * samples
+                if abs(Int(pixel[0]) - surface.0) > 6 || abs(Int(pixel[1]) - surface.1) > 6 || abs(Int(pixel[2]) - surface.2) > 6 {
+                    columns[x] = true; rows[y] = true; count += 1
+                }
+            }
+        }
+        withExtendedLifetime(bitmap) {}
+        self.wide = wide; self.high = high
+        dark = surface.0 + surface.1 + surface.2 < 3 * 128
+        left = columns.firstIndex(of: true) ?? -1; right = columns.lastIndex(of: true) ?? -1
+        top = rows.firstIndex(of: true) ?? -1; bottom = rows.lastIndex(of: true) ?? -1
+        bands = rows.indices.filter { rows[$0] && ($0 == 0 || !rows[$0 - 1]) }.count
+        ink = Double(count) / Double(wide * high)
+    }
+    /// What is wrong with the picture as a capture of `size`. `foot` false where the layout is allowed to run on below the window
+    /// (B-43: the compact Mac board at 640 × 600).
+    func faults(_ size: CaptureSize, foot: Bool = true) -> [Fault] {
+        let margin = Int(CardLayout.margin)
+        var faults: [Fault] = []
+        if wide != size.width || high != size.height { faults.append(.wrongSize) }
+        if ink < 0.005 || bands < 3 { faults.append(.blank); return faults }
+        if left != margin { faults.append(.leftMargin) }
+        if right > wide - margin - 1 { faults.append(.rightEdge) }
+        if foot && bottom > high - Self.foot - 1 { faults.append(.bottomEdge) }
+        return faults
+    }
+    static func faults(_ png: Data, _ size: CaptureSize, foot: Bool = true) -> [Fault] {
+        ReviewPicture(png).map { $0.faults(size, foot: foot) } ?? [.corrupt]
+    }
+}
+
+/// A picture of `size` drawn byte by byte (S-133): the bare surface, then each block in the ink colour, in top-left coordinates.
+private func painted(_ size: CaptureSize, dark: Bool = true, blocks: [(x: Int, y: Int, wide: Int, high: Int)]) throws -> Data {
+    let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size.width, pixelsHigh: size.height, bitsPerSample: 8,
+                                               samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                               bytesPerRow: 0, bitsPerPixel: 0))
+    let data = try #require(bitmap.bitmapData), stride = bitmap.bytesPerRow
+    let surface: [UInt8] = dark ? [0x11, 0x13, 0x15, 255] : [0xf6, 0xf6, 0xf3, 255], ink: [UInt8] = [0xff, 0xd4, 0x00, 255]
+    for y in 0..<size.height { for x in 0..<size.width { for part in 0..<4 { data[y * stride + 4 * x + part] = surface[part] } } }
+    for block in blocks {
+        for y in max(0, block.y)..<min(size.height, block.y + block.high) {
+            for x in max(0, block.x)..<min(size.width, block.x + block.wide) { for part in 0..<4 { data[y * stride + 4 * x + part] = ink[part] } }
+        }
+    }
+    return try #require(bitmap.representation(using: .png, properties: [:]))
+}
+private let repositoryRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
 @Suite(.serialized) @MainActor struct FixtureTests {
     @Test func distinctTruthfulStates() {
         #expect(StudioFixture.active.jobCount == 1)
@@ -897,5 +987,93 @@ func samePicture(_ one: Data, _ other: Data) throws -> Bool { try Pixels.distanc
             #expect(spoken == [words.0, PreviewStrings.text(MachinesEntry.linkKey, language: language), words.1].joined(separator: ", "))
         }
         #expect(MachinesEntry.spoken(one.link) == "Machines, Worker link, 1 request waiting for approval")
+    }
+    // MARK: The review matrix (S-133)
+
+    @Test func aBlankCorruptShiftedOrClippedCaptureIsRejectedWhateverItsWriteReturned() throws {
+        // A launcher can exit zero and leave an empty, truncated or clipped picture (STUDIO-BOARD.md § Review): the review reads
+        // each capture's own bytes instead. A board's shape, drawn inside its margins, has no fault in either appearance.
+        let size = CaptureSize(width: 1024, height: 768)
+        let board: [(x: Int, y: Int, wide: Int, high: Int)] = [(22, 12, 21, 21), (66, 16, 120, 14), (22, 47, 980, 1), (22, 100, 156, 115),
+                                                               (187, 100, 156, 115), (22, 260, 600, 13), (22, 700, 400, 13)]
+        for dark in [true, false] {
+            let picture = try #require(ReviewPicture(try painted(size, dark: dark, blocks: board)))
+            #expect(picture.faults(size).isEmpty && picture.dark == dark && picture.left == 22 && picture.right == 1001 && picture.bands == 5)
+        }
+        // Nothing drawn, or next to nothing: blank.
+        #expect(ReviewPicture.faults(try painted(size, blocks: []), size) == [.blank])
+        #expect(ReviewPicture.faults(try painted(size, blocks: [(22, 12, 21, 21)]), size) == [.blank])
+        // Not a whole picture: corrupt.
+        let whole = try painted(size, blocks: board)
+        for broken in [Data(), whole.prefix(whole.count / 2), Data("not a picture".utf8)] {
+            #expect(ReviewPicture.faults(Data(broken), size) == [.corrupt])
+        }
+        // Another size than asked for, a board shifted off its margin, and ink past the trailing margin or at the foot.
+        #expect(ReviewPicture.faults(whole, CaptureSize.standard) == [.wrongSize])
+        #expect(ReviewPicture.faults(try painted(size, blocks: board.map { ($0.x - 12, $0.y, $0.wide, $0.high) }), size) == [.leftMargin])
+        #expect(ReviewPicture.faults(try painted(size, blocks: board + [(990, 300, 30, 13)]), size) == [.rightEdge])
+        let cut = try painted(size, blocks: board + [(22, 758, 400, 10)])
+        #expect(ReviewPicture.faults(cut, size) == [.bottomEdge] && ReviewPicture.faults(cut, size, foot: false).isEmpty)
+        #expect(ReviewPicture.faults(try painted(size, blocks: board + [(22, 750, 400, 9)]), size).isEmpty)
+
+        // Through the launcher's own write: the file it leaves is read, and the same file cut short is refused though nothing failed.
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let out = directory.appendingPathComponent("active.png")
+        try NativeCapture.write(PreviewOptions.parse(["--fixture", "active", "--capture", out.path, "--capture-size", "1024x768", "--appearance", "dark"]))
+        let written = try Data(contentsOf: out)
+        let faults = ReviewPicture.faults(written, size)
+        #expect(!faults.contains(.corrupt) && !faults.contains(.blank) && !faults.contains(.wrongSize), Comment(rawValue: "\(faults)"))
+        try written.prefix(written.count - 4_096).write(to: out)
+        #expect(ReviewPicture.faults(try Data(contentsOf: out), size) == [.corrupt])
+    }
+
+    @Test func everyBoardWordAndSpokenLabelHasItsFiveLanguagesItsPluralFormsAndTheSameArguments() throws {
+        // STUDIO-BOARD.md § Review: `board.*` wording and spoken labels in en/es/de/fr/ja with their plurals. Read from the catalogue the
+        // app ships, so a key added in English alone, a plural with a form missing or a translation that drops its number fails here.
+        let catalog = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repositoryRoot.appendingPathComponent("Resources/Localizable.xcstrings")))
+                                   as? [String: Any])
+        let strings = try #require(catalog["strings"] as? [String: Any])
+        let keys = strings.keys.filter { $0.hasPrefix("board.") }.sorted()
+        #expect(keys.count >= 150, Comment(rawValue: "\(keys.count) board keys"))
+        let arguments = try NSRegularExpression(pattern: "%(?:[0-9]+\\$)?(?:lld|ld|lu|llu|d|u|@|s|f|\\.[0-9]+f)")
+        func specifiers(_ text: String) -> [String] {
+            arguments.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { Range($0.range, in: text) }
+                .map { String(text[$0]).split(separator: "$").last.map(String.init) ?? "" }.sorted()
+        }
+        var plurals = 0
+        for key in keys {
+            let entry = try #require(strings[key] as? [String: Any]), localizations = try #require(entry["localizations"] as? [String: Any], Comment(rawValue: key))
+            var english: [String]?
+            for language in ["en", "es", "de", "fr", "ja"] {
+                let note = Comment(rawValue: "\(key) \(language)")
+                let localization = try #require(localizations[language] as? [String: Any], note)
+                let forms: [String]
+                if let unit = localization["stringUnit"] as? [String: Any] {
+                    #expect(unit["state"] as? String == "translated", note)
+                    forms = [try #require(unit["value"] as? String, note)]
+                } else {
+                    let plural = try #require((localization["variations"] as? [String: Any])?["plural"] as? [String: Any], note)
+                    // English, Spanish, German and French say one and more apart; Japanese has the one form.
+                    #expect(Set(plural.keys).isSuperset(of: language == "ja" ? ["other"] : ["one", "other"]), note)
+                    forms = plural.values.compactMap { (($0 as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String }
+                    #expect(forms.count == plural.count, note)
+                    if language == "en" { plurals += 1 }
+                }
+                #expect(forms.allSatisfy { !$0.isEmpty && $0 != key }, note)
+                // Every form takes the arguments the English one does, so no language drops a count or a name.
+                let taken = Set(forms.flatMap(specifiers))
+                if let english { #expect(taken == Set(english), note) } else { english = Array(taken) }
+                // And the app's own bundle for that language finds it.
+                #expect(PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", note)
+            }
+        }
+        #expect(plurals >= 15, Comment(rawValue: "\(plurals) plural board keys"))
+        // The plural forms the review states draw read their number in every language.
+        for language in ["en", "es", "de", "fr", "ja"] {
+            for count in [1, 2, 5] {
+                let request = ResourceText.count(MachinesEntry.requestsKey, count, language: language)
+                #expect(request.contains(String(count)) && request != MachinesEntry.requestsKey, Comment(rawValue: "\(language) \(request)"))
+            }
+        }
     }
 }

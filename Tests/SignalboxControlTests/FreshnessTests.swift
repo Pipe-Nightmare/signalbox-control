@@ -1708,5 +1708,48 @@ private func replay(_ name: String) throws -> FreshnessReplay.Result { try Fresh
             }
         }
     }
-}
+    // MARK: The review matrix (S-133)
 
+    @Test func theStaleLostAndRecoveredReviewStatesAreWholeInBothAppearancesAndSayTheirOwnAges() async throws {
+        // STUDIO-BOARD.md § Review: a stale source, a lost event, a reconnect and a skewed clock, each journal replayed to its board at
+        // 1024 × 768, and the board kept as last known after its Studio stopped answering: whole in both appearances (`ReviewPicture`).
+        // The journals' Studio has five merge queues, a row each, which run on below a 1024 × 768 board (about 875 points tall, B-43):
+        // their sides are held here, and their foot only where it is drawn whole, in a board of the height they take.
+        let board = CaptureSize(width: 1024, height: 768), tall = CaptureSize(width: 1024, height: 900)
+        for name in ["stale", "dropped-event", "reconnect", "clock-skew"] {
+            let card = CardContent.freshnessReplay(try replay(name)).showing(.overview)
+            #expect(card.queues?.merge.count == 5, Comment(rawValue: name))
+            for appearance in [CaptureAppearance.dark, .light] {
+                let png = try NativeCapture.png(card, appearance: appearance, size: board)
+                Attachment.record(Attachment(png, named: "s133-journal-\(name)-1024x768-\(appearance.rawValue).png"))
+                let picture = try #require(ReviewPicture(png), Comment(rawValue: name))
+                #expect(picture.faults(board, foot: false).isEmpty && picture.dark == (appearance == .dark),
+                        Comment(rawValue: "\(name) \(appearance.rawValue) \(picture.faults(board)) \(picture.right),\(picture.bottom)"))
+                let whole = try NativeCapture.png(card, appearance: appearance, size: tall)
+                #expect(ReviewPicture.faults(whole, tall).isEmpty, Comment(rawValue: "\(name) \(appearance.rawValue) 1024x900 \(ReviewPicture.faults(whole, tall))"))
+            }
+        }
+        // The stale journal names each source by its own age in every language, the number kept in each.
+        let stale = try replay("stale")
+        for language in languages {
+            let labels = stale.report.sources.map { FreshnessStrip.label($0, language: language) }
+            #expect(labels.count == 4 && labels[1].contains("40") && labels[2].contains("40") && labels[3].contains("65") && !labels[0].contains("40"),
+                    Comment(rawValue: "\(language) \(labels)"))
+        }
+        // After the reconnect nothing is aged: every source reads current again, with no age beside it.
+        let recovered = try replay("reconnect")
+        #expect(recovered.report.sources.allSatisfy { FreshnessStrip.shownAge($0) == nil }, Comment(rawValue: "\(recovered.report.sources.map { FreshnessStrip.label($0) })"))
+        // Disconnect: the Studio's last reading drawn 45 seconds after it stopped answering, through the launcher's own write.
+        let f = try await Fixtures.load()
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        for appearance in [CaptureAppearance.dark, .light] {
+            let out = directory.appendingPathComponent("lost-\(appearance.rawValue).png")
+            try NativeCapture.write(PreviewOptions.parse(["--observe-snapshot", "/studio.json", "--pools-snapshot", "/pools.json", "--destination", "overview",
+                                                          "--capture", out.path, "--capture-size", "1024x768", "--appearance", appearance.rawValue,
+                                                          "--motion-elapsed", "45"]), service: .connected(whole(f)))
+            let png = try Data(contentsOf: out)
+            Attachment.record(Attachment(png, named: "s133-lost-45s-1024x768-\(appearance.rawValue).png"))
+            #expect(ReviewPicture.faults(png, board).isEmpty, Comment(rawValue: "lost \(appearance.rawValue) \(ReviewPicture.faults(png, board))"))
+        }
+    }
+}

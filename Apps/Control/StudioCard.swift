@@ -273,10 +273,11 @@ struct StudioCard: View {
         if let viewer { viewer.host } else { overview; machines }
     }
     /// Machines on the board (S-115): where a running Worker link's setup is one selection away. A card with no link has none.
+    /// Since S-133 it is the host's last row, with no rule or heading of its own: "Machines & devices" beside it is the section's
+    /// heading, and the two lines a heading and its rule took ran a linked Studio's merge queues off the foot of a 1024 × 768 window.
     @ViewBuilder private var machines: some View {
         #if os(macOS)
         if let link = content.link {
-            Hairline()
             MachinesEntry(link: link, language: language)
         }
         #endif
@@ -1537,11 +1538,12 @@ struct HostTitle: Equatable {
 
 #if os(macOS)
 /// Machines on the board (S-115): where the Worker link's setup is reached from while the board stays the window's first view.
-/// One heading and one row for the link, with what it needs at the trailing edge: the pairing requests waiting for the owner's
-/// approval, or a listener that could not bind, else the listener's own words. Selecting the row opens the existing link panel
-/// beside the host in the window's `machines` view, without touching the link; its Back, or Escape, returns to the same board.
+/// One row for the link, with what it needs at the trailing edge: the pairing requests waiting for the owner's approval, or a
+/// listener that could not bind, else the listener's own words. Selecting the row opens the existing link panel beside the host
+/// in the window's `machines` view, without touching the link; its Back, or Escape, returns to the same board.
 /// Since S-125 each machine, pairing request and a link that could not open is its own row under "Machines & devices", whose
-/// detail leads to the same panel; this row stays the link's own way in.
+/// detail leads to the same panel; this row stays the link's own way in. Since S-133 it draws no heading of its own (the section
+/// beside it is "Machines & devices"); it is still spoken as "Machines, Worker link, …".
 struct MachinesEntry: View {
     static let titleKey = "board.machines"
     static let linkKey = "board.machines.link"
@@ -1570,8 +1572,7 @@ struct MachinesEntry: View {
         [text(titleKey, language), text(linkKey, language), summary(link, language: language)].joined(separator: ", ")
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(Self.text(Self.titleKey, language)).typeStyle(.title).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) {
             Button { pick?(.machines) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Label(Self.text(Self.linkKey, language), systemImage: SymbolMotion.antennaSymbol).lineLimit(1).fixedSize()
