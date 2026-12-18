@@ -576,53 +576,57 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             ("ticket without identity", try reading(edited("pools-partial.json", ticket: { $0["identity"] = nil })), now),
             ("ticket with null identity", try reading(edited("pools-partial.json", ticket: { $0["identity"] = NSNull() })), now),
         ]
-        for (name, before, after) in cases {
+        // Where either record gives no start there is nothing to tell a reused process ID from the same process (S-132, D-26):
+        // no journey is drawn, only the fill.
+        let startless: [(String, ResourceReading, ResourceReading)] = [
+            ("holder without start", partial, try reading(edited("pools-admitted.json", holder: noStart))),
+            ("ticket without start", try reading(edited("pools-partial.json", ticket: admittedIdentity(noStart))), now),
+            ("neither with a start", try reading(edited("pools-partial.json", ticket: admittedIdentity(noStart))),
+             try reading(edited("pools-admitted.json", holder: noStart))),
+        ]
+        for (name, before, after) in cases + startless {
             #expect(admissions(from: before, to: after, name).isEmpty, Comment(rawValue: name))
         }
-        // Where only one record gives a start there is nothing to tell the processes apart by: the ID is the join.
-        for (name, before, after) in [("holder without start", partial, try reading(edited("pools-admitted.json", holder: noStart))),
-                                      ("ticket without start", try reading(edited("pools-partial.json", ticket: admittedIdentity(noStart))), now)] {
-            #expect(admissions(from: before, to: after, name) == [admitted(admittedTicket, to: "slot-5")], Comment(rawValue: name))
-        }
+        #expect(admissions(from: partial, to: now, "both starts") == [admitted(admittedTicket, to: "slot-5")])
     }
     @Test func twoAdmissionsInOneReadingPairEachTicketWithItsOwnSlot() {
-        let before = ResourceReading(resources: shown([pool([claim("slot-1", process: 11)], slots: ["slot-1", "slot-2", "slot-3"], free: 2)]),
-                                     queues: waiting([ticket("t-a", process: 21), ticket("t-b", process: 22, start: "b"), ticket("t-c", process: 23)]))
-        let after = ResourceReading(resources: shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 22, start: "b"), claim("slot-3", process: 21)])]),
-                                    queues: waiting([ticket("t-c", process: 23)]))
+        let before = ResourceReading(resources: shown([pool([claim("slot-1", process: 11, start: "p11")], slots: ["slot-1", "slot-2", "slot-3"], free: 2)]),
+                                     queues: waiting([ticket("t-a", process: 21, start: "p21"), ticket("t-b", process: 22, start: "b"), ticket("t-c", process: 23, start: "p23")]))
+        let after = ResourceReading(resources: shown([pool([claim("slot-1", process: 11, start: "p11"), claim("slot-2", process: 22, start: "b"), claim("slot-3", process: 21, start: "p21")])]),
+                                    queues: waiting([ticket("t-c", process: 23, start: "p23")]))
         #expect(PoolMotion.changes(from: before, to: after)
                 == Changes(filled: [moved("slot-2"), moved("slot-3")], drained: [], admissions: [admitted("t-b", to: "slot-2"), admitted("t-a", to: "slot-3")]))
         // A holder replaced by a waiting ticket's process is a drain, a fill and an admission of that one place.
-        let replaced = ResourceReading(resources: shown([pool([claim("slot-1", process: 21)])]), queues: waiting([]))
-        let held = ResourceReading(resources: shown([pool([claim("slot-1", process: 11)])]), queues: waiting([ticket("t-a", process: 21)]))
+        let replaced = ResourceReading(resources: shown([pool([claim("slot-1", process: 21, start: "p21")])]), queues: waiting([]))
+        let held = ResourceReading(resources: shown([pool([claim("slot-1", process: 11, start: "p11")])]), queues: waiting([ticket("t-a", process: 21, start: "p21")]))
         #expect(PoolMotion.changes(from: held, to: replaced)
                 == Changes(filled: [moved("slot-1")], drained: [moved("slot-1")], admissions: [admitted("t-a", to: "slot-1")]))
         // A ticket or a place appears in at most one: where the readings cannot tell which pairs with which, none does.
-        let twins = ResourceReading(resources: before.resources, queues: waiting([ticket("t-a", process: 21), ticket("t-b", process: 21)]))
-        let one = ResourceReading(resources: shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 21)], slots: ["slot-1", "slot-2", "slot-3"], free: 1)]),
+        let twins = ResourceReading(resources: before.resources, queues: waiting([ticket("t-a", process: 21, start: "p21"), ticket("t-b", process: 21, start: "p21")]))
+        let one = ResourceReading(resources: shown([pool([claim("slot-1", process: 11, start: "p11"), claim("slot-2", process: 21, start: "p21")], slots: ["slot-1", "slot-2", "slot-3"], free: 1)]),
                                   queues: waiting([]))
         #expect(PoolMotion.changes(from: twins, to: one) == Changes(filled: [moved("slot-2")], drained: []))
-        let both = ResourceReading(resources: shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 21), claim("slot-3", process: 21)])]),
+        let both = ResourceReading(resources: shown([pool([claim("slot-1", process: 11, start: "p11"), claim("slot-2", process: 21, start: "p21"), claim("slot-3", process: 21, start: "p21")])]),
                                    queues: waiting([]))
-        #expect(PoolMotion.changes(from: ResourceReading(resources: before.resources, queues: waiting([ticket("t-a", process: 21)])), to: both)
+        #expect(PoolMotion.changes(from: ResourceReading(resources: before.resources, queues: waiting([ticket("t-a", process: 21, start: "p21")])), to: both)
                 == Changes(filled: [moved("slot-2"), moved("slot-3")], drained: []))
     }
     @Test func aVanishedTicketWithNoMatchingHolderAndAGateTicketPairWithNothing() throws {
-        let free = shown([pool([claim("slot-1", process: 11)], slots: ["slot-1", "slot-2"], free: 1)])
-        let taken = shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 99)])])
+        let free = shown([pool([claim("slot-1", process: 11, start: "p11")], slots: ["slot-1", "slot-2"], free: 1)])
+        let taken = shown([pool([claim("slot-1", process: 11, start: "p11"), claim("slot-2", process: 99, start: "p99")])])
         // The ticket went and the slot filled, but with a process the ticket never named: a plain fill and a vanished ticket.
-        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21)])),
+        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21, start: "p21")])),
                                    to: ResourceReading(resources: taken, queues: waiting([]))) == Changes(filled: [moved("slot-2")], drained: []))
         // A ticket that went with no slot filled is no change at all.
-        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21)])),
+        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21, start: "p21")])),
                                    to: ResourceReading(resources: free, queues: waiting([]))) == .none)
         // A ticket still waiting is not admitted, whatever holds the slot.
-        let byTicket = shown([pool([claim("slot-1", process: 11), claim("slot-2", process: 21)])])
-        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21)])),
-                                   to: ResourceReading(resources: byTicket, queues: waiting([ticket("t-a", process: 21)]))).admissions.isEmpty)
+        let byTicket = shown([pool([claim("slot-1", process: 11, start: "p11"), claim("slot-2", process: 21, start: "p21")])])
+        #expect(PoolMotion.changes(from: ResourceReading(resources: free, queues: waiting([ticket("t-a", process: 21, start: "p21")])),
+                                   to: ResourceReading(resources: byTicket, queues: waiting([ticket("t-a", process: 21, start: "p21")]))).admissions.isEmpty)
         // A gate ticket never pairs with a numbered slot, even one its own process holds; it does pair with a gate.
-        let gateFree = pool([], id: "gate", slots: ["g-1"], free: 1), gateHeld = pool([claim("g-1", process: 21)], id: "gate")
-        let gateWait = waiting([ticket("t-g", for: "gate", process: 21)])
+        let gateFree = pool([], id: "gate", slots: ["g-1"], free: 1), gateHeld = pool([claim("g-1", process: 21, start: "p21")], id: "gate")
+        let gateWait = waiting([ticket("t-g", for: "gate", process: 21, start: "p21")])
         #expect(PoolMotion.changes(from: ResourceReading(resources: shown([free.pools[0], gateFree]), queues: gateWait),
                                    to: ResourceReading(resources: shown([byTicket.pools[0], gateFree]), queues: waiting([])))
                 == Changes(filled: [moved("slot-2")], drained: []))
@@ -696,6 +700,109 @@ private final class Readings: ServiceEndpoint, @unchecked Sendable {
             for word in ["admissions", "ticket", "pool", "place", admittedTicket, "slot-5"] {
                 #expect(PreviewStrings.bundle(language).localizedString(forKey: word, value: "MISSING", table: nil) == "MISSING", Comment(rawValue: language + " " + word))
             }
+        }
+    }
+
+    // MARK: Observed changes on the board (S-132)
+
+    @Test func oneAdmittedTicketTravelsFromItsEntryToItsMatchingSlotAndNothingElseMoves() throws {
+        let partial = try reading("pools-partial.json"), now = try reading("pools-admitted.json")
+        let changes = PoolMotion.changes(from: partial, to: now)
+        let pool = try #require(now.resources.headlinePool), earlier = try #require(partial.resources.headlinePool)
+        let journey = try #require(BoardJourney.make(changes, pool: pool))
+        // One traveller: the ticket whose process and start now hold slot-5, from its entry on the line before.
+        #expect(journey.travellers.map(\.entry.id) == [admittedTicket] && journey.travellers.map(\.place) == ["slot-5"])
+        #expect(journey.hidden == [admittedTicket])
+        // Until it arrives the line is the reading before's, every other entry where it stood; at the end it is the line now.
+        let before = WaitingLine.line(partial.queues, numbered: earlier), after = WaitingLine.line(now.queues, numbered: pool)
+        #expect(journey.before == before && before.entries.count == after.entries.count + 1)
+        for progress in [0.0, 0.5, 0.99] {
+            let drawn = journey.line(after, progress: progress)
+            #expect(drawn.line == before && drawn.hidden == [admittedTicket], Comment(rawValue: "\(progress)"))
+        }
+        let end = journey.line(after, progress: 1)
+        #expect(end.line == after && end.hidden.isEmpty)
+        // It leaves from its entry's words and arrives at the slot's padding, along the fill's spring, whole until the words come in.
+        let start = CGRect(x: 100, y: 300, width: 80, height: 20), place = CGRect(x: 400, y: 100, width: 156, height: 115)
+        #expect(BoardJourney.origin(from: start, to: place, progress: 0) == CGPoint(x: 100, y: 310))
+        #expect(BoardJourney.origin(from: start, to: place, progress: 1) == CGPoint(x: 400 + PlaceRow.padding.leading, y: place.midY))
+        #expect(BoardJourney.opacity(0) == 1 && BoardJourney.opacity(1) == 0)
+        // The place it fills is the only one that moves, and its first frame is the free place the reading before drew.
+        #expect(changes.filled == [moved("slot-5")] && changes.drained.isEmpty)
+        let was = try #require(changes.before("slot-5", in: "numbered"))
+        #expect(was.place.state == .free && was.pool == earlier && changes.before("slot-1", in: "gate") == nil)
+        // The count rolls from 5 to 6 and "At capacity" comes in with it, never beside a count that is not.
+        #expect(ResourceRows.previousOccupied(now.resources, changes: changes) == 5 && ResourceRows.atCapacity(now.resources))
+        #expect(ResourceRows.wasAtCapacity(now.resources, changes: changes) == false)
+        #expect(ResourceRows.wasAtCapacity(partial.resources, changes: PoolMotion.changes(from: now, to: partial)) == true)
+        #expect(ResourceRows.wasAtCapacity(now.resources, changes: .none) == nil)
+        #expect(CapacityWord.opacity(now: true, before: false, progress: 0) == 0 && CapacityWord.opacity(now: true, before: false, progress: 1) == 1)
+        #expect(CapacityWord.opacity(now: false, before: true, progress: 0) == 1 && CapacityWord.opacity(now: false, before: true, progress: 1) == 0)
+        #expect(CapacityWord.opacity(now: true, before: nil, progress: 0) == 1 && CapacityWord.opacity(now: false, before: nil, progress: 0.5) == 0)
+        #expect(CapacityWord.opacity(now: true, before: true, progress: 0) == 1)
+    }
+    @Test func aReusedProcessAnAbsentStartAReleaseOrALostFeedDrawsNoJourney() throws {
+        let partial = try reading("pools-partial.json"), now = try reading("pools-admitted.json")
+        let pool = try #require(now.resources.headlinePool)
+        let otherStart: (inout [String: Any]) -> Void = { $0["process_start"] = "Wed Dec  9 07:00:00 2026" }
+        let noStart: (inout [String: Any]) -> Void = { $0["process_start"] = NSNull() }
+        let kept = now.queues.resourcesLastKnown(reason: "stale", ageSeconds: 40)
+        let cases: [(String, ResourceReading, ResourceReading)] = [
+            ("reused process ID", partial, try reading(edited("pools-admitted.json", holder: otherStart))),
+            ("holder without start", partial, try reading(edited("pools-admitted.json", holder: noStart))),
+            ("ticket without start", try reading(edited("pools-partial.json", ticket: admittedIdentity(noStart))), now),
+            ("release", now, partial),
+            ("waits lost now", partial, ResourceReading(resources: now.resources, queues: .notObserved)),
+            ("waits kept now", partial, ResourceReading(resources: now.resources, queues: kept)),
+            ("pools lost now", partial, ResourceReading(resources: now.resources.lastKnown(reason: "stale", ageSeconds: 40), queues: now.queues)),
+        ]
+        for (name, before, after) in cases {
+            let changes = PoolMotion.changes(from: before, to: after)
+            #expect(changes.admissions.isEmpty && BoardJourney.make(changes, pool: after.resources.headlinePool ?? pool) == nil, Comment(rawValue: name))
+        }
+        // The pools alone, as a viewer reads them, name no tickets: the slot fills with no journey, and nothing is joined by position.
+        let pools = PoolMotion.changes(from: partial.resources, to: now.resources)
+        #expect(pools.filled == [moved("slot-5")] && pools.waitedBefore == nil && BoardJourney.make(pools, pool: pool) == nil)
+        // An admission to a place this pool does not draw, or to another pool, is no journey on its board.
+        var elsewhere = PoolMotion.changes(from: partial, to: now)
+        elsewhere.admissions = [admitted(admittedTicket, to: "slot-9")]
+        #expect(BoardJourney.make(elsewhere, pool: pool) == nil && BoardJourney.make(PoolMotion.changes(from: partial, to: now), pool: nil) == nil)
+        elsewhere.admissions = [admitted(admittedTicket, to: "slot-5", in: "gate")]
+        #expect(BoardJourney.make(elsewhere, pool: pool) == nil)
+    }
+    @Test func theAdmittedReplayKeepsItsLabelsInEveryFrameAndItsLastFrameIsThePlainCapture() throws {
+        let directory = try scratch(); defer { try? FileManager.default.removeItem(at: directory) }
+        let now = try reading("pools-admitted.json")
+        let service = ConnectionState.connected(snapshot(now.resources, queues: now.queues))
+        let band = Int(MotionStripMetrics.labelHeight)
+        func capture(_ name: String, _ options: [String]) throws -> Picture {
+            let out = directory.appendingPathComponent(name)
+            try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path] + options), service: service)
+            return try Picture(Data(contentsOf: out))
+        }
+        let from = ["--motion-from", fixture("pools-partial.json").path]
+        for appearance in ["dark", "light"] {
+            let plain = try capture("plain-\(appearance).png", ["--appearance", appearance])
+            let strip = try capture("strip-\(appearance).png", ["--appearance", appearance, "--motion-strip", "3"] + from)
+            Attachment.record(Attachment(try Data(contentsOf: directory.appendingPathComponent("strip-\(appearance).png")), named: "admitted-strip-three-\(appearance).png"))
+            #expect(plain.wide == 1100 && strip.wide == 3 * 1100 && strip.high == plain.high + band, Comment(rawValue: "\(plain.high) \(strip.high)"))
+            // The last frame is the plain capture: the journey and the line before draw nothing at the end.
+            #expect(try strip.largestStep(from: (2 * 1100, band), to: plain, from: (0, 0), wide: 1100, high: plain.high) <= 1, Comment(rawValue: appearance))
+            // The first and middle frames are not: the slot is filling and the ticket is on its way.
+            for frame in [0, 1] {
+                #expect(try strip.largestStep(from: (frame * 1100, band), to: plain, from: (0, 0), wide: 1100, high: plain.high) > 1,
+                        Comment(rawValue: "\(appearance) frame \(frame)"))
+            }
+            // Each frame carries its label.
+            for frame in 0..<3 { #expect(try strip.marks(from: (frame * 1100, 0), wide: 200, high: band) > 20, Comment(rawValue: "\(appearance) \(frame)")) }
+            // The first frame is the reading before: its count, its free slot-5 and its line with the ticket where it waited. Measured
+            // from the attachment, only the Studio's machine rail, which shows the reading now and does not travel, differs, below row 340.
+            let earlier = ConnectionState.connected(snapshot(try reading("pools-partial.json").resources, queues: try reading("pools-partial.json").queues))
+            let out = directory.appendingPathComponent("before-\(appearance).png")
+            try NativeCapture.write(PreviewOptions.parse(replay + ["--capture", out.path, "--appearance", appearance]), service: earlier)
+            let before = try Picture(Data(contentsOf: out))
+            let firstApart = try strip.largestStep(from: (0, band), to: before, from: (0, 0), wide: 1100, high: 340)
+            #expect(before.high == plain.high && firstApart <= 1, Comment(rawValue: "\(appearance) \(firstApart)"))
         }
     }
 

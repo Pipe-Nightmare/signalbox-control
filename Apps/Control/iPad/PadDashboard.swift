@@ -319,6 +319,8 @@ struct PadDashboardScreen: View {
     @ObservedObject var navigator: PadNavigator
     let fixture: Bool
     var onSetup: (() -> Void)?
+    /// What the last reading changed against the one before (S-132), as the Mac's viewer keeps it.
+    @State private var changes = PoolMotion.Changes.none
     var body: some View {
         GeometryReader { proxy in
             let content = PadDashboardContent(model.content, language: PadLanguage.current, fixture: fixture)
@@ -327,8 +329,13 @@ struct PadDashboardScreen: View {
                 .onAppear { navigator.width = PadWidth(proxy.size.width) }
                 .onChange(of: PadWidth(proxy.size.width)) { _, new in navigator.width = new }
         }
-        // Each new reading keeps the selected place while it has it, and closes it once it is gone or the Studio refused.
-        .onChange(of: model.content) { _, new in navigator.follow(CardContent.viewer(new)) }
+        .environment(\.poolChanges, changes)
+        // Each new reading keeps the selected place while it has it, and closes it once it is gone or the Studio refused. The board's
+        // places fill and drain from what it changed (S-132), and nothing else is compared.
+        .onChange(of: model.content) { old, new in
+            navigator.follow(CardContent.viewer(new))
+            changes = PoolMotion.viewer(from: old, to: new)
+        }
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -539,10 +546,13 @@ struct PadFixtureTransport: MonitorTransport {
     /// The chart's "Now" in every capture: 2026-12-17 09:00 UTC.
     static let now = Date(timeIntervalSince1970: 1_797_498_000)
 
+    /// `changes` and `point` draw one frame of a transition from the reading before (S-132); the defaults are the board at rest.
     static func board(_ content: PadDashboardContent, size: CGSize, appearance: CaptureAppearance = .unspecified,
-                      textSize: DynamicTypeSize = .large, navigation: PadNavigation = PadNavigation(), whole: Bool = false) throws -> (data: Data, height: CGFloat) {
+                      textSize: DynamicTypeSize = .large, navigation: PadNavigation = PadNavigation(), whole: Bool = false,
+                      changes: PoolMotion.Changes = .none, point: MotionPoint = .rest) throws -> (data: Data, height: CGFloat) {
         let grows = whole || PadBoardMode(width: size.width, size: textSize) == .stacked
-        return try draw(PadBoard(content: content, size: size, navigation: navigation, screen: false, whole: whole, offersSetup: !content.fixture),
+        return try draw(PadBoard(content: content, size: size, navigation: navigation, screen: false, whole: whole, offersSetup: !content.fixture)
+                            .environment(\.poolChanges, changes).environment(\.motionPoint, point),
                         width: size.width, height: grows ? nil : size.height, appearance: appearance, size: textSize)
     }
     /// A page as a narrow window pushes it.
