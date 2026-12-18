@@ -52,6 +52,12 @@ struct CardLayout: Equatable {
     /// A window scrolls its lists; a render has no scroll view, so it draws what fits and says what it left out.
     var scrolling: Bool
     var sizeClass: SizeClass { Self.sizeClass(width: size.width) }
+    /// Whether the board under a window's header scrolls as one (S-134, B-43): the one screen of a window that reads pools, at
+    /// every width. Its sections then draw every row and none scrolls in place. A render never scrolls; a window's other views
+    /// (the queue, the inspector and the panels) keep scrolling their own lists in place, as they always have.
+    func scrollsBoard(_ content: CardContent) -> Bool {
+        scrolling && content.destination == .overview && content.resources != nil
+    }
 
     init(size: CGSize = CaptureSize.standard.size, scrolling: Bool = false) {
         self.size = size; self.scrolling = scrolling
@@ -92,6 +98,58 @@ enum WindowLayout {
     static func card(_ size: CGSize) -> CardLayout { CardLayout(size: size, scrolling: true) }
     /// The compact meter's size (S-69): what the window shrinks to, the least it may then be made, and a compact capture's.
     static let meter = CaptureSize(width: 480, height: 420)
+}
+// MARK: - The board scrolls under its header (S-134, B-43)
+/// Where a window's board scrolls to without the trackpad: its top or its foot, where the merge queues are at every width (S-120).
+enum BoardScroll: Hashable {
+    case top, foot
+    /// Where the edge comes to rest in the window: the top at the top, the foot's last row at the bottom.
+    var anchor: UnitPoint { self == .top ? .top : .bottom }
+    /// Home and End: the board's top and its last merge queue. Any other key is not the board's.
+    static func edge(after key: KeyEquivalent) -> BoardScroll? {
+        switch key {
+        case .home: .top
+        case .end: .foot
+        default: nil
+        }
+    }
+    static let keys: Set<KeyEquivalent> = [.home, .end]
+    /// A view shortcut's region brought into view (S-71): Command-1's places at the top, Command-2's merge queues at the foot. The
+    /// sidebar stands beside the board and scrolls with it, so Command-3 moves nothing.
+    static func edge(focusing region: ViewShortcut.Region?) -> BoardScroll? {
+        switch region {
+        case .pools: .top
+        case .queue: .foot
+        case .sidebar, nil: nil
+        }
+    }
+}
+/// A window's board under its fixed header (S-134, B-43): one vertical scroll through the last merge queue, by trackpad or wheel,
+/// Home and End, and a view shortcut. It bounces only where the board is taller than the window, so a board that fits sits still.
+struct BoardScrollView<Content: View>: View {
+    /// The window's focused region, which a view shortcut moves (S-71).
+    var focus: ViewShortcut.Region?
+    @ViewBuilder let content: Content
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Color.clear.frame(height: 0).id(BoardScroll.top)
+                    content
+                    Color.clear.frame(height: 0).id(BoardScroll.foot)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .onChange(of: focus) { _, region in
+                if let edge = BoardScroll.edge(focusing: region) { proxy.scrollTo(edge, anchor: edge.anchor) }
+            }
+            .onKeyPress(keys: BoardScroll.keys) { press in
+                guard let edge = BoardScroll.edge(after: press.key) else { return .ignored }
+                proxy.scrollTo(edge, anchor: edge.anchor)
+                return .handled
+            }
+        }
+    }
 }
 // MARK: - Command-1 to Command-3 (S-71, D-10)
 /// The three view shortcuts, as D-10 rules them. In a compact window, where the pools, the queue and the inspector are shown

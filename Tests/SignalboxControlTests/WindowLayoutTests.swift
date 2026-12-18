@@ -1482,4 +1482,202 @@ private final class GridBox { var grid = SlotGrid(cells: []) }
             #expect(ReviewPicture.faults(png, wide).filter { $0 != .rightEdge }.isEmpty, Comment(rawValue: "selected \(appearance.rawValue)"))
         }
     }
+
+    // MARK: The board scrolls under its header (S-134, B-43)
+    /// The window sizes the record names: the least window, a wide short one and the study's, each with the journals' five runners.
+    private static let reach = [CaptureSize(width: 640, height: 600), CaptureSize(width: 1470, height: 680), CaptureSize(width: 1024, height: 768)]
+    /// The freshness journals' Studio: five merge queues, one row a runner at the board's foot.
+    private func fiveRunners() throws -> CardContent {
+        CardContent.freshnessReplay(try FreshnessReplay.run(fixture("freshness-stale.jsonl"))).showing(.overview)
+    }
+    @Test func aWindowsBoardScrollsAsOneAndNoRenderOrOtherViewDoes() async throws {
+        let content = try fiveRunners()
+        #expect(content.queues?.merge.count == 5)
+        for size in Self.reach {
+            #expect(WindowLayout.card(size.size).scrollsBoard(content), Comment(rawValue: "\(size)"))
+            // A render keeps its frame and draws what fits; the queue view and a card with no pools keep scrolling in place.
+            #expect(!CardLayout(size: size.size).scrollsBoard(content), Comment(rawValue: "\(size)"))
+            #expect(!WindowLayout.card(size.size).scrollsBoard(content.showing(.queues)), Comment(rawValue: "\(size)"))
+        }
+        var unread = content
+        unread.resources = nil
+        #expect(!WindowLayout.card(WindowLayout.first.size).scrollsBoard(unread))
+        #expect(!WindowLayout.card(WindowLayout.first.size).scrollsBoard(FixturePresentation(.active).content.showing(.queues)))
+    }
+    @Test func homeEndAndTheQueueShortcutReachTheLastRunnerAndTheTop() {
+        // End and Command-2 bring the merge queues, the board's foot at every width, to the window's bottom edge; Home and Command-1
+        // bring the places back under the header. Command-3's sidebar scrolls with the board, so it moves nothing.
+        #expect(BoardScroll.edge(after: .end) == .foot && BoardScroll.edge(after: .home) == .top)
+        #expect(BoardScroll.edge(after: .downArrow) == nil && BoardScroll.edge(after: .pageDown) == nil && BoardScroll.keys == [.home, .end])
+        #expect(BoardScroll.foot.anchor == .bottom && BoardScroll.top.anchor == .top)
+        #expect(BoardScroll.edge(focusing: .queue) == .foot && BoardScroll.edge(focusing: .pools) == .top)
+        #expect(BoardScroll.edge(focusing: .sidebar) == nil && BoardScroll.edge(focusing: nil) == nil)
+        // In a wide window Command-2 is that focus; in a compact one it brings up the queue view, which lists every runner itself.
+        for size in Self.reach {
+            let layout = WindowLayout.card(size.size)
+            let target = ViewShortcut.queue.target(in: layout)
+            if layout.sizeClass == .wide {
+                #expect(target == .focus(.queue) && BoardScroll.edge(focusing: .queue) == .foot, Comment(rawValue: "\(size)"))
+            } else {
+                #expect(target == .view(.queues), Comment(rawValue: "\(size)"))
+            }
+        }
+    }
+    @Test func atEachRequiredSizeTheLastRunnerScrollsIntoViewBeneathAFixedHeader() async throws {
+        let content = try fiveRunners()
+        for size in Self.reach {
+            for appearance in [CaptureAppearance.dark, .light] {
+                let hosted = HostedBoard(content, size: size, appearance: appearance)
+                let top = try hosted.png()
+                Attachment.record(Attachment(top, named: "s134-five-\(size.width)x\(size.height)-top-\(appearance.rawValue).png"))
+                let end = try hosted.scrolledToEnd()
+                Attachment.record(Attachment(end, named: "s134-five-\(size.width)x\(size.height)-end-\(appearance.rawValue).png"))
+                try hosted.expectReachable(top: top, end: end, Comment(rawValue: "five \(size) \(appearance.rawValue)"))
+                hosted.close()
+            }
+        }
+    }
+    @Test func aLinkedStudioWithAFailedCheckGrowsUnderTheSameHeaderWithNoScrollInsideAndTheSelectedFitStays() async throws {
+        // A running Worker link (its row under the host) and a failed check (a second merge-queue row) each lengthen the board.
+        let grown = try await reviewed("pools-partial.json", runner: "lockkeeper/after-red.json", link: "link-tracks.json")
+        #expect(grown.link != nil && grown.queues?.merge.contains { $0.lastRed != nil } == true)
+        for size in [CaptureSize(width: 1024, height: 768), CaptureSize(width: 1470, height: 680), CaptureSize(width: 640, height: 600)] {
+            let hosted = HostedBoard(grown, size: size)
+            let top = try hosted.png(), end = try hosted.scrolledToEnd()
+            Attachment.record(Attachment(end, named: "s134-grown-\(size.width)x\(size.height)-end-dark.png"))
+            try hosted.expectReachable(top: top, end: end, Comment(rawValue: "grown \(size)"))
+            hosted.close()
+        }
+        // The selected place at 1100 × 760 is still the sheet over the board, and the board under it is laid out as the capture's.
+        let onefree = try await reviewed("pools-partial.json")
+        let selection = try #require(SlotSelection.select("numbered:slot-3", in: onefree.resources))
+        let wide = CaptureSize.standard
+        #expect(InspectorPresentation.choose(WindowLayout.card(wide.size), places: 6) == .sheet)
+        for appearance in [CaptureAppearance.dark, .light] {
+            let hosted = HostedBoard(onefree, size: wide, appearance: appearance, selection: selection)
+            let window = try hosted.png()
+            Attachment.record(Attachment(window, named: "s134-selected-1100x760-\(appearance.rawValue).png"))
+            let scroll = try #require(hosted.board, Comment(rawValue: "selected \(appearance.rawValue)"))
+            #expect(!hosted.overflows(scroll), Comment(rawValue: "selected \(appearance.rawValue): the board fits, so nothing moves; \(scroll.documentView?.frame.height ?? 0) in \(scroll.contentView.bounds.height)"))
+            #expect(ReviewPicture.faults(window, wide).filter { $0 != .rightEdge }.isEmpty, Comment(rawValue: "selected \(appearance.rawValue)"))
+            let capture = try ReviewPicture(NativeCapture.png(onefree, appearance: appearance, size: wide, selection: selection))
+            let drawn = try #require(ReviewPicture(window))
+            #expect(capture?.top == drawn.top && capture?.left == drawn.left && abs((capture?.bottom ?? 0) - drawn.bottom) <= 1,
+                    Comment(rawValue: "selected \(appearance.rawValue) \(drawn.left),\(drawn.top)-\(drawn.bottom) vs \(String(describing: capture.map { ($0.left, $0.top, $0.bottom) }))"))
+            hosted.close()
+        }
+    }
+    @Test func theFiveRunnersWordsAndSpokenLabelsExistInEveryLanguageWithTheirPlurals() throws {
+        // The rows the board scrolls to say themselves in each language, and the heading's count takes that language's plural.
+        let content = try fiveRunners()
+        let queues = try #require(content.queues)
+        let english = queues.merge.map { RunnerSummary($0, language: "en").spoken }
+        for language in languages {
+            let spoken = queues.merge.map { RunnerSummary($0, language: language).spoken }
+            #expect(spoken.allSatisfy { !$0.isEmpty && !$0.contains("board.") }, Comment(rawValue: language))
+            if language != "en" { #expect(spoken != english, Comment(rawValue: language)) }
+            #expect(PreviewStrings.text(MergeQueueColumn.titleKey, language: language) != MergeQueueColumn.titleKey, Comment(rawValue: language))
+            let one = ResourceText.count(RunnerSummary.runningKey, 1, language: language), five = ResourceText.count(RunnerSummary.runningKey, 5, language: language)
+            #expect(one.contains("1") && five.contains("5") && !one.contains("board.") && !five.contains("board."), Comment(rawValue: language))
+        }
+        // The heading's count has its language's plural forms: one and other where the language parts them, other alone in Japanese.
+        let catalog = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: repository.appendingPathComponent("Resources/Localizable.xcstrings"))) as? [String: Any])
+        let entry = try #require(((catalog["strings"] as? [String: Any])?[RunnerSummary.runningKey] as? [String: Any])?["localizations"] as? [String: Any])
+        for language in languages {
+            let plural = try #require(((entry[language] as? [String: Any])?["variations"] as? [String: Any])?["plural"] as? [String: Any], Comment(rawValue: language))
+            #expect(plural["other"] != nil && (language == "ja" || plural["one"] != nil), Comment(rawValue: language))
+        }
+    }
+}
+
+/// A window's board as the app hosts it (S-134): a window that is never shown, its content the card laid out for the window's size,
+/// as `ServiceStudioView` lays it out. Its pictures are drawn from the window's own views at one pixel a point.
+@MainActor private final class HostedBoard {
+    let window: NSWindow
+    let host: NSView
+    let size: CaptureSize
+    let appearance: CaptureAppearance
+    /// The window's appearance, which AppKit's colours and the drawing follow.
+    var drawing: NSAppearance { NSAppearance(named: appearance == .dark ? .darkAqua : .aqua) ?? NSAppearance.currentDrawing() }
+    init(_ content: CardContent, size: CaptureSize, appearance: CaptureAppearance = .dark, selection: SlotSelection? = nil) {
+        self.size = size; self.appearance = appearance
+        window = NSWindow(contentRect: CGRect(origin: .zero, size: size.size), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+        host = NSHostingView(rootView: StudioCard(content: content, layout: WindowLayout.card(size.size))
+            .frame(width: size.size.width, height: size.size.height)
+            .environment(\.slotSelection, selection)
+            .environment(\.colorScheme, appearance == .dark ? .dark : .light))
+        host.frame = CGRect(origin: .zero, size: size.size)
+        window.contentView = host
+        settle()
+    }
+    func close() { window.close() }
+    private func settle() {
+        for _ in 0..<3 {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+    }
+    /// Every scroll view in the window, outermost first.
+    var scrollViews: [NSScrollView] {
+        var found: [NSScrollView] = [], queue: [NSView] = [host]
+        while !queue.isEmpty {
+            let view = queue.removeFirst()
+            if let scroll = view as? NSScrollView { found.append(scroll) }
+            queue += view.subviews
+        }
+        return found
+    }
+    /// The board's own scroll: as wide as the window, from the header's foot to the window's.
+    var board: NSScrollView? { scrollViews.first { abs($0.frame.width - size.size.width) < 1 } }
+    /// The scroll's frame in the window, from its top.
+    func frame(_ scroll: NSScrollView) -> CGRect {
+        let rect = scroll.convert(scroll.bounds, to: host)
+        return host.isFlipped ? rect : CGRect(x: rect.minX, y: host.bounds.height - rect.maxY, width: rect.width, height: rect.height)
+    }
+    func overflows(_ scroll: NSScrollView) -> Bool {
+        (scroll.documentView?.frame.height ?? 0) > scroll.contentView.bounds.height + 0.5
+    }
+    /// The window drawn as it stands.
+    func png() throws -> Data {
+        settle()
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size.width, pixelsHigh: size.height, bitsPerSample: 8,
+                                                   samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                   bytesPerRow: 0, bitsPerPixel: 0))
+        bitmap.size = size.size
+        drawing.performAsCurrentDrawingAppearance { host.cacheDisplay(in: host.bounds, to: bitmap) }
+        return try #require(bitmap.representation(using: .png, properties: [:]))
+    }
+    /// The board scrolled as far down as it goes, as a trackpad's swipe leaves it, then drawn.
+    func scrolledToEnd() throws -> Data {
+        if let scroll = board, let document = scroll.documentView {
+            let room = scroll.contentView.bounds.height
+            let y = document.isFlipped ? max(0, document.frame.height - room) : 0
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        return try png()
+    }
+    /// The header stays where it is, the board under it is its only scroll and moves where it is taller than the window, and scrolled
+    /// to its end the last row stands whole above the window's foot.
+    func expectReachable(top: Data, end: Data, _ note: Comment) throws {
+        let scroll = try #require(board, note)
+        #expect(abs(frame(scroll).minY - BoardHeader.height) < 0.5 && abs(frame(scroll).maxY - size.size.height) < 0.5,
+                Comment(rawValue: "\(note.rawValue) scroll \(frame(scroll))"))
+        let document = try #require(scroll.documentView, note)
+        #expect(scrollViews.filter { $0 !== scroll && $0.isDescendant(of: document) }.isEmpty, Comment(rawValue: "\(note.rawValue): a scroll inside the board"))
+        let first = try Drawn(top), last = try Drawn(end)
+        let header = Int(BoardHeader.height) - 1
+        let topPicture = try #require(ReviewPicture(top), note), endPicture = try #require(ReviewPicture(end), note)
+        #expect(Drawn.headerInk.contains(topPicture.top) && Drawn.headerInk.contains(endPicture.top), Comment(rawValue: "\(note.rawValue) header \(topPicture.top) \(endPicture.top)"))
+        // The header's rows are the same picture before and after the scroll.
+        #expect((0..<header).allSatisfy { y in (0..<size.width).allSatisfy { first.brightness($0, y) == last.brightness($0, y) } },
+                Comment(rawValue: "\(note.rawValue): the header moved"))
+        #expect(endPicture.faults(size, foot: true).filter { $0 != .rightEdge }.isEmpty,
+                Comment(rawValue: "\(note.rawValue) end \(endPicture.faults(size)) bottom \(endPicture.bottom)"))
+        if overflows(scroll) {
+            #expect(try first.difference(from: last) != nil, Comment(rawValue: "\(note.rawValue): scrolling moved nothing"))
+        }
+    }
 }
