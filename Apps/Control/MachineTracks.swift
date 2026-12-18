@@ -41,6 +41,9 @@ struct MachineTrack: Equatable, Identifiable {
     /// The short branch beneath a host: its devices, each one glyph, in the order its device list gives them.
     struct Branch: Equatable {
         let devices: PhysicalDeviceContent
+        /// Each device's name as its own Studio named it, by its id (S-130): a viewer's branch takes the names the Studio sent, so a
+        /// device is called what the Studio's board calls it. Nil on the Studio, which names its devices itself.
+        var names: [String: String]? = nil
         var ids: [String] { devices.devices.map(\.id) }
         var glyphs: [PhysicalDeviceRows.Glyph] { devices.devices.map(PhysicalDeviceRows.glyph) }
         /// The branch as it is spoken: "Devices on a branch under Mac Studio".
@@ -60,7 +63,7 @@ struct MachineTrack: Equatable, Identifiable {
     /// The allowances on the track, in the same order: each one line, and none of them a block.
     let allowances: [ResourceRowsContent.Pool]
     /// The devices beneath the host. Nil where the card carries no device section.
-    let branch: Branch?
+    var branch: Branch?
     /// The pool read the track was made from, its state and age, so the blocks are drawn with the read's own marks.
     let source: ResourceRowsContent
     /// The Worker this track is, as its last report left it (S-50). Nil on the Studio's track.
@@ -119,7 +122,7 @@ struct MachineTrack: Equatable, Identifiable {
         let ordered = order(resources.pools)
         return MachineTrack(id: studioID, nameKey: "Mac Studio", symbol: "desktopcomputer", broken: broken(resources),
                             blocks: ordered.filter { !isAllowance($0) }.map(Block.init), allowances: ordered.filter(isAllowance),
-                            branch: devices.map(Branch.init), source: resources)
+                            branch: devices.map { Branch(devices: $0) }, source: resources)
     }
     /// The tracks a card draws, top to bottom: the Studio's, where its pools are shown, then each paired Worker's (S-50).
     static func tracks(_ content: CardContent) -> [MachineTrack] {
@@ -830,9 +833,10 @@ struct MachineRows: Equatable {
     static let assignmentKeys = WorkerAssignment.Phase.allCases.map { phasePrefix + $0.rawValue } + WorkKind.allCases.map { kindPrefix + $0.rawValue }
         + [workKey, ageKey, noneKey]
 
-    init(resources: ResourceRowsContent, devices: PhysicalDeviceContent?, host: String, simulatorWaitCount: Int? = nil, language: String = "en") {
+    init(resources: ResourceRowsContent, devices: PhysicalDeviceContent?, host: String, simulatorWaitCount: Int? = nil,
+         names given: [String: String]? = nil, language: String = "en") {
         studio = Self.studio(resources, name: host, language: language)
-        let names = Self.names(devices?.devices ?? [], language: language)
+        let names = given ?? Self.names(devices?.devices ?? [], language: language)
         self.devices = (devices?.devices ?? []).map { device in
             Self.device(device, name: names[device.id] ?? device.id, in: devices ?? .notObserved, host: host,
                         waste: PhysicalDeviceRows.wasteMark(device, simulatorWaitCount: simulatorWaitCount, language: language), language: language)
@@ -845,7 +849,7 @@ struct MachineRows: Equatable {
     /// The rows for a machine's track: the Studio's pools and the devices on its branch.
     init(_ track: MachineTrack, simulatorWaitCount: Int? = nil, language: String = "en") {
         self.init(resources: track.source, devices: track.branch?.devices, host: track.name(language: language),
-                  simulatorWaitCount: simulatorWaitCount, language: language)
+                  simulatorWaitCount: simulatorWaitCount, names: track.branch?.names, language: language)
     }
 
     /// The Studio's row: one segment per numbered place in slot order, and how many of them are held over the numbered capacity.
@@ -1042,6 +1046,9 @@ struct MachinesView: View {
     /// The Worker link this Mac runs, where it runs one (S-125): its pairing requests and a link that could not open are rows under
     /// the Workers, and a Worker's or the Studio's detail names its trust and events in diagnostics.
     var link: LinkSnapshot? = nil
+    /// A viewer's section (S-130): every row opens its detail to read, with no Diagnostics, no identifier and no way to this Mac's
+    /// link, because none of that was sent and none of it is the viewer's.
+    var readOnly = false
     @Environment(\.captureFitting) private var fitting
     @Environment(\.dynamicTypeSize) private var size
     @Environment(\.pickView) private var pick
@@ -1107,7 +1114,7 @@ struct MachinesView: View {
             MachineRowView(row: rows.studio, open: opened(rows.studio.id), language: language, symbolColumn: Self.symbolColumn(level),
                            nameColumn: Self.nameColumn(level, size: size)) {
                 Self.studioDetail(track, row: rows.studio, link: link, language: language, simulatorWaitCount: simulatorWaitCount,
-                                  dismiss: close(rows.studio.id), open: follow)
+                                  dismiss: close(rows.studio.id), open: follow, readOnly: readOnly)
             }
             .focused($focus, equals: rows.studio.id)
             .grayscale(1 - ResourceRows.saturation(track.source)).opacity(ResourceRows.emphasis(track.source))
@@ -1115,7 +1122,7 @@ struct MachinesView: View {
             ForEach(peers, id: \.1.id) { peer in
                 MachineRowView(row: peer.1, open: opened(peer.1.id), language: language, symbolColumn: Self.symbolColumn(level),
                                nameColumn: Self.nameColumn(level, size: size)) {
-                    Self.workerDetail(peer.0, row: peer.1, link: link, language: language, dismiss: close(peer.1.id), open: follow)
+                    Self.workerDetail(peer.0, row: peer.1, link: link, language: language, dismiss: close(peer.1.id), open: follow, readOnly: readOnly)
                 }
                 .focused($focus, equals: peer.1.id)
             }
@@ -1179,9 +1186,10 @@ struct MachinesView: View {
     /// What the Studio's row opens (S-125): its numbered places in the study's panel, and in diagnostics its track as it has always
     /// been drawn, its allowances and every device in full, and this Mac's own link identity.
     static func studioDetail(_ track: MachineTrack, row: MachineRows.Row, link: LinkSnapshot? = nil, language: String, simulatorWaitCount: Int?,
-                             dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
-        MachineDetailView(detail: .studio(track, row: row, link: link, language: language), language: language, dismiss: dismiss, open: open,
-                          diagnosticsShown: diagnosticsShown) {
+                             dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false,
+                             readOnly: Bool = false) -> some View {
+        MachineDetailView(detail: .studio(track, row: row, link: link, language: language).read(only: readOnly), language: language, dismiss: dismiss,
+                          open: open, diagnosticsShown: diagnosticsShown, diagnosticsOffered: !readOnly) {
             MachineTrackView(track: track, language: language, scrolling: true, simulatorWaitCount: simulatorWaitCount)
             if let link { LinkIdentityRow(identity: link.identity, language: language) }
         }
@@ -1189,16 +1197,18 @@ struct MachinesView: View {
     /// What a Worker's row opens (S-125): its work, capacity, activity and setup in the study's panel, and in diagnostics its name, the
     /// machine it reported, its pairing record and its events. Its card's one line would not fit the panel, and says nothing more.
     static func workerDetail(_ track: MachineTrack, row: MachineRows.Row, link: LinkSnapshot? = nil, language: String,
-                             dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
-        MachineDetailView(detail: .worker(track, row: row, link: link, language: language), language: language, dismiss: dismiss, open: open,
-                          diagnosticsShown: diagnosticsShown) { EmptyView() }
+                             dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil, diagnosticsShown: Bool = false,
+                             readOnly: Bool = false) -> some View {
+        MachineDetailView(detail: .worker(track, row: row, link: link, language: language).read(only: readOnly), language: language, dismiss: dismiss,
+                          open: open, diagnosticsShown: diagnosticsShown, diagnosticsOffered: !readOnly) { EmptyView() }
     }
     /// What a device's row opens (S-125): its host, platform, connection, claim and waiters in the study's panel, and in diagnostics its
     /// full row as the device list has always drawn it.
     static func deviceDetail(_ device: PhysicalDeviceContent.Device, row: MachineRows.Row, of devices: PhysicalDeviceContent, host: String,
-                             language: String, simulatorWaitCount: Int?, dismiss: (() -> Void)? = nil, diagnosticsShown: Bool = false) -> some View {
-        MachineDetailView(detail: .device(device, row: row, host: host, language: language), language: language, dismiss: dismiss,
-                          diagnosticsShown: diagnosticsShown) {
+                             language: String, simulatorWaitCount: Int?, dismiss: (() -> Void)? = nil, diagnosticsShown: Bool = false,
+                             readOnly: Bool = false) -> some View {
+        MachineDetailView(detail: .device(device, row: row, host: host, language: language).read(only: readOnly), language: language, dismiss: dismiss,
+                          diagnosticsShown: diagnosticsShown, diagnosticsOffered: !readOnly) {
             PhysicalDeviceRows(content: devices.only(device), language: language, simulatorWaitCount: simulatorWaitCount, scrolling: true)
         }
     }
@@ -1224,7 +1234,7 @@ struct MachinesView: View {
                     MachineRowView(row: row, open: opened(row.id), nested: true, language: language, symbolColumn: columns.symbol,
                                    nameColumn: columns.name) {
                         Self.deviceDetail(device, row: row, of: devices, host: track.name(language: language), language: language,
-                                          simulatorWaitCount: simulatorWaitCount, dismiss: close(row.id))
+                                          simulatorWaitCount: simulatorWaitCount, dismiss: close(row.id), readOnly: readOnly)
                     }
                     .focused($focus, equals: row.id)
                 }
@@ -1429,6 +1439,14 @@ struct MachineDetail: Equatable {
     }
     /// One row as it is spoken: "Host, Mac Studio".
     static func spoken(_ fact: Fact) -> String { fact.label + ", " + fact.value }
+    /// The detail as a viewer reads it (S-130): the same panel with no Diagnostics and no way to a link panel, neither of which a
+    /// viewer was sent or may use. The Studio's own detail is unchanged.
+    func read(only: Bool) -> MachineDetail {
+        guard only else { return self }
+        var copy = self
+        copy.diagnostics = []; copy.path = nil
+        return copy
+    }
 
     /// The Studio's detail: its numbered places in slot order, each its holder's own label and what it is doing, or free, or not read.
     /// An allowance owns no place and is no row. The track as it has always been drawn is in diagnostics, with this Mac's identity.
@@ -1606,6 +1624,8 @@ struct MachineDetailView<Raw: View>: View {
     /// Where a path leads. Nil in a capture.
     var open: ((MachineDetail.Path) -> Void)? = nil
     @ViewBuilder let raw: () -> Raw
+    /// Whether the panel has a Diagnostics disclosure at all: a viewer's has none (S-130).
+    var diagnosticsOffered = true
     @State private var diagnosticsShown: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.dynamicTypeSize) private var size
@@ -1619,8 +1639,9 @@ struct MachineDetailView<Raw: View>: View {
     static var closeCorner: CGFloat { 7 }
 
     init(detail: MachineDetail, language: String = "en", dismiss: (() -> Void)? = nil, open: ((MachineDetail.Path) -> Void)? = nil,
-         diagnosticsShown: Bool = false, @ViewBuilder raw: @escaping () -> Raw) {
+         diagnosticsShown: Bool = false, diagnosticsOffered: Bool = true, @ViewBuilder raw: @escaping () -> Raw) {
         self.detail = detail; self.language = language; self.dismiss = dismiss; self.open = open; self.raw = raw
+        self.diagnosticsOffered = diagnosticsOffered
         _diagnosticsShown = State(initialValue: diagnosticsShown)
     }
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
@@ -1667,19 +1688,8 @@ struct MachineDetailView<Raw: View>: View {
                 .buttonStyle(.plain)
                 .accessibilityHint(text(MachineDetail.openLinkNoteKey))
             }
-            // Identifiers, keys, trust and events stay closed until asked for.
-            DisclosureGroup(isExpanded: $diagnosticsShown) {
-                VStack(alignment: .leading, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(detail.diagnostics.enumerated()), id: \.offset) { _, fact in row(fact) }
-                    }
-                    raw()
-                }
-                .padding(.top, 6)
-            } label: {
-                Text(text(MachineDetail.diagnosticsKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-            }
-            .padding(.top, 10)
+            // Identifiers, keys, trust and events stay closed until asked for, and a viewer has none of them (S-130).
+            if diagnosticsOffered { diagnostics }
         }
         .padding(Self.padding)
         .frame(width: TypeScale.scaled(Self.width, size), alignment: .leading)
@@ -1687,6 +1697,20 @@ struct MachineDetailView<Raw: View>: View {
         .background(Palette.surface.color)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(detail.spoken(language: language))
+    }
+    private var diagnostics: some View {
+        DisclosureGroup(isExpanded: $diagnosticsShown) {
+            VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(detail.diagnostics.enumerated()), id: \.offset) { _, fact in row(fact) }
+                }
+                raw()
+            }
+            .padding(.top, 6)
+        } label: {
+            Text(text(MachineDetail.diagnosticsKey)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+        }
+        .padding(.top, 10)
     }
     /// One row: the label in secondary text at the leading edge, the value at the trailing edge in its role, a hairline under it.
     private func row(_ fact: MachineDetail.Fact) -> some View {

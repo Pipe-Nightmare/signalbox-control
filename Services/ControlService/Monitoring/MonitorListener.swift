@@ -157,6 +157,9 @@ enum MonitorServe {
         var resultsSnapshot: URL? = nil
         var runnerSnapshots: [URL] = []
         var historyReplay: URL? = nil
+        /// The device report and the recorded link reading the service publishes as its machines (S-130).
+        var devicesSnapshot: URL? = nil
+        var linkSnapshot: URL? = nil
     }
     /// The isolated service's published reading with a history replay's day and last pools reading in place of its own (S-129).
     /// The service's queues were read beside its own pools, not the replay's, so with the replay's pools none are published.
@@ -199,10 +202,10 @@ enum MonitorServe {
             index += 2
         }
         let allowed: Set<String> = ["--monitor-serve", "--observe-snapshot", "--pools-snapshot", "--monitor-port", "--results-snapshot",
-                                    "--history-replay"]
+                                    "--history-replay", "--devices-snapshot", "--link-snapshot"]
         guard Set(values.keys).isSubset(of: allowed), let viewers = values["--monitor-serve"], let studio = values["--observe-snapshot"],
               let pools = values["--pools-snapshot"], [viewers, studio, pools].allSatisfy({ $0.hasPrefix("/") }),
-              values["--results-snapshot"]?.hasPrefix("/") ?? true, values["--history-replay"]?.hasPrefix("/") ?? true else {
+              ["--results-snapshot", "--history-replay", "--devices-snapshot", "--link-snapshot"].allSatisfy({ values[$0]?.hasPrefix("/") ?? true }) else {
             throw PreviewError.invalidArguments
         }
         var port: UInt16 = 0
@@ -213,7 +216,9 @@ enum MonitorServe {
         return Options(viewers: URL(fileURLWithPath: viewers), studioSnapshot: URL(fileURLWithPath: studio),
                        poolsSnapshot: URL(fileURLWithPath: pools), port: port,
                        resultsSnapshot: values["--results-snapshot"].map { URL(fileURLWithPath: $0) }, runnerSnapshots: runners,
-                       historyReplay: values["--history-replay"].map { URL(fileURLWithPath: $0) })
+                       historyReplay: values["--history-replay"].map { URL(fileURLWithPath: $0) },
+                       devicesSnapshot: values["--devices-snapshot"].map { URL(fileURLWithPath: $0) },
+                       linkSnapshot: values["--link-snapshot"].map { URL(fileURLWithPath: $0) })
     }
     /// The service host, its responder and its listener for these options. The host is not started here.
     static func compose(_ options: Options, studio: MonitorStudio, authorization: any MonitorAuthorizing,
@@ -222,6 +227,8 @@ enum MonitorServe {
         var observe = ObserveOptions()
         observe.snapshot = options.studioSnapshot
         observe.poolsSnapshot = options.poolsSnapshot
+        observe.devicesSnapshot = options.devicesSnapshot
+        observe.linkSnapshot = options.linkSnapshot
         // Each publication is read once, at its own observation time, as the local replay reads it.
         observe.runnerReplay = options.runnerSnapshots.map { RunnerObservation.read($0) }
         let host = observe.isolatedService()

@@ -98,6 +98,8 @@ struct ObserveOptions: Equatable {
     var deviceRoot: URL?
     /// Injects one device report file in place of running that report.
     var devicesSnapshot: URL?
+    /// Injects one recorded link reading in place of running a link (S-130): its Workers and the shares their links carry.
+    var linkSnapshot: URL?
 
     func configuration() -> ObservationConfig {
         var result = ObservationConfig(adapter: adapter ?? ObservationConfig.defaultAdapter,
@@ -416,6 +418,8 @@ struct PreviewOptions: Equatable {
                 observe = observe ?? ObserveOptions(); observe?.deviceRoot = try absolute(value)
             case "--devices-snapshot":
                 observe = observe ?? ObserveOptions(); observe?.devicesSnapshot = try absolute(value)
+            case "--link-snapshot":
+                observe = observe ?? ObserveOptions(); observe?.linkSnapshot = try absolute(value)
             case "--destination":
                 // Checked against what a capture may name, not what the window offers: the queues alone are a capture region (S-65).
                 guard let parsed = Destination(rawValue: value), Destination.captured.contains(parsed) else { throw PreviewError.invalidArguments }

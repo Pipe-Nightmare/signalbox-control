@@ -576,3 +576,225 @@ extension MonitorConnectionTests {
         #expect(unkept.history == nil)
     }
 }
+
+// S-130: the Studio's machines. Its devices beneath it and the Workers its link shows, each Worker's share beneath it, cross under
+// opaque keys with display text, phase, age and the owners' words; no pairing action, event, raw identifier, endpoint, run or process
+// crosses; a share whose Worker is not sent is not sent; older peers read each other; and the whole reply stays bounded.
+private func devices(_ name: String) throws -> PhysicalDeviceContent {
+    PhysicalDeviceContent(try DeviceReport.decode(try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name))), failure: nil, ageSeconds: nil)
+}
+/// The synthetic link reading of S-124's tracks: Worker 10000130 busy with a granted share of moon-cola's unit tests, 312 s old, and
+/// Worker 10000131 ready with no share. Both approved.
+private func linkTracks() throws -> LinkSnapshot {
+    try JSONDecoder.pairing.decode(LinkSnapshot.self, from: try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/link-tracks.json")))
+}
+/// A link source that counts how often it is read.
+private final class CountingLink: LinkSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    let reading: LinkSnapshot
+    init(_ reading: LinkSnapshot) { self.reading = reading }
+    var reads: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func snapshot() -> LinkSnapshot { lock.withLock { count += 1 }; return reading }
+}
+/// The link with a pending request, a revoked Worker with a card, and a share for a Worker that has no card, beside the two Workers.
+private func crowdedLink() throws -> LinkSnapshot {
+    var link = try linkTracks()
+    let pending = PairingContent.Row(host: "10000132", state: "pending", hasCredentialReference: false, fingerprint: "cccccccccccc",
+                                     code: "0A1B2C3D", codeLapsesInSeconds: 90, codeAttemptsLeft: 3)
+    let revoked = PairingContent.Row(host: "10000133", state: "revoked", hasCredentialReference: false, fingerprint: "dddddddddddd")
+    link.pairing.workers += [pending, revoked]
+    link.pairing.events = [PairingEvent(host: "10000132", outcome: "accepted", operation: "pairingRequest", messageKey: "pairing.accepted")]
+    var gone = try #require(link.workers.workers.last)
+    gone = WorkerCardRow(host: "10000133", state: "ready", acceptsNewWork: true, blockers: [], lease: nil, requirementsMismatched: false,
+                         lastKnownState: nil, ageSeconds: 2, power: "external", places: gone.places, link: "linked", requirementsSent: true)
+    link.workers.workers.append(gone)
+    let share = try #require(link.assignments?.first)
+    link.assignments = (link.assignments ?? []) + ["10000133", "10000199"].map {
+        WorkerAssignment(host: $0, run: share.run, partition: "unit-a", generation: 1, phase: "granted", project: "moon-cola", kind: share.kind, ageSeconds: 9)
+    }
+    return link
+}
+
+extension MonitorConnectionTests {
+    @Test func theMachinesCrossUnderOpaqueKeysWithOnlyTheSharesTheirOwnWorkersLinksCarry() throws {
+        let full = try pools("pools-full.json"), blocked = try devices("devices-blocked.json"), link = try crowdedLink()
+        var reading = PublishedReading(generation: UUID(), revision: 5, resources: full)
+        reading.devices = blocked; reading.link = link
+        let snapshot = MonitorPublisher.snapshot(reading, studio: studio)
+        let data = try JSONEncoder().encode(MonitorReply(snapshot))
+        let machines = try #require(snapshot.machines)
+        #expect(!machines.withheld && !machines.truncated)
+        // Every device hangs from the Studio under its own opaque key, named as the Studio's board names it.
+        let sentDevices = try #require(machines.devices?.rows)
+        let names = MachineRows.names(blocked.devices)
+        #expect(sentDevices.map(\.name) == blocked.devices.map { names[$0.id] ?? "" })
+        #expect(sentDevices.allSatisfy { $0.host == MonitorMachines.studioKey && $0.key.hasPrefix("device-") && $0.key.count == 27 })
+        #expect(Set(sentDevices.map(\.key)).count == blocked.devices.count)
+        // The tablet's claim crosses with its own holder label and age, and nothing of its process.
+        let tablet = try #require(sentDevices.first { $0.name == "Bench iPad" })
+        #expect(tablet.holder == MonitorClaim(state: "held", label: "verify-app.sh orchard-ios --device bench-ipad", liveness: "live", ageSeconds: 540))
+        #expect(tablet.lease == "occupied" && tablet.model == "iPad Pro 11-inch (M4)")
+        // The same machines keep their keys from reading to reading.
+        let again = MonitorPublisher.snapshot(reading, studio: studio).machines
+        #expect(again?.devices?.rows.map(\.key) == sentDevices.map(\.key) && again?.workers?.map(\.key) == machines.workers?.map(\.key))
+        // Only the approved Workers have rows: the pending request and the revoked Worker do not, nor any share of theirs. The share
+        // hangs from its own Worker's key; the ready Worker has none; a share for a Worker with no card has nothing to hang from.
+        let workers = try #require(machines.workers)
+        #expect(workers.map(\.name) == ["10000130", "10000131"])
+        let busy = workers[0], ready = workers[1]
+        #expect(busy.key == MonitorPublisher.machineKey("worker", "10000130") && busy.state == "busy" && busy.link == "linked")
+        #expect(machines.assignments == [MonitorAssignment(worker: busy.key, phase: "granted", project: "moon-cola", kind: "simulatorUnit", ageSeconds: 312)])
+        #expect(ready.state == "ready" && machines.assignments?.contains { $0.worker == ready.key } == false)
+        // No UDID, installation, instance, fingerprint, pairing code, event, port, run, partition, process or path crosses.
+        let text = String(decoding: data, as: UTF8.self)
+        var forbidden = blocked.devices.map(\.id) + ["5a1d0c0e-0130", "5a1d0c0e01304000", "aaaaaaaaaaaa", "0A1B2C3D", "10000132", "10000133", "10000199",
+                                                    "pairing", "\"port\"", "4433", "13000000-0130", "unit-residual", "\"generation\":2", "processID",
+                                                    "/fixture", "Device ID", "fingerprint", "pending"]
+        forbidden += blocked.devices.compactMap { $0.holder?.processID.map(String.init) }
+        for word in forbidden { #expect(!text.contains(word), "\(word) crossed the wire") }
+        let machineKeys = keys(try JSONSerialization.jsonObject(with: try JSONEncoder().encode(machines)))
+        let allowed: Set<String> = ["devices", "workers", "assignments", "truncated", "withheld", "state", "cause", "lastKnown", "ageSeconds", "claims",
+                                    "claimsSource", "inventory", "inventoryAgeSeconds", "lockAsked", "rows", "key", "host", "name", "deviceName",
+                                    "aliases", "configured", "model", "osVersion", "connection", "readiness", "lock", "connectionState",
+                                    "developerMode", "lastKnownState", "lastKnownAgeSeconds", "claim", "lease", "holder", "label", "liveness",
+                                    "waitingState", "waiting", "acceptsNewWork", "blockers", "requirementsMismatched", "power", "places", "pool",
+                                    "count", "link", "requirementsSent", "worker", "phase", "project", "kind"]
+        #expect(machineKeys.isSubset(of: allowed), Comment(rawValue: "\(machineKeys.subtracting(allowed))"))
+        // A Studio that observes no devices and runs no link sends no machines; one with only devices sends no Workers.
+        #expect(MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 1, resources: full), studio: studio).machines == nil)
+        var onlyDevices = PublishedReading(generation: UUID(), revision: 1, resources: full)
+        onlyDevices.devices = blocked
+        let alone = try #require(MonitorPublisher.snapshot(onlyDevices, studio: studio).machines)
+        #expect(alone.workers == nil && alone.assignments == nil && alone.devices?.rows.count == 4)
+        // Duplicate names stay two machines, each its own key, with the Studio's own short distinction.
+        var twins = blocked
+        twins.devices = [blocked.devices[0], PhysicalDeviceContent.Device(id: "00008FA1-000A0000C0DE7777", aliases: [], configured: true,
+            pool: "physical_device", state: "attached", connection: "attached", readiness: "unknown", lock: "unlocked", name: "Bench iPad",
+            model: "iPad mini", osVersion: "19.1", connectionState: nil, transport: nil, developerMode: nil, lastKnownState: nil, lastKnownAgeSeconds: nil,
+            claim: "idle", lease: "available", holder: nil, waitingState: "idle", waiting: [])]
+        let pair = try #require(MonitorPublisher.machines(devices: twins, link: nil)?.devices?.rows)
+        #expect(pair.count == 2 && pair[0].key != pair[1].key && pair[0].name != pair[1].name && pair.allSatisfy { $0.name.hasPrefix("Bench iPad · ") })
+    }
+
+    @Test func olderPeersReadEachOthersSnapshotsWithAndWithoutMachines() throws {
+        let full = try pools("pools-full.json")
+        var reading = PublishedReading(generation: UUID(), revision: 11, resources: full)
+        reading.devices = try devices("devices-blocked.json"); reading.link = try linkTracks()
+        let snapshot = MonitorPublisher.snapshot(reading, studio: studio)
+        let data = try JSONEncoder().encode(MonitorReply(snapshot))
+        // A viewer from before S-130 (or S-128) reads the base fields and ignores the machines.
+        let old = try #require(try JSONDecoder().decode(BaseReply.self, from: data).snapshot)
+        #expect(old.revision == 11 && old.numbered?.slots.map(\.id) == snapshot.numbered?.slots.map(\.id))
+        // A Studio from before S-130 sends no machines: a new viewer reads it, with none, and draws the honest line.
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var inner = try #require(object["snapshot"] as? [String: Any])
+        inner.removeValue(forKey: "machines"); object["snapshot"] = inner
+        let older = MonitorClient.accept(try JSONSerialization.data(withJSONObject: object), studio: studio)
+        guard case .connected(let decoded) = older else { Issue.record("no reading: \(older)"); return }
+        #expect(decoded.machines == nil && decoded.numbered == snapshot.numbered)
+        #expect(MonitorContent(older, studio: studio).machines == nil)
+        // A new viewer of a new Studio has them, whole.
+        guard case .connected(let current) = MonitorClient.accept(data, studio: studio) else { Issue.record("no reading"); return }
+        #expect(current.machines == snapshot.machines && current.machines?.workers?.count == 2)
+        // A viewer reads a share it does not know the phase of, and a Studio's unknown words, as they were sent: nothing decodes to a failure.
+        var odd = try #require(snapshot.machines)
+        odd.assignments = [MonitorAssignment(worker: "worker-x", phase: "executing", project: "p", kind: "k", ageSeconds: nil)]
+        #expect(try JSONDecoder().decode(MonitorMachines.self, from: try JSONEncoder().encode(odd)) == odd)
+    }
+
+    @Test func theReplyStaysBoundedAndTheMachinesAreTheLastOptionalDetailWithheld() throws {
+        // At their bounds: 16 devices of 20 and 8 Workers of 10 are sent, each name, label and list bounded, and it says it was cut.
+        let blocked = try devices("devices-blocked.json"), tracks = try linkTracks()
+        var many = blocked
+        let long = String(repeating: "x", count: 400)
+        many.devices = (0..<20).map { index in
+            let base = blocked.devices[0]
+            let holder = PhysicalDeviceContent.Owner(state: "held", label: long, liveness: "live", ageSeconds: 7, processID: 4242, order: 1, position: 1)
+            return PhysicalDeviceContent.Device(id: String(format: "00008FA1-0000000000%06d", index), aliases: Array(repeating: long, count: 6),
+                                                configured: true, pool: base.pool, state: base.state, connection: base.connection, readiness: base.readiness,
+                                                lock: base.lock, name: long + String(index), model: long, osVersion: long, connectionState: long, transport: long,
+                                                developerMode: long, lastKnownState: long, lastKnownAgeSeconds: 1, claim: "held", lease: "occupied",
+                                                holder: holder, waitingState: "waiting", waiting: Array(repeating: holder, count: 30))
+        }
+        var crowd = tracks
+        let model = try #require(tracks.workers.workers.first)
+        crowd.workers.workers = (0..<10).map { index in
+            WorkerCardRow(host: String(format: "2%07d", index), state: model.state, acceptsNewWork: false, blockers: Array(repeating: long, count: 12),
+                          lease: long, requirementsMismatched: true, lastKnownState: long, ageSeconds: 3, power: long,
+                          places: (0..<6).map { .init(pool: long + String($0), count: $0) }, link: "linked", requirementsSent: true)
+        }
+        crowd.pairing.workers = []
+        crowd.assignments = crowd.workers.workers.map {
+            WorkerAssignment(host: $0.host, run: "r", partition: "p", generation: 1, phase: "granted", project: long, kind: long, ageSeconds: 5)
+        }
+        let machines = try #require(MonitorPublisher.machines(devices: many, link: crowd))
+        #expect(machines.truncated && machines.devices?.rows.count == MonitorWire.mostDevices && machines.workers?.count == MonitorWire.mostWorkers)
+        #expect(machines.assignments?.count == MonitorWire.mostWorkers)
+        #expect(machines.devices?.rows.allSatisfy { $0.aliases.count == MonitorWire.mostAliases && $0.name.count <= MonitorWire.mostNameCharacters
+            && ($0.holder?.label?.count ?? 0) <= MonitorWire.mostLabelCharacters && $0.waiting == 30 } == true)
+        #expect(machines.workers?.allSatisfy { $0.places.count == MonitorWire.mostWorkerPlaces && $0.blockers.count == MonitorWire.mostBlockers } == true)
+        let machineBytes = try JSONEncoder().encode(machines).count
+        #expect(machineBytes < MonitorWire.mostReplyBytes / 8, Comment(rawValue: "\(machineBytes)"))
+
+        // With the history and every other addition at its bound the whole reply still fits, machines included.
+        let full = try pools("pools-full.json"), pool = try #require(full.pools.first { $0.poolClass == "numbered" }).id
+        let day = export(pool, (0..<6).map { place in (0..<600).map { span in ("held", -dayMs + span * 100_000 + place, -dayMs + span * 100_000 + 50_000) } })
+        var reading = PublishedReading(generation: UUID(), revision: 1, resources: full, history: day)
+        reading.devices = many; reading.link = crowd
+        let whole = MonitorPublisher.snapshot(reading, studio: studio)
+        #expect(whole.machines == machines && whole.history?.withheld == false && whole.pools?.withheld == false)
+        #expect(try JSONEncoder().encode(MonitorReply(whole)).count <= MonitorWire.mostReplyBytes)
+
+        // Where it would not fit, the optional additions go in order and each says so: the other pools and job links, then the
+        // history, and only then the machines. The numbered pool, the base reading, is what stays.
+        var shrinking = whole
+        let base = try JSONEncoder().encode(MonitorReply(MonitorSnapshot(version: whole.version, studio: whole.studio, generation: whole.generation,
+                                                                         revision: whole.revision, numbered: whole.numbered))).count
+        let withoutPools = { () -> Int in
+            var copy = whole; copy.pools = MonitorOtherPools(rows: [], truncated: true, withheld: true)
+            return (try? JSONEncoder().encode(MonitorReply(copy)).count) ?? 0
+        }()
+        let historyGone = MonitorPublisher.fitted(snapshot: &shrinking, limit: withoutPools - 1)
+        #expect(historyGone.pools?.withheld == true && historyGone.history?.withheld == true && historyGone.machines == machines)
+        shrinking = whole
+        let machinesGone = MonitorPublisher.fitted(snapshot: &shrinking, limit: base + 400)
+        #expect(machinesGone.machines?.withheld == true && machinesGone.machines?.truncated == true && machinesGone.machines?.devices == nil)
+        #expect(machinesGone.machines?.workers == nil && machinesGone.numbered == whole.numbered && machinesGone.history?.withheld == true)
+        #expect(try JSONEncoder().encode(MonitorReply(machinesGone)).count <= base + 400)
+    }
+
+    @Test func theServicePublishesItsLastLinkReadingAndPresentedDevicesWithoutReadingEitherAgain() async throws {
+        let link = CountingLink(try linkTracks()), poolReads = CountingPools(try pools("pools-one-slot.json"))
+        let held = AsyncStream<Void>.makeStream()
+        let host = ControlServiceHost(observer: CountingStudio(), pause: { for await _ in held.stream {} }, link: link,
+                                      linkPause: { for await _ in held.stream {} }, resources: poolReads)
+        let served = MonitorResponder(studio: studio, authorization: MonitorViewerGrant(trust), source: host)
+        await host.startObserving()
+        // The first whole reading includes the link, so the first viewer read finds its Workers.
+        let first = await host.publishedReading()
+        #expect(first.link == link.reading && first.devices == nil)
+        let reads = link.reads
+        var replies: [MonitorMachines?] = []
+        for _ in 0..<3 { replies.append(await served.reply(try request()).snapshot?.machines) }
+        // Reading through the monitor reads the link no more: each reply carries the reading the service last published.
+        #expect(link.reads == reads && replies.allSatisfy { $0?.workers?.map(\.name) == ["10000130", "10000131"] })
+        #expect(replies.allSatisfy { $0?.assignments?.first?.ageSeconds == 312 && $0?.devices == nil })
+        let clients = await host.snapshotClientCount()
+        #expect(clients == 0)
+        await host.stopObserving()
+        held.continuation.finish()
+        // The launcher's service: devices and a recorded link are absolute files, and a link file that cannot be read is a stopped
+        // link with no Worker, never a Worker made up.
+        let base = ["--monitor-serve", "/t.json", "--observe-snapshot", "/s.json", "--pools-snapshot", "/p.json"]
+        let parsed = try #require(try MonitorServe.parse(base + ["--devices-snapshot", "/d.json", "--link-snapshot", "/l.json"]))
+        #expect(parsed.devicesSnapshot == URL(fileURLWithPath: "/d.json") && parsed.linkSnapshot == URL(fileURLWithPath: "/l.json"))
+        #expect(throws: PreviewError.self) { try MonitorServe.parse(base + ["--link-snapshot", "l.json"]) }
+        #expect(throws: PreviewError.self) { try MonitorServe.parse(base + ["--devices-snapshot", "d.json"]) }
+        let recorded = RecordedLink(file: repository.appendingPathComponent("Tests/Fixtures/link-tracks.json"))
+        #expect(recorded.snapshot() == link.reading)
+        let unread = RecordedLink(file: URL(fileURLWithPath: "/nonexistent/link.json")).snapshot()
+        #expect(unread.state == "stopped" && unread.workers.workers.isEmpty && unread.assignments == [])
+        #expect(MonitorPublisher.machines(devices: nil, link: unread)?.workers == [])
+    }
+}

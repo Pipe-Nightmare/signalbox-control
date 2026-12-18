@@ -30,6 +30,11 @@ import SignalboxCore
 // Studio's. Nothing is kept here between readings: each snapshot's history replaces the last whole, a kept reading ages it (the
 // time since is unknown), and no reading, a refusal or another Studio has none. A Studio that sent none, or withheld it, draws
 // no chart, never an idle one.
+//
+// Since S-130 the reading is also the Studio's machines (`machines`): its devices beneath it and its Workers, each Worker's share
+// of a run beneath that Worker by key, exactly as sent. A kept reading makes every row last known and older from its own age: the
+// device source is unread, no device is free, attached or ready, and every Worker's report is stale, so no share is drawn as current
+// work. No reading, a refusal or another Studio has no machines; a Studio from before S-130 sent none.
 
 /// The remote mode's connection, as its one refresh session last left it.
 enum MonitorConnection: Equatable {
@@ -108,6 +113,8 @@ struct MonitorContent: Equatable {
     let links: [String: String]
     /// The numbered pool's activity as the Studio sent it (S-129), as the export the local chart reads. Nil where it sent none.
     let history: HoldHistory.Export?
+    /// The Studio's machines and devices as it sent them (S-130). Nil with no reading of this Studio, or from a Studio that sent none.
+    let machines: MonitorMachines?
 
     /// Unknown: no reading, or a reading with no numbered pool.
     var slotsUnknown: Bool { tiles.isEmpty }
@@ -140,9 +147,10 @@ struct MonitorContent: Equatable {
         jobsTruncated = published?.truncated ?? false
         guard let snapshot = reading, snapshot.studio.id == studio.id else {
             poolState = nil; poolAgeSeconds = nil; tiles = []; truncated = false; queues = nil; queuesTruncated = false
-            resources = nil; otherPools = .unknown; links = [:]; history = nil
+            resources = nil; otherPools = .unknown; links = [:]; history = nil; machines = nil
             return
         }
+        machines = snapshot.machines
         queues = snapshot.queues?.content
         queuesTruncated = snapshot.queues?.truncated ?? false
         resources = snapshot.resources
@@ -216,6 +224,51 @@ extension MonitorHistory {
             })
         }
         return aged
+    }
+}
+
+extension MonitorMachines {
+    /// These machines `seconds` after they were received with no newer reading (S-85's rule): the device source is last known and
+    /// older, and each device is neither attached, ready nor free; each Worker's report is stale with what it last said, and its
+    /// link is no longer vouched for. Every age grows from its own value, so a row that was already old keeps its own age.
+    func lastKnown(after seconds: Int) -> MonitorMachines {
+        let later = { (age: Int?) in age.map { $0 + max(0, seconds) } }
+        var aged = self
+        aged.devices = devices.map { source in
+            var source = source
+            guard source.state == "observed" || source.lastKnown else { return source }
+            source.lastKnown = true
+            if source.state == "observed" { source.state = "unknown"; source.cause = "stale" }
+            source.ageSeconds = (source.ageSeconds ?? 0) + max(0, seconds)
+            source.inventoryAgeSeconds = later(source.inventoryAgeSeconds)
+            source.rows = source.rows.map { row in
+                var row = row
+                row.connection = "unknown"; row.readiness = "unknown"
+                if row.lease == "available" { row.lease = "unknown" }
+                row.lastKnownAgeSeconds = later(row.lastKnownAgeSeconds)
+                if var holder = row.holder { holder.ageSeconds = later(holder.ageSeconds); row.holder = holder }
+                return row
+            }
+            return source
+        }
+        aged.workers = workers?.map { worker in
+            var worker = worker
+            if !["stale", "unavailable"].contains(worker.state) { worker.lastKnownState = worker.state; worker.state = "stale" }
+            worker.ageSeconds = later(worker.ageSeconds)
+            worker.link = nil
+            return worker
+        }
+        aged.assignments = assignments?.map { var share = $0; share.ageSeconds = later(share.ageSeconds); return share }
+        return aged
+    }
+
+    /// Each Worker's share by the Worker's key: only a share whose Worker this reading sent, and one for each Worker at most. A share
+    /// whose Worker was not sent hangs from nothing and is dropped; a name never joins a share to a Worker.
+    var shares: [String: MonitorAssignment] {
+        let sent = Set((workers ?? []).map(\.key))
+        var shares: [String: MonitorAssignment] = [:]
+        for share in assignments ?? [] where sent.contains(share.worker) && shares[share.worker] == nil { shares[share.worker] = share }
+        return shares
     }
 }
 

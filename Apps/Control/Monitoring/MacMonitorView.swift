@@ -24,8 +24,13 @@ import SwiftUI
 // headline and numbered row, the waiting line, the "Other resources" meters and the merge queues, with the same selection, sheet
 // and Compact / Expand command as the Studio's window. Where the Studio's board has this Mac's host, the remote board has the
 // Studio it reads, the way to its jobs and their results (which open in place of the board, with a way back) and its setup. The
-// sections it does not yet receive say so: no machines (S-130). Since S-129 its activity chart is the Studio's, from the
-// history the Studio sent; a Studio that sent none has no chart, as a board with no history has none.
+// sections it does not yet receive say so. Since S-129 its activity chart is the Studio's, from the history the Studio sent; a
+// Studio that sent none has no chart, as a board with no history has none.
+//
+// Since S-130 its "Machines & devices" is the Studio's own section (`MonitorMachinesSection`), drawn by the same rows from the
+// machines the Studio sent: the Studio's row, its devices beneath it on their branch, and each Worker's row with the share its link
+// carries. Each row opens its detail to read, with no Diagnostics and no way to the Studio's link. A Studio from before S-130 still
+// gets the line that says its machines are not sent, and one whose machines did not fit one reply says that instead.
 
 struct MacMonitorView: View {
     let content: MonitorContent
@@ -70,7 +75,7 @@ struct MacMonitorView: View {
         BoardViewer(header: Self.header(content, language: language),
                     host: AnyView(MonitorHostBlock(content: content, language: language, offersSetup: onSetup != nil || offersSetup,
                                                    onSetup: onSetup, onShowJobs: onShowJobs)),
-                    machines: AnyView(MonitorMachinesNote(language: language)),
+                    machines: AnyView(MonitorMachinesSection(content: content, language: language, scrolling: scrolling)),
                     metersNote: MonitorHostBlock.poolsNote(content).map { key in
                         AnyView(Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true))
                     })
@@ -174,8 +179,11 @@ struct MonitorHostBlock: View {
     static let poolsPartialKey = "board.viewer.pools.partial"
     static let poolsUnknownKey = "board.viewer.pools.unknown"
     static let machinesKey = "board.viewer.machines"
+    static let machinesWithheldKey = "board.viewer.machines.withheld"
+    static let machinesPartialKey = "board.viewer.machines.partial"
     /// Every `board.viewer.*` key, and those whose entry is a plural.
-    static let keys = [jobsKey, jobsCountKey, jobsOpenKey, setupKey, backKey, poolsPartialKey, poolsUnknownKey, machinesKey]
+    static let keys = [jobsKey, jobsCountKey, jobsOpenKey, setupKey, backKey, poolsPartialKey, poolsUnknownKey, machinesKey, machinesWithheldKey,
+                       machinesPartialKey]
     static let pluralKeys: Set<String> = [jobsCountKey]
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
@@ -258,16 +266,115 @@ struct MonitorHostBlock: View {
     }
 }
 
-/// The machines section of a remote board (S-128): the Studio does not send its machines and devices to a viewer yet (S-130),
-/// so the section says that rather than draw an empty or idle track.
+/// The machines section of a remote board (S-130): the Studio's own section drawn from the machines it sent, its Studio row, its devices
+/// beneath it and each Worker's row, read only. With no reading, from a Studio that sends no machines, or where they did not fit one
+/// reply, the section says so rather than draw an empty or idle track.
+struct MonitorMachinesSection: View {
+    let content: MonitorContent
+    var language = "en"
+    var scrolling = false
+    /// What the section draws for this reading: the Studio's track with its devices and the Workers' tracks, or the line said instead.
+    enum Shown: Equatable {
+        case tracks(studio: MachineTrack, workers: [MachineTrack], partial: Bool)
+        case note(String)
+    }
+    static func shown(_ content: MonitorContent) -> Shown {
+        guard let machines = content.machines, let resources = content.resources else { return .note(MonitorHostBlock.machinesKey) }
+        if machines.withheld { return .note(MonitorHostBlock.machinesWithheldKey) }
+        var studio = machines.studio(resources)
+        studio.history = content.history
+        return .tracks(studio: studio, workers: machines.tracks, partial: machines.truncated)
+    }
+    var body: some View {
+        switch Self.shown(content) {
+        case .tracks(let studio, let workers, let partial):
+            VStack(alignment: .leading, spacing: 0) {
+                MachinesView(track: studio, language: language, scrolling: scrolling, workers: workers, readOnly: true)
+                if partial {
+                    Text(PreviewStrings.text(MonitorHostBlock.machinesPartialKey, language: language)).typeStyle(.body)
+                        .foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true).padding(.top, 4)
+                }
+            }
+        case .note(let key):
+            MonitorMachinesNote(language: language, key: key)
+        }
+    }
+}
+
+extension MonitorMachinesSection {
+    /// The section's rows as they are spoken, in the order drawn: the Studio, its devices, then each Worker; or the line it says instead.
+    static func spoken(_ content: MonitorContent, language: String = "en") -> [String] {
+        switch shown(content) {
+        case .tracks(let studio, let workers, let partial):
+            let rows = MachineRows(studio, language: language)
+            return [rows.studio.spoken] + rows.devices.map(\.spoken) + workers.map { MachineRows.worker($0, language: language).spoken }
+                + (partial ? [PreviewStrings.text(MonitorHostBlock.machinesPartialKey, language: language)] : [])
+        case .note(let key): return [PreviewStrings.text(key, language: language)]
+        }
+    }
+}
+
+extension MonitorMachines {
+    /// The Studio's track as its own board draws it under the row (S-123): its pools from the reading, and on its branch the devices it
+    /// sent beneath it, each by its key and called by the name the Studio gave it. Devices hung from anything else are not drawn.
+    func studio(_ resources: ResourceRowsContent) -> MachineTrack {
+        var track = StudioCard.belowTheRow(MachineTrack.studio(resources, devices: deviceContent))
+        track.branch?.names = Dictionary(deviceRows.map { ($0.key, $0.name) }, uniquingKeysWith: { first, _ in first })
+        return track
+    }
+    /// The devices the Studio hung from itself, in its order.
+    var deviceRows: [MonitorDevice] { (devices?.rows ?? []).filter { $0.host == Self.studioKey } }
+    /// The Studio's device source rebuilt from what was sent alone, each device under its key: no UDID, process or ticket, because none
+    /// was sent. A Studio that observes no devices is the board's unread source, as on the Studio.
+    var deviceContent: PhysicalDeviceContent {
+        guard let devices else { return .notObserved }
+        return PhysicalDeviceContent(state: devices.state, reason: devices.cause, lastKnown: devices.lastKnown, ageSeconds: devices.ageSeconds, host: nil,
+                                     claims: devices.claims, claimsSource: devices.claimsSource, inventory: devices.inventory,
+                                     inventoryAgeSeconds: devices.inventoryAgeSeconds, lockAsked: devices.lockAsked, devices: deviceRows.map { row in
+            let holder = row.holder.map {
+                PhysicalDeviceContent.Owner(state: $0.state, label: $0.label, liveness: $0.liveness, ageSeconds: $0.ageSeconds, processID: nil,
+                                            order: nil, position: nil)
+            }
+            let waiter = PhysicalDeviceContent.Owner(state: "waiting", label: nil, liveness: nil, ageSeconds: nil, processID: nil, order: nil, position: nil)
+            return PhysicalDeviceContent.Device(id: row.key, aliases: row.aliases, configured: row.configured, pool: "physical_device", state: row.state,
+                                                connection: row.connection, readiness: row.readiness, lock: row.lock, name: row.deviceName,
+                                                model: row.model, osVersion: row.osVersion, connectionState: row.connectionState, transport: nil,
+                                                developerMode: row.developerMode, lastKnownState: row.lastKnownState,
+                                                lastKnownAgeSeconds: row.lastKnownAgeSeconds, claim: row.claim, lease: row.lease, holder: holder,
+                                                waitingState: row.waitingState, waiting: Array(repeating: waiter, count: max(0, min(row.waiting, 99))))
+        })
+    }
+    /// Each Worker's track as the Studio's board draws it (S-124), in the Studio's order and keyed by the Worker's key, never its name,
+    /// with the share sent beneath that key and nothing else: a Worker with none has no share, whatever its readiness says.
+    var tracks: [MachineTrack] {
+        let shares = self.shares
+        return (workers ?? []).map { worker in
+            let row = WorkerCardRow(host: worker.name, state: worker.state, acceptsNewWork: worker.acceptsNewWork, blockers: worker.blockers,
+                                    lease: worker.lease, requirementsMismatched: worker.requirementsMismatched, lastKnownState: worker.lastKnownState,
+                                    ageSeconds: worker.ageSeconds, power: worker.power, places: worker.places.map { .init(pool: $0.pool, count: $0.count) },
+                                    capabilities: nil, link: worker.link, requirementsSent: worker.requirementsSent)
+            // A share names only what a viewer was sent: the run, partition and generation stay on the Studio.
+            let assignment = shares[worker.key].map {
+                WorkerAssignment(host: worker.name, run: "", partition: "", generation: 0, phase: $0.phase, project: $0.project, kind: $0.kind,
+                                 ageSeconds: $0.ageSeconds)
+            }
+            return MachineTrack(id: MachineTrack.workerPrefix + worker.key, nameKey: worker.name, symbol: MachineTrack.workerSymbol, broken: false,
+                                blocks: [], allowances: [], branch: nil, source: .notObserved, worker: row, assignment: assignment)
+        }
+    }
+}
+
+/// The line a remote board's machines section says in place of its rows: a Studio from before S-130 does not send them, and one whose
+/// machines would not fit one reply withheld them. Never an empty or idle track.
 struct MonitorMachinesNote: View {
     var language = "en"
+    var key = MonitorHostBlock.machinesKey
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(PreviewStrings.text(MachineRows.titleKey, language: language)).tracking(-0.35).typeStyle(.title).lineLimit(1)
                 .padding(.top, ResourceMetersView.headingTop).padding(.bottom, ResourceMetersView.headingBottom)
                 .accessibilityAddTraits(.isHeader)
-            Label(PreviewStrings.text(MonitorHostBlock.machinesKey, language: language), systemImage: "questionmark.circle")
+            Label(PreviewStrings.text(key, language: language), systemImage: "questionmark.circle")
                 .typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -380,6 +487,8 @@ struct MacMonitorWindow: View {
         struct Board: Encodable {
             let header: [String]; let headline: String; let waiting: String; let meters: [Meter]; let metersNote: String?
             let runners: [String]; let links: [String: String]; let otherPools: String
+            /// Each machine row as it is spoken, the Studio's first and each device under it, then each Worker (S-130); or the line said instead.
+            let machines: [String]
         }
         let card = CardContent.viewer(content)
         let resources = card.resources ?? .notObserved
@@ -389,7 +498,7 @@ struct MacMonitorWindow: View {
                           meters: ResourceMeters(resources).rows.map { Meter(name: $0.name, count: $0.count, segments: $0.segments.map(\.state.rawValue)) },
                           metersNote: MonitorHostBlock.poolsNote(content).map { PreviewStrings.text($0) },
                           runners: RunnerSummary.summaries(card.queues ?? .notObserved).map(\.spoken), links: content.links,
-                          otherPools: content.otherPools.rawValue)
+                          otherPools: content.otherPools.rawValue, machines: MonitorMachinesSection.spoken(content))
         let jobs = content.jobs?.map { job -> Job in
             let row = MonitorJobDetailContent.row(job)
             return Job(id: job.id, title: JobRowView.title(row), provenance: job.provenance, run: job.run, candidateTree: job.candidateTree,

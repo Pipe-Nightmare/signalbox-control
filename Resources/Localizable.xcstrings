@@ -32553,6 +32553,74 @@
           }
         }
       }
+    },
+    "board.viewer.machines.withheld": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Machines not sent: this reading was too large. Shown on the Studio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Máquinas no enviadas: esta lectura era demasiado grande. Se muestran en el Studio"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechner nicht gesendet: Diese Ablesung war zu groß. Auf dem Studio sichtbar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Machines non envoyées : cette lecture était trop volumineuse. Affichées sur le Studio"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "マシンは送信されていません:この読み取りが大きすぎました。Studioで表示されます"
+          }
+        }
+      }
+    },
+    "board.viewer.machines.partial": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some machines are not shown: the Studio has more than one reading carries"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algunas máquinas no se muestran: el Studio tiene más de las que cabe en una lectura"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Rechner fehlen: Das Studio hat mehr, als eine Ablesung fasst"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certaines machines ne sont pas affichées : le Studio en a plus qu’une lecture n’en contient"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一部のマシンは表示されていません:1回の読み取りに収まらない数があります"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

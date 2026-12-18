@@ -1716,8 +1716,8 @@ alone through `CardContent.viewer`. The headline and numbered row, the waiting l
 merge queues and runners, the place sheet and the Compact / Expand command are the local board's code, so where the data
 is the same the pictures are the same. A `BoardViewer` environment value swaps three things: the header names the Studio
 read (Live, Connecting, Offline or setup), the host block is that Studio with the way to its jobs and their recorded
-results (S-87, opened in place of the board with a way back) and to setup, and the machines section says it is not sent
-to viewers yet (S-130). History stayed absent until S-129.
+results (S-87, opened in place of the board with a way back) and to setup, and the machines section said it is not sent
+to viewers yet, until S-130. History stayed absent until S-129.
 
 The snapshot gains optional fields, so an older peer still reads every base field and a newer one reads an older peer:
 each pool's `poolClass`, `held`, `origin` (in the wire's own closed words), `waiting` and `waitersRecorded`; `pools`, every
@@ -1771,6 +1771,44 @@ With `--history-replay`, `--monitor-serve` publishes the replay's day and its la
 local replay reads none. The two captures differ only in the header's name, the host block and the machines column; the
 time axis labels can move by a pixel between two captures taken seconds apart. `HistoryStripTests` holds the two charts
 equal pixel for pixel at 1, 6 and 24 hours, Total and By slot, with the clock fixed.
+
+# The Studio's machines on the Mac viewer — S-130
+
+The snapshot gains an optional `machines`: the Studio's devices beneath it and the Workers its link shows, each Worker with
+the share its own link carries. `ControlServiceHost.publishedReading()` hands `MonitorPublisher.machines` the devices it last
+read, aged as its own board ages them (`ServiceSnapshot.presented`), and the link it last published (`lastLink`), so a read
+reads neither again; the first observation publishes the link once so the first viewer read finds its Workers. Each machine
+crosses under an opaque key, its kind and a shortened SHA-256 of its identity, so no UDID, installation or fingerprint is
+sent, and the same machine keeps its key from reading to reading. A device carries its parent (`studio`), its board name
+(`MachineRows.names`, so two devices of one name keep the Studio's own distinction), its state words, its claim's holder
+label and age, and how many runs wait; a Worker its report's words and its name, which is its host until the protocol
+carries a display name. A share is its Worker's key, phase, project, kind and age, sent only for a Worker that is sent. No
+pairing row, request, code, event, endpoint, port, run, partition, generation, process or path crosses. At most 16 devices
+and 8 Workers are sent, each list and word bounded (`truncated` beyond that); a reply still over 256 KiB once the S-128 and
+S-129 additions are withheld withholds the machines too (`withheld`), last, before the base reading.
+
+The viewer's "Machines & devices" is the local board's `MachinesView`, read only: `MonitorMachines` rebuilds the Studio's
+track with its devices on the branch and each Worker's track with its share, so where the data is the same the two
+sections are the same picture. A row opens its detail to read, with no Diagnostics and no way to this Mac's link. A share
+whose Worker was not sent, a device hung from anything but the Studio, a ready Worker with no share and a Worker whose link
+is not `linked` draw no work. A kept reading marks every row last known: the devices' source is old and no device is
+attached, ready or free; each Worker is stale with what it last said; every age grows from its own. A refusal or another
+Studio draws no row. An older Studio still gets the line that says its machines are not sent; a withheld section says
+the reading was too large, and a cut one that some machines are not shown.
+
+```sh
+scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-full.json \
+  --devices-snapshot <abs>/Tests/Fixtures/devices-blocked.json --link-snapshot <abs>/Tests/Fixtures/link-tracks.json \
+  --capture <abs out.png> [--appearance light|dark] [--capture-size <W>x<H>]
+scripts/run-control.sh --observe-snapshot <abs>/Tests/Fixtures/studio-full.json --pools-snapshot <abs>/Tests/Fixtures/pools-full.json \
+  --devices-snapshot <abs>/Tests/Fixtures/devices-blocked.json --link-snapshot <abs>/Tests/Fixtures/link-tracks.json \
+  --destination overview --capture <abs out.png> [--capture-size <W>x<H>]
+```
+
+`--link-snapshot` is a recorded `LinkSnapshot` (`RecordedLink`), read on every link read; one that cannot be read is a
+stopped link with no Worker. `link-tracks.json` is S-124's two Workers: one busy with a granted share of moon-cola's unit
+tests, one ready with none. `MachineTrackTests` holds the two sections equal pixel for pixel in dark and light, and the
+viewer's read-only panels to the Studio's facts.
 
 # An iPad reads the Studio in a native dashboard — S-89
 

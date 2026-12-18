@@ -38,6 +38,15 @@ import SignalboxCore
 // `MonitorWire.mostHistorySpans`, its latest, and leaves what is older unknown and says so; a history that would pass the reply
 // limit is withheld and says so. A viewer with no history, from an older Studio or withheld, draws no chart and no idle line.
 //
+// S-130 sends the Studio's machines and devices: what its own board's "Machines & devices" draws from what the service has
+// already published, the devices it last read and the link it last read for its window. Each row crosses under an opaque key (a
+// digest, never a UDID or an installation ID), with the parent it hangs from as another key: every device hangs from the Studio,
+// and each Worker's share of a run hangs from that Worker's key. Only display text, the owners' words, a claim's label and age, a
+// Worker's readiness and capacity, and its share's phase, project, kind of work and age cross. No pairing request, code, key,
+// fingerprint, event, port, process, path or run identifier crosses, and nothing that answers or approves anything. A share whose
+// Worker is not sent is not sent. Each list is bounded and says when it was cut; a reply that would pass the limit withholds the
+// section and says so, after every other optional addition, so the base reading is never what is lost.
+//
 // The wire is SPEC.md's viewer read boundary; MonitorListener.swift owns who may read it.
 
 /// The protocol's fixed limits. A larger request is refused before it is decoded.
@@ -72,6 +81,13 @@ enum MonitorWire {
     static let mostPools = 8
     /// The observed spans of the numbered pool's activity a snapshot carries in all (S-129), shared equally among its places.
     static let mostHistorySpans = 1_536
+    /// The machines a snapshot carries (S-130): the Studio's devices, the Workers its link shows, the aliases a device is
+    /// configured with, and the pools of places and the blockers each Worker reports. The rest are counted as truncated.
+    static let mostDevices = 16
+    static let mostWorkers = 8
+    static let mostAliases = 4
+    static let mostWorkerPlaces = 4
+    static let mostBlockers = 8
 }
 
 /// Which Studio this is: a stable identifier the viewer is configured with, and the name it shows.
@@ -230,6 +246,113 @@ struct MonitorSnapshot: Codable, Equatable, Sendable {
     var pools: MonitorOtherPools? = nil
     /// The numbered pool's activity over the Studio's day (S-129), or nil when it keeps none, or is a Studio from before S-129.
     var history: MonitorHistory? = nil
+    /// The Studio's machines and devices (S-130), or nil when it publishes neither, or is a Studio from before S-130.
+    var machines: MonitorMachines? = nil
+}
+
+/// The Studio's machines and devices as a viewer is sent them (S-130): its devices, each beneath the Studio, the Workers its link
+/// shows, and each Worker's current share of a run, beneath that Worker. Every row has an opaque key that is the same from reading
+/// to reading, and names its parent by key. `withheld` says the section would not fit one reply and was left out: a viewer then
+/// reads the machines as unknown, never as none.
+struct MonitorMachines: Codable, Equatable, Sendable {
+    /// The parent key every device of the Studio's own names.
+    static let studioKey = "studio"
+    /// The Studio's devices as its device source last read them, or nil when it observes none.
+    var devices: MonitorDevices?
+    /// The Workers the Studio's link shows, in its order, or nil when it runs no link.
+    var workers: [MonitorWorker]?
+    /// Each Worker's share of a run as its own link carries it now, by the Worker's key. Nil with no link.
+    var assignments: [MonitorAssignment]?
+    /// True when the Studio had more devices or Workers than are sent, or a row more aliases, pools or blockers.
+    let truncated: Bool
+    var withheld = false
+}
+
+/// The Studio's device source as read (S-123): its state and age, and whether its claim record and device list were read, then each
+/// device. `cause` is the source's word for why it is not current.
+struct MonitorDevices: Codable, Equatable, Sendable {
+    var state: String
+    var cause: String?
+    var lastKnown: Bool
+    var ageSeconds: Int?
+    let claims: String
+    let claimsSource: String
+    let inventory: String
+    var inventoryAgeSeconds: Int?
+    let lockAsked: Bool
+    var rows: [MonitorDevice]
+}
+
+/// One device beneath its host: its name as the Studio's board shows it, what its list says it is, its connection and readiness in
+/// Core's words, and its claim's holder label and age. No UDID, process or ticket crosses: waiters are counted.
+struct MonitorDevice: Codable, Equatable, Sendable {
+    /// An opaque digest of the device's identity, the same from reading to reading.
+    let key: String
+    /// The key of the machine it hangs from: `MonitorMachines.studioKey`.
+    var host: String
+    /// The name the Studio's own board shows, with its short distinction where two share a name.
+    let name: String
+    /// The device's own name and the aliases it is configured with, as display text.
+    let deviceName: String?
+    let aliases: [String]
+    /// Whether the Studio's configuration names it; nil where the configuration could not be read.
+    let configured: Bool?
+    let model: String?
+    let osVersion: String?
+    let state: String
+    var connection: String
+    var readiness: String
+    let lock: String
+    let connectionState: String?
+    let developerMode: String?
+    let lastKnownState: String?
+    var lastKnownAgeSeconds: Int?
+    let claim: String
+    var lease: String
+    var holder: MonitorClaim?
+    let waitingState: String
+    /// How many runs wait for it.
+    let waiting: Int
+}
+
+/// Who holds a device, as display text: the owner's word, the holder's own label and how long it has held the device.
+struct MonitorClaim: Codable, Equatable, Sendable {
+    let state: String
+    let label: String?
+    let liveness: String?
+    var ageSeconds: Int?
+}
+
+/// One Worker as the Studio's link shows it (S-50, S-124): its readiness, what it reports and how old that is, never its identity.
+struct MonitorWorker: Codable, Equatable, Sendable {
+    struct Place: Codable, Equatable, Sendable { let pool: String; let count: Int }
+    /// An opaque digest of the Worker's identity, the same from reading to reading.
+    let key: String
+    /// The name the Studio's board shows for it: the eight characters its own screen shows.
+    let name: String
+    var state: String
+    let acceptsNewWork: Bool
+    let blockers: [String]
+    let lease: String?
+    let requirementsMismatched: Bool
+    var lastKnownState: String?
+    var ageSeconds: Int?
+    let power: String
+    let places: [Place]
+    /// `linked`, `lost` or `notConnected`, as the link said it; nil where no listener answered it.
+    var link: String?
+    let requirementsSent: Bool?
+}
+
+/// One Worker's share of a run as its own link carries it (S-124), beneath that Worker by its key: the phase the dispatcher observed,
+/// the project, the kind of work and how long ago it was assigned. No run, partition or generation crosses.
+struct MonitorAssignment: Codable, Equatable, Sendable {
+    /// The key of the Worker it hangs from.
+    let worker: String
+    let phase: String
+    let project: String
+    let kind: String
+    var ageSeconds: Int?
 }
 
 /// The numbered pool's activity as a viewer is sent it (S-129): each place's observed spans in milliseconds before the instant
@@ -358,6 +481,12 @@ struct PublishedReading: Equatable, @unchecked Sendable {
     var queues: QueuesContent? = nil
     /// The slot history as this service kept it, exported at the instant of the reading (S-129), or nil when it keeps none.
     var history: HoldHistory.Export? = nil
+    #if os(macOS)
+    /// The devices as the service last read them for its window, aged as its window shows them (S-130), or nil when it observes none.
+    var devices: PhysicalDeviceContent? = nil
+    /// The link as the service last published it for its window (S-130), or nil when it runs none.
+    var link: LinkSnapshot? = nil
+    #endif
 }
 
 /// A result the Studio recorded for one run and candidate (S-87): the Studio verifier's verdict and each partition as
@@ -420,12 +549,16 @@ enum MonitorPublisher {
                                        queues: queues(reading.queues, resources: reading.resources),
                                        pools: others(reading.resources, links: links))
         snapshot.history = history(reading.history, resources: reading.resources)
+        #if os(macOS)
+        snapshot.machines = machines(devices: reading.devices, link: reading.link)
+        #endif
         return fitted(snapshot: &snapshot)
     }
 
     /// The snapshot with its S-128 additions withheld where the whole reply would pass the limit: the other pools say they
     /// were withheld, and every place loses its job link, so what is sent is the base reading a Studio before S-128 sent.
-    /// Where it still would not fit, the history (S-129) is withheld too, and says so.
+    /// Where it still would not fit, the history (S-129) is withheld too, and says so, and then the machines (S-130). The numbered
+    /// pool, the jobs and the queues are never what is dropped.
     static func fitted(snapshot: inout MonitorSnapshot, limit: Int = MonitorWire.mostReplyBytes) -> MonitorSnapshot {
         func fits() -> Bool { (try? JSONEncoder().encode(MonitorReply(snapshot)).count).map { $0 <= limit } ?? false }
         guard !fits() else { return snapshot }
@@ -434,9 +567,14 @@ enum MonitorPublisher {
             numbered.slots = numbered.slots.map { var slot = $0; slot.job = nil; return slot }
             snapshot.numbered = numbered
         }
-        guard !fits(), let history = snapshot.history else { return snapshot }
-        snapshot.history = MonitorHistory(windowSeconds: history.windowSeconds, places: [], truncated: history.truncated || !history.places.isEmpty,
-                                          withheld: true)
+        guard !fits() else { return snapshot }
+        if let history = snapshot.history {
+            snapshot.history = MonitorHistory(windowSeconds: history.windowSeconds, places: [], truncated: history.truncated || !history.places.isEmpty,
+                                              withheld: true)
+        }
+        guard !fits(), let machines = snapshot.machines else { return snapshot }
+        let carried = machines.devices.map { !$0.rows.isEmpty } == true || machines.workers.map { !$0.isEmpty } == true
+        snapshot.machines = MonitorMachines(devices: nil, workers: nil, assignments: nil, truncated: machines.truncated || carried, withheld: true)
         return snapshot
     }
 
@@ -673,6 +811,69 @@ enum MonitorPublisher {
         summary.waitersRecorded = current ? pool.waitsRecorded : nil
         summary.waiting = current ? pool.waiting : nil
         return summary
+    }
+
+    #if os(macOS)
+    /// The machines as they are sent (S-130): the Studio's devices beneath it and the Workers its link shows, each Worker's share
+    /// beneath it, each row as the Studio's own board names and draws it, allowlisted and bounded. Nil when the Studio observes no
+    /// devices and runs no link. The Workers are the board's: a request that is not approved, or a revoked Worker, has no row.
+    static func machines(devices: PhysicalDeviceContent?, link: LinkSnapshot?) -> MonitorMachines? {
+        guard devices != nil || link != nil else { return nil }
+        var truncated = false
+        let sentDevices = devices.map { content -> MonitorDevices in
+            let names = MachineRows.names(content.devices)
+            truncated = truncated || content.devices.count > MonitorWire.mostDevices
+            let rows = content.devices.prefix(MonitorWire.mostDevices).map { device -> MonitorDevice in
+                truncated = truncated || device.aliases.count > MonitorWire.mostAliases
+                return MonitorDevice(key: machineKey("device", device.id), host: MonitorMachines.studioKey,
+                                     name: label(names[device.id]).map { bounded($0, MonitorWire.mostNameCharacters) } ?? "",
+                                     deviceName: label(device.name).map { bounded($0, MonitorWire.mostNameCharacters) },
+                                     aliases: device.aliases.prefix(MonitorWire.mostAliases).compactMap { label($0).map { bounded($0, MonitorWire.mostNameCharacters) } },
+                                     configured: device.configured,
+                                     model: label(device.model).map { bounded($0, MonitorWire.mostNameCharacters) }, osVersion: device.osVersion.map(word),
+                                     state: word(device.state), connection: word(device.connection), readiness: word(device.readiness), lock: word(device.lock),
+                                     connectionState: device.connectionState.map(word), developerMode: device.developerMode.map(word),
+                                     lastKnownState: device.lastKnownState.map(word), lastKnownAgeSeconds: device.lastKnownAgeSeconds,
+                                     claim: word(device.claim), lease: word(device.lease),
+                                     holder: device.holder.map { MonitorClaim(state: word($0.state), label: label($0.label), liveness: $0.liveness.map(word),
+                                                                              ageSeconds: $0.ageSeconds) },
+                                     waitingState: word(device.waitingState), waiting: device.waiting.count)
+            }
+            return MonitorDevices(state: word(content.state), cause: content.reason.map(word), lastKnown: content.lastKnown, ageSeconds: content.ageSeconds,
+                                  claims: word(content.claims), claimsSource: word(content.claimsSource), inventory: word(content.inventory),
+                                  inventoryAgeSeconds: content.inventoryAgeSeconds, lockAsked: content.lockAsked, rows: rows)
+        }
+        var workers: [MonitorWorker]?, assignments: [MonitorAssignment]?
+        if let link {
+            let tracks = MachineTrack.workers(link.workers, pairing: link.pairing, assignments: link.assignments ?? [])
+            truncated = truncated || tracks.count > MonitorWire.mostWorkers
+            var sent: [MonitorWorker] = [], shares: [MonitorAssignment] = []
+            for track in tracks.prefix(MonitorWire.mostWorkers) {
+                guard let row = track.worker else { continue }
+                let key = machineKey("worker", row.host)
+                truncated = truncated || row.places.count > MonitorWire.mostWorkerPlaces || row.blockers.count > MonitorWire.mostBlockers
+                sent.append(MonitorWorker(key: key, name: bounded(row.host, MonitorWire.mostNameCharacters), state: word(row.state),
+                                          acceptsNewWork: row.acceptsNewWork, blockers: row.blockers.prefix(MonitorWire.mostBlockers).map(word),
+                                          lease: row.lease.map(word), requirementsMismatched: row.requirementsMismatched,
+                                          lastKnownState: row.lastKnownState.map(word), ageSeconds: row.ageSeconds, power: word(row.power),
+                                          places: row.places.prefix(MonitorWire.mostWorkerPlaces).map { .init(pool: word($0.pool), count: $0.count) },
+                                          link: row.link.map(word), requirementsSent: row.requirementsSent))
+                // Only the share the Worker's own link carries for it: matched by host on the Studio, sent by the Worker's key.
+                if let share = track.assignment {
+                    shares.append(MonitorAssignment(worker: key, phase: word(share.phase), project: label(share.project).map {
+                        bounded($0, MonitorWire.mostNameCharacters) } ?? "", kind: word(share.kind), ageSeconds: share.ageSeconds))
+                }
+            }
+            workers = sent; assignments = shares
+        }
+        return MonitorMachines(devices: sentDevices, workers: workers, assignments: assignments, truncated: truncated)
+    }
+    #endif
+
+    /// An opaque key for a machine's identity (S-130): its kind and a shortened SHA-256 of the identity, so a UDID or an installation
+    /// is never sent, and the same machine keeps its key from reading to reading.
+    static func machineKey(_ kind: String, _ identity: String) -> String {
+        kind + "-" + SHA256.hash(data: Data((kind + ":" + identity).utf8)).prefix(10).map { String(format: "%02x", $0) }.joined()
     }
 
     /// A holder's label as display text: control characters removed and its length bounded. A label naming

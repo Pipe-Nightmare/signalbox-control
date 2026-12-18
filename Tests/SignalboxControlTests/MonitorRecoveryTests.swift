@@ -425,3 +425,73 @@ extension MonitorRecoveryTests {
         #expect(MonitorContent(.connecting, studio: studio).history == nil)
     }
 }
+
+// S-130: the Studio's machines on the viewer through a lost connection, a refusal and a change of Studio. A kept reading keeps every
+// row, each marked last known and aged from its own age, and draws no current work; a refusal or another Studio draws no row at all.
+/// One reading of the full pools with the blocked devices and the synthetic link of S-124's two Workers.
+private func machinesReading(life: UUID, revision: UInt64) throws -> MonitorSnapshot {
+    func data(_ name: String) throws -> Data { try Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/" + name)) }
+    var reading = PublishedReading(generation: life, revision: revision, resources: try pools("pools-full.json"))
+    reading.devices = PhysicalDeviceContent(try DeviceReport.decode(try data("devices-blocked.json")), failure: nil, ageSeconds: nil)
+    reading.link = try JSONDecoder.pairing.decode(LinkSnapshot.self, from: try data("link-tracks.json"))
+    return MonitorPublisher.snapshot(reading, studio: studio)
+}
+
+extension MonitorRecoveryTests {
+    @Test func aDroppedLinkKeepsEveryMachineMarkedLastKnownWithItsOwnAgeAndRefusalOrAnotherStudioDiscardsThem() async throws {
+        let first = try machinesReading(life: lifeA, revision: 2)
+        let clock = StepClock(), transport = Scripted([try reply(first), .fail])
+        let model = MonitorModel(client: MonitorClient(trust: trust, transport: transport), clock: clock)
+        await model.refresh()
+        guard case .tracks(let studioTrack, let workers, _) = MonitorMachinesSection.shown(model.content) else { Issue.record("no machines"); return }
+        #expect(workers.compactMap(\.current).map(\.project) == ["moon-cola"] && studioTrack.branch?.devices.lastKnown == false)
+        let liveRows = MachineRows(studioTrack)
+
+        // Lost for 90 s: every row is still drawn, under the same host, and none is live. The devices are last known 90 s old; the
+        // tablet's claim is 630 s old, its own 540 and the 90 since; each Worker is stale with what it last said, its own report age
+        // grown by the same 90, and the busy Worker's share is no current work.
+        clock.advance(seconds: 90)
+        await model.refresh()
+        #expect(model.content.stateKey == "monitor.state.lastKnown")
+        guard case .tracks(let kept, let keptWorkers, _) = MonitorMachinesSection.shown(model.content) else { Issue.record("rows dropped"); return }
+        let devices = try #require(kept.branch?.devices)
+        #expect(devices.lastKnown && devices.state != "observed" && devices.ageSeconds == 90)
+        #expect(devices.devices.count == 4 && devices.devices.allSatisfy { $0.connection == "unknown" && $0.readiness == "unknown" && $0.lease != "available" })
+        #expect(devices.devices.first?.holder?.ageSeconds == 630 && devices.devices.first?.holder?.label == "verify-app.sh orchard-ios --device bench-ipad")
+        #expect(MachineRows(kept).devices.map(\.name) == liveRows.devices.map(\.name))
+        #expect(keptWorkers.map { $0.worker?.state } == ["stale", "stale"] && keptWorkers.map { $0.worker?.lastKnownState } == ["busy", "ready"])
+        #expect(keptWorkers.map { $0.worker?.ageSeconds } == [94, 96] && keptWorkers.allSatisfy { $0.current == nil && $0.worker?.link == nil })
+        #expect(keptWorkers.first?.assignment?.ageSeconds == 402)
+        // The kept board as the viewer draws it, for the receipt: the same rows, each last known.
+        for appearance in CaptureAppearance.allCases {
+            let picture = try MonitorCapture.png(model.content, appearance: appearance, size: CaptureSize(width: 1024, height: 768))
+            Attachment.record(Attachment(picture, named: "s130-board-lastknown-1024x768-\(appearance.rawValue).png"))
+        }
+        let spoken = MonitorMachinesSection.spoken(model.content)
+        #expect(spoken.count == 7 && spoken != MonitorMachinesSection.spoken(MonitorContent(.connected(first), studio: studio)))
+
+        // Refused: the reading goes, and every machine with it; the section says its line and draws no row.
+        transport.then(try reply(.unauthorized))
+        clock.advance(seconds: 2)
+        await model.refresh()
+        #expect(model.content.machines == nil && MonitorMachinesSection.shown(model.content) == .note(MonitorHostBlock.machinesKey))
+        // Another Studio's reading draws none of its machines; nor does a reading not yet made.
+        let another = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0085-4000-8000-0000000000C3")!, name: "Another Studio")
+        #expect(MonitorContent(.connected(first), studio: another).machines == nil)
+        #expect(MonitorContent(.connecting, studio: studio).machines == nil)
+        // A Studio from before S-130 is read with its honest line, never an empty track.
+        var older = first; older.machines = nil
+        #expect(MonitorMachinesSection.shown(MonitorContent(.connected(older), studio: studio)) == .note(MonitorHostBlock.machinesKey))
+        #expect(MonitorMachinesSection.spoken(MonitorContent(.connected(older), studio: studio)) == ["Not sent to viewers yet: shown on the Studio"])
+    }
+
+    @Test func theMachinesLinesReadInFiveLanguages() throws {
+        for language in languages {
+            let bundle = PreviewStrings.bundle(language)
+            for key in [MonitorHostBlock.machinesWithheldKey, MonitorHostBlock.machinesPartialKey] {
+                let value = bundle.localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key, Comment(rawValue: language + " " + key))
+            }
+        }
+    }
+}

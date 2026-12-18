@@ -755,3 +755,138 @@ extension MachineTrackTests {
         }
     }
 }
+
+// MARK: - The machines on a viewer (S-130)
+private let viewerStudio = MonitorStudio(id: UUID(uuidString: "5A1D0C0E-0130-4000-8000-000000000001")!, name: "Track Studio")
+/// The synthetic link of S-124's tracks: Worker 10000130 busy with a granted share of moon-cola's unit tests, 312 s old, and Worker
+/// 10000131 ready with no share. Both approved.
+private func linkTracks() throws -> LinkSnapshot { try JSONDecoder.pairing.decode(LinkSnapshot.self, from: try fixture("link-tracks.json")) }
+/// The Studio's machines as its own board draws them: its track with its devices beneath it, and each Worker's track.
+private func localMachines(_ resources: ResourceRowsContent, _ devices: PhysicalDeviceContent, _ link: LinkSnapshot) -> (MachineTrack, [MachineTrack]) {
+    (StudioCard.belowTheRow(MachineTrack.studio(resources, devices: devices)),
+     MachineTrack.workers(link.workers, pairing: link.pairing, assignments: link.assignments))
+}
+/// The same reading published, sent as bytes and read as the viewer reads it.
+private func viewer(_ resources: ResourceRowsContent, _ devices: PhysicalDeviceContent?, _ link: LinkSnapshot?) throws -> MonitorContent {
+    var reading = PublishedReading(generation: UUID(), revision: 3, resources: resources)
+    reading.devices = devices; reading.link = link
+    let bytes = try JSONEncoder().encode(MonitorReply(MonitorPublisher.snapshot(reading, studio: viewerStudio)))
+    return MonitorContent(MonitorClient.accept(bytes, studio: viewerStudio), studio: viewerStudio)
+}
+/// A view drawn at one width on the board's surface, in one appearance.
+@MainActor private func board(_ view: some View, width: CGFloat, _ appearance: CaptureAppearance) throws -> Data {
+    let renderer = ImageRenderer(content: view.frame(width: width).fixedSize(horizontal: false, vertical: true).background(Palette.surface.color)
+        .environment(\.colorScheme, appearance == .dark ? .dark : .light))
+    renderer.scale = 1
+    var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        encoded = Result { try NativeCapture.encode(renderer.nsImage) }
+    }
+    return try encoded.get()
+}
+
+extension MachineTrackTests {
+    @Test func theViewerDrawsTheStudiosMachinesWithTheWorkersShareAndTheTabletsClaimAsTheStudioDoes() throws {
+        let resources = try pools("pools-full.json"), blocked = try devices("devices-blocked.json"), link = try linkTracks()
+        let (studio, workers) = localMachines(resources, blocked, link)
+        let shown = try viewer(resources, blocked, link)
+        guard case .tracks(let remote, let remoteWorkers, let partial) = MonitorMachinesSection.shown(shown) else {
+            Issue.record("no machines on the viewer"); return
+        }
+        #expect(!partial)
+        // One Studio, with the same six places it counts on its own board: the Workers add none to it.
+        #expect(SlotTile.contents(try #require(remote.source.headlinePool)).count == 6)
+        #expect(SlotTile.contents(try #require(remote.source.headlinePool)).map(\.title) == SlotTile.contents(try #require(studio.source.headlinePool)).map(\.title))
+        // The same rows in the same words: the Studio, its four devices beneath it, then the two Workers.
+        let near = MachineRows(studio), far = MachineRows(remote)
+        #expect(far.studio.spoken == near.studio.spoken && far.devices.map(\.spoken) == near.devices.map(\.spoken))
+        #expect(far.devices.map(\.name) == ["Bench iPad", "Bench iPhone", near.devices[2].name, "Old iPhone"])
+        #expect(remoteWorkers.map { MachineRows.worker($0).spoken } == workers.map { MachineRows.worker($0).spoken })
+        // The Worker's share and the tablet's claim are each their own, under their own hosts: the busy Worker's share is moon-cola's
+        // unit tests for 312 s, and the tablet beneath the Studio is held by its own run for 540 s. The ready Worker has no share.
+        let busy = try #require(remoteWorkers.first), ready = try #require(remoteWorkers.last)
+        #expect(busy.current?.project == "moon-cola" && busy.current?.ageSeconds == 312 && busy.current?.known == .granted)
+        #expect(ready.worker?.state == "ready" && ready.assignment == nil && ready.current == nil)
+        let tablet = try #require(remote.branch?.devices.devices.first)
+        #expect(tablet.holder?.label == "verify-app.sh orchard-ios --device bench-ipad" && tablet.holder?.ageSeconds == 540 && tablet.waiting.count == 2)
+        let busyDetail = MachineDetail.worker(busy, row: MachineRows.worker(busy), language: "en")
+        let tabletDetail = MachineDetail.device(tablet, row: far.devices[0], host: far.studio.name)
+        #expect(fact(tabletDetail, "Host")?.value == "Mac Studio" && fact(tabletDetail, "Held for")?.value == "9 min")
+        #expect(tabletDetail.subtitle == "verify-app.sh orchard-ios --device bench-ipad")
+        #expect(!busyDetail.facts.contains { $0.value.contains("orchard") } && !tabletDetail.facts.contains { $0.value.contains("moon-cola") })
+        // Each detail reads as the Studio's own, but for its diagnostics, which the viewer was never sent.
+        let localBusy = MachineDetail.worker(try #require(workers.first), row: MachineRows.worker(try #require(workers.first)), language: "en")
+        #expect(busyDetail.read(only: true).facts == localBusy.facts && busyDetail.title == localBusy.title && busyDetail.subtitle == localBusy.subtitle)
+        let localTablet = MachineDetail.device(blocked.devices[0], row: near.devices[0], host: near.studio.name)
+        #expect(tabletDetail.facts == localTablet.facts && tabletDetail.title == localTablet.title && tabletDetail.subtitle == localTablet.subtitle)
+        #expect(tabletDetail.read(only: true).diagnostics.isEmpty && !tabletDetail.diagnostics.contains { $0.value.contains(blocked.devices[0].id) })
+
+        // The pictures: the section the viewer draws is the Studio's own, pixel for pixel, in dark and light.
+        for appearance in CaptureAppearance.allCases {
+            let mine = try board(MachinesView(track: studio, workers: workers, link: link), width: 1000, appearance)
+            let theirs = try board(MonitorMachinesSection(content: shown), width: 1000, appearance)
+            Attachment.record(Attachment(mine, named: "s130-machines-local-\(appearance.rawValue).png"))
+            Attachment.record(Attachment(theirs, named: "s130-machines-viewer-\(appearance.rawValue).png"))
+            let a = try Picture(mine), b = try Picture(theirs)
+            let difference = try a.difference(from: b)
+            #expect(difference == nil, Comment(rawValue: "\(appearance) \(String(describing: difference))"))
+            // The read-only panels: the Worker's and the tablet's as the viewer opens them, beside the Studio's own.
+            let localWorker = try panel(MachinesView.workerDetail(try #require(workers.first), row: MachineRows.worker(try #require(workers.first)),
+                                                                  link: link, language: "en", dismiss: {}), appearance)
+            let viewerWorker = try panel(MachinesView.workerDetail(busy, row: MachineRows.worker(busy), language: "en", dismiss: {}, readOnly: true), appearance)
+            let localDevice = try panel(MachinesView.deviceDetail(blocked.devices[0], row: near.devices[0], of: blocked, host: near.studio.name,
+                                                                  language: "en", simulatorWaitCount: nil, dismiss: {}), appearance)
+            let viewerDevice = try panel(MachinesView.deviceDetail(tablet, row: far.devices[0], of: try #require(remote.branch?.devices), host: far.studio.name,
+                                                                   language: "en", simulatorWaitCount: nil, dismiss: {}, readOnly: true), appearance)
+            Attachment.record(Attachment(localWorker, named: "s130-detail-worker-local-\(appearance.rawValue).png"))
+            Attachment.record(Attachment(viewerWorker, named: "s130-detail-worker-viewer-\(appearance.rawValue).png"))
+            Attachment.record(Attachment(localDevice, named: "s130-detail-tablet-local-\(appearance.rawValue).png"))
+            Attachment.record(Attachment(viewerDevice, named: "s130-detail-tablet-viewer-\(appearance.rawValue).png"))
+            // The viewer's panel is the Studio's, cut above its Diagnostics disclosure: the same width, the same top, and shorter.
+            for (local, far) in [(localWorker, viewerWorker), (localDevice, viewerDevice)] {
+                let l = try Capture(local), f = try Capture(far)
+                #expect(l.width == Int(detailWidth) && f.width == l.width && f.height < l.height, Comment(rawValue: "\(l.height) \(f.height)"))
+            }
+        }
+    }
+
+    @Test func noViewerRowIsMadeUpFromReadinessAStrayShareAnOmittedParentOrADuplicateName() throws {
+        let resources = try pools("pools-full.json"), blocked = try devices("devices-blocked.json"), link = try linkTracks()
+        let sent = try #require(try viewer(resources, blocked, link).machines)
+        let busyKey = try #require(sent.workers?.first?.key), readyKey = try #require(sent.workers?.last?.key)
+        // A share for a Worker that was not sent, or a second one for the same Worker, hangs from nothing: one share, its own Worker's.
+        var stray = sent
+        stray.assignments = (sent.assignments ?? []) + [MonitorAssignment(worker: "worker-0000", phase: "granted", project: "p", kind: "k", ageSeconds: 1),
+                                                        MonitorAssignment(worker: busyKey, phase: "running", project: "other", kind: "k", ageSeconds: 2)]
+        #expect(stray.shares.count == 1 && stray.shares[busyKey]?.project == "moon-cola" && stray.shares[readyKey] == nil)
+        #expect(stray.tracks.compactMap(\.current).map(\.project) == ["moon-cola"])
+        // A ready Worker with places is no share: readiness and capacity alone never draw work.
+        #expect(stray.tracks.last?.current == nil && stray.tracks.last?.worker?.acceptsNewWork == true)
+        // A share whose Worker's link is lost, or whose Worker is stale, is not current work.
+        var lost = sent
+        lost.workers = sent.workers?.map { var worker = $0; worker.link = "lost"; return worker }
+        #expect(lost.tracks.allSatisfy { $0.current == nil })
+        // A device hung from anything but the Studio is not drawn beneath it.
+        var orphan = sent
+        orphan.devices?.rows[1].host = "worker-0000"
+        let drawn = orphan.studio(resources)
+        #expect(drawn.branch?.devices.devices.count == 3 && drawn.branch?.devices.devices.contains { $0.id == sent.devices?.rows[1].key } == false)
+        // Two devices with one name stay two rows, each its own key and short distinction, as on the Studio.
+        var twins = blocked
+        twins.devices[1] = PhysicalDeviceContent.Device(id: "00008FA1-000A0000C0DE7777", aliases: [], configured: true, pool: "physical_device",
+            state: "attached", connection: "attached", readiness: "unknown", lock: "unlocked", name: "Bench iPad", model: "iPad mini", osVersion: "19.1",
+            connectionState: nil, transport: nil, developerMode: nil, lastKnownState: nil, lastKnownAgeSeconds: nil, claim: "idle", lease: "available",
+            holder: nil, waitingState: "idle", waiting: [])
+        let pair = try #require(try viewer(resources, twins, nil).machines)
+        let rows = MachineRows(pair.studio(resources)).devices
+        let local = MachineRows(MachineTrack.studio(resources, devices: twins)).devices
+        #expect(rows.count == 4 && rows[0].name != rows[1].name && rows.map(\.name) == local.map(\.name) && Set(rows.map(\.id)).count == 4)
+        // A Studio that sent devices and no link draws no Worker; one that sent neither draws the honest line.
+        #expect(pair.tracks.isEmpty)
+        #expect(MonitorMachinesSection.shown(try viewer(resources, nil, nil)) == .note(MonitorHostBlock.machinesKey))
+        // Withheld, the section says so, and draws no row at all.
+        var withheld = sent
+        withheld.devices = nil; withheld.workers = nil; withheld.assignments = nil; withheld.withheld = true
+        #expect(withheld.tracks.isEmpty && withheld.deviceContent == .notObserved)
+    }
+}
