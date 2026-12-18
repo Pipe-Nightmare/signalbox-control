@@ -39,7 +39,7 @@ S-46's live link evidence for B-10. Keep versioned observations and rollout park
 
 ## Work visibility
 
-Work [v1.1.2](docs/slices/v1.1.2/) in order from S-134 through S-156. The shared board, catalog and viewer changes pass between lanes in the records. Give S-12, S-91 and S-112 priority. Reserve each issue with its slice and existing lane owner. Do not dispatch a duplicate fix. If already fixed, verify the regression and build only the remaining scope. Close each issue only with its own evidence.
+Work [v1.1.2](docs/slices/v1.1.2/) in order from S-134 through S-157. S-157 adds the idle Worker and a genuine fault to the final comparison. The shared board, catalog and viewer changes pass between lanes in the records. Give S-12, S-91 and S-112 priority. Reserve each issue with its slice and existing lane owner. Do not dispatch a duplicate fix. If already fixed, verify the regression and build only the remaining scope. Close each issue only with its own evidence.
 
 | Issue | Construction owner |
 |---|---|
@@ -542,7 +542,7 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-42 — Trustworthy viewer identity | S-135, S-136 | none | not-required |
 | F-43 — Waiting work and its blockers | S-137, S-138, S-139, S-140, S-141, S-142 | none | not-required |
 | F-44 — Queues on every surface | S-143, S-144, S-145, S-146 | none | not-required |
-| F-45 — Board hierarchy and focus | S-147, S-148, S-149, S-150 | none | not-required |
+| F-45 — Board hierarchy and focus | S-147, S-148, S-149, S-150, S-157 | none | not-required |
 | F-46 — Work and verdict details | S-151, S-154, S-155 | none | not-required |
 | F-47 — Settings and alerts | S-152, S-153 | none | not-required |
 | F-48 — Native comparison | S-156 | none | not-required |
