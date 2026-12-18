@@ -564,18 +564,22 @@ extension MachineTrackTests {
         #expect(between && trailing, Comment(rawValue: "\(middle.left) \(middle.wide) \(right.left) \(right.wide)"))
     }
 
-    @Test func theStudioRowOpensItsWholeTrackAndADeviceRowOpensThatDeviceAlone() throws {
-        // The board's rows are one line each; what they open is the detail the board used to draw in place (S-49, S-48).
+    @Test func theStudioRowOpensItsPlacesAndADeviceRowOpensThatDeviceAloneWithTheFullRowsInDiagnostics() throws {
+        // The board's rows are one line each; what they open is the study's panel (S-125), with the detail the board used to draw in
+        // place (S-49, S-48) behind its Diagnostics disclosure.
         let resources = try pools("pools-full.json"), mixed = try devices("devices-mixed.json")
         let track = MachineTrack.studio(resources, devices: mixed)
+        let rows = MachineRows(track)
         func picture(_ view: some View, width: CGFloat) throws -> Capture {
             let renderer = ImageRenderer(content: view.frame(width: width).background(Palette.surface.color).environment(\.colorScheme, .dark))
             renderer.scale = 1
             return try Capture(try NativeCapture.encode(renderer.nsImage))
         }
-        // The Studio's opens its track with every device on its branch, each a full row: far taller than the board's rows.
-        let studio = try picture(MachinesView.studioDetail(track, language: "en", simulatorWaitCount: 2), width: 520)
-        #expect(studio.height > mixed.devices.count * Int(MachinesView.rowHeight), Comment(rawValue: "\(studio.height)"))
+        // Closed, the Studio's panel is its places; opened, its diagnostics add the whole track with every device on its branch.
+        let closed = try picture(MachinesView.studioDetail(track, row: rows.studio, language: "en", simulatorWaitCount: 2), width: MachineDetailView<EmptyView>.width)
+        let opened = try picture(MachinesView.studioDetail(track, row: rows.studio, language: "en", simulatorWaitCount: 2, diagnosticsShown: true),
+                                 width: MachineDetailView<EmptyView>.width)
+        #expect(opened.height > closed.height + mixed.devices.count * Int(MachinesView.rowHeight), Comment(rawValue: "\(closed.height) \(opened.height)"))
         // The same track drawn in place, as a Worker's still is, fits its rows to the room it has, and a narrow room still names
         // the branch and how many devices it holds.
         let roomy = try picture(MachineTrackView(track: track, language: "en").frame(height: 900, alignment: .top), width: 520)
@@ -584,14 +588,170 @@ extension MachineTrackTests {
         let bare = try roomy.matcher(try #require(Palette.surface.value(in: .dark)))
         let lowest = (0..<roomy.height).last { y in (0..<roomy.width).contains { !bare($0, y) } } ?? 0
         #expect(lowest > 120, Comment(rawValue: "drawn to row \(lowest)"))
-        // A device's opens that device and no other: the same full row the device list draws for it alone.
-        let device = try #require(mixed.devices.first)
+        // A device's opens that device and no other: its diagnostics are the same full row the device list draws for it alone.
+        let device = try #require(mixed.devices.first), row = try #require(rows.devices.first)
         var alone = mixed; alone.devices = [device]
         #expect(mixed.only(device) == alone)
-        let one = try picture(MachinesView.deviceDetail(device, of: mixed, language: "en", simulatorWaitCount: nil), width: ResourceMeterDetailView.width)
-        let full = try picture(PhysicalDeviceRows(content: alone, language: "en", scrolling: true).padding(16)
-            .frame(width: ResourceMeterDetailView.width), width: ResourceMeterDetailView.width)
-        #expect(one.height > Int(MachinesView.rowHeight) && one.height == full.height && one.height < studio.height,
-                Comment(rawValue: "\(one.height) \(full.height) \(studio.height)"))
+        let one = try picture(MachinesView.deviceDetail(device, row: row, of: mixed, host: "Mac Studio", language: "en", simulatorWaitCount: nil,
+                                                        diagnosticsShown: true), width: MachineDetailView<EmptyView>.width)
+        let shut = try picture(MachinesView.deviceDetail(device, row: row, of: mixed, host: "Mac Studio", language: "en", simulatorWaitCount: nil),
+                               width: MachineDetailView<EmptyView>.width)
+        let full = try picture(PhysicalDeviceRows(content: alone, language: "en", scrolling: true), width: MachineDetailView<EmptyView>.width - 48)
+        #expect(one.height > shut.height + full.height - 8 && one.height < opened.height,
+                Comment(rawValue: "\(one.height) \(shut.height) \(full.height) \(opened.height)"))
+    }
+
+}
+
+// MARK: - Machine detail (S-125)
+private let detailWidth = MachineDetailView<EmptyView>.width
+/// One panel drawn alone, as a capture draws it, in one appearance.
+@MainActor private func panel(_ view: some View, _ appearance: CaptureAppearance = .dark) throws -> Data {
+    let renderer = ImageRenderer(content: view.fixedSize().environment(\.colorScheme, appearance == .dark ? .dark : .light))
+    renderer.scale = 1
+    var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        encoded = Result { try NativeCapture.encode(renderer.nsImage) }
+    }
+    return try encoded.get()
+}
+private func fact(_ detail: MachineDetail, _ label: String) -> MachineDetail.Fact? { detail.facts.first { $0.label == label } }
+
+extension MachineTrackTests {
+    @Test func aHostAndItsDeviceKeepTheirNameWorkClaimAgeReadinessAndBlockerApart() throws {
+        let resources = try pools("pools-full.json"), mixed = try devices("devices-mixed.json")
+        let track = MachineTrack.studio(resources, devices: mixed)
+        let rows = MachineRows(track)
+        // The host: the controller, by its own name, and one row per numbered place in slot order, each its holder's own label.
+        let studio = MachineDetail.studio(track, row: rows.studio)
+        let places = try #require(resources.headlinePool.map(ResourceRowsContent.places))
+        #expect(studio.tag == "Controller" && studio.title == "Mac Studio" && studio.subtitle == "Local build slots")
+        #expect(studio.facts.map(\.label) == places.indices.map { "Slot " + PlaceRow.number($0 + 1) })
+        let tiles = SlotTile.contents(try #require(resources.headlinePool))
+        #expect(zip(studio.facts, tiles).allSatisfy { $0.value.hasPrefix($1.title ?? "Free") }, Comment(rawValue: "\(studio.facts.map(\.value))"))
+        // Its child, the locked phone a live run holds: its name, the holder's own label as its work, the claim's age as "Held for",
+        // its waiters, and what is in its way said beside the claim, never instead of it.
+        let index = try #require(mixed.devices.firstIndex { $0.id.hasSuffix("0002") })
+        let phone = MachineDetail.device(mixed.devices[index], row: rows.devices[index], host: studio.title)
+        #expect(phone.tag == "Physical device" && phone.title == "Bench iPhone" && phone.title != studio.title)
+        #expect(phone.subtitle == "verify-app.sh tidepool --device bench-phone" && phone.message == nil)
+        #expect(fact(phone, "Host")?.value == "Mac Studio" && fact(phone, "Platform")?.value == "iPhone 16 · 19.1")
+        #expect(fact(phone, "Connection")?.value == "Locked" && fact(phone, "Connection")?.role == .attention)
+        #expect(fact(phone, "Held for")?.value == "95 s" && fact(phone, "Waiting")?.value == "2 runs")
+        // The host's work is never the device's, and the device's age is its claim's: the Studio has no "Held for".
+        #expect(fact(studio, "Held for") == nil && !studio.facts.contains { $0.value.contains("tidepool") })
+        // A free attached tablet is available, with no age and no waiters: nothing is made up for it.
+        let tablet = MachineDetail.device(mixed.devices[0], row: rows.devices[0], host: studio.title)
+        #expect(tablet.subtitle == "Available" && tablet.message == nil && fact(tablet, "Held for") == nil && fact(tablet, "Waiting") == nil)
+        #expect(fact(tablet, "Connection")?.value == "Attached" && fact(tablet, "Platform")?.value == "iPad Pro 11-inch (M4) · 19.1")
+        // An unnamed device keeps the name the row gives it, the end of its UDID, and no platform it did not report.
+        let missing = MachineDetail.device(mixed.devices[2], row: rows.devices[2], host: studio.title)
+        #expect(missing.title == rows.devices[2].name && fact(missing, "Platform") == nil && fact(missing, "Connection")?.value == "Missing")
+    }
+
+    @Test func identifiersTrustAndEventsAreOnlyInDiagnosticsWhichOpenOnlyWhenAsked() throws {
+        let mixed = try devices("devices-mixed.json")
+        let track = MachineTrack.studio(try pools("pools-full.json"), devices: mixed)
+        let rows = MachineRows(track)
+        for (index, device) in mixed.devices.enumerated() {
+            let detail = MachineDetail.device(device, row: rows.devices[index], host: "Mac Studio")
+            // The UDID and the holder's process are diagnostics, drawn as identifiers, and never a fact on the panel.
+            #expect(detail.diagnostics.first == MachineDetail.Fact(label: "Device ID", value: device.id, identifier: true))
+            #expect(!detail.facts.contains { $0.value.contains(device.id) || $0.identifier }, Comment(rawValue: device.id))
+            if let process = device.holder?.processID { #expect(detail.diagnostics.contains { $0.value == String(process) }) }
+        }
+        // Drawn closed by default, the disclosure hides them; asked for, it shows them under the same panel.
+        let phone = try #require(mixed.devices.firstIndex { $0.id.hasSuffix("0002") })
+        func drawn(_ shown: Bool) throws -> Capture {
+            try Capture(try panel(MachinesView.deviceDetail(mixed.devices[phone], row: rows.devices[phone], of: mixed, host: "Mac Studio",
+                                                            language: "en", simulatorWaitCount: nil, diagnosticsShown: shown)))
+        }
+        let closed = try drawn(false), opened = try drawn(true)
+        #expect(closed.width == Int(detailWidth) && opened.width == Int(detailWidth), Comment(rawValue: "\(closed.width)"))
+        #expect(opened.height > closed.height + 2 * Int(MachineDetailView<EmptyView>.factHeight), Comment(rawValue: "\(closed.height) \(opened.height)"))
+    }
+
+    @Test func aRemovedMachineLosesItsDetailAndADuplicateNameCannotInheritItsSelection() throws {
+        // Two devices with one name: each its own row id, so selecting one never selects the other.
+        let mixed = try devices("devices-mixed.json")
+        let bench = try #require(mixed.devices.first)
+        let twin = PhysicalDeviceContent.Device(id: "00008FA1-000A0000C0DE9999", aliases: bench.aliases, configured: bench.configured, pool: bench.pool,
+                                                state: bench.state, connection: bench.connection, readiness: bench.readiness, lock: bench.lock,
+                                                name: bench.name, model: bench.model, osVersion: bench.osVersion, connectionState: bench.connectionState,
+                                                transport: bench.transport, developerMode: bench.developerMode, lastKnownState: nil,
+                                                lastKnownAgeSeconds: nil, claim: bench.claim, lease: bench.lease, holder: nil,
+                                                waitingState: bench.waitingState, waiting: [])
+        var both = mixed; both.devices = [bench, twin]
+        let resources = try pools("pools-full.json")
+        let pair = MachineRows(MachineTrack.studio(resources, devices: both))
+        #expect(pair.devices.map(\.id) == ["device." + bench.id, "device." + twin.id])
+        #expect(pair.devices[0].name != pair.devices[1].name && pair.devices.allSatisfy { $0.name.hasPrefix("Bench iPad") })
+        var selection = MachineSelection()
+        selection.select(pair.devices[0].id)
+        #expect(selection.open == "device." + bench.id && selection.focused == selection.open)
+        // A read that keeps it keeps its detail open, in whatever order the rows come.
+        #expect(selection.resolved(pair.devices.map(\.id).reversed() + ["studio"]) == selection)
+        // The first is removed and the second, with the same name, stays: the second does not inherit the open detail or the focus.
+        var later = both; later.devices = [twin]
+        let after = selection.resolved(MachineRows(MachineTrack.studio(resources, devices: later)).devices.map(\.id) + ["studio"])
+        #expect(after.open == nil && after.focused == nil)
+        // Close returns focus to the row it was opened from, with the host still selected for focus.
+        var cancelled = MachineSelection()
+        cancelled.select("studio")
+        cancelled.cancel()
+        #expect(cancelled.open == nil && cancelled.focused == "studio" && cancelled.resolved(["studio"]).focused == "studio")
+    }
+
+    @Test func detailWordsAndSpokenLabelsReadInEveryLanguageWithTheirPlurals() throws {
+        for language in languages {
+            let bundle = PreviewStrings.bundle(language)
+            for key in MachineDetail.keys {
+                #expect(bundle.localizedString(forKey: key, value: "MISSING", table: nil) != "MISSING", Comment(rawValue: language + " " + key))
+            }
+            for key in MachineDetail.pluralKeys {
+                #expect(ResourceText.count(key, 1, language: language) != ResourceText.count(key, 2, language: language), Comment(rawValue: language + " " + key))
+            }
+        }
+        let words: [String: (String, String, String, String)] = [
+            "en": ("1 run", "2 runs", "Slot 01", "Mac Studio details"),
+            "es": ("1 ejecución", "2 ejecuciones", "Espacio 01", "Detalles de Mac Studio"),
+            "de": ("1 Lauf", "2 Läufe", "Platz 01", "Details zu Mac Studio"),
+            "fr": ("1 exécution", "2 exécutions", "Emplacement 01", "Détails de Mac Studio"),
+            "ja": ("1 件の実行", "2 件の実行", "枠 01", "Mac Studio の詳細"),
+        ]
+        let track = MachineTrack.studio(try pools("pools-full.json"), devices: try devices("devices-mixed.json"))
+        for (language, expected) in words {
+            #expect(ResourceText.count(MachineDetail.waitersKey, 1, language: language) == expected.0, Comment(rawValue: language))
+            #expect(ResourceText.count(MachineDetail.waitersKey, 2, language: language) == expected.1, Comment(rawValue: language))
+            let studio = MachineDetail.studio(track, row: MachineRows(track, language: language).studio, language: language)
+            #expect(studio.facts.first?.label == expected.2, Comment(rawValue: language))
+            #expect(studio.spoken(language: language).hasPrefix(expected.3), Comment(rawValue: studio.spoken(language: language)))
+            // A row is spoken as its label and its value.
+            let first = try #require(studio.facts.first)
+            #expect(MachineDetail.spoken(first) == first.label + ", " + first.value)
+        }
+    }
+
+    @Test func theHostAndDevicePanelsAreDrawnInDarkAndLight() throws {
+        let resources = try pools("pools-full.json"), mixed = try devices("devices-mixed.json")
+        let track = MachineTrack.studio(resources, devices: mixed)
+        let rows = MachineRows(track)
+        let phone = try #require(mixed.devices.firstIndex { $0.id.hasSuffix("0002") })
+        for appearance in CaptureAppearance.allCases {
+            let studio = try panel(MachinesView.studioDetail(track, row: rows.studio, language: "en", simulatorWaitCount: nil, dismiss: {}), appearance)
+            let device = try panel(MachinesView.deviceDetail(mixed.devices[phone], row: rows.devices[phone], of: mixed, host: "Mac Studio",
+                                                             language: "en", simulatorWaitCount: nil, dismiss: {}), appearance)
+            let tablet = try panel(MachinesView.deviceDetail(mixed.devices[0], row: rows.devices[0], of: mixed, host: "Mac Studio",
+                                                             language: "en", simulatorWaitCount: nil, dismiss: {}, diagnosticsShown: true), appearance)
+            Attachment.record(Attachment(studio, named: "s125-detail-studio-\(appearance.rawValue).png"))
+            Attachment.record(Attachment(device, named: "s125-detail-device-\(appearance.rawValue).png"))
+            Attachment.record(Attachment(tablet, named: "s125-detail-device-diagnostics-\(appearance.rawValue).png"))
+            // The tag is the held colour on the dark panel, and words on the light one, where that yellow is too pale to read.
+            let held = try #require(Palette.held.value(in: appearance))
+            let tagInk = try Capture(studio).patches(held).filter { $0.top < 60 }
+            #expect(appearance == .dark ? !tagInk.isEmpty : tagInk.isEmpty, Comment(rawValue: "\(appearance) \(tagInk.count)"))
+            // A row per place: the panel is taller than its places' rows.
+            #expect(try Capture(studio).height > 6 * Int(MachineDetailView<EmptyView>.factHeight))
+        }
     }
 }

@@ -1161,3 +1161,149 @@ private func track(_ row: WorkerCardRow, _ assigned: WorkerAssignment?) throws -
     let left = Int(CardLayout.margin + layout.hostColumn + CardLayout.gap)
     return (capture.height / 2..<capture.height).reduce(0) { sum, y in sum + (left..<capture.width).filter { matches($0, y) }.count }
 }
+
+// MARK: - Machine detail (S-125)
+/// A pairing record for `peer(n)`: approved, or a request still open for `open` seconds after `start` with `wrong` codes already typed.
+private func record(_ n: Int, _ state: PairingState, open: TimeInterval = 120, wrong: Int = 0) -> PairingRecord {
+    let worker = peer(n)
+    return PairingRecord(machine: worker.machine, instanceID: worker.instanceID, fingerprint: worker.fingerprint, state: state, credential: nil,
+                         request: state == .pending ? PairingRequest(code: "0A1B2C3D", lapsesAt: start.addingTimeInterval(open), wrongCodes: wrong) : nil)
+}
+/// A link in `state` with these Workers linked, these pairing records and this Worker's events.
+private func link(_ rows: [WorkerCardRow], records: [PairingRecord], events: [PairingEvent] = [], state: String = "listening",
+                  assignments: [WorkerAssignment] = []) throws -> LinkSnapshot {
+    var snapshot = try linked(rows, assignments)
+    snapshot.pairing = PairingContent(records: records, events: events, now: start)
+    snapshot.state = state
+    snapshot.error = state == "setup" ? "notListening" : nil
+    return snapshot
+}
+/// One panel drawn alone, as a capture draws it.
+@MainActor private func detailPicture(_ view: some View, _ appearance: CaptureAppearance) throws -> Data {
+    let renderer = ImageRenderer(content: view.fixedSize().environment(\.colorScheme, appearance == .dark ? .dark : .light))
+    renderer.scale = 1
+    var encoded: Result<Data, any Error> = .failure(PreviewError.renderingFailed)
+    try #require(NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)).performAsCurrentDrawingAppearance {
+        encoded = Result { try NativeCapture.encode(renderer.nsImage) }
+    }
+    return try encoded.get()
+}
+
+extension WorkerReadinessTests {
+    @Test func aWorkersDetailNamesItsWorkCapacityActivityAndAgeApartAndSetupNeededWithItsReason() throws {
+        func detail(_ row: WorkerCardRow, _ assigned: WorkerAssignment?, link snapshot: LinkSnapshot? = nil) throws -> MachineDetail {
+            let track = try track(row, assigned)
+            return MachineDetail.worker(track, row: MachineRows.worker(track), link: snapshot)
+        }
+        func value(_ detail: MachineDetail, _ label: String) -> String? { detail.facts.first { $0.label == label }?.value }
+        // Assigned: the project and the kind of work as its line, the observed phase as its activity, and the assignment's age as an age.
+        let admitted = try detail(linkedRow("10000021", state: "busy"), assignment("10000021", .granted, age: 75))
+        #expect(admitted.tag == "Linked worker" && admitted.title == "10000021" && admitted.subtitle == "moon-cola · Unit tests")
+        #expect(value(admitted, "Reported capacity") == "simulator · 1 place it reports" && value(admitted, "Test activity") == "Admitted")
+        #expect(value(admitted, "Assignment age") == "75 s" && value(admitted, "Connection") == "Linked" && value(admitted, "Power") == "External power")
+        // Busy takes no new work by its own choice, which is not a block.
+        #expect(value(admitted, "New work") == "No new work" && admitted.facts.first { $0.label == "New work" }?.role == .secondaryText)
+        // Ready with no report of a job: its own word, and its test activity unknown, never running and never an age.
+        let ready = try detail(linkedRow("10000021", state: "ready"), nil)
+        #expect(ready.subtitle == "Ready" && value(ready, "Test activity") == "Unknown" && value(ready, "Assignment age") == nil)
+        #expect(value(ready, "New work") == "Accepted" && ready.message == nil)
+        // A completed attempt is said as completed, with no age.
+        let done = try detail(linkedRow("10000021", state: "ready"), assignment("10000021", .completed, age: 9))
+        #expect(value(done, "Test activity") == "Completed" && value(done, "Assignment age") == nil)
+        // Setup blocked, and this Mac sent no requirements: the study's panel, its name as the tag, "Setup needed" and the reason.
+        var blocked = linkedRow("10000021", state: "setupBlocked")
+        blocked.requirementsSent = false
+        let setup = try detail(blocked, nil)
+        #expect(setup.tag == "10000021" && setup.title == "Setup needed" && setup.subtitle == nil)
+        #expect(setup.message?.hasPrefix("This Mac has not sent this Worker its requirements") == true && setup.messageRole == .caution)
+        #expect(value(setup, "Connection") == "Linked" && value(setup, "Power") == "External power" && value(setup, "New work") == "Blocked")
+        // A Worker whose link was lost says what it last read, in the stale role.
+        var lost = linkedRow("10000021", state: "stale")
+        lost.link = "lost"
+        let old = WorkerCardRow(host: lost.host, state: "stale", acceptsNewWork: false, blockers: [], lease: nil, requirementsMismatched: false,
+                                lastKnownState: "ready", ageSeconds: 40, power: "external", places: lost.places, link: "lost", requirementsSent: true)
+        let stale = try detail(old, assignment("10000021", .granted, age: 5))
+        #expect(stale.message == "Last known: Ready" && stale.messageRole == .stale && value(stale, "Test activity") == "Unknown")
+        // Its name, key, trust and events are diagnostics, and none of them a fact on the panel.
+        let worker = peer(21)
+        let events = [PairingEvent(host: worker.host, outcome: "accepted", operation: "readiness", messageKey: "pairing.accepted"),
+                      PairingEvent(host: "99999999", outcome: "unpaired", operation: nil, messageKey: "pairing.reject.unpaired")]
+        let row = linkedRow(worker.host, state: "ready")
+        let snapshot = try link([row], records: [record(21, .approved)], events: events)
+        let trusted = try detail(row, nil, link: snapshot)
+        #expect(trusted.diagnostics.map(\.label) == ["Worker name", "Key", "Trust", "Message"], Comment(rawValue: "\(trusted.diagnostics.map(\.label))"))
+        #expect(trusted.diagnostics[1].value == String(hexA.prefix(12)) && trusted.diagnostics[1].identifier)
+        #expect(trusted.diagnostics[2].value == "Approved · Paired until revoked · No credential reference")
+        #expect(trusted.diagnostics[3].value == "Message accepted")
+        #expect(!trusted.facts.contains { $0.identifier || $0.value.contains(String(hexA.prefix(12))) || $0.label == "Message" })
+    }
+
+    @Test func aPendingRequestAndALinkThatCouldNotOpenAreRowsOnTheBoardThatOpenOnlyTheExistingPanel() throws {
+        let ready = linkedRow("10000021", state: "ready")
+        let records = [record(21, .approved), record(3, .pending), record(4, .pending, open: -5), record(5, .revoked)]
+        let snapshot = try link([ready], records: records)
+        // The open request waits for the owner; the lapsed one for its Worker. The approved has its Worker row, the revoked nothing.
+        let rows = MachineRows.setup(snapshot)
+        #expect(rows.map(\.id) == ["request.10000003", "request.10000004"] && rows.allSatisfy { $0.kind == .request && $0.rail == [.unknown] })
+        #expect(rows.map(\.state) == ["Waiting for approval", "Request lapsed"] && rows.allSatisfy { $0.stateRole == .attention })
+        #expect(rows[0].spoken == "10000003, Pairing request, Waiting for approval")
+        // A link that could not open its port is a row of its own, first, and needs the owner.
+        let unbound = try link([ready], records: records, state: "setup")
+        let setupRows = MachineRows.setup(unbound)
+        #expect(setupRows.first?.id == "link" && setupRows.first?.name == "Worker link" && setupRows.first?.state == "Setup needed")
+        #expect(MachineRows.setup(nil).isEmpty)
+        // Each opens its state and the way to the existing Worker link panel, and nothing that approves.
+        let request = MachineDetail.request(try #require(snapshot.pairing.workers.first { $0.host == "10000003" }), link: snapshot)
+        #expect(request.tag == "Pairing request" && request.title == "10000003" && request.path == .workerLink)
+        #expect(request.message == "Approve it on this Mac with the code shown on the Worker’s own screen. Opening it here approves nothing.")
+        let lapsed = MachineDetail.request(try #require(snapshot.pairing.workers.first { $0.host == "10000004" }), link: snapshot)
+        #expect(lapsed.message == "This request is no longer open. The Worker must ask to pair again." && lapsed.facts.isEmpty)
+        #expect(lapsed.subtitle == "Request lapsed" && request.subtitle == "Waiting for approval")
+        let linkDetail = MachineDetail.link(unbound)
+        #expect(linkDetail.title == "Setup needed" && linkDetail.path == .workerLink && linkDetail.message?.contains("52002") == true)
+        #expect(linkDetail.facts.first?.value == "1 request waiting for approval")
+        // Following the path shows the link panel on this Mac, and only shows it: the requests are as they were.
+        let card = try serviceOverview(unbound)
+        let shown = ServiceStudioView.shown(card, requested: nil, picked: .machines)
+        #expect(shown.destination == .machines && shown.link?.link.pairing == unbound.pairing)
+        #expect(shown.link?.link.pairing.workers.filter { $0.state == "pending" }.map(\.host) == ["10000003"])
+        // On the board in dark and light: the requests and the link under the Workers, each in the attention role.
+        for appearance in CaptureAppearance.allCases {
+            for (name, state) in [("requests", snapshot), ("unbound", unbound)] {
+                let png = try NativeCapture.png(try serviceOverview(state), appearance: appearance)
+                Attachment.record(Attachment(png, named: "s125-board-\(name)-\(appearance.rawValue).png"))
+                let capture = try Capture(png)
+                #expect(capture.width == CaptureSize.standard.width && capture.height == CaptureSize.standard.height)
+            }
+        }
+    }
+
+    @Test func theWorkerRequestAndLinkPanelsAreDrawnInDarkAndLight() throws {
+        let busy = linkedRow("10000021", state: "busy")
+        var blocked = linkedRow("10000022", state: "setupBlocked")
+        blocked.requirementsSent = false
+        let snapshot = try link([busy, blocked], records: [record(21, .approved), record(22, .approved), record(3, .pending)],
+                                assignments: [assignment("10000021", .granted, age: 221)])
+        let unbound = try link([busy], records: [record(21, .approved), record(3, .pending)], state: "setup")
+        let tracks = MachineTrack.workers(snapshot.workers, pairing: snapshot.pairing, assignments: snapshot.assignments)
+        let requestRow = try #require(MachineRows.setup(snapshot).first), linkRow = try #require(MachineRows.setup(unbound).first)
+        for appearance in CaptureAppearance.allCases {
+            var drawn: [(String, Data)] = []
+            for track in tracks {
+                let name = track.worker?.state == "busy" ? "worker-assigned" : "worker-setup"
+                drawn.append((name, try detailPicture(MachinesView.workerDetail(track, row: MachineRows.worker(track), link: snapshot, language: "en",
+                                                                                dismiss: {}), appearance)))
+            }
+            drawn.append(("request", try detailPicture(MachinesView.setupDetail(requestRow, link: snapshot, language: "en", dismiss: {}), appearance)))
+            drawn.append(("link", try detailPicture(MachinesView.setupDetail(linkRow, link: unbound, language: "en", dismiss: {}), appearance)))
+            drawn.append(("worker-diagnostics", try detailPicture(MachinesView.workerDetail(tracks[0], row: MachineRows.worker(tracks[0]), link: snapshot,
+                                                                                            language: "en", dismiss: {}, diagnosticsShown: true), appearance)))
+            for (name, png) in drawn {
+                Attachment.record(Attachment(png, named: "s125-detail-\(name)-\(appearance.rawValue).png"))
+                #expect(try Capture(png).width == Int(MachineDetailView<EmptyView>.width), Comment(rawValue: name))
+            }
+            // Every panel draws its own picture.
+            #expect(Set(drawn.map(\.1)).count == drawn.count)
+        }
+    }
+}

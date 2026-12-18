@@ -231,6 +231,8 @@ struct StudioCard: View {
     /// words would be wider than it. Since S-119 the track has the height for the rows, which before it had none to spare.
     /// Since S-124 each linked Worker is a row in the same section, under the Studio's devices, whose line is solid only for the
     /// assignment its own link carries.
+    /// Since S-125 each row opens its machine's detail, and the link's pairing requests and a link that could not open a port are rows
+    /// too, each leading to the link's existing panel on this Mac.
     @ViewBuilder private func tracks(counted: Bool) -> some View {
         let all = MachineTrack.tracks(content).map(Self.belowTheRow)
         // Since S-123 the Studio's track is the board's "Machines & devices": the Studio's row, its numbered places as
@@ -238,7 +240,7 @@ struct StudioCard: View {
         if let track = all.first(where: { $0.worker == nil }) {
             MachinesView(track: track, language: language, scrolling: scrolling,
                          simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
-                         counted: counted, workers: all.filter { $0.worker != nil })
+                         counted: counted, workers: all.filter { $0.worker != nil }, link: content.link?.link)
         }
     }
     /// The Studio's track under the board's places (S-117): its numbered pool is the row above, and since S-119 every other pool
@@ -1262,7 +1264,8 @@ struct HostTitle: Equatable {
 /// One heading and one row for the link, with what it needs at the trailing edge: the pairing requests waiting for the owner's
 /// approval, or a listener that could not bind, else the listener's own words. Selecting the row opens the existing link panel
 /// beside the host in the window's `machines` view, without touching the link; its Back, or Escape, returns to the same board.
-/// S-125 gives each machine its own selectable track; until then this row stands for the link's setup.
+/// Since S-125 each machine, pairing request and a link that could not open is its own row under "Machines & devices", whose
+/// detail leads to the same panel; this row stays the link's own way in.
 struct MachinesEntry: View {
     static let titleKey = "board.machines"
     static let linkKey = "board.machines.link"
