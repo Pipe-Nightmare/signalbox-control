@@ -95,7 +95,7 @@ Keep the pilot and installed viewers first. This schedules construction only.
 | ~~Numbered slots and waiting work~~ | F-36. Keep all six places together in landscape, then show waits, secondary pools and merge runners separately. | F-36: 5/5 slices; acceptance: not-required |
 | ~~Studio activity by time and slot~~ | F-37. Inspect a covered interval in the total and per-slot views over one, six or 24 hours. | F-37: 2/2 slices; acceptance: not-required |
 | ~~Current work on each machine and device~~ | F-38. Show observed assignments beneath the right host with evidence, readiness and local pairing details. | F-38: 3/3 slices; acceptance: not-required |
-| The board on both viewers | F-39. Read the same bounded board on Mac and iPad through the existing authorized Studio connection. | F-39: 0/4 slices; open: S-128, S-129, S-130, S-131; acceptance: not-required |
+| The board on both viewers | F-39. Read the same bounded board on Mac and iPad through the existing authorized Studio connection. | F-39: 1/4 slices; open: S-129, S-130, S-131; acceptance: not-required |
 | Changes and native review | F-40. Follow real state changes and compare native layouts, accessibility and both appearances. | F-40: 0/2 slices; open: S-132, S-133; acceptance: not-required |
 
 ## v1.2.0 — Verification observations for agents
