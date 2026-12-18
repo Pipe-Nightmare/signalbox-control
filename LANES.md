@@ -6,7 +6,7 @@ Lanes assign ownership, not new scope or permission to skip a dependency. Every 
 [SLICES.md](SLICES.md) and every open issue in [ISSUES.md](ISSUES.md) belongs to exactly one of four lanes:
 CONTROL-INTEGRATION, CONTROL-OBSERVATION, CONTROL-COORDINATION and CONTROL-PRESENTATION. A slice's lane is its
 Lane column; an issue's lane is the "Lane NAME." that opens its evidence cell. This file changes no brief, Done
-when, Depends on or issue. The features F-01 to F-40 and their slices are mapped in
+when, Depends on or issue. The features F-01 to F-48 and their slices are mapped in
 [ROADMAP-LINKS.md](ROADMAP-LINKS.md) ([coverage](#complete-feature-coverage)).
 
 ## Running the lanes
@@ -36,6 +36,22 @@ S-46's live link evidence for B-10. Keep versioned observations and rollout park
   that evidence itself.
 - Give the pilot first use of shared integration paths after the active branch finishes.
   A later item in the other stream can run when its dependencies and paths are free.
+
+## Work visibility
+
+Work [v1.1.2](docs/slices/v1.1.2/) in order from S-134 through S-156. The shared board, catalog and viewer changes pass between lanes in the records. Give S-12, S-91 and S-112 priority. Reserve each issue with its slice and existing lane owner. Do not dispatch a duplicate fix. If already fixed, verify the regression and build only the remaining scope. Close each issue only with its own evidence.
+
+| Issue | Construction owner |
+|---|---|
+| [B-15](docs/issues/B-15.md) | [S-155](docs/slices/v1.1.2/S-155.md) |
+| [B-38](docs/issues/B-38.md) | [S-154](docs/slices/v1.1.2/S-154.md) |
+| [B-40](docs/issues/B-40.md) | [S-140](docs/slices/v1.1.2/S-140.md) |
+| [B-41](docs/issues/B-41.md) | [S-136](docs/slices/v1.1.2/S-136.md) |
+| [B-42](docs/issues/B-42.md) | [S-135](docs/slices/v1.1.2/S-135.md) |
+| [B-43](docs/issues/B-43.md) | [S-134](docs/slices/v1.1.2/S-134.md) |
+| [B-44](docs/issues/B-44.md) | [S-147](docs/slices/v1.1.2/S-147.md) |
+| [B-45](docs/issues/B-45.md) | [S-149](docs/slices/v1.1.2/S-149.md) |
+| [B-46](docs/issues/B-46.md) | [S-149](docs/slices/v1.1.2/S-149.md) |
 
 ## Studio board redesign
 
@@ -487,6 +503,14 @@ source completion, gate proof, verified remote landing and Greg's approval remai
 | F-38 — Current work on each machine and device | S-123, S-124, S-125 | none | not-required |
 | F-39 — The board on both viewers | S-128, S-129, S-130, S-131 | none | not-required |
 | F-40 — Changes and native review | S-132, S-133 | none | not-required |
+| F-41 — Reachable boards | S-134 | none | not-required |
+| F-42 — Trustworthy viewer identity | S-135, S-136 | none | not-required |
+| F-43 — Waiting work and its blockers | S-137, S-138, S-139, S-140, S-141, S-142 | none | not-required |
+| F-44 — Queues on every surface | S-143, S-144, S-145, S-146 | none | not-required |
+| F-45 — Board hierarchy and focus | S-147, S-148, S-149, S-150 | none | not-required |
+| F-46 — Work and verdict details | S-151, S-154, S-155 | none | not-required |
+| F-47 — Settings and alerts | S-152, S-153 | none | not-required |
+| F-48 — Native comparison | S-156 | none | not-required |
 
 An empty unsliced column means the slices cover the feature. Cross-project handoffs remain in
 [docs/INTEGRATION.md](docs/INTEGRATION.md#lane-handoffs). Build/UI/device leases and all

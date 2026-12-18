@@ -136,6 +136,85 @@ new arrangement to the local Studio and both authorized native viewers. Keep
 [honest occupancy](#honest-occupancy), [freshness](#freshness), [viewer trust](#viewer-trust-and-read-boundary)
 and existing authority boundaries throughout.
 
+## Work visibility and interface refinement
+
+For v1.1.2 refine the [Studio board](docs/STUDIO-BOARD.md) as follows.
+The board stays one native window. Keep its title fixed when content overflows.
+Put **Queues** beside numbered occupancy with separate labelled counts of
+waiting resource requests and waiting merge changes. A free slot can coexist
+with a blocked change. Keep active batches, held work and attention visible
+apart from waiting counts. Never add queue lengths together or count a ticket
+again for every resource it needs. Show zero only for observed empty coverage.
+
+### Reading a queue
+
+Open one read-only surface from the board, Compact, the short meter menu
+or iPad. Preserve [D-10](docs/decisions/D-10.md) by revealing and focusing
+the queue region with ⌘2 when wide and showing the queue view when narrow.
+Keep the board summaries. Filter the full lists by project, machine or resource
+and retain a route back to all work. A count without identities opens an
+explanation of coverage. Offer the first request only where order is known.
+
+- Keep each admission lane and each configured Lockkeeper runner distinct.
+  Preserve source order. Show recorded position, project, work, wait age,
+  stage and blocker where available. A holder does not establish a cause.
+  Never substitute a snapshot age or gate duration for time in queue.
+  Show missing facts explicitly. Mark stale, unavailable and truncated feeds.
+  Never predict a start or order different queues against one another.
+- Show the runner's current batch and links to work on either Mac only
+  through exact recorded identities. Follow one admitted ticket to its slot
+  without duplicating it. Clear uncertain selections. Never match by display
+  text, process number alone, row position or timing. Follow
+  [D-38](docs/decisions/D-38.md) and [D-39](docs/decisions/D-39.md).
+  Croisquessein owns dispatch and the change's journey to master.
+  No new queue sources, polling, control actions, gate powers or full history.
+- Preserve the [viewer boundary](#viewer-trust-and-read-boundary).
+  Publish only bounded safe facts, using opaque links where provable.
+  Older peers may lack links. On refusal clear private data everywhere and
+  offer Viewer Setup. On temporary loss mark retained authorized observations
+  with their age. Use the configured Studio consistently across all surfaces.
+
+### Visual priorities
+
+Keep the S mark, native controls, yellow activity and stable numbered places.
+Make cards shallower together when short. Move configuration to source detail.
+Use Compact for the next requests or selected project and elapsed time.
+Keep exceptions beside their source with independent timestamps. Give the
+Studio one machine row. Group inactive devices but keep blockers visible.
+Use words and symbols with colour, reserving red for failures needing action.
+Keep keyboard focus visible without outlining whole regions on click.
+Offer a collapsible chart with a labelled cursor and visible gaps.
+
+Lead with work, machine and progress. Put identifiers in diagnostics.
+Lead result pages with the project, verdict and missing evidence above
+machine summaries and technical references. Stack long labels and values.
+Distinguish time limits from test failures only on direct evidence.
+Keep tests, overall checks, landing and acceptance separate.
+Keep appearance and alerts in Settings. Name what continues or ends on quit.
+An alert opens the matching work or explains its absence. Show one warning
+when enabled alerts cannot be delivered.
+
+### Review matrix
+
+Use the [native checks](docs/STUDIO-BOARD.md#review) and default hosted
+schemes. Add 1470 × 680, five runners at 1024 × 768 and the final row at
+640 × 600. Preserve the 1100 × 760 selected fit. Compare idle, one busy,
+full and Compact at 480 × 420. Rehearse a blocked merge beside free capacity,
+a waiting build becoming active, another waiting change, one missing reason
+and a stale source. Compare the same readings in Studio, remote Mac and iPad.
+Use the [overview replay](SLICES.md) and the [loopback command](docs/slices/v1.1.1/S-128.md).
+Use a fresh absolute evidence directory in OUT for Pad reference captures.
+Run the named Pad suites on the reference simulator with
+`TEST_RUNNER_SIGNALBOX_PAD_CAPTURES="$OUT"` and separately use
+`--device studio-ipad` for suitable hardware checks.
+
+Inspect split view, accessibility3, long translations, both appearances,
+system appearance, keyboard and focus return. Record real resizing, clicks,
+scrolling, VoiceOver and physical comparisons separately under the appropriate
+leases. Keep [D-08](docs/decisions/D-08.md) unchanged. Check meaning in the
+still final frame. Keep unavailable evidence explicit. A hosted render cannot
+prove hardware behaviour or visual acceptance.
+
 ## Pure observation and identity
 
 Control's service consumes structured, genuinely read-only `claude-config` snapshots for leases, pools and devices,
