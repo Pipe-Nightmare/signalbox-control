@@ -297,3 +297,78 @@ extension JobInspectorContent {
         }
     }
 }
+
+// S-128: a place on the remote board opens its own job, through the link the Studio sent for a verified join, or says none is
+// linked. Nothing a local action would use (a process, a path, a worktree) crosses with it.
+/// A row holding exactly these places.
+private func holding(_ row: JobInspectorContent.Row, _ slots: [String], lastKnown: Bool = false) -> JobInspectorContent.Row {
+    JobInspectorContent.Row(id: row.id, host: row.host, provenance: row.provenance, provenanceDetail: row.provenanceDetail,
+                            sourceRevision: row.sourceRevision, repository: row.repository, runID: row.runID, branch: row.branch,
+                            submittedCommit: row.submittedCommit, candidateCommit: row.candidateCommit, candidateTree: row.candidateTree,
+                            stage: row.stage, leaseLabel: row.leaseLabel, heldSlots: slots, members: row.members, itemCount: row.itemCount,
+                            isLastKnown: lastKnown)
+}
+/// The Studio's one held place (`pools-one-slot.json`), as its service reads it: its holder's process and source path included.
+private func onePlace(failure: String? = nil) throws -> ResourceRowsContent {
+    ResourceRowsContent(try PoolReport.decode(try Data(contentsOf: fixture("pools-one-slot.json"))), failure: failure, ageSeconds: failure == nil ? nil : 30)
+}
+/// What crosses and what the viewer makes of it, for these pools and job rows.
+private func board(_ rows: [JobInspectorContent.Row], pools: ResourceRowsContent?, lastKnown: Bool = false) throws -> (sent: Data, shown: MonitorContent) {
+    let snapshot = MonitorPublisher.snapshot(PublishedReading(generation: life, revision: 1, resources: pools,
+                                                              jobs: JobInspectorContent([], lastKnown: lastKnown).with(rows),
+                                                              results: [recorded(1, tree: hash("2b"))]), studio: studio)
+    let sent = try JSONEncoder().encode(MonitorReply(snapshot))
+    return (sent, MonitorContent(MonitorClient.accept(sent, studio: studio), studio: studio))
+}
+/// The details the remote board opens for a place, as its sheet draws them.
+@MainActor private func opened(_ content: MonitorContent, _ key: String) throws -> PlaceDetail {
+    let card = CardContent.viewer(content)
+    let selection = try #require(SlotSelection.select(key, in: card.resources))
+    return try #require(PlaceDetail.make(selection, resources: card.resources, inspector: card.inspector, waits: ResourceRows.waits(card.queues)))
+}
+
+extension MonitorJobTests {
+    @Test func aPlaceOpensOnlyItsVerifiedJobAndNoLocalActionPathOrProcessCrosses() throws {
+        let place = "numbered:slot-1"
+        let job = row(1, tree: hash("2b"))
+        let linkKey = MonitorPublisher.key(job.id)
+
+        // Verified: the pools and the jobs were read now and one job holds the place. The link is the job's opaque key.
+        let (sent, linked) = try board([job], pools: try onePlace())
+        #expect(linked.links == [place: linkKey])
+        let detail = try opened(linked, place)
+        #expect(detail.kind == .job && detail.jobs.map(\.id) == [linkKey] && detail.jobs.first?.heldSlots == [place])
+        #expect(detail.facts.contains { $0.value == "slice/41-pour" } && detail.facts.contains { $0.value == "testing" })
+        // No local action and no process: the viewer has neither, so the sheet offers neither.
+        #expect(detail.actions.isEmpty && !detail.facts.contains { $0.label == PreviewStrings.text(PlaceDetail.processKey) })
+        // Its recorded result is reachable from the same reading, as the Studio recorded it for that run and candidate.
+        #expect(MacMonitorView.detail(linked, job: linkKey)?.showsProof == true)
+        let text = String(decoding: sent, as: UTF8.self)
+        for local in ["86587", "processID", "runnerPID", "workingDirectory", "/fixture", "\"pid\"", job.id] {
+            #expect(!text.contains(local), "\(local) crossed the wire")
+        }
+
+        // A job that holds another place links nothing here: the held place says no job is linked, and borrows none.
+        let (_, elsewhere) = try board([holding(job, ["numbered:slot-9"])], pools: try onePlace())
+        #expect(elsewhere.links.isEmpty)
+        let missing = try opened(elsewhere, place)
+        #expect(missing.kind == .noJob && missing.jobs.isEmpty && missing.messages.map(\.text).contains(PreviewStrings.text(PlaceDetail.noJobKey)))
+
+        // Two jobs naming one place, a job read kept from before, a kept job row and kept pools are not verified: no link.
+        #expect(try board([job, row(2, tree: hash("3c"))], pools: try onePlace()).shown.links.isEmpty)
+        #expect(try board([job], pools: try onePlace(), lastKnown: true).shown.links.isEmpty)
+        #expect(try board([holding(job, [place], lastKnown: true)], pools: try onePlace()).shown.links.isEmpty)
+        #expect(try board([job], pools: try onePlace(failure: "adapterFailed")).shown.links.isEmpty)
+        // A link to a job the reading does not publish leads nowhere.
+        var forged = MonitorPublisher.snapshot(PublishedReading(generation: life, revision: 2, resources: try onePlace()), studio: studio)
+        forged.numbered?.slots[0].job = linkKey
+        #expect(MonitorContent(.connected(forged), studio: studio).links.isEmpty)
+
+        // Once the reading is kept after a lost connection the Studio no longer vouches for the join: the link goes.
+        let read = try #require(try JSONDecoder().decode(MonitorReply.self, from: sent).snapshot)
+        #expect(read.numbered?.slots.first?.job == linkKey && read.lastKnown(after: 5).numbered?.slots.first?.job == nil)
+        let kept = MonitorContent(.lastKnown(read.lastKnown(after: 5), .unreachable), studio: studio)
+        let keptDetail = try opened(kept, place)
+        #expect(kept.links.isEmpty && keptDetail.kind == .noJob)
+    }
+}

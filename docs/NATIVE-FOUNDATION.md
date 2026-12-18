@@ -1709,6 +1709,40 @@ missing run. The missing run's candidate tree also appears in an earlier run's v
 but the other Mac's share never came back whole. A live service has no recorded results until a pilot gate returns
 through it, so its jobs read as missing. Real hosts are S-91's.
 
+# The selected Studio fills the Mac viewer — S-128
+
+The remote window is now the Studio's own board (`StudioCard` and, in Compact, `CompactMeter`), drawn from the reading
+alone through `CardContent.viewer`. The headline and numbered row, the waiting line, the "Other resources" meters, the
+merge queues and runners, the place sheet and the Compact / Expand command are the local board's code, so where the data
+is the same the pictures are the same. A `BoardViewer` environment value swaps three things: the header names the Studio
+read (Live, Connecting, Offline or setup), the host block is that Studio with the way to its jobs and their recorded
+results (S-87, opened in place of the board with a way back) and to setup, and the machines section says it is not sent
+to viewers yet (S-130). History stays absent (S-129).
+
+The snapshot gains optional fields, so an older peer still reads every base field and a newer one reads an older peer:
+each pool's `poolClass`, `held`, `origin` (in the wire's own closed words), `waiting` and `waitersRecorded`; `pools`, every
+other pool of places summarised like the numbered one (at most eight, `truncated` beyond that); a ticket's `label`; and a
+place's `job`, the opaque key of the one job that holds it, sent only for a join the Studio verified now (pools and jobs
+read now, one current job naming the place, the job published). A landing-gate place crosses as the pool's nth gate place
+(`slot-gate-<n>`), because its own id carries a process number. A reply that would pass the 256 KiB limit drops the other
+pools (`withheld`) and the links and keeps the base. The viewer says the other resources are unknown when no `pools` came
+(an older Studio, or withheld) and partial when they were cut; it never shows them as none. No process, path, ticket
+name, owner or local action crosses, and the place sheet offers no action.
+
+A lost connection keeps the whole board as last known with its age: every pool last known, no waiting count, no link. A
+refusal or another Studio leaves no reading, so the selection, the details and the menu-bar meter clear. One
+`MonitorModel` still reads for the app; closing the window leaves it running.
+
+```sh
+scripts/run-control.sh --monitor-loopback <abs>/Tests/Fixtures/pools-full.json \
+  --runner-snapshot <abs>/Tests/Fixtures/lockkeeper/mixed.json --capture <abs out.png> \
+  [--appearance light|dark] [--capture-size <W>x<H>] [--capture-layout compact] [--select <pool:place>]
+```
+
+Compare it with the local replay at the same size (`--observe-snapshot studio-full.json --pools-snapshot pools-full.json
+--runner-snapshot lockkeeper/mixed.json --destination overview`). `MonitorQueueTests` holds the two equal at 1024 × 768,
+at the window's first size and in Compact, row band by row band.
+
 # An iPad reads the Studio in a native dashboard — S-89
 
 `SignalboxControlPad` is the iPad app (scheme `SignalboxControlPad`, iPadOS 17, iPad only, bundle identifier

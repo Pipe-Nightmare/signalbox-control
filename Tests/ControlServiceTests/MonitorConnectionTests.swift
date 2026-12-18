@@ -180,8 +180,10 @@ private final class CountingPools: ResourceObserving, @unchecked Sendable {
         let reply = MonitorReply(MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 3, resources: full), studio: studio))
         let data = try JSONEncoder().encode(reply)
         let object = try JSONSerialization.jsonObject(with: data)
+        // S-128 adds the other pools' summaries, each pool's own count, capacity origin and waiters, and no more.
         let allowed: Set<String> = ["version", "snapshot", "studio", "id", "name", "generation", "revision", "numbered", "state",
-                                    "ageSeconds", "capacity", "slots", "truncated", "label"]
+                                    "ageSeconds", "capacity", "slots", "truncated", "label", "pools", "rows", "withheld", "poolClass",
+                                    "held", "origin", "waiting", "waitersRecorded"]
         #expect(keys(object).isSubset(of: allowed))
         let text = String(decoding: data, as: UTF8.self)
         for forbidden in ["86587", "pid", "processStart", "/fixture", "build-lease.sh", "workingDirectory", "owner", "reason", "waits"] {
@@ -306,5 +308,119 @@ private final class CountingPools: ResourceObserving, @unchecked Sendable {
         }
         let drawn = try #require(JSONSerialization.jsonObject(with: MonitorCapture.summary(shown)) as? [String: Any])
         #expect(drawn["studio"] as? String == "Test Studio" && drawn["state"] as? String == "Connected")
+    }
+}
+
+// S-128: the viewer's board. The snapshot gains the other pools and verified place-to-job links, each optional, so a Studio and a
+// viewer from before it keep reading each other's base fields; a missing or oversized addition reads unknown or partial.
+/// What a viewer from before S-128 decodes: the base fields alone, as it was built to read them.
+private struct BaseSnapshot: Decodable, Equatable {
+    struct Slot: Decodable, Equatable { let id: String; let state: String; let label: String?; let ageSeconds: Int? }
+    struct Pool: Decodable, Equatable { let id: String; let state: String; let ageSeconds: Int?; let capacity: Int?; let slots: [Slot]; let truncated: Bool }
+    let version: Int
+    let studio: MonitorStudio
+    let generation: UUID
+    let revision: UInt64
+    let numbered: Pool?
+}
+private struct BaseReply: Decodable { let version: Int; let snapshot: BaseSnapshot? }
+/// The snapshot's JSON with every S-128 key taken out, as a Studio from before S-128 sends it.
+private func withoutAdditions(_ data: Data) throws -> Data {
+    func strip(_ value: Any) -> Any {
+        if var object = value as? [String: Any] {
+            for key in ["pools", "job", "poolClass", "held", "origin", "waiting", "waitersRecorded"] { object.removeValue(forKey: key) }
+            return object.mapValues(strip)
+        }
+        if let array = value as? [Any] { return array.map(strip) }
+        return value
+    }
+    return try JSONSerialization.data(withJSONObject: strip(try JSONSerialization.jsonObject(with: data)))
+}
+
+extension MonitorConnectionTests {
+    @Test func oldAndNewPeersKeepTheirBaseFieldsInBothDirections() throws {
+        let full = try pools("pools-full.json")
+        let snapshot = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 9, resources: full), studio: studio)
+        let data = try JSONEncoder().encode(MonitorReply(snapshot))
+        // The new Studio sends the other pools: every pool of places but the numbered one and the allowances, in the owner's order.
+        let others = try #require(snapshot.pools)
+        #expect(others.rows.map(\.id) == ["gate", "ui", "interactive", "ui-gate-macos", "ui-gate-ios"] && !others.truncated && !others.withheld)
+        #expect(others.rows.allSatisfy { $0.state == "current" && $0.held != nil && $0.poolClass != nil })
+        #expect(snapshot.numbered?.held == 6 && snapshot.numbered?.origin == "configuration" && snapshot.numbered?.waitersRecorded == true)
+
+        // A viewer from before S-128 reads the new Studio's base fields exactly as it read them before.
+        let old = try #require(try JSONDecoder().decode(BaseReply.self, from: data).snapshot)
+        #expect(old.revision == 9 && old.studio == studio && old.numbered?.slots.map(\.id) == snapshot.numbered?.slots.map(\.id))
+        #expect(old.numbered?.slots.map(\.label) == snapshot.numbered?.slots.map(\.label) && old.numbered?.state == "current")
+
+        // A new viewer reads a Studio from before S-128: the same places, its headline counted from the places it sent, and the
+        // other pools unknown, never none.
+        let older = MonitorContent(MonitorClient.accept(try withoutAdditions(data), studio: studio), studio: studio)
+        let newer = MonitorContent(MonitorClient.accept(data, studio: studio), studio: studio)
+        #expect(older.connected && older.tiles == newer.tiles && older.links.isEmpty)
+        #expect(older.otherPools == .unknown && newer.otherPools == .complete)
+        #expect(MonitorHostBlock.poolsNote(older) == MonitorHostBlock.poolsUnknownKey)
+        #expect(MonitorHostBlock.poolsNote(newer) == nil)
+        let olderBoard = try #require(older.resources), newerBoard = try #require(newer.resources)
+        #expect(olderBoard.headline.occupied == 6 && olderBoard.headline.capacity == 6 && newerBoard.headline == olderBoard.headline)
+        #expect(olderBoard.pools.map(\.id) == ["numbered"] && newerBoard.pools.count == 6)
+        // The local board's own pools say the same of every meter the remote board draws.
+        let local = ResourceMeters(full).rows, remote = ResourceMeters(newerBoard).rows
+        #expect(remote.map(\.name) == local.map(\.name) && remote.map(\.count) == local.map(\.count))
+        #expect(remote.map { $0.segments.map(\.state) } == local.map { $0.segments.map(\.state) })
+        #expect(ResourceMeters(olderBoard).rows.isEmpty)
+    }
+
+    @Test func aMissingOrOversizedAdditionReadsUnknownOrPartialAndTheBaseStays() throws {
+        // No pools read: none are sent, and the viewer's board says its pools are unknown.
+        let none = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 1, resources: nil), studio: studio)
+        #expect(none.pools == nil && none.numbered == nil)
+        let unread = MonitorContent(.connected(none), studio: studio)
+        #expect(unread.otherPools == .unknown && unread.resources?.headline.state == .unknown)
+
+        // More pools than one snapshot carries: the bound is sent and the rest are said to be cut, so the board reads partial.
+        let many = (1...(MonitorWire.mostPools + 2)).map { index in
+            ResourceRowsContent.Pool(id: "pool-\(index)", poolClass: "reserved", claimKind: "physical", owner: "someone", state: "available",
+                                     capacity: 1, capacityOrigin: "configuration", held: 0, unknown: 0, free: 1, claims: [],
+                                     slots: ["p\(index)-1"], members: [], waitsRecorded: true, waiting: 0)
+        }
+        let cut = try #require(MonitorPublisher.others(ResourceRowsContent(state: "observed", reason: nil, lastKnown: false, ageSeconds: nil,
+                                                                           pools: many)))
+        #expect(cut.rows.count == MonitorWire.mostPools && cut.truncated)
+        var snapshot = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 2, resources: try pools("pools-full.json")), studio: studio)
+        snapshot.pools = cut
+        #expect(MonitorContent(.connected(snapshot), studio: studio).otherPools == .partial)
+        #expect(MonitorHostBlock.poolsNote(MonitorContent(.connected(snapshot), studio: studio)) == MonitorHostBlock.poolsPartialKey)
+
+        // Additions that would pass the reply limit are withheld whole: the pools say so and every place keeps only its base fields.
+        let base = snapshot.numbered
+        let fitted = MonitorPublisher.fitted(snapshot: &snapshot, limit: 1_000)
+        #expect(fitted.pools?.withheld == true && fitted.pools?.rows.isEmpty == true && fitted.numbered?.slots.allSatisfy { $0.job == nil } == true)
+        #expect(fitted.numbered?.slots.map(\.id) == base?.slots.map(\.id) && fitted.numbered?.slots.map(\.label) == base?.slots.map(\.label))
+        let withheld = MonitorContent(.connected(fitted), studio: studio)
+        #expect(withheld.otherPools == .unknown && withheld.resources?.pools.map(\.id) == ["numbered"])
+        // A reply that fits is left as it is.
+        var small = none
+        #expect(MonitorPublisher.fitted(snapshot: &small) == none)
+        // Over the real limit the listener's reply still fits once the additions are withheld.
+        let wide = (1...MonitorWire.mostPools).map { index in
+            ResourceRowsContent.Pool(id: "pool-\(index)", poolClass: "reserved", claimKind: "physical", owner: nil, state: "available",
+                                     capacity: MonitorWire.mostSlots, capacityOrigin: "configuration", held: MonitorWire.mostSlots, unknown: 0, free: 0,
+                                     claims: (1...MonitorWire.mostSlots).map { place in
+                                         ResourceRowsContent.Claim(id: "p\(index)-\(place)", lease: "occupied", label: String(repeating: "w", count: 500),
+                                                                   liveness: nil, ageSeconds: 1, workload: nil, reason: nil, exclusive: false,
+                                                                   processID: nil, runnerPID: nil)
+                                     },
+                                     slots: (1...MonitorWire.mostSlots).map { "p\(index)-\($0)" }, members: [], waitsRecorded: true, waiting: 0)
+        }
+        var big = MonitorPublisher.snapshot(PublishedReading(generation: UUID(), revision: 3, resources: ResourceRowsContent(
+            state: "observed", reason: nil, lastKnown: false, ageSeconds: nil, pools: wide)), studio: studio)
+        #expect(try JSONEncoder().encode(MonitorReply(big)).count <= MonitorWire.mostReplyBytes)
+        let rows = big.pools?.rows ?? []
+        big.pools?.rows = Array(repeating: rows, count: 8).flatMap { $0 }
+        #expect(try JSONEncoder().encode(MonitorReply(big)).count > MonitorWire.mostReplyBytes)
+        let trimmed = MonitorPublisher.fitted(snapshot: &big)
+        let trimmedBytes = try JSONEncoder().encode(MonitorReply(trimmed)).count
+        #expect(trimmed.pools?.withheld == true && trimmedBytes <= MonitorWire.mostReplyBytes)
     }
 }

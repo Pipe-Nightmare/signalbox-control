@@ -159,12 +159,17 @@ import SwiftUI
             exit(0)
         }
         let content = MonitorContent(connection, studio: trust.studio)
+        // The board's size, layout and selected place (S-128), as the Studio's own capture takes them.
+        let size = remote.size.flatMap { CaptureSize($0) }
+        if remote.size != nil, size == nil { fputs(CaptureSize.usage + "\n", stderr); exit(2) }
         do {
-            try MonitorCapture.write(try MonitorCapture.png(content, appearance: remote.appearance, selectedJob: remote.job), to: destination)
+            try MonitorCapture.write(try MonitorCapture.png(content, appearance: remote.appearance, size: size, selectedJob: remote.job,
+                                                            compact: remote.layout == CaptureLayout.compact.rawValue, select: remote.place), to: destination)
             // What was drawn, in words, for comparison with the service's input. A capture on standard output owns it.
             let drawn = try MonitorCapture.summary(content, selectedJob: remote.job)
             try (destination.path == "/dev/stdout" ? FileHandle.standardError : .standardOutput).write(contentsOf: drawn + Data("\n".utf8))
-        } catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
+        } catch PreviewError.invalidSelection { fputs("Invalid preview arguments\n" + SlotSelection.usage + "\n", stderr); exit(2) }
+        catch { fputs("Native capture failed: \(error)\n", stderr); exit(1) }
         exit(0)
     }
     /// Whether this run may post notifications (S-73): the same runs that install the menu-bar item. A capture, a launcher
@@ -392,8 +397,8 @@ import SwiftUI
             // minimum up, with no maximum, and what does not fit its height scrolls. A service window can be made compact (S-69).
             CompactWindow { size, compact in
                 Group {
-                    if let viewer { MonitorViewerWindow(session: viewer) }
-                    else if let monitor { MacMonitorWindow(model: monitor) }
+                    if let viewer { MonitorViewerWindow(session: viewer, size: size, compact: compact, compacted: compact.on) }
+                    else if let monitor { MacMonitorWindow(model: monitor, size: size, compact: compact, compacted: compact.on) }
                     else if let pairing { StudioCard(content: CardContent.pairing(pairing), layout: CardLayout(size: size)) }
                     else if let workers { StudioCard(content: CardContent.workers(workers), layout: CardLayout(size: size)) }
                     else if let transfer { StudioCard(content: CardContent.transfer(transfer), layout: CardLayout(size: size)) }

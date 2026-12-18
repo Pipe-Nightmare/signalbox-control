@@ -19,6 +19,8 @@ struct StudioCard: View {
     @Environment(\.focusRegion) private var focus
     /// True while `NativeCapture.fitted` measures the card's own height (B-09).
     @Environment(\.captureFitting) private var fitting
+    /// The remote board's own parts (S-128): its header, its host and the sections it does not receive. Nil on the Studio.
+    @Environment(\.boardViewer) private var viewer
     init(presentation: FixturePresentation, language: String = "en") {
         self.init(content: presentation.content, language: language)
     }
@@ -44,7 +46,7 @@ struct StudioCard: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             // One header for the window and a render (S-116). The window draws it under the native titlebar on the same surface.
-            BoardHeader(header: header, language: language)
+            BoardHeader(header: viewer?.header ?? header, language: language)
             // The part of the window shown, or during a change of view in a compact card both parts, one fading out as the
             // other fades in (S-61). Each layer is drawn from this card's own reading.
             ZStack(alignment: .topLeading) {
@@ -162,7 +164,8 @@ struct StudioCard: View {
     /// card, and the host, the queues and the other pools below them, as they were. Since S-120 the merge queues are the
     /// board's foot at every width: one row per runner across the card, under everything else (`RunnerRowsView`).
     @ViewBuilder private func pools(_ resources: ResourceRowsContent) -> some View {
-        let queues = content.queues.flatMap { $0.merge.isEmpty ? nil : $0 }
+        // A remote board (S-128) also draws a runner source it could not read, so a Studio that sent none is said to be unread.
+        let queues = content.queues.flatMap { $0.merge.isEmpty && (viewer == nil || SourceState.merge($0) == nil) ? nil : $0 }
         let board = BoardSlots(resources: resources, language: language, waits: ResourceRows.waits(content.queues), history: content.history,
                                line: WaitingLine.line(content.queues, numbered: resources.headlinePool, language: language))
         if layout.sizeClass == .compact {
@@ -175,8 +178,7 @@ struct StudioCard: View {
                 Hairline()
                 meters(resources)
                 Hairline()
-                overview
-                machines
+                host
                 Hairline()
                 tracks
                 if let queues {
@@ -217,8 +219,7 @@ struct StudioCard: View {
                         // The other pools of places, each its own meter at the top of the column (S-119), above the host.
                         meters(resources)
                         Hairline()
-                        overview
-                        machines
+                        host
                     }
                     .frame(width: hostColumn, alignment: .top)
                     tracks
@@ -235,8 +236,14 @@ struct StudioCard: View {
     }
     /// Every pool of places but the numbered one, each its own aligned meter that opens its places (S-119). The headline is not
     /// theirs: it stays the numbered pool's alone.
-    private func meters(_ resources: ResourceRowsContent) -> some View {
+    @ViewBuilder private func meters(_ resources: ResourceRowsContent) -> some View {
         ResourceMetersView(content: resources, waits: ResourceRows.waits(content.queues), history: content.history, language: language)
+        // What a remote board says of the pools it did not wholly receive (S-128), under their meters.
+        if let note = viewer?.metersNote { note }
+    }
+    /// The host under the meters: this Mac's own, or on a remote board (S-128) the Studio it reads, its jobs and its setup.
+    @ViewBuilder private var host: some View {
+        if let viewer { viewer.host } else { overview; machines }
     }
     /// Machines on the board (S-115): where a running Worker link's setup is one selection away. A card with no link has none.
     @ViewBuilder private var machines: some View {
@@ -262,6 +269,10 @@ struct StudioCard: View {
     /// Since S-125 each row opens its machine's detail, and the link's pairing requests and a link that could not open a port are rows
     /// too, each leading to the link's existing panel on this Mac.
     @ViewBuilder private var tracks: some View {
+        // A remote board (S-128) receives no machine tracks yet (S-130): its section says so instead.
+        if let viewer { viewer.machines } else { localTracks }
+    }
+    @ViewBuilder private var localTracks: some View {
         let all = MachineTrack.tracks(content).map(Self.belowTheRow)
         // Since S-123 the Studio's track is the board's "Machines & devices": the Studio's row, its numbered places as
         // segments, and each device beneath it as a row of its own that names the device's own claim.
@@ -964,10 +975,18 @@ struct CardHeader: Equatable {
     /// The sources the service says are not current. Each is named at its own section; the header only counts them, and
     /// only aloud.
     let failing: Int
+    /// The Studio a remote board reads (S-128), by the name its viewer was configured with. Nil for this Mac's own board.
+    var studio: String? = nil
     init(_ content: CardContent) {
         connection = Self.connection(content)
         failing = SourceState.failing(content).count
     }
+    /// A remote board's header (S-128): the configured Studio and its connection as the viewer's one session left it.
+    init(connection: Connection, failing: Int, studio: String) {
+        self.connection = connection; self.failing = failing; self.studio = studio
+    }
+    /// The Studio's name as it is drawn: the configured one on a remote board, else this Mac's catalog name.
+    func studioName(language: String = "en") -> String { studio ?? PreviewStrings.text(Self.studioKey, language: language) }
     static func connection(_ content: CardContent) -> Connection {
         guard content.headerKey == ServiceHeader.key else { return .label(content.headerKey) }
         if content.statusKey == "Setup needed" { return .setup }
@@ -982,7 +1001,7 @@ struct CardHeader: Equatable {
     var connectionRole: Palette { reportsProblem ? .caution : .secondaryText }
     /// The name, the Studio and the connection, in the order they are drawn.
     func words(language: String = "en") -> [String] {
-        [Self.nameKey, Self.studioKey, connectionKey].map { PreviewStrings.text($0, language: language) }
+        [PreviewStrings.text(Self.nameKey, language: language), studioName(language: language), PreviewStrings.text(connectionKey, language: language)]
     }
     /// The header as it is heard: "Signalbox, Mac Studio, Live", and how many sources are not current where any are not.
     func spoken(language: String = "en") -> String {
@@ -1044,7 +1063,7 @@ struct BoardHeader: View {
             // While notices are not delivered, what needs action marks the header too (S-73).
             if let attention { AttentionMark(model: attention).typeStyle(.body).lineLimit(1).fixedSize() }
             // The Studio's name in the names' 15-point semibold tier (S-117), between the wordmark and the secondary words.
-            Text(text(CardHeader.studioKey)).typeStyle(.name).lineLimit(1).fixedSize()
+            Text(verbatim: header.studioName(language: language)).typeStyle(.name).lineLimit(1).fixedSize()
             if !compact { connection }
             Button { toggle?() } label: {
                 Label(text(compact ? CardHeader.expandKey : CardHeader.compactKey), systemImage: compact ? CompactCommand.expandSymbol : CompactCommand.symbol)
@@ -1069,6 +1088,23 @@ struct BoardHeader: View {
             if header.connection == .live { Circle().fill(Palette.live.color).frame(width: 7, height: 7).accessibilityHidden(true) }
             Text(text(header.connectionKey)).foregroundStyle(header.connectionRole.color).lineLimit(1).fixedSize()
         }
+    }
+}
+/// What a remote board draws in place of this Mac's own parts (S-128): the header naming the Studio it reads, the host block
+/// under the meters (the Studio, its jobs and results, the viewer's setup), the machines section it does not yet receive, and a
+/// note under the meters where the other pools were not wholly sent. The rest of the board is the Studio's own sections.
+struct BoardViewer {
+    let header: CardHeader
+    let host: AnyView
+    let machines: AnyView
+    var metersNote: AnyView? = nil
+}
+private struct BoardViewerKey: EnvironmentKey { static let defaultValue: BoardViewer? = nil }
+extension EnvironmentValues {
+    /// The remote board's parts (S-128). Nil on the Studio's own board.
+    var boardViewer: BoardViewer? {
+        get { self[BoardViewerKey.self] }
+        set { self[BoardViewerKey.self] = newValue }
     }
 }
 private struct CompactToggleKey: EnvironmentKey { static let defaultValue: (() -> Void)? = nil }

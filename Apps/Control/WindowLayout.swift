@@ -311,6 +311,8 @@ struct CompactMeter: View {
     var rested: String? = nil
     @Environment(\.slotSelection) private var selection
     @Environment(\.dismissSlotSelection) private var dismissSelection
+    /// A remote meter's header (S-128): the Studio it reads and that session's connection. Nil on the Studio.
+    @Environment(\.boardViewer) private var viewer
 
     /// The marks' height and the room between them: the study's 48-point `mini` tiles, 6 points apart.
     static let markHeight: CGFloat = 48
@@ -354,8 +356,9 @@ struct CompactMeter: View {
         /// Its colour fades with the kept reading's age, as the board's places do (S-60); the emphasis alone mutes it at once.
         var saturation: Double { ResourceRows.saturation(resources) }
 
-        init(_ content: CardContent, language: String = "en") {
-            let header = CardHeader(content)
+        /// `header` is a remote board's (S-128); the Studio's own is the card's.
+        init(_ content: CardContent, language: String = "en", header given: CardHeader? = nil) {
+            let header = given ?? CardHeader(content)
             let resources = content.resources ?? .notObserved
             self.resources = resources
             current = content.resources != nil && resources.state == "observed" && !resources.lastKnown
@@ -384,7 +387,7 @@ struct CompactMeter: View {
     }
 
     var body: some View {
-        let reading = Reading(content, language: language)
+        let reading = Reading(content, language: language, header: viewer?.header)
         let meter = VStack(alignment: .leading, spacing: 0) {
             SlotsHeadline(resources: reading.resources, words: ResourceRows.headline(reading.resources, language: language),
                           language: language, titleKey: Self.titleKey)
@@ -402,7 +405,7 @@ struct CompactMeter: View {
         // The arrow keys move the selection over the marks as over the board's places (S-70); in a capture they do nothing.
         .slotKeys(headline: reading.resources.headlinePool?.id)
         VStack(alignment: .leading, spacing: 0) {
-            BoardHeader(header: CardHeader(content), language: language, compact: true)
+            BoardHeader(header: viewer?.header ?? CardHeader(content), language: language, compact: true)
             Group {
                 if scrolling { ScrollView(.vertical) { meter } } else { meter }
             }

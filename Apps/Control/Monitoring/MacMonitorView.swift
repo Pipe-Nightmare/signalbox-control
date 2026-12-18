@@ -19,85 +19,98 @@ import SwiftUI
 // Below the slots the window lists the Studio's published jobs (S-87, `MonitorJobDetail.swift`). Selecting one opens the
 // result the Studio recorded for it beside the list; selecting it again closes it. A selected job the Studio no longer
 // publishes says so, and nothing else is opened in its place.
+//
+// Since S-128 the window is the Studio's own board (`StudioCard`), drawn from the reading alone (`CardContent.viewer`): the
+// headline and numbered row, the waiting line, the "Other resources" meters and the merge queues, with the same selection, sheet
+// and Compact / Expand command as the Studio's window. Where the Studio's board has this Mac's host, the remote board has the
+// Studio it reads, the way to its jobs and their results (which open in place of the board, with a way back) and its setup. The
+// sections it does not yet receive say so: no machines (S-130) and no history chart (S-129).
 
 struct MacMonitorView: View {
     let content: MonitorContent
     var language = "en"
     /// Opens the viewer's setup (S-84). Nil on the test-trust route, which has no setup to open.
     var onSetup: (() -> Void)? = nil
-    /// Whether the header offers setup. A capture of a viewer with setup draws the control without an action.
+    /// Whether the board offers setup. A capture of a viewer with setup draws the control without an action.
     var offersSetup = false
     /// The published job whose result is open (S-87), by its key.
     var selectedJob: String? = nil
     var onSelectJob: ((String?) -> Void)? = nil
-    /// A window scrolls its queues; a capture caps their rows.
+    /// Whether the Studio's jobs and results are open in place of the board (S-128), and how they are opened and closed.
+    var jobsShown = false
+    var onShowJobs: ((Bool) -> Void)? = nil
+    /// A window scrolls what does not fit; a capture runs off the bottom.
     var scrolling = false
+    /// The space the board is laid out for (S-128): the window's own size, or a capture's.
+    var size: CGSize = CaptureSize.standard.size
+    /// The compact meter in place of the board (S-128), as the Studio's own window draws it.
+    var compact = false
+    /// The compact meter's mark whose details were last closed, ringed until another is chosen.
+    var rested: String? = nil
     private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            header
-            if content.stateKey == MonitorFailure.refused.key {
-                Text(text("monitor.refused.detail")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-                    .fixedSize(horizontal: false, vertical: true)
+        let card = CardContent.viewer(content)
+        Group {
+            if compact {
+                CompactMeter(content: card, language: language, scrolling: scrolling, size: size, rested: rested)
+            } else if jobsShown || selectedJob != nil {
+                jobsPage
+            } else {
+                StudioCard(content: card, language: language, layout: CardLayout(size: size, scrolling: scrolling))
             }
-            if content.retryStopped {
-                Text(text("monitor.retry.stopped")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Divider().overlay(Palette.hairline.color)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(ResourceText.pool("numbered", language: language)).typeStyle(.title)
-                    if let note = poolNote { Text(note).typeStyle(.body).foregroundStyle(Palette.secondaryText.color) }
-                }
-                if content.slotsUnknown { unknown } else { tiles }
-            }
-            Divider().overlay(Palette.hairline.color)
-            jobs
-            Divider().overlay(Palette.hairline.color)
-            MonitorQueueView(queues: content.queues, truncated: content.queuesTruncated, language: language, scrolling: scrolling)
-            Spacer(minLength: 0)
-            Text(text("monitor.footer")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
         }
-        .padding(CardLayout.margin)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.surface.color)
+        .environment(\.boardViewer, viewer)
+    }
+
+    /// The remote board's own parts (S-128): the header naming the configured Studio, the host block, the machines it does not
+    /// receive, and what it says of pools it did not wholly receive.
+    var viewer: BoardViewer {
+        BoardViewer(header: Self.header(content, language: language),
+                    host: AnyView(MonitorHostBlock(content: content, language: language, offersSetup: onSetup != nil || offersSetup,
+                                                   onSetup: onSetup, onShowJobs: onShowJobs)),
+                    machines: AnyView(MonitorMachinesNote(language: language)),
+                    metersNote: MonitorHostBlock.poolsNote(content).map { key in
+                        AnyView(Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true))
+                    })
+    }
+
+    /// The board's header for a remote reading (S-128): the configured Studio's name, live while it answers, offline while
+    /// only a kept reading or none can be shown, and setup needed where only trusting it again can help.
+    static func header(_ content: MonitorContent, language: String = "en") -> CardHeader {
+        let connection: CardHeader.Connection
+        switch content.stateKey {
+        case "monitor.state.connected": connection = .live
+        case "monitor.state.connecting": connection = .connecting
+        default: connection = content.retryStopped ? .setup : .offline
+        }
+        return CardHeader(connection: connection, failing: SourceState.failing(CardContent.viewer(content), language: language).count,
+                          studio: content.studioName)
+    }
+
+    /// The Studio's published jobs and, beside them, the selected one's recorded result (S-87), opened from the board (S-128).
+    private var jobsPage: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            BoardHeader(header: Self.header(content, language: language), language: language)
+            VStack(alignment: .leading, spacing: 16) {
+                Button { onSelectJob?(nil); onShowJobs?(false) } label: {
+                    Label(text(MonitorHostBlock.backKey), systemImage: "chevron.left")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Palette.secondaryText.color)
+                .keyboardShortcut(.cancelAction)
+                jobs
+                if !scrolling { Spacer(minLength: 0) }
+            }
+            .padding(.top, BoardHeader.gap)
+            .padding([.horizontal, .bottom], CardLayout.margin)
+        }
+        .frame(minWidth: 0, idealWidth: size.width, maxWidth: .infinity, minHeight: 0, idealHeight: size.height, maxHeight: .infinity, alignment: .topLeading)
         .foregroundStyle(Palette.text.color)
+        .typeStyle(.body)
+        .background { Palette.surface.color.ignoresSafeArea() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(text("monitor.accessibility"))
-    }
-
-    /// The Studio by the name and identifier this viewer was configured with, and the connection's state.
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Image(systemName: "desktopcomputer").accessibilityHidden(true)
-            Text(text("monitor.title")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
-            Text(content.studioName).typeStyle(.title)
-            Text(content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color)
-            Spacer(minLength: 16)
-            Image(systemName: content.connected ? "checkmark.circle" : content.stateKey == "monitor.state.lastKnown" ? "clock.arrow.circlepath" : "exclamationmark.triangle")
-                .foregroundStyle(content.connected ? Palette.text.color : Palette.attention.color).accessibilityHidden(true)
-            Text(text(content.stateKey)).typeStyle(.body)
-            if onSetup != nil || offersSetup {
-                Button { onSetup?() } label: { Image(systemName: "gearshape") }
-                    .buttonStyle(.plain)
-                    .help(text("monitor.setup.open"))
-                    .accessibilityLabel(text("monitor.setup.open"))
-            }
-        }
-        .accessibilityElement(children: onSetup != nil || offersSetup ? .contain : .combine)
-    }
-
-    /// What the pool's line says beside its name when its slots are not current.
-    private var poolNote: String? {
-        switch content.poolState {
-        case "lastKnown":
-            return content.poolAgeSeconds.map { String(format: text("pools.lastKnown"), ResourceText.age($0, language: language)) }
-                ?? text("freshness.lastKnown.undated")
-        case "unknown": return text("monitor.slots.notCurrent")
-        default: return nil
-        }
     }
 
     /// The published jobs and, beside them, the selected one's recorded result (S-87).
@@ -124,34 +137,159 @@ struct MacMonitorView: View {
                                     resultsPublished: content.resultsPublished, lastKnown: content.jobsLastKnown)
         }
     }
+}
 
-    private var unknown: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "questionmark.circle").accessibilityHidden(true)
-            Text(text("monitor.slots.unknown")).typeStyle(.body)
-        }
-        .foregroundStyle(Palette.secondaryText.color)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var tiles: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: SlotTile.minimumWidth, maximum: SlotTile.maximumWidth), spacing: SlotTile.spacing)],
-                  alignment: .leading, spacing: SlotTile.spacing) {
-            ForEach(content.tiles) { tile in
-                SlotTile(content: tile, help: tile.spoken, language: language).accessibilityLabel(tile.spoken)
-            }
-        }
+extension CardContent {
+    /// The Studio's board as a remote reading draws it (S-128): its pools, its waits and runners and the jobs its places link
+    /// to, rebuilt from what the Studio sent alone. No reading is the board's unknown state; a Studio that sent no runners is
+    /// unread there. Nothing of this Mac's own enters it: no devices, link, history or local service state.
+    static func viewer(_ content: MonitorContent) -> CardContent {
+        var card = CardContent(headerKey: "monitor.title", headerSymbol: "desktopcomputer", statusKey: content.stateKey, detailKey: content.stateKey,
+                               noteKey: "", footerKey: "monitor.footer", accessibilityKey: "monitor.accessibility", symbol: "desktopcomputer")
+        card.resources = content.resources ?? .notObserved
+        card.queues = content.queues ?? .notObserved
+        card.inspector = content.linkedJobs
+        card.destination = .overview
+        return card
     }
 }
 
-/// The remote window, refreshed by the app's one session.
+/// The remote board's host block (S-128), under the meters where the Studio's own board has its host: the Studio this viewer
+/// was configured to read, by name and the start of its identifier, and its connection; why there is no reading where there is
+/// none; the way to the Studio's jobs and the results it recorded; and the viewer's setup where it has one.
+struct MonitorHostBlock: View {
+    let content: MonitorContent
+    var language = "en"
+    var offersSetup = false
+    var onSetup: (() -> Void)? = nil
+    var onShowJobs: ((Bool) -> Void)? = nil
+    static let jobsKey = "board.viewer.jobs"
+    static let jobsCountKey = "board.viewer.jobs.count"
+    static let jobsOpenKey = "board.viewer.jobs.open"
+    static let setupKey = "board.viewer.setup"
+    static let backKey = "board.viewer.back"
+    static let poolsPartialKey = "board.viewer.pools.partial"
+    static let poolsUnknownKey = "board.viewer.pools.unknown"
+    static let machinesKey = "board.viewer.machines"
+    /// Every `board.viewer.*` key, and those whose entry is a plural.
+    static let keys = [jobsKey, jobsCountKey, jobsOpenKey, setupKey, backKey, poolsPartialKey, poolsUnknownKey, machinesKey]
+    static let pluralKeys: Set<String> = [jobsCountKey]
+    private func text(_ key: String) -> String { PreviewStrings.text(key, language: language) }
+
+    /// What the board says under the meters of pools it did not wholly receive: a reading whose other pools were cut says it is
+    /// partial, and one that sent none, or withheld them to fit one reply, says they are unknown. Nil with no reading at all,
+    /// where the meters already say they were not read.
+    static func poolsNote(_ content: MonitorContent) -> String? {
+        guard content.resources != nil else { return nil }
+        switch content.otherPools {
+        case .complete: return nil
+        case .partial: return poolsPartialKey
+        case .unknown: return poolsUnknownKey
+        }
+    }
+    /// What the jobs row says at its trailing edge: how many jobs the Studio publishes, or that they are unknown.
+    static func jobsSummary(_ content: MonitorContent, language: String = "en") -> String {
+        guard let jobs = content.jobs else { return PreviewStrings.text("monitor.jobs.unknown", language: language) }
+        return ResourceText.count(jobsCountKey, jobs.count, language: language)
+    }
+    /// The connection's words in their role: secondary while it answers, the stale role for a kept reading, caution otherwise.
+    static func stateRole(_ content: MonitorContent) -> Palette {
+        content.connected ? .secondaryText : content.stateKey == "monitor.state.lastKnown" ? .stale : .caution
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Label(content.studioName, systemImage: "desktopcomputer").typeStyle(.title).lineLimit(1)
+                Text(verbatim: content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
+                Spacer(minLength: 8)
+                Text(text(content.stateKey)).typeStyle(.body).foregroundStyle(Self.stateRole(content).color).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            if content.stateKey == MonitorFailure.refused.key {
+                Text(text("monitor.refused.detail")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if content.retryStopped {
+                Text(text("monitor.retry.stopped")).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            row(text(Self.jobsKey), trailing: Self.jobsSummary(content, language: language), hint: text(Self.jobsOpenKey)) { onShowJobs?(true) }
+            if offersSetup {
+                row(text(Self.setupKey), trailing: nil, hint: nil) { onSetup?() }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+    /// One plain row that opens something: its words, what it says at its trailing edge and a chevron.
+    private func row(_ title: String, trailing: String?, hint: String?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(verbatim: title).lineLimit(1)
+                Spacer(minLength: 8)
+                if let trailing { Text(verbatim: trailing).foregroundStyle(Palette.secondaryText.color).lineLimit(1) }
+                Image(systemName: "chevron.right").foregroundStyle(Palette.secondaryText.color).accessibilityHidden(true)
+            }
+            .typeStyle(.body)
+            .frame(minHeight: ResourceMetersView.rowHeight)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel([title, trailing].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityHint(hint ?? "")
+    }
+}
+
+/// The machines section of a remote board (S-128): the Studio does not send its machines and devices to a viewer yet (S-130),
+/// so the section says that rather than draw an empty or idle track.
+struct MonitorMachinesNote: View {
+    var language = "en"
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(PreviewStrings.text(MachineRows.titleKey, language: language)).tracking(-0.35).typeStyle(.title).lineLimit(1)
+                .padding(.top, ResourceMetersView.headingTop).padding(.bottom, ResourceMetersView.headingBottom)
+                .accessibilityAddTraits(.isHeader)
+            Label(PreviewStrings.text(MonitorHostBlock.machinesKey, language: language), systemImage: "questionmark.circle")
+                .typeStyle(.body).foregroundStyle(Palette.secondaryText.color).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The remote window, refreshed by the app's one session (S-83), laid out as the Studio's own board for the window's size, with
+/// its Compact / Expand command (S-128): the header's and the View menu's run one value, as on the Studio. A selected place opens
+/// its details as the board's sheet; the selection follows each new reading and clears when its place is gone, so a refusal or
+/// another Studio clears it. Closing the window stops nothing: the menu-bar meter reads the same session.
 struct MacMonitorWindow: View {
     @ObservedObject var model: MonitorModel
     var onSetup: (() -> Void)? = nil
+    var size: CGSize = WindowLayout.first.size
+    var compact: CompactMode? = nil
+    var compacted = false
     @State private var selectedJob: String?
+    @State private var jobsShown = false
+    @State private var selection: SlotSelection?
+    @State private var rested: String?
+    @FocusState private var region: ViewShortcut.Region?
+    private var command: CompactCommand? { compact.map { CompactCommand(mode: $0, on: compacted) } }
+    /// The selection a new reading leaves: the same place while the reading still has it, else none.
+    static func kept(_ selection: SlotSelection?, after content: MonitorContent) -> SlotSelection? {
+        selection?.following(CardContent.viewer(content).resources)
+    }
     var body: some View {
-        MacMonitorView(content: model.content, onSetup: onSetup, selectedJob: selectedJob, onSelectJob: { selectedJob = $0 }, scrolling: true)
-            .frame(minWidth: WindowLayout.minimum.size.width, minHeight: WindowLayout.minimum.size.height)
+        MacMonitorView(content: model.content, onSetup: onSetup, selectedJob: selectedJob, onSelectJob: { selectedJob = $0 },
+                       jobsShown: jobsShown, onShowJobs: { jobsShown = $0 }, scrolling: true, size: size, compact: compacted, rested: rested)
+            .environment(\.slotSelection, selection)
+            .environment(\.selectSlot, { key in selection = SlotSelection.select(key, in: CardContent.viewer(model.content).resources); rested = nil })
+            .environment(\.dismissSlotSelection, {
+                if compacted { rested = CompactMeter.resting(after: selection) }
+                selection = nil
+            })
+            .onChange(of: model.content) { _, new in selection = Self.kept(selection, after: new) }
+            .environment(\.focusRegion, $region)
+            .environment(\.compactToggle, command?.toggle)
+            .focusedSceneValue(\.compactCommand, command)
             .navigationTitle(PreviewStrings.text("monitor.title"))
             .onAppear { model.start() }
     }
@@ -159,15 +297,21 @@ struct MacMonitorWindow: View {
 
 /// A headless capture of the remote window: one read, one still, written where the launcher points it.
 @MainActor enum MonitorCapture {
-    /// A capture with the Studio's queues (S-88) is drawn taller than the standard still, so the slots, the jobs (S-87), the
-    /// runners and the waits all fit whole; one without queues keeps the standard size.
-    static let queuesSize = CaptureSize(width: 1100, height: 1240)
+    /// Since S-128 a capture is the board at the local capture's size, or the size given, so a remote still and a local one of
+    /// the same reading compare region for region. `compact` draws the compact meter; `select` opens a place's details.
     static func png(_ content: MonitorContent, language: String = "en", appearance: CaptureAppearance = .unspecified,
-                    size given: CaptureSize? = nil, offersSetup: Bool = false, selectedJob: String? = nil) throws -> Data {
-        let size = given ?? (content.queues == nil ? .standard : queuesSize)
+                    size given: CaptureSize? = nil, offersSetup: Bool = false, selectedJob: String? = nil, compact: Bool = false,
+                    select: String? = nil) throws -> Data {
+        let size = given ?? (compact ? WindowLayout.meter : .standard)
         let scheme: ColorScheme = appearance == .dark ? .dark : .light
         let drawing = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)!
-        let view = MacMonitorView(content: content, language: language, offersSetup: offersSetup, selectedJob: selectedJob)
+        let selection = try select.map { key in
+            guard let selected = SlotSelection.select(key, in: CardContent.viewer(content).resources) else { throw PreviewError.invalidSelection }
+            return selected
+        }
+        let view = MacMonitorView(content: content, language: language, offersSetup: offersSetup, selectedJob: selectedJob,
+                                  size: size.size, compact: compact)
+            .environment(\.slotSelection, selection)
             .frame(width: size.size.width, height: size.size.height)
             .environment(\.colorScheme, scheme)
         let renderer = ImageRenderer(content: view)
@@ -210,7 +354,24 @@ struct MacMonitorWindow: View {
             let frame: String?; let poolAgeSeconds: Int?; let retrying: Bool?
             let jobsUnknown: Bool; let jobsLastKnown: Bool?; let jobs: [Job]?; let detail: Detail?
             let queuesUnknown: Bool; let runners: [Runner]?; let waits: [Wait]?; let waitsState: String?
+            let board: Board
         }
+        /// The board as drawn (S-128): its header, headline, waiting line, meters, runner rows, which places link to a job, and
+        /// how much of the other pools the reading carried.
+        struct Meter: Encodable { let name: String; let count: String; let segments: [String] }
+        struct Board: Encodable {
+            let header: [String]; let headline: String; let waiting: String; let meters: [Meter]; let metersNote: String?
+            let runners: [String]; let links: [String: String]; let otherPools: String
+        }
+        let card = CardContent.viewer(content)
+        let resources = card.resources ?? .notObserved
+        let board = Board(header: MacMonitorView.header(content).words(),
+                          headline: ResourceRows.headline(resources).spoken,
+                          waiting: WaitingLine.line(card.queues, numbered: resources.headlinePool).spoken(showing: Int.max),
+                          meters: ResourceMeters(resources).rows.map { Meter(name: $0.name, count: $0.count, segments: $0.segments.map(\.state.rawValue)) },
+                          metersNote: MonitorHostBlock.poolsNote(content).map { PreviewStrings.text($0) },
+                          runners: RunnerSummary.summaries(card.queues ?? .notObserved).map(\.spoken), links: content.links,
+                          otherPools: content.otherPools.rawValue)
         let jobs = content.jobs?.map { job -> Job in
             let row = MonitorJobDetailContent.row(job)
             return Job(id: job.id, title: JobRowView.title(row), provenance: job.provenance, run: job.run, candidateTree: job.candidateTree,
@@ -248,7 +409,7 @@ struct MacMonitorWindow: View {
                           frame: frame, poolAgeSeconds: frame == nil ? nil : content.poolAgeSeconds, retrying: frame == nil ? nil : !content.retryStopped,
                           jobsUnknown: content.jobs == nil, jobsLastKnown: content.jobs == nil ? nil : content.jobsLastKnown, jobs: jobs, detail: detail,
                           queuesUnknown: queues == nil, runners: runners, waits: waits,
-                          waitsState: queues.map { SourceState.waits($0)?.words() ?? $0.resourceState })
+                          waitsState: queues.map { SourceState.waits($0)?.words() ?? $0.resourceState }, board: board)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         return try encoder.encode(drawn)
@@ -342,10 +503,16 @@ struct MacMonitorWindow: View {
 /// The viewer's window: the remote window while a Studio is ready, with its setup a sheet away; the setup itself otherwise.
 struct MonitorViewerWindow: View {
     @ObservedObject var session: MonitorViewerSession
+    /// The window's size and compact mode (S-128), which the board takes.
+    var size: CGSize = WindowLayout.first.size
+    var compact: CompactMode? = nil
+    var compacted = false
     var body: some View {
         Group {
             if let model = session.model {
-                MacMonitorWindow(model: model, onSetup: { session.showingSetup = true })
+                // A change of Studio is a new session: the window starts afresh, with no place or job selected (S-128).
+                MacMonitorWindow(model: model, onSetup: { session.showingSetup = true }, size: size, compact: compact, compacted: compacted)
+                    .id(ObjectIdentifier(model))
                     .sheet(isPresented: $session.showingSetup) {
                         MonitorSetupWindow(setup: session.setup, done: { session.showingSetup = false }, ready: session.rebuild)
                     }

@@ -222,7 +222,9 @@ while [[ $# -gt 0 ]]; do
     folder="$2"; shift 2
   elif [[ "$1" == --monitor-loopback ]]; then
     # `--monitor-loopback <absolute pools report> [--runner-snapshot <abs>]... --capture <abs> [--appearance light|dark]`
-    # (S-83; runner publications S-88).
+    # `[--capture-size <W>x<H>] [--capture-layout compact] [--select <pool:place>]`
+    # (S-83; runner publications S-88; since S-128 the remote window is the Studio's board, drawn at the local capture's
+    # size, in Compact, or with a place selected, so the two captures compare region for region).
     [[ $# -ge 2 && "$2" == /* ]] || { echo 'Monitor loopback needs an absolute pools report' >&2; exit 2; }
     monitor="$2"; shift 2
   else
