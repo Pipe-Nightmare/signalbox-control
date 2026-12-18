@@ -414,6 +414,27 @@ extension MonitorQueueTests {
         #expect(try largestStep(compactNear, compactFar, rows: Self.sameTop.lowerBound..<WindowLayout.meter.height) <= 1)
     }
 
+    @Test func theRemoteCaptureTakesTheLocalCapturesSizeLayoutAndSelection() throws {
+        let base = ["--monitor-remote", "/t.json", "--monitor-port", "7", "--capture", "/o.png"]
+        var expected = MonitorRemote(trust: URL(fileURLWithPath: "/t.json"), port: 7, capture: URL(fileURLWithPath: "/o.png"), appearance: .unspecified)
+        expected.size = "1024x768"; expected.layout = "compact"; expected.place = "numbered:slot-1"
+        #expect(try ControlLaunch.parse(base + ["--capture-size", "1024x768", "--capture-layout", "compact", "--select", "numbered:slot-1"])
+                == .remote(expected))
+        // Each belongs to one capture, takes a word, and the layout is only Compact; the window itself takes none of them.
+        for extra in [["--capture-layout", "track"], ["--capture-size", ""], ["--select", ""], ["--select", String(repeating: "p", count: 129)]] {
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(base + extra) }
+        }
+        for extra in [["--capture-size", "1024x768"], ["--capture-layout", "compact"], ["--select", "numbered:slot-1"]] {
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(["--monitor-remote", "/t.json", "--monitor-port", "7"] + extra) }
+            #expect(throws: (any Error).self) { try ControlLaunch.parse(base + ["--capture-format", "menubar-png"] + extra) }
+        }
+        // A place that is not on the board is refused when the capture draws it, as the local capture refuses it.
+        let shown = remote(try wire(PublishedReading(generation: life, revision: 1, resources: try studioQueues().resources)))
+        #expect(throws: PreviewError.self) { try MonitorCapture.png(shown, select: "numbered:slot-9") }
+        let opened = try MonitorCapture.png(shown, appearance: .light, size: CaptureSize(width: 1024, height: 768), select: "numbered:slot-1")
+        #expect(NSBitmapImageRep(data: opened)?.pixelsWide == 1024)
+    }
+
     @Test func theViewerBoardsWordsAndSpokenLabelsReadInFiveLanguages() throws {
         let keys = MonitorHostBlock.keys
         #expect(keys.allSatisfy { $0.hasPrefix("board.viewer.") } && Set(keys).count == keys.count)

@@ -199,11 +199,17 @@ struct MonitorHostBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Label(content.studioName, systemImage: "desktopcomputer").typeStyle(.title).lineLimit(1)
-                Text(verbatim: content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).lineLimit(1).fixedSize()
-                Spacer(minLength: 8)
-                Text(text(content.stateKey)).typeStyle(.body).foregroundStyle(Self.stateRole(content).color).lineLimit(1)
+            // The Studio and its state on one line where both fit whole, else the state under it: never cut (S-126).
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    studio
+                    Spacer(minLength: 8)
+                    state.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    studio
+                    state.fixedSize(horizontal: false, vertical: true)
+                }
             }
             .accessibilityElement(children: .combine)
             if content.stateKey == MonitorFailure.refused.key {
@@ -220,6 +226,15 @@ struct MonitorHostBlock: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+    private var studio: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Label(content.studioName, systemImage: "desktopcomputer").typeStyle(.title).fixedSize()
+            Text(verbatim: content.studioID).typeStyle(.identifier).foregroundStyle(Palette.secondaryText.color).fixedSize()
+        }
+    }
+    private var state: some View {
+        Text(PreviewStrings.text(content.stateKey, language: language)).typeStyle(.body).foregroundStyle(Self.stateRole(content).color)
     }
     /// One plain row that opens something: its words, what it says at its trailing edge and a chevron.
     private func row(_ title: String, trailing: String?, hint: String?, action: @escaping () -> Void) -> some View {
