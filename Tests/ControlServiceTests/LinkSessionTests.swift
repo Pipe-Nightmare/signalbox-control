@@ -991,6 +991,168 @@ private final class DeliveryLog: @unchecked Sendable {
             #expect(text.contains(expected), Comment(rawValue: expected))
         }
     }
+
+    // MARK: A Worker's current assignment reaches the board (S-124)
+
+    /// S-23's hosted link with S-10's dispatcher through the service's own injected endpoint: a paired Worker is ready with
+    /// nothing assigned, then takes the run's carved share, waits, is admitted and returns evidence, and then its link drops.
+    /// At each step the service snapshot carries exactly what the Worker's own link carries, and reading it sends nothing.
+    @Test func aLinkedWorkersAssignmentReachesTheSnapshotOnlyWhileItsOwnLinkCarriesIt() async throws {
+        guard let rig = try Rig.make() else { return }
+        let fixture = try PilotFixture()
+        defer { fixture.remove() }
+        let scratch = try privateScratch("s124")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let worker = caller().machine, tree = fixture.candidate.candidateTree
+        let ids = ["Tests/A/test()", "Tests/B/test()"].map { ResultTestIdentity(bundlePath: "Fixture.app", testIdentifier: $0) }
+        let carve = ArtifactPartition(identifier: "unit-a", kind: .simulatorUnit, bundlePaths: ["Fixture.app"], testIdentifiers: ["Tests/A"])
+        let product = try TransferFixture.write(into: scratch, partition: carve, candidate: tree)
+        let caps = TransferFixture.capabilities, sender = ArtifactSender()
+        let plan = try sender.prepare(product.product, request: product.request, capabilities: caps).get()
+        let evidence = ArtifactRemoteEvidence(manifestDigest: plan.manifestDigest, relocationVerified: true)
+        let package = try sender.package(product.product, request: product.request, capabilities: caps, evidence: evidence)
+        let live = LiveLink(manager: rig.manager, credentials: Credentials(identity: rig.controller), store: rig.store,
+                            clock: rig.clock, monotonic: rig.mono, preparedProduct: plan, port: 0, bind: .loopback, ticker: rig.ticker)
+        let host = ControlServiceHost(observer: QuietStudio(), link: live, monotonic: rig.mono, optIn: fixture.source)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        let client = try await host.attach().client
+        try await rig.pair(started.port)
+        let lanes = try await rig.link(started.port)
+        defer { lanes.control.close(); lanes.bulk.close() }
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true)))
+        guard case .readinessContext(let context) = try await lanes.control.frame().operation else { throw LinkStandIn.Failure.unanswered }
+        let ask = try await lanes.control.frame()
+        let ready = ReadinessReport(requirements: context.requirements, capabilities: caps, runtimeInventoryComplete: true,
+            externalPower: true, pressureNormal: true, awake: true, executionUserAvailable: true, lease: .available, advice: .ready)
+        try await lanes.control.send(frame(ready, sequence: 2, inReplyTo: ask.requestID))
+        await eventually("ready") { live.snapshot().workers.workers.first?.acceptsNewWork == true }
+        func read() async throws -> LinkSnapshot { try #require(try await host.snapshot(client).link) }
+        func row(_ link: LinkSnapshot) throws -> MachineRows.Row {
+            try MachineRows.worker(#require(MachineTrack.workers(link.workers, pairing: link.pairing, assignments: link.assignments).first))
+        }
+
+        // Before: ready, reporting its place, and nothing assigned. The line is broken.
+        let before = try await read()
+        #expect(before.assignments == [] && before.workers.workers.first?.state == "ready")
+        let idleRow = try row(before)
+        #expect(idleRow.rail == [.unknown] && idleRow.state == "Ready" && idleRow.elapsed == nil)
+        try board(before, "before")
+
+        try fixture.store(.current(worker: worker.installationID,
+            pilot: PilotAuthorization(repositoryKey: fixture.key, worker: worker.installationID, candidateTree: tree)))
+        try FileManager.default.createDirectory(at: scratch.appendingPathComponent("evidence"), withIntermediateDirectories: false)
+        let gate = GateDescription(run: RunIdentity(controller: started.controller, runID: UUID()), repositoryKey: fixture.key,
+            candidateCommit: String(repeating: "b", count: 40), candidateTree: tree, plan: "Unit", configurations: ["Debug"],
+            bundlePathsByName: ["Tests": "Fixture.app"], verifier: started.controller.machine,
+            evidenceRoot: scratch.appendingPathComponent("evidence").resolvingSymlinksInPath())
+        let source = SourceIdentity(machine: worker, localSourceID: "admission")
+        let job = UnitJob(gate: gate, universe: ids, carve: carve, package: package,
+            owner: QualifiedProcessIdentity(machine: worker, bootGeneration: generation, processID: 52, startNanoseconds: 10),
+            resource: ResourceIdentity(machine: worker, poolKind: "simulator", localResourceID: UUID().uuidString),
+            admissionSource: source, journal: AttemptJournal(store: MemoryJournalStore()))
+        let approval = ControllerApproval.approved(ControllerPin(machine: started.controller.machine,
+            instanceID: started.controller.instanceID, fingerprint: lanes.control.fingerprint))
+        let peer = PresentedController(identity: lanes.control.controller, fingerprint: lanes.control.fingerprint)
+        rig.mono.set(seconds: 5)
+        let accepted = Task { try await host.dispatchUnit(job) }
+        let presentation = try await lanes.control.frame()
+        let paired = try PairedAuthority(presentation: ControlFrameCodec.encode(presentation), approval: approval, peer: peer)
+        var transfer = try ProductTransfer(request: ControlFrameCodec.encode(try await lanes.control.frame()), paired: paired,
+                                           worker: worker, approval: approval, peer: peer)
+        while transfer.offset < transfer.offer.byteCount { try transfer.append(at: transfer.offset, bytes: try await lanes.bulk.chunk()) }
+        let ack = try transfer.acknowledgement(for: plan.manifestDigest, source: .received)
+        try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 4), requestID: UUID(), operation: .productAcknowledgement(ack)))
+        let run = try await accepted.value
+        let acquire = try await lanes.control.frame()
+        guard case .admissionRequest(let request) = acquire.operation else { throw LinkStandIn.Failure.unanswered }
+        let ticket = UUID(), workerGeneration = UUID()
+        func reply(_ incoming: ControlFrame, _ state: SignalboxCore.AdmissionState) async throws {
+            guard case .admissionRequest(let asked) = incoming.operation else { throw LinkStandIn.Failure.unanswered }
+            let response = AdmissionResponse(binding: asked.binding, inReplyTo: incoming.requestID, requestSequence: asked.sequence,
+                action: asked.action.kind, source: source, generation: workerGeneration, sequence: asked.sequence, state: state,
+                ticket: ticket, order: 7, position: state == .waiting ? 2 : nil)
+            try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 2), requestID: UUID(), operation: .admissionResponse(response)))
+        }
+        // The exact attempt: this Worker by host, this run, the carved partition and its first generation.
+        func expected(_ phase: WorkerAssignment.Phase, age: Int?) -> WorkerAssignment {
+            WorkerAssignment(host: name(caller()), run: gate.run.runID.uuidString.lowercased(), partition: "unit-a", generation: 1,
+                             phase: phase.rawValue, project: fixture.key, kind: "simulatorUnit", ageSeconds: age)
+        }
+        #expect(request.binding.attempt == run.assignment.identity)
+
+        // Waiting admission: the Worker queued the reservation. The age counts from Core's assignment, at 5 s.
+        try await reply(acquire, .waiting)
+        await eventually("waiting") { run.dispatcher.content().rows.first?.admissionTicket == ticket }
+        rig.mono.set(seconds: 9)
+        let waiting = try await read()
+        #expect(waiting.assignments == [expected(.waitingAdmission, age: 4)])
+        // Reading it again and again renewed, polled and sent nothing: the next interval's renewal is still the first.
+        for _ in 0..<3 { _ = try await read(); _ = live.snapshot() }
+        rig.ticker.fire()
+        let poll = try await lanes.control.frame()
+        guard case .admissionRequest(let check) = poll.operation else { throw LinkStandIn.Failure.unanswered }
+        #expect(check.action == .poll(ticket: ticket))
+        #expect(try await lanes.control.frame().operation == .renewAttempt(run.assignment.identity, sequence: 1))
+        #expect(try await lanes.control.frame().operation == .heartbeat(sequence: 1))
+
+        // Granted: the Worker admitted it and the order went out. The line is solid with the project and the phase.
+        try await reply(poll, .admitted)
+        let order = try await lanes.control.frame()
+        guard case .unitOrder = order.operation else { throw LinkStandIn.Failure.unanswered }
+        rig.mono.set(seconds: 17)
+        let granted = try await read()
+        #expect(granted.assignments == [expected(.granted, age: 12)])
+        let grantedRow = try row(granted)
+        #expect(grantedRow.rail == [.active] && grantedRow.state == "moon-cola · Unit tests" && grantedRow.elapsed == "12 s")
+        #expect(grantedRow.spoken.contains("assigned 12 s ago"), Comment(rawValue: grantedRow.spoken))
+        try board(granted, "admitted")
+        try board(granted, "admitted", appearance: .light)
+
+        // Returning evidence: the evidence offer is the first thing that says the attempt started. It never dates the tests.
+        let receipt = ResultReceipt(attempt: run.assignment.identity, owner: job.owner, manifestDigest: plan.manifestDigest,
+            candidateTree: tree, plan: "Unit", configuration: product.manifest.configuration, environment: product.manifest.environment,
+            bundlePaths: carve.bundlePaths, tests: [ResultTest(identity: ids[0], outcome: .passed)])
+        let raw = Data([1, 2, 3]), log = Data("log".utf8)
+        let offer = EvidenceOffer(orderID: order.requestID, receipt: receipt,
+            result: EvidenceStream(path: "remote/result.xcresult", byteCount: UInt64(raw.count), digest: ArtifactDigest(content: raw)),
+            log: EvidenceStream(path: "remote/worker.log", byteCount: UInt64(log.count), digest: ArtifactDigest(content: log)))
+        try await lanes.control.send(ControlFrame(version: ProtocolVersion(minor: 6), requestID: UUID(), operation: .evidenceOffer(offer)))
+        guard case .evidenceAcknowledgement = try await lanes.control.frame().operation else { throw LinkStandIn.Failure.unanswered }
+        rig.mono.set(seconds: 20)
+        #expect(try await read().assignments == [expected(.returningEvidence, age: 15)])
+        try board(try await read(), "returning")
+
+        // A link heard nothing from for its silence limit is not current: no assignment, before any interval lets it go.
+        rig.mono.set(seconds: 51)
+        #expect(try await read().assignments == [])
+
+        // The link drops: Core ends the attempt disconnected, and nothing is assigned. A late result revives nothing.
+        lanes.control.close()
+        await eventually("link lost") { live.snapshot().workers.workers.first?.link == "lost" }
+        await eventually("attempt ended") { run.dispatcher.content().rows.first?.stage == "disconnected" }
+        let lost = try await read()
+        #expect(lost.assignments == [] && run.dispatcher.activity(of: run.assignment) == nil)
+        #expect({ if case .failure = run.dispatcher.collect(receipt) { true } else { false } }())
+        #expect(try await read().assignments == [] && run.dispatcher.activity(of: run.assignment) == nil)
+        let lostRow = try row(lost)
+        #expect(lostRow.rail == [.unknown] && lostRow.elapsed == nil)
+        try board(lost, "disconnected")
+        await host.endUnit(run)
+    }
+}
+
+private struct QuietStudio: StudioObserving { func observe() async -> StudioState { .notObserved } }
+private let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+/// The board as the service snapshot with this link draws it, over the partial pools fixture, attached for review (S-124).
+@MainActor private func board(_ link: LinkSnapshot, _ name: String, appearance: CaptureAppearance = .dark) throws {
+    let pools = ResourceRowsContent(try PoolReport.decode(Data(contentsOf: repository.appendingPathComponent("Tests/Fixtures/pools-partial.json"))),
+                                    failure: nil, ageSeconds: nil)
+    let snapshot = ServiceSnapshot(epoch: UUID(), revision: 1, admission: .open, clients: 1, work: [], studio: .notObserved, link: link,
+                                   resources: ResourceReading(resources: pools, queues: .notObserved))
+    let png = try NativeCapture.png(CardContent.service(.connected(snapshot)).showing(.overview), appearance: appearance)
+    #expect(png.count > 10_000)
+    Attachment.record(Attachment(png, named: "s124-hosted-\(name)-\(appearance.rawValue).png"))
 }
 
 // MARK: - The owner's readiness route (S-114)

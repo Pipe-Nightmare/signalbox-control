@@ -42,6 +42,35 @@ enum DeliveryEvent: Equatable, Sendable {
     case refused
 }
 
+/// One paired Worker's current share of a Studio run, as its own authenticated link carries it (S-124). It names the attempt
+/// exactly (machine by host, run, partition and generation), the phase the dispatcher has observed, the project and kind of
+/// work, and how long ago Core assigned it on this Mac's monotonic clock. The phases are the dispatcher's own: waiting for the
+/// Worker's admission, granted, returning evidence (the evidence offer is when `.started` is observed, so this never dates
+/// test execution), and completed once a result was collected. Public values only.
+struct WorkerAssignment: Codable, Equatable, Sendable {
+    enum Phase: String, Codable, CaseIterable, Sendable {
+        case waitingAdmission, granted, returningEvidence, completed
+        /// Whether the phase is current work. A completion is not.
+        var isCurrent: Bool { self != .completed }
+    }
+    /// The Worker's host as its card names it: the first eight characters of its installation ID.
+    let host: String
+    /// The run's ID, lowercased.
+    let run: String
+    let partition: String
+    let generation: UInt64
+    /// A `Phase` raw value. Kept as text so a phase this app does not know is read as no assignment, not as a decode failure.
+    let phase: String
+    /// The gate's repository key: the project the work is for.
+    let project: String
+    /// A `WorkKind` raw value.
+    let kind: String
+    /// Seconds since Core assigned this attempt, on this Mac's monotonic clock. Nil once it is completed.
+    let ageSeconds: Int?
+    /// The phase, where this app knows it.
+    var known: Phase? { Phase(rawValue: phase) }
+}
+
 final class LinkSessions: @unchecked Sendable {
     struct Limits: Equatable, Sendable {
         /// A Worker drops its link when nothing arrives on `control` for 30 seconds. A heartbeat leaves this often.
@@ -83,6 +112,9 @@ final class LinkSessions: @unchecked Sendable {
     private let ticker: any LinkTicker
     // Touched only on the listener's queue, which every connection here was started on.
     private var links: [String: Link] = [:]
+    /// That queue, once `begin` named it: the one read from outside it (`assignments`) goes there.
+    private let reading = NSLock()
+    private var readQueue: DispatchQueue?
 
     init(endpoint: PairingEndpoint, registry: WorkerRegistry, clock: any MonotonicClock, limits: Limits = Limits(),
          ticker: any LinkTicker = TimerTicker()) {
@@ -94,6 +126,7 @@ final class LinkSessions: @unchecked Sendable {
 
     /// Starts the interval at which heartbeats leave and every linked Worker's approval is read again.
     func begin(on queue: DispatchQueue) {
+        reading.lock(); readQueue = queue; reading.unlock()
         ticker.start(every: limits.heartbeatSeconds, on: queue) { [weak self] in self?.beat() }
     }
     /// Closes every lane. Each Worker's card keeps its last report and reads link lost.
@@ -389,6 +422,29 @@ final class LinkSessions: @unchecked Sendable {
             link.unit = nil
             link.intake = nil
         }
+    }
+
+    /// Each linked Worker's current share of a run, for the board (S-124). Read on the listener's queue from any other, never
+    /// from it. A read only: it sends nothing, renews nothing, journals nothing and opens nothing. Only a link this listener
+    /// still holds, heard from within its silence limit, carrying a unit whose attempt is owned by that same machine and that
+    /// the run's dispatcher still holds as its current generation, gives one. A dropped or silent link gives none.
+    func assignments() -> [WorkerAssignment] {
+        reading.lock(); let queue = readQueue; reading.unlock()
+        guard let queue else { return [] }
+        return queue.sync { carried() }
+    }
+    private func carried() -> [WorkerAssignment] {
+        let now = clock.nowNanoseconds(), quiet = UInt64(limits.silenceSeconds * 1_000_000_000)
+        return links.values.compactMap { link -> WorkerAssignment? in
+            guard holds(link), let unit = link.unit, now < link.heardAt || now - link.heardAt < quiet else { return nil }
+            let assignment = unit.run.assignment, identity = assignment.identity
+            guard assignment.owner.machine == link.peer.machine, let activity = unit.run.dispatcher.activity(of: assignment) else { return nil }
+            let job = unit.endpoint.job
+            return WorkerAssignment(host: String(Self.key(link.peer).prefix(8)), run: identity.run.runID.uuidString.lowercased(),
+                                    partition: identity.partitionID, generation: identity.generation, phase: activity.phase.rawValue,
+                                    project: job.gate.repositoryKey, kind: job.carve.kind.rawValue,
+                                    ageSeconds: activity.ageNanoseconds.map { Int($0 / 1_000_000_000) })
+        }.sorted { ($0.host, $0.run) < ($1.host, $1.run) }
     }
 
     /// Whether a Worker's link still carries a unit: while it does, no other product is offered to that Worker.

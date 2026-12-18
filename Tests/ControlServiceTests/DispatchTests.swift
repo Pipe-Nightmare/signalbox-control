@@ -722,6 +722,84 @@ private func attempts(_ rig: PartitionRig) -> [AttemptRecord] { rig.dispatcher.s
         let wrapped = CardContent.partition(failed)
         #expect(wrapped.partition == failed && wrapped.jobCount == nil && wrapped.statusKey == "Unknown" && wrapped.transfer == nil)
     }
+
+    // MARK: What a Worker is doing now, for the board (S-124)
+    /// The rig with a journal, so a read that wrote would show.
+    private func journaled() throws -> (PartitionDispatcher, SteppedMonotonicClock, RecordingEndpoint, AttemptJournal) {
+        let clock = SteppedMonotonicClock(), endpoint = RecordingEndpoint(), journal = AttemptJournal(store: MemoryJournalStore())
+        let dispatcher = try PartitionDispatcher(run: F.run, enrollment: RepositoryEnrollment(key: "fixture-repository", enabled: true, proven: true),
+                                                 clock: clock, endpoint: endpoint, journal: journal)
+        dispatcher.contact(F.studio); dispatcher.contact(F.worker)
+        return (dispatcher, clock, endpoint, journal)
+    }
+    @Test func aRemoteAssignmentReadsItsObservedPhaseAndItsAgeFromCoresAssignmentAndTheReadWritesNothing() throws {
+        let (dispatcher, clock, endpoint, journal) = try journaled()
+        let selection = F.selection()
+        let localPlan = F.planned(selection.carved[0].partition), remotePlan = F.planned(selection.residual!.partition)
+        let local = try dispatcher.dispatch(localPlan, to: F.local()).get().assignment
+        clock.set(seconds: 5)
+        let remote = try dispatcher.dispatch(remotePlan, to: F.remote(remotePlan)).get().assignment
+        func observe(_ event: PartitionEvent) throws { try dispatcher.observe(event, attempt: remote.identity, from: F.workerOwner).get() }
+        func read() throws -> (phase: WorkerAssignment.Phase, age: UInt64?) {
+            // Each read leaves the journal, the endpoint and Core's attempts exactly as they were.
+            let entries = try journal.read().get().entries.count, sent = endpoint.events
+            let found = try #require(dispatcher.activity(of: remote))
+            #expect(try journal.read().get().entries.count == entries && endpoint.events == sent)
+            return (found.phase, found.ageNanoseconds)
+        }
+        clock.set(seconds: 9)
+        #expect(try read() == (.waitingAdmission, 4_000_000_000))
+        try observe(.transfer(sent: 6, total: 6))
+        try observe(.admission(PartitionAdmission(state: .waiting, ticket: UUID(), order: 3, position: 1)))
+        #expect(try read().phase == .waitingAdmission)
+        try observe(.admission(PartitionAdmission(state: .admitted, ticket: UUID(), order: 3, position: nil)))
+        clock.set(seconds: 17)
+        #expect(try read() == (.granted, 12_000_000_000))
+        try observe(.started)
+        #expect(try read().phase == .returningEvidence)
+        // The Studio's own share is not a Worker's: it is never read as one.
+        #expect(dispatcher.activity(of: local) == nil)
+        // Another owner asking about the same attempt gets nothing.
+        #expect(dispatcher.activity(of: AttemptAssignment(identity: remote.identity, owner: F.studioOwner)) == nil)
+        // A collected result is a completion with no age, and a late copy of it changes nothing.
+        _ = try dispatcher.collect(F.receipt(remote.identity, remotePlan, owner: F.workerOwner)).get()
+        #expect(try read() == (.completed, nil))
+        #expect({ if case .failure(.alreadyFinished) = dispatcher.collect(F.receipt(remote.identity, remotePlan, owner: F.workerOwner)) { true } else { false } }())
+        #expect(try read() == (.completed, nil))
+    }
+    @Test func anExpiredSupersededDisconnectedOrRefusedAttemptIsNoWorkerAssignment() throws {
+        let (dispatcher, clock, endpoint, journal) = try journaled()
+        let remotePlan = F.planned(F.selection().residual!.partition)
+        let first = try dispatcher.dispatch(remotePlan, to: F.remote(remotePlan)).get().assignment
+        try dispatcher.observe(.transfer(sent: 6, total: 6), attempt: first.identity, from: F.workerOwner).get()
+        try dispatcher.observe(.admission(PartitionAdmission(state: .admitted, ticket: UUID(), order: 1, position: nil)), attempt: first.identity, from: F.workerOwner).get()
+        try dispatcher.observe(.started, attempt: first.identity, from: F.workerOwner).get()
+        #expect(dispatcher.activity(of: first)?.phase == .returningEvidence)
+        // Never renewed past its authorization: not work, even before anything ticks Core to end it, and the read writes nothing.
+        clock.set(seconds: 100)
+        let entries = try journal.read().get().entries.count
+        #expect(dispatcher.activity(of: first) == nil)
+        #expect(try journal.read().get().entries.count == entries && dispatcher.content().rows.first?.stage == "expired")
+        // A late result from the expired attempt is refused and revives nothing.
+        #expect({ if case .failure = dispatcher.collect(F.receipt(first.identity, remotePlan, owner: F.workerOwner)) { true } else { false } }())
+        #expect(dispatcher.activity(of: first) == nil)
+        // A new generation supersedes it: only the new one is the Worker's assignment.
+        dispatcher.contact(F.worker)
+        try dispatcher.observe(.cleanup(confirmed: true), attempt: first.identity, from: F.workerOwner).get()
+        let second = try dispatcher.dispatch(remotePlan, to: F.remote(remotePlan)).get().assignment
+        #expect(second.identity.generation == 2 && dispatcher.activity(of: first) == nil && dispatcher.activity(of: second)?.phase == .waitingAdmission)
+        #expect(dispatcher.activity(of: second)?.ageNanoseconds == 0)
+        // The link is lost: Core ends it disconnected, and it is no assignment.
+        dispatcher.lost(F.worker)
+        #expect(dispatcher.activity(of: second) == nil)
+        // A refused reservation ended a third attempt as never started: no assignment either.
+        let (other, _, _, _) = try journaled()
+        let refused = try other.dispatch(remotePlan, to: F.remote(remotePlan)).get().assignment
+        try other.observe(.transfer(sent: 6, total: 6), attempt: refused.identity, from: F.workerOwner).get()
+        try other.observe(.admission(PartitionAdmission(state: .refused, ticket: nil, order: nil, position: nil)), attempt: refused.identity, from: F.workerOwner).get()
+        #expect(other.activity(of: refused) == nil)
+        _ = endpoint
+    }
 }
 private let attemptRejections: [AttemptRejection] = [
     .invalidPolicy, .clockRegressed, .admissionStopped, .wrongController, .invalidAssignment, .duplicateAssignment, .generationNotIncreasing,

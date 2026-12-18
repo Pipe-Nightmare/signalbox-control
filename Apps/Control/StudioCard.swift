@@ -226,23 +226,19 @@ struct StudioCard: View {
     }
     /// Every machine's track, the Studio's first, as the "Machines & devices" section (S-123). A render gives the device rows what
     /// height is left: as many rows as fit it and the line that says how many were left out, so the footer stays in the picture.
-    /// Each paired Worker's track goes under the Studio's, parted from the one above by a hairline (S-50).
+    /// Each paired Worker's track went under the Studio's, parted by a hairline (S-50).
     /// `counted` draws the Studio's devices as their count: where a sidebar narrows the track (S-66), a device row's
     /// words would be wider than it. Since S-119 the track has the height for the rows, which before it had none to spare.
-    private func tracks(counted: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(MachineTrack.tracks(content).map(Self.belowTheRow)) { track in
-                if track.worker != nil {
-                    Hairline()
-                    MachineTrackView(track: track, language: language, scrolling: scrolling, waits: ResourceRows.waits(content.queues))
-                } else {
-                    // Since S-123 the Studio's track is the board's "Machines & devices": the Studio's row, its numbered places as
-                    // segments, and each device beneath it as a row of its own that names the device's own claim.
-                    MachinesView(track: track, language: language, scrolling: scrolling,
-                                 simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
-                                 counted: counted)
-                }
-            }
+    /// Since S-124 each linked Worker is a row in the same section, under the Studio's devices, whose line is solid only for the
+    /// assignment its own link carries.
+    @ViewBuilder private func tracks(counted: Bool) -> some View {
+        let all = MachineTrack.tracks(content).map(Self.belowTheRow)
+        // Since S-123 the Studio's track is the board's "Machines & devices": the Studio's row, its numbered places as
+        // segments, and each device beneath it as a row of its own that names the device's own claim.
+        if let track = all.first(where: { $0.worker == nil }) {
+            MachinesView(track: track, language: language, scrolling: scrolling,
+                         simulatorWaitCount: track.branch.flatMap { Self.simulatorWaitCount(content.resources, devices: $0.devices) },
+                         counted: counted, workers: all.filter { $0.worker != nil })
         }
     }
     /// The Studio's track under the board's places (S-117): its numbered pool is the row above, and since S-119 every other pool

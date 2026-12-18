@@ -1913,3 +1913,25 @@ scripts/run-control.sh --link-state <abs state file> --observe-snapshot <abs>/Te
 ```
 
 Not done here: the board's restyle (S-116 onwards), a selectable track per machine (S-125), and Greg's look at the real window.
+
+# A Worker's current assignment on its row — S-124
+
+`LinkSnapshot.assignments` (`Services/ControlService/ServiceMain.swift`) carries each approved Worker's current share of a
+Studio run, read through the existing service publication path: `LiveLink.snapshot()` asks `LinkSessions.assignments()`
+(`Services/ControlService/LinkSession.swift`), which reads on the listener's own queue and returns one `WorkerAssignment` for
+each link it still holds, heard from within its silence limit, whose unit's attempt is owned by that link's machine. The phase
+comes from `PartitionDispatcher.activity(of:)` (`PartitionDispatch.swift`): waiting admission, granted, returning evidence
+(`.started` is observed at the evidence offer, so it never dates test execution) and completed once a result was collected.
+The age counts from Core's `assignedAtNanoseconds` on this Mac's monotonic clock and is labelled as the assignment's age. The
+read takes no tick and writes no journal line; an attempt past its authorization, superseded by a newer generation, ended
+without a result, or asked about by another owner gives none. An older service, an old state file (`LinkExport.presented`
+blanks them) and a stopped link carry none.
+
+On the board each linked Worker is a row in "Machines & devices" under the Studio's devices, at the Studio's level
+(`MachineRows.worker`, `MachinesView.workers`): the laptop symbol, its host, a rail that is one solid segment only for a
+verified current assignment (`MachineTrack.current`: the link reads linked and the card is current), the project and phase,
+and the assignment's age. Otherwise the rail is the dashed unknown segment beside the Worker's own word (Ready, Busy, Setup
+blocked in the attention role, or what it last read). The row opens the Worker's full track. The readiness panel's track draws
+its rail the same way. Eleven `board.assignment.*` strings in five languages.
+
+Not done here: the row's detail (S-125), remote viewers (S-130), and a look at a real paired MacBook.

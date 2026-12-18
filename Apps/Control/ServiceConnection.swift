@@ -231,6 +231,8 @@ extension LinkExport {
         }
         guard stale else { return LinkPanelContent(link: link, exportAgeSeconds: elapsed, stale: false) }
         link.state = "stale"
+        // An old file's assignments are not current work (S-124): no Worker is said to be doing anything.
+        link.assignments = nil
         link.workers.workers = link.workers.workers.map { row in
             WorkerCardRow(host: row.host, state: WorkerEligibility.unavailable.rawValue, acceptsNewWork: false, blockers: row.blockers,
                           lease: row.lease, requirementsMismatched: row.requirementsMismatched, lastKnownState: row.lastKnownState ?? row.state,

@@ -680,6 +680,29 @@ final class PartitionDispatcher: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         return entries.last { $0.assignment.identity.partitionID == partition }?.assignment.identity
     }
+    /// What one remote assignment is doing now, for the board (S-124), and how long ago Core assigned it on this run's clock.
+    /// A read only: no tick, no journal line, nothing sent. It answers only for the exact attempt and owner it is asked about,
+    /// and only while that attempt is the partition's current generation. An attempt that time alone has expired, one that
+    /// ended without a collected result, a superseded generation and another owner's attempt are not work: nil. A collected
+    /// result is a completion, with no age: it is not current work, and a late result changes nothing here.
+    func activity(of assignment: AttemptAssignment) -> (phase: WorkerAssignment.Phase, ageNanoseconds: UInt64?)? {
+        lock.lock(); defer { lock.unlock() }
+        let identity = assignment.identity
+        guard let entry = entries.last(where: { $0.assignment.identity == identity }), entry.assignment.owner == assignment.owner,
+              entry.location == .remote, isCurrent(identity), let record = record(identity) else { return nil }
+        guard record.isActive else { return entry.outcome == nil ? nil : (.completed, nil) }
+        let now = clock.nowNanoseconds()
+        // Core ends an unrenewed attempt at its next event; until then this read must not show it as current.
+        if now >= record.renewedAtNanoseconds, now - record.renewedAtNanoseconds >= authority.policy.authorizationNanoseconds { return nil }
+        let age = now >= record.assignedAtNanoseconds ? now - record.assignedAtNanoseconds : nil
+        switch stage(entry, record) {
+        case .assigned, .transferring, .waitingAdmission: return (.waitingAdmission, age)
+        case .admitted: return (.granted, age)
+        // `.started` is observed at the evidence offer, so a running attempt is one returning its evidence: it never dates execution.
+        case .running: return (.returningEvidence, age)
+        default: return nil
+        }
+    }
     // MARK: Reading
     private func count(_ partition: String) -> Int { entries.filter { $0.assignment.identity.partitionID == partition }.count }
     private func record(_ identity: AttemptIdentity) -> AttemptRecord? {

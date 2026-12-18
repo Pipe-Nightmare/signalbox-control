@@ -964,4 +964,200 @@ private func workerRow(_ host: String = "10000021", state: String, places: [Work
             }
         }
     }
+
+    // MARK: A Worker's current assignment on its row (S-124)
+    @Test func aSplitRunsShareFillsOnlyItsOwnWorkersLineAndTheStudioCountsOnlyItsHolds() throws {
+        // Two linked Workers: one carries the run's remote share, the other is ready with nothing assigned. A third assignment
+        // names a host with no card and lands nowhere.
+        let carrying = linkedRow("10000021", state: "busy"), idle = linkedRow("10000022", state: "ready")
+        let share = assignment("10000021", .granted, age: 75)
+        let overview = try serviceOverview(linked([carrying, idle], [share, assignment("10000099", .granted, age: 5)]))
+        let tracks = MachineTrack.tracks(overview), workers = Array(tracks.dropFirst())
+        #expect(workers.map { $0.name() } == ["10000021", "10000022"])
+        #expect(workers[0].current == share && workers[1].current == nil && workers[1].assignment == nil)
+        // The row names exactly that attempt: this host, the run, the carved partition and its generation.
+        #expect(workers[0].current?.run == runID && workers[0].current?.partition == "unit-residual" && workers[0].current?.generation == 2)
+        let rows = workers.map { MachineRows.worker($0) }
+        #expect(rows[0].kind == .worker && rows[0].rail == [.active] && rows[0].state == "moon-cola · Unit tests" && rows[0].elapsed == "75 s")
+        #expect(rows[0].spoken == "10000021, Admitted, moon-cola, Unit tests, assigned 75 s ago", Comment(rawValue: rows[0].spoken))
+        #expect(rows[1].rail == [.unknown] && rows[1].state == "Ready" && rows[1].elapsed == nil)
+        #expect(rows[1].spoken == "10000022, Ready, No current assignment", Comment(rawValue: rows[1].spoken))
+        // The Studio counts only its numbered holds: the same track, row and headline with the assignment or without.
+        let without = MachineTrack.tracks(try serviceOverview(linked([carrying, idle], [])))
+        let studio = try #require(tracks.first), alone = try #require(without.first)
+        #expect(studio == alone && MachineRows(studio).studio == MachineRows(alone).studio)
+        #expect(ResourceRows.headline(studio.drawn) == ResourceRows.headline(alone.drawn))
+        // Drawn: the assigned Worker's line adds held pixels to the section, and a ready Worker without one adds none.
+        let assigned = try heldPixels(overview), bare = try heldPixels(try serviceOverview(linked([carrying, idle], [])))
+        let noWorkers = try heldPixels(try serviceOverview(nil))
+        #expect(assigned - bare > Int(MachinesView.railHeight * MachinesView.railLeast) / 2, Comment(rawValue: "\(assigned) \(bare)"))
+        #expect(abs(bare - noWorkers) <= 4, Comment(rawValue: "\(bare) \(noWorkers)"))
+    }
+    @Test func capacityReadinessOrAHeartbeatAloneNeverFillTheLineAndNoLostStaleOrOldReadingRevivesWork() throws {
+        func row(_ worker: WorkerCardRow, _ assigned: WorkerAssignment?) throws -> MachineRows.Row {
+            try MachineRows.worker(#require(MachineTrack.workers(WorkerContent(workers: [worker], capacity: CapacityGrouping(studioPlaces: nil, rows: [worker])),
+                                                                 assignments: assigned.map { [$0] }).first))
+        }
+        // Ready, reporting a place, heard three seconds ago, and nothing assigned: broken.
+        let ready = linkedRow("10000021", state: "ready")
+        #expect(ready.acceptsNewWork && !ready.places.isEmpty && ready.ageSeconds == 3)
+        let readyRow = try row(ready, nil)
+        #expect(readyRow.rail == [.unknown] && readyRow.elapsed == nil)
+        // Setup trouble keeps its own word in the attention role.
+        let blocked = try row(linkedRow("10000021", state: "setupBlocked"), nil)
+        #expect(blocked.rail == [.unknown] && blocked.state == "Setup blocked" && blocked.stateRole == .attention)
+        let granted = assignment("10000021", .granted, age: 40)
+        #expect(try row(linkedRow("10000021", state: "busy"), granted).rail == [.active])
+        // Waiting for the Worker's admission is assigned work too, and says it waits rather than naming the tests as running.
+        let waiting = try row(linkedRow("10000021", state: "busy"), assignment("10000021", .waitingAdmission, age: 4))
+        #expect(waiting.rail == [.active] && waiting.state == "moon-cola · Waiting" && waiting.elapsed == "4 s")
+        let returning = try row(linkedRow("10000021", state: "busy"), assignment("10000021", .returningEvidence, age: 4))
+        #expect(returning.state == "moon-cola · Unit tests" && returning.spoken.contains("Returning results"), Comment(rawValue: returning.spoken))
+        // The same assignment beside a lost link, a stale report, a Worker no listener answered, or a phase this app does not know.
+        var lost = linkedRow("10000021", state: "busy"); lost.link = "lost"
+        var stale = linkedRow("10000021", state: "stale"); stale = WorkerCardRow(host: stale.host, state: "stale", acceptsNewWork: false, blockers: [],
+            lease: nil, requirementsMismatched: false, lastKnownState: "busy", ageSeconds: 45, power: "external", places: stale.places, link: "linked")
+        let unlinked = workerRow("10000021", state: "busy")
+        let strange = WorkerAssignment(host: "10000021", run: runID, partition: "unit-residual", generation: 2, phase: "executing",
+                                       project: "moon-cola", kind: "simulatorUnit", ageSeconds: 9)
+        for (name, worker, assigned) in [("lost", lost, granted), ("stale", stale, granted), ("unlinked", unlinked, granted), ("strange", linkedRow("10000021", state: "busy"), strange)] {
+            let shown = try row(worker, assigned)
+            #expect(shown.rail == [.unknown] && shown.elapsed == nil && !shown.spoken.contains("moon-cola"), Comment(rawValue: name + " " + shown.spoken))
+        }
+        let staleRow = try row(stale, granted)
+        #expect(staleRow.state == "Last known: Busy" && staleRow.stateRole == .stale)
+        // A completed attempt is said, with no age, and is not work.
+        let completed = try row(linkedRow("10000021", state: "ready"), assignment("10000021", .completed, age: nil))
+        #expect(completed.rail == [.unknown] && completed.state == "moon-cola · Completed" && completed.elapsed == nil)
+        #expect(completed.spoken == "10000021, Completed, moon-cola, Unit tests, No current assignment", Comment(rawValue: completed.spoken))
+        // A state file read fresh keeps the link's assignment; one too old to be live keeps none.
+        let link = try linked([linkedRow("10000021", state: "busy")], [granted])
+        let export = LinkExport(writtenAt: start, processID: 1, epoch: UUID(), revision: 1, studio: .notObserved, link: link)
+        let fresh = MachineTrack.workers(CardContent.linkState(export.presented(at: start.addingTimeInterval(2)), studio: .connecting))
+        #expect(fresh.first?.current == granted)
+        let old = export.presented(at: start.addingTimeInterval(90))
+        #expect(old.link.assignments == nil && MachineTrack.workers(CardContent.linkState(old, studio: .connecting)).allSatisfy { $0.current == nil })
+        // The readiness replay's Workers carry no assignment, so every one of them, ready or not, has a broken line.
+        let replay = MachineTrack.workers(try ReadinessReplay.run(ReadinessReplay.load(fixtureURL)))
+        #expect(!replay.isEmpty && replay.allSatisfy { $0.current == nil && MachineRows.worker($0).rail == [.unknown] })
+        #expect(replay.contains { $0.worker?.state == "ready" })
+    }
+    @Test func anOldSnapshotDecodesWithoutActivityAndTheWireCarriesTheAssignment() throws {
+        let link = try linked([linkedRow("10000021", state: "busy")], [assignment("10000021", .returningEvidence, age: 30)])
+        let snapshot = ServiceSnapshot(epoch: UUID(), revision: 4, admission: .open, clients: 1, work: [], studio: .notObserved, link: link)
+        let wire = try JSONEncoder().encode(snapshot)
+        #expect(try JSONDecoder().decode(ServiceSnapshot.self, from: wire) == snapshot)
+        // An older service's snapshot has no assignments: it decodes, and nothing is drawn as work.
+        var object = try #require(JSONSerialization.jsonObject(with: wire) as? [String: Any])
+        var older = try #require(object["link"] as? [String: Any])
+        older["assignments"] = nil
+        object["link"] = older
+        let decoded = try JSONDecoder().decode(ServiceSnapshot.self, from: JSONSerialization.data(withJSONObject: object))
+        #expect(decoded.link?.assignments == nil && decoded.link?.workers == link.workers)
+        let tracks = MachineTrack.tracks(try serviceOverview(decoded.link))
+        #expect(tracks.count == 2 && tracks.allSatisfy { $0.current == nil && $0.assignment == nil })
+        // The state file the live link writes carries it too, and a reader of an older file finds none.
+        let export = LinkExport(writtenAt: start, processID: 1, epoch: UUID(), revision: 1, studio: .notObserved, link: link)
+        #expect(try JSONDecoder.pairing.decode(LinkExport.self, from: JSONEncoder.pairing.encode(export)).link.assignments == link.assignments)
+    }
+    @Test func assignmentWordsAndSpokenLabelsReadInEveryLanguage() throws {
+        for language in languages {
+            let note = Comment(rawValue: language)
+            for key in MachineRows.assignmentKeys {
+                let value = PreviewStrings.bundle(language).localizedString(forKey: key, value: "MISSING", table: nil)
+                #expect(value != "MISSING" && value != key && !value.isEmpty, Comment(rawValue: language + " " + key))
+            }
+            let phases = WorkerAssignment.Phase.allCases.map { MachineRows.phase($0, language: language) }
+            let kinds = WorkKind.allCases.map { MachineRows.kind($0.rawValue, language: language) }
+            #expect(Set(phases).count == phases.count && Set(kinds).count == kinds.count, note)
+            // The current row says the phase, the project, the kind and the assignment's age; a broken one says it has none.
+            let shown = MachineRows.worker(try track(linkedRow("10000021", state: "busy"), assignment("10000021", .returningEvidence, age: 150)),
+                                           language: language)
+            let age = ResourceText.named(MachineRows.ageKey, ResourceText.running(150, language: language), language: language)
+            #expect(shown.spoken.contains(MachineRows.phase(.returningEvidence, language: language)) && shown.spoken.contains("moon-cola"), note)
+            #expect(shown.spoken.contains(MachineRows.kind("simulatorUnit", language: language)) && shown.spoken.hasSuffix(age), note)
+            #expect(shown.elapsed == ResourceText.running(150, language: language) && shown.state?.hasPrefix("moon-cola · ") == true, note)
+            let none = MachineRows.worker(try track(linkedRow("10000021", state: "ready"), nil), language: language)
+            #expect(none.spoken.hasSuffix(PreviewStrings.text(MachineRows.noneKey, language: language)) && !none.spoken.contains(age), note)
+            for words in [shown.spoken, none.spoken, shown.state ?? ""] {
+                #expect(!words.contains("board.") && !words.contains("%") && !words.contains("worker.state"), Comment(rawValue: language + " " + words))
+            }
+            // The age is in whole units, one and many alike: the age keys carry the count and nothing is pluralised by hand.
+            #expect(ResourceText.running(1, language: language).contains("1") && ResourceText.running(150, language: language).contains("2"), note)
+        }
+        // The words themselves, as reviewed.
+        func phrase(_ language: String, _ seconds: Int) -> String {
+            ResourceText.named(MachineRows.ageKey, ResourceText.running(seconds, language: language), language: language)
+        }
+        #expect(phrase("en", 150) == "assigned 2 min ago" && phrase("en", 1) == "assigned 1 s ago")
+        #expect(phrase("es", 150) == "asignado hace 2 min" && phrase("de", 150) == "vor 2 Min. zugewiesen")
+        #expect(phrase("fr", 150) == "assigné il y a 2 min" && phrase("ja", 150) == "2分前に割り当て")
+        #expect(MachineRows.phase(.granted, language: "de") == "Zugelassen" && MachineRows.phase(.returningEvidence, language: "fr") == "Renvoie les résultats")
+        #expect(MachineRows.phase(.waitingAdmission, language: "ja") == "待機中" && MachineRows.kind("simulatorUnit", language: "es") == "Pruebas unitarias")
+        // A kind this app has no word for is shown as reported.
+        #expect(MachineRows.kind("futureKind") == "futureKind")
+    }
+    @Test func theBoardDrawsEachWorkerStateAsARowInDarkAndLight() throws {
+        let states: [(String, WorkerCardRow, WorkerAssignment?)] = [
+            ("ready", linkedRow("10000021", state: "ready"), nil),
+            ("waiting", linkedRow("10000021", state: "busy"), assignment("10000021", .waitingAdmission, age: 4)),
+            ("admitted", linkedRow("10000021", state: "busy"), assignment("10000021", .granted, age: 75)),
+            ("returning", linkedRow("10000021", state: "busy"), assignment("10000021", .returningEvidence, age: 260)),
+            ("setup", linkedRow("10000021", state: "setupBlocked"), nil),
+        ]
+        var pictures: [Data] = []
+        for (name, worker, assigned) in states {
+            for appearance in CaptureAppearance.allCases {
+                let png = try NativeCapture.png(try serviceOverview(linked([worker, linkedRow("10000022", state: "ready")], assigned.map { [$0] } ?? [])),
+                                                appearance: appearance)
+                Attachment.record(Attachment(png, named: "s124-board-\(name)-\(appearance.rawValue).png"))
+                if appearance == .dark { pictures.append(png) }
+            }
+        }
+        // Every state draws its own picture.
+        #expect(Set(pictures).count == states.count)
+        // The readiness panel draws a ready Worker's line broken, and an assigned one's solid, as the board does.
+        let held = try #require(Palette.held.value(in: .dark))
+        let solid = try Capture(picture(MachineTrackView(track: try track(linkedRow("10000021", state: "busy"), assignment("10000021", .granted, age: 5)))))
+        let broken = try Capture(picture(MachineTrackView(track: try track(linkedRow("10000021", state: "ready"), nil))))
+        // The broken line's bars stay inside the line's own frame, the last one cut short, and a solid line is the frame itself.
+        let frame = CGRect(x: 0.5, y: 0, width: 23, height: 2)
+        #expect(RailBars(dash: (6, 4)).path(in: frame).boundingRect == frame && RailBars(dash: nil).path(in: frame).boundingRect == frame)
+        #expect(RailBars(dash: (6, 4)).path(in: CGRect(x: 0, y: 0, width: 13, height: 2)).boundingRect.maxX == 13)
+        let solidPatches = try solid.patches(held), brokenPatches = try broken.patches(held)
+        #expect(solidPatches.contains { $0.wide > 40 } && !brokenPatches.contains { $0.wide > 40 })
+    }
+}
+
+// MARK: - S-124 helpers
+private let runID = "44444444-4444-4444-4444-444444444444"
+/// A Worker in one state whose link answers now.
+private func linkedRow(_ host: String, state: String) -> WorkerCardRow {
+    var row = workerRow(host, state: state)
+    row.link = "linked"; row.requirementsSent = true
+    return row
+}
+/// The run's remote share as the link carries it.
+private func assignment(_ host: String, _ phase: WorkerAssignment.Phase, age: Int?) -> WorkerAssignment {
+    WorkerAssignment(host: host, run: runID, partition: "unit-residual", generation: 2, phase: phase.rawValue, project: "moon-cola",
+                     kind: "simulatorUnit", ageSeconds: age)
+}
+/// A listening link with these Workers approved and linked, carrying these assignments.
+private func linked(_ rows: [WorkerCardRow], _ assignments: [WorkerAssignment]) throws -> LinkSnapshot {
+    var link = try linkPanel(pairing: PairingContent(records: [], events: [], now: start),
+                             workers: WorkerContent(workers: rows, capacity: CapacityGrouping(studioPlaces: nil, rows: rows))).link
+    link.assignments = assignments
+    return link
+}
+private func track(_ row: WorkerCardRow, _ assigned: WorkerAssignment?) throws -> MachineTrack {
+    try #require(MachineTrack.workers(WorkerContent(workers: [row], capacity: CapacityGrouping(studioPlaces: nil, rows: [row])),
+                                      assignments: assigned.map { [$0] }).first)
+}
+/// The held-colour pixels in the lower right of the board, where "Machines & devices" is drawn.
+@MainActor private func heldPixels(_ content: CardContent) throws -> Int {
+    let capture = try Capture(NativeCapture.png(content, appearance: .dark))
+    let matches = try capture.matcher(try #require(Palette.held.value(in: .dark)))
+    let size = CaptureSize.standard, layout = CardLayout(size: size.size)
+    let left = Int(CardLayout.margin + layout.hostColumn + CardLayout.gap)
+    return (capture.height / 2..<capture.height).reduce(0) { sum, y in sum + (left..<capture.width).filter { matches($0, y) }.count }
 }
