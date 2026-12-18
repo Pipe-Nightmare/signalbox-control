@@ -57,15 +57,9 @@ struct StudioCard: View {
         VStack(alignment: .leading, spacing: 0) {
             // One header for the window and a render (S-116). The window draws it under the native titlebar on the same surface.
             BoardHeader(header: viewer?.header ?? header, language: language)
-            // The part of the window shown, or during a change of view in a compact card both parts, one fading out as the
-            // other fades in (S-61). Each layer is drawn from this card's own reading.
-            ZStack(alignment: .topLeading) {
-                ForEach(ViewFade.layers(content, fade: fade, progress: fade?.progress ?? point.progress, layout: layout)) { layer in
-                    StudioCard(layer: layer.content, language: language, layout: layout).opacity(layer.opacity)
-                }
-            }
-            .padding(.top, BoardHeader.gap)
-            .padding([.horizontal, .bottom], CardLayout.margin)
+            // A window's board scrolls as one under the header, which stays where it is (S-134, B-43); a render and every other
+            // view keep their frame and scroll, if at all, in place.
+            if boardScrolls { BoardScrollView(focus: focus?.wrappedValue) { parts } } else { parts }
         }
         // The card fills the frame it is given. Shown with none, it is the default capture's size. What does not
         // fit a render runs off the bottom: the header and the title above it stay in the picture.
@@ -85,6 +79,20 @@ struct StudioCard: View {
         .background { Palette.surface.color.ignoresSafeArea() }
         .accessibilityLabel(text(content.accessibilityKey))
     }
+    /// The part of the window shown, or during a change of view in a compact card both parts, one fading out as the other fades
+    /// in (S-61). Each layer is drawn from this card's own reading.
+    private var parts: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(ViewFade.layers(content, fade: fade, progress: fade?.progress ?? point.progress, layout: layout)) { layer in
+                StudioCard(layer: layer.content, language: language, layout: layout).opacity(layer.opacity)
+            }
+        }
+        .padding(.top, BoardHeader.gap)
+        .padding([.horizontal, .bottom], CardLayout.margin)
+    }
+    /// The board under a window's header scrolls as one (S-134): never in a render, a capture being fitted or the iPad's board,
+    /// which its holder scrolls whole (S-131).
+    private var boardScrolls: Bool { layout.scrollsBoard(content) && !fitting && !grows }
     /// The selected place's details and where they stand (S-126): on the board alone, a sidebar only where the board beside it
     /// still holds its numbered places on one line at full size, else a sheet. Nil with no selection or no such place.
     var placeDetail: (detail: PlaceDetail, presentation: InspectorPresentation)? {
@@ -123,8 +131,9 @@ struct StudioCard: View {
             ForEach(notes.footerLines, id: \.self) { key in
                 Text(text(key)).typeStyle(.body).foregroundStyle(Palette.secondaryText.color)
             }
-            // The space left. A card being fitted (B-09) has none: its height ends at its last line and its margin.
-            if !fitting && !grows { Spacer() }
+            // The space left. A card being fitted (B-09) has none: its height ends at its last line and its margin. Nor has a
+            // board that scrolls (S-134): its space left is the window's own, under the last line.
+            if !fitting && !grows && !boardScrolls { Spacer() }
     }
     /// A panel beside the host, or the host alone. The iPad (S-131) has none of this Mac's link, pairing, Workers, transfer,
     /// partition or gate panels: a viewer reads none of them.
@@ -240,7 +249,7 @@ struct StudioCard: View {
                 }
                 Hairline()
                 // The two columns side by side (S-123): the machines take the height the meters and the host leave them.
-                LowerColumns(leading: hostColumn, spacing: CardLayout.gap) {
+                LowerColumns(leading: hostColumn, spacing: CardLayout.gap, grows: boardScrolls) {
                     // The meters and the host, each at its own height (S-119). Since S-120 the merge queues are not in this column.
                     LowerColumnLayout(height: nil, spacing: 12) {
                         // The other pools of places, each its own meter at the top of the column (S-119), above the host.
@@ -424,10 +433,13 @@ struct StudioCard: View {
 /// The wide board's lower columns (S-123): the meters and the host at `leading` wide, the machines in what is left, and a sidebar
 /// `trailing` wide where one is open, `spacing` apart and top-aligned. The machines are offered at least the height the meters and
 /// the host take, so the device rows fill the room beside them rather than the share a stack would give an inflexible row.
+/// Where the board scrolls as one (`grows`, S-134) the machines are offered no height: they draw every row at their own height and
+/// the board scrolls to them, so their rows never scroll in place inside it.
 struct LowerColumns: Layout {
     var leading: CGFloat
     var spacing: CGFloat
-    var trailing: CGFloat?
+    var trailing: CGFloat? = nil
+    var grows = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? leading + spacing + 400
@@ -437,7 +449,7 @@ struct LowerColumns: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         for (index, (subview, frame)) in zip(subviews, frames(width: bounds.width, height: bounds.height, subviews)).enumerated() {
             subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY), anchor: .topLeading,
-                          proposal: ProposedViewSize(width: frame.width, height: index == 0 ? nil : bounds.height))
+                          proposal: ProposedViewSize(width: frame.width, height: index == 0 || grows ? nil : bounds.height))
         }
     }
     private func frames(width: CGFloat, height: CGFloat?, _ subviews: Subviews) -> [CGRect] {
@@ -445,7 +457,7 @@ struct LowerColumns: Layout {
         let left = first.sizeThatFits(ProposedViewSize(width: leading, height: nil))
         let side = subviews.count > 2 ? trailing ?? 0 : 0
         let middle = max(0, width - leading - spacing - (subviews.count > 2 ? spacing + side : 0))
-        let room = max(height ?? 0, left.height)
+        let room: CGFloat? = grows ? nil : max(height ?? 0, left.height)
         var frames = [CGRect(x: 0, y: 0, width: leading, height: left.height)]
         if subviews.count > 1 {
             let size = subviews[1].sizeThatFits(ProposedViewSize(width: middle, height: room))
