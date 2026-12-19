@@ -31,3 +31,4 @@ B-43	2026-12-18T14:16:20Z	gregsMacStudio-2270-1848018514	S-133: Mac board at 640
 B-47	2026-12-18T19:23:27Z	gregsMacStudio-4769-664529311	
 D-53	2026-12-18T20:03:33Z	gregsMacStudio-83893-156327944	
 B-60	2026-12-19T23:18:26Z	gregsMacStudio-82965-2303624726	re-pin Core for signalbox-core B-05 second-restart reducer fix
+B-61	2026-12-19T23:50:47Z	gregsMacStudio-12076-257309979	core-B06-a1, adopt core ProtocolVersion minimums (core B-06)
