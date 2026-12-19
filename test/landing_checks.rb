@@ -103,4 +103,52 @@ Dir.mktmpdir('landing-', Dir.exist?(scratch) ? scratch : nil) do |dir|
   _, status = Open3.capture2(env, board, 'history')
   raise 'captures failed' unless status.success? && File.readlines("#{dir}/renders").size == 2
 end
-puts 'Board plans, attachment export and CI test status passed'
+# B-16: both gate paths build the iPad app after the Mac app, and a failure stops the gate.
+Dir.mktmpdir('pad-gate-', Dir.exist?(scratch) ? scratch : nil) do |dir|
+  bin = "#{dir}/bin"
+  FileUtils.mkdir_p(bin)
+  stubs = {
+    'xcodebuild' => 'echo "xcodebuild $*" >> "$LOG"; [[ " $* " != *" -scheme $FAIL "* ]]',
+    'xcrun' => 'cat "$DEVICES"',
+    'verify-app.sh' => 'echo "verify $*" >> "$LOG"; [[ " $* " != *" --scheme $FAIL "* && ( $FAIL != SignalboxControl || " $* " == *" --scheme "* ) ]]'
+  }
+  stubs.each do |name, command|
+    File.write("#{bin}/#{name}", "#!/bin/bash\n#{command}\n")
+    File.chmod(0o755, "#{bin}/#{name}")
+  end
+  pad = {devices: {'com.apple.CoreSimulator.SimRuntime.iOS-27-2' => [
+    {name: 'iPhone 17', udid: 'PHONE', isAvailable: true},
+    {name: 'iPad Air 13-inch (M3)', udid: 'PAD', isAvailable: true}
+  ]}}
+  File.write("#{dir}/pad.json", JSON.generate(pad))
+  File.write("#{dir}/none.json", JSON.generate(devices: {}))
+  run = lambda do |home, devices, fail = 'none'|
+    File.write("#{dir}/log", '')
+    env = {'HOME' => home, 'PATH' => "#{bin}:#{ENV.fetch('PATH')}", 'LOG' => "#{dir}/log",
+           'DEVICES' => "#{dir}/#{devices}.json", 'FAIL' => fail}
+    _, _, status = Open3.capture3(env, 'test/run.sh', 'EXTRA=1')
+    [status.exitstatus, File.readlines("#{dir}/log").map(&:strip)]
+  end
+  # Anywhere without the private verifier: test on the newest iPad simulator, else build.
+  code, log = run.call(dir, 'pad')
+  raise 'no iPad test' unless code == 0 && log.size == 2 && log[0].include?('-scheme SignalboxControl -destination platform=macOS') &&
+                              log[1].start_with?('xcodebuild test') && log[1].include?('-scheme SignalboxControlPad -destination platform=iOS Simulator,id=PAD EXTRA=1')
+  code, log = run.call(dir, 'none')
+  raise 'no iPad build' unless code == 0 && log.size == 2 &&
+                               log[1].start_with?('xcodebuild build') && log[1].include?('-scheme SignalboxControlPad -destination generic/platform=iOS Simulator EXTRA=1')
+  code, log = run.call(dir, 'pad', 'SignalboxControlPad')
+  raise 'lost iPad failure' unless code != 0 && log.size == 2
+  code, log = run.call(dir, 'pad', 'SignalboxControl')
+  raise 'iPad ran after a Mac failure' unless code != 0 && log.size == 1
+  # The maintainer's machines: verify-app.sh for the Mac app, then for the iPad app.
+  FileUtils.mkdir_p("#{dir}/home/.claude/scripts")
+  FileUtils.cp("#{bin}/verify-app.sh", "#{dir}/home/.claude/scripts/")
+  code, log = run.call("#{dir}/home", 'pad')
+  raise 'no verified iPad stage' unless code == 0 && log.size == 2 && log[0].end_with?('--platform macos EXTRA=1') &&
+                                        log[1].end_with?('--scheme SignalboxControlPad --platform ios --skip-package')
+  code, log = run.call("#{dir}/home", 'pad', 'SignalboxControlPad')
+  raise 'lost verified iPad failure' unless code != 0 && log.size == 2
+  code, log = run.call("#{dir}/home", 'pad', 'SignalboxControl')
+  raise 'iPad verified after a Mac failure' unless code != 0 && log.size == 1
+end
+puts 'Board plans, attachment export, CI test status and the iPad gate stage passed'
