@@ -29,8 +29,9 @@ Docs-only planning runs canonical roadmap reconciliation and mechanical checks, 
 S-01 provides real Swift Testing suites, executable `test/run.sh`, native gate settings,
 isolated app defaults and `scripts/run-control.sh` fixture/headless capture launcher. Never
 satisfy a standard with a no-op test. Later use the narrowest meaningful suite, then one full
-`~/.claude/scripts/verify-app.sh --repo <owned-worktree>` gate after the final source edit
-before a code push. A package pass does not prove the app/service. Standalone Swift/Xcode
+`test/run.sh` gate from the owned worktree after the final source edit before a code push: it
+runs `~/.claude/scripts/verify-app.sh` for the Mac app, then for the iPad app on a simulator
+(B-16). A package pass does not prove the app/service; a Mac pass does not prove the iPad app. Standalone Swift/Xcode
 commands use `~/.claude/scripts/build-lease.sh --reason verify --label <purpose> -- ...`.
 For board changes use the [focused Mac checks](docs/STUDIO-BOARD.md#first-board-check) early.
 GitHub Actions (`.github/workflows/ci.yml`) runs `test/run.sh` on pull requests: a filter, not the gate.

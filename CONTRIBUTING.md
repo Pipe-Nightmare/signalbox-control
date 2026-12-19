@@ -24,6 +24,8 @@ request is green and reviewed, the maintainer runs the full gate on their own ma
 and lands it. The pull request then shows as merged, or is closed with a note naming
 the commit it landed as.
 
+`test/run.sh` tests the Mac app, then the iPad app on the newest available iPad simulator.
+With no iPad simulator installed it only builds the iPad app, and says so.
 Green CI means the tests passed on GitHub's macOS runner, and nothing more.
 Seven tests run the maintainer's private observation script, so `test/run.sh` skips them
 when that script is absent and names them.
