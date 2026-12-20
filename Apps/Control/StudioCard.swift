@@ -1644,6 +1644,7 @@ struct LinkPanel: View {
         switch link.state {
         case "listening": "link.live.listening"
         case "starting": "link.live.starting"
+        case "restarting": "link.live.restarting"
         case "stopped": "link.live.stopped"
         case "stale": "link.export.stale"
         default: link.error == "notListening" ? "link.live.error.notListening" : "link.live.setup"
@@ -1661,7 +1662,7 @@ struct LinkPanel: View {
     static func age(_ seconds: Int, language: String = "en") -> String {
         String(format: PreviewStrings.text("link.export.age", language: language), locale: Locale(identifier: language), seconds)
     }
-    /// A listener that is listening is quiet; one starting, stopped, stale or in setup asks for attention.
+    /// A listener that is listening is quiet; one starting, restarting, stopped, stale or in setup asks for attention.
     static func listenerRole(_ link: LinkSnapshot) -> Palette { link.state == "listening" ? .secondaryText : .attention }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {

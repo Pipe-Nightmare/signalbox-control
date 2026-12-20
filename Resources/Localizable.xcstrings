@@ -13647,6 +13647,40 @@
         }
       }
     },
+    "link.live.restarting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port %@ stopped listening. The Worker link is opening it again; no Worker can connect until it does."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El puerto %@ dejó de escuchar. El enlace de Workers lo está abriendo de nuevo; ningún Worker puede conectarse hasta entonces."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Port %@ lauscht nicht mehr. Der Worker-Link öffnet ihn erneut; bis dahin kann sich kein Worker verbinden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le port %@ n’écoute plus. La liaison des Workers le rouvre ; aucun Worker ne peut se connecter d’ici là."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ポート%@の待ち受けが止まりました。Workerリンクがポートを開き直しています。それまでWorkerは接続できません。"
+          }
+        }
+      }
+    },
     "link.live.setup": {
       "localizations": {
         "en": {

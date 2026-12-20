@@ -129,9 +129,10 @@ private func bundled(_ name: String) throws -> SecIdentity {
     }
     func remove() { try? FileManager.default.removeItem(at: directory) }
     /// The live composition, on loopback. Its records are the scratch file unless a manager or store says otherwise.
-    func link(port: UInt16 = 0, manager: LinkIdentityManager? = nil, credentials: Credentials? = nil) -> LiveLink {
+    func link(port: UInt16 = 0, manager: LinkIdentityManager? = nil, credentials: Credentials? = nil,
+              backoff: LiveLink.Backoff = LiveLink.Backoff()) -> LiveLink {
         LiveLink(manager: manager ?? self.manager, credentials: credentials ?? Credentials(identity: controller), store: FilePairingStore(url: store),
-                 clock: clock, monotonic: mono, port: port, bind: .loopback, ticker: ticker)
+                 clock: clock, monotonic: mono, port: port, bind: .loopback, ticker: ticker, backoff: backoff)
     }
     func host(_ link: LiveLink?, file: URL? = nil) -> ControlServiceHost {
         let gate = self.gate
@@ -167,6 +168,52 @@ private func releasedPort() -> UInt16? {
         pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(made, $0, length) == 0 && getsockname(made, $0, &length) == 0 }
     }
     return bound ? UInt16(bigEndian: address.sin_port) : nil
+}
+/// A listening loopback socket on `port`, or -1 when the port is still taken: a stand-in for whatever holds a port.
+private func holdPort(_ port: UInt16) -> Int32 {
+    let made = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+    guard made >= 0 else { return -1 }
+    var address = sockaddr_in(sin_len: UInt8(MemoryLayout<sockaddr_in>.size), sin_family: sa_family_t(AF_INET), sin_port: port.bigEndian,
+                              sin_addr: in_addr(s_addr: inet_addr("127.0.0.1")), sin_zero: (0, 0, 0, 0, 0, 0, 0, 0))
+    let bound = withUnsafePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(made, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0 }
+    }
+    guard bound, listen(made, 1) == 0 else { close(made); return -1 }
+    return made
+}
+/// The link's backoff with its waits held by the test (B-51): each wait is recorded and lasts until `release`,
+/// or ends at once when its task is cancelled. Nothing waits for real seconds.
+private final class Pauses: @unchecked Sendable {
+    private let lock = NSLock()
+    private var recorded: [Duration] = []
+    private var waiting: [Int: CheckedContinuation<Void, Error>] = [:]
+    private var released = 0
+    private var cancels = 0
+    var delays: [Duration] { lock.lock(); defer { lock.unlock() }; return recorded }
+    var cancelled: Int { lock.lock(); defer { lock.unlock() }; return cancels }
+    var backoff: LiveLink.Backoff {
+        LiveLink.Backoff(first: .milliseconds(1), cap: .milliseconds(4), sleep: { [self] in try await wait($0) })
+    }
+    /// Ends the oldest wait, or the next one if none is waiting yet.
+    func release() {
+        lock.lock(); released += 1; let ready = waiting.keys.sorted().first.flatMap { $0 < released ? $0 : nil }
+        let continuation = ready.flatMap { waiting.removeValue(forKey: $0) }; lock.unlock()
+        continuation?.resume()
+    }
+    private func wait(_ delay: Duration) async throws {
+        lock.lock(); let index = recorded.count; recorded.append(delay); lock.unlock()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                if Task.isCancelled { cancels += 1; lock.unlock(); continuation.resume(throwing: CancellationError()); return }
+                if index < released { lock.unlock(); continuation.resume(); return }
+                waiting[index] = continuation; lock.unlock()
+            }
+        } onCancel: {
+            lock.lock(); let continuation = waiting.removeValue(forKey: index); if continuation != nil { cancels += 1 }; lock.unlock()
+            continuation?.resume(throwing: CancellationError())
+        }
+    }
 }
 /// What another queue does shows a moment later. Real time, because the lanes are real connections.
 @MainActor private func eventually(_ what: String, within seconds: TimeInterval = 10, _ condition: () -> Bool) async {
@@ -671,6 +718,145 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
         lanes.control.close(); lanes.bulk.close()
     }
 
+    // MARK: A lost listener (B-51)
+    /// A started listener fails, through the test seam and with no real network change: the snapshot says so while
+    /// it is down, and after the backoff it listens on the same port, under the same start, with the paired Worker's
+    /// record and its open lanes untouched.
+    @Test func aStartedListenerThatFailsIsReportedAndListensAgain() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let pauses = Pauses()
+        let live = rig.link(backoff: pauses.backoff)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        // A paired Worker with both lanes open, reporting.
+        let proposal = try await rig.request(started.port)
+        #expect(rig.approve("a0000001", code: proposal.code).succeeded)
+        let lanes = try await rig.lanes(started.port)
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: false)))
+        await eventually("report") { live.snapshot().workers.workers.first?.power == "battery" }
+        let approved = try #require(live.snapshot().pairing.workers.first { $0.host == "a0000001" })
+        #expect(live.snapshot().state == "listening" && approved.state == "approved")
+        live.simulateListener(.failed(.posix(.ENETDOWN)))
+        // Down: said so, and the port answers nobody, while the link waits out its first delay.
+        await eventually("first wait") { pauses.delays.count == 1 }
+        let down = live.snapshot()
+        #expect(down.state == "restarting" && down.port == Int(started.port) && down.startCounter == started.controller.epoch && down.error == nil)
+        #expect(LinkPanel.listenerKey(down) == "link.live.restarting")
+        #expect((try? await rig.request(started.port, caller(2))) == nil)
+        pauses.release()
+        await eventually("listening again") { live.snapshot().state == "listening" }
+        let again = live.snapshot()
+        #expect(again.port == Int(started.port) && again.startCounter == started.controller.epoch && rig.records.record?.startCounter == started.controller.epoch)
+        #expect(pauses.delays == [.milliseconds(1)])
+        // A new caller is answered on the same port by the same start; nothing was re-paired or rewritten.
+        let second = try await rig.request(started.port, caller(2))
+        #expect(second.controller == started.controller)
+        #expect(again.pairing.workers == [approved])
+        let paired = live.snapshot().pairing.workers
+        #expect(paired.count == 2 && paired.first { $0.host == "a0000001" } == approved && paired.contains { $0.state == "pending" })
+        // The open lanes were never closed: the Worker's next report still arrives on them.
+        try await lanes.control.send(frame(LinkReplay.report(externalPower: true), sequence: 2))
+        await eventually("report after the restart") { live.snapshot().workers.workers.first?.power == "external" }
+        #expect(live.snapshot().workers.workers.first?.link == "linked")
+        lanes.control.close(); lanes.bulk.close()
+    }
+    /// Attempts that cannot open the port (another socket holds it) wait twice as long each time, up to the cap, and
+    /// the link says it is restarting throughout; once the port is free it listens again, and nothing was counted.
+    @Test func repeatedFailedRestartsBackOffToTheCapAndThenListen() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let pauses = Pauses()
+        let live = rig.link(backoff: pauses.backoff)
+        let started = try #require(await live.start())
+        defer { live.stop() }
+        live.simulateListener(.failed(.posix(.ENETDOWN)))
+        await eventually("first wait") { pauses.delays.count == 1 }
+        // The port is taken by a plain loopback socket as soon as the lost listener has let it go.
+        var holder: Int32 = -1
+        let deadline = Date().addingTimeInterval(5)
+        while holder < 0, Date() < deadline {
+            holder = holdPort(started.port)
+            if holder < 0 { try? await Task.sleep(for: .milliseconds(20)) }
+        }
+        try #require(holder >= 0)
+        for waits in 2...6 {
+            pauses.release()
+            await eventually("wait \(waits)") { pauses.delays.count == waits }
+            #expect(live.snapshot().state == "restarting")
+        }
+        #expect(pauses.delays == [1, 2, 4, 4, 4, 4].map { .milliseconds($0) })
+        // Freed, the port can stay reserved for a moment, so a try or two may still fail: each just waits the cap again.
+        close(holder)
+        let freed = Date().addingTimeInterval(5)
+        while live.snapshot().state != "listening", Date() < freed {
+            let waits = pauses.delays.count
+            pauses.release()
+            while live.snapshot().state != "listening", pauses.delays.count == waits, Date() < freed { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        #expect(live.snapshot().state == "listening")
+        #expect(pauses.delays.dropFirst(6).allSatisfy { $0 == .milliseconds(4) })
+        #expect(live.snapshot().port == Int(started.port) && live.snapshot().startCounter == started.controller.epoch)
+        #expect(rig.records.record?.startCounter == started.controller.epoch)
+        #expect(try await rig.request(started.port).controller == started.controller)
+        // Lost again later, it starts over from the first delay.
+        live.simulateListener(.failed(.posix(.ENETDOWN)))
+        let before = pauses.delays.count
+        await eventually("a new first wait") { pauses.delays.count == before + 1 }
+        #expect(pauses.delays.last == .milliseconds(1))
+    }
+    /// Stopping the service while it waits to reopen ends the waiting: no listener opens, and it reads stopped.
+    @Test func stoppingDuringTheBackoffStopsTheRestarts() async throws {
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        let pauses = Pauses()
+        let live = rig.link(backoff: pauses.backoff)
+        let started = try #require(await live.start())
+        live.simulateListener(.failed(.posix(.ENETDOWN)))
+        await eventually("first wait") { pauses.delays.count == 1 }
+        live.stop()
+        await eventually("the wait is cancelled") { pauses.cancelled == 1 }
+        pauses.release()
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(pauses.delays.count == 1 && live.snapshot().state == "stopped")
+        #expect((try? await rig.request(started.port)) == nil)
+        // A late failure of the stopped listener starts nothing either.
+        live.simulateListener(.failed(.posix(.ENETDOWN)))
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(pauses.delays.count == 1)
+    }
+    /// What each listener state means (B-51). A start never waits: `.waiting` before ready refuses the start, as
+    /// `.failed` does, and the link shows `setup` with the port line; after ready either one is a lost listener.
+    @Test func aWaitingStartIsRefusedAndOnlyAStartedListenerIsRestarted() async throws {
+        typealias L = LinkListener
+        let waiting = NWListener.State.waiting(.posix(.ENETDOWN)), failed = NWListener.State.failed(.posix(.EADDRINUSE))
+        #expect(L.outcome(of: .ready, wasReady: false) == .ready && L.outcome(of: .ready, wasReady: true) == .none)
+        #expect(L.outcome(of: waiting, wasReady: false) == .notListening && L.outcome(of: failed, wasReady: false) == .notListening)
+        #expect(L.outcome(of: waiting, wasReady: true) == .lost && L.outcome(of: failed, wasReady: true) == .lost)
+        #expect(L.outcome(of: .cancelled, wasReady: false) == .notListening && L.outcome(of: .cancelled, wasReady: true) == .none)
+        #expect(L.outcome(of: .setup, wasReady: false) == .none)
+        guard let rig = try Rig.make() else { return }
+        defer { rig.remove() }
+        // A port that cannot be opened at start is setup, as before, and is not retried.
+        let pauses = Pauses()
+        let first = rig.link()
+        let started = try #require(await first.start())
+        defer { first.stop() }
+        let taken = rig.link(port: started.port, backoff: pauses.backoff)
+        #expect(await taken.start() == nil)
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(taken.snapshot().state == "setup" && taken.snapshot().error == "notListening" && pauses.delays.isEmpty)
+        // A listener never restarts beside an open one, nor before a start or after a stop: there is never a second.
+        let listener = LinkListener(manager: rig.manager, credentials: Credentials(identity: rig.controller),
+                                    endpoint: PairingEndpoint(store: FilePairingStore(url: rig.store), clock: rig.clock), clock: rig.clock)
+        await #expect(throws: LinkListener.StartFailure.notListening) { try await listener.restart() }
+        _ = try await listener.start()
+        await #expect(throws: LinkListener.StartFailure.notListening) { try await listener.restart() }
+        listener.stop()
+        await #expect(throws: LinkListener.StartFailure.notListening) { try await listener.restart() }
+        // The real backoff: a second, doubling, never more than thirty.
+        #expect((0...7).map(LiveLink.Backoff().delay(after:)) == [1, 2, 4, 8, 16, 30, 30, 30].map { .seconds($0) })
+    }
     @Test func aServiceWithoutALinkCarriesNoneAndCountsNoRevisionForIt() async throws {
         guard let rig = try Rig.make() else { return }
         defer { rig.remove() }
@@ -1173,8 +1359,8 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
     // MARK: Copy
 
     @Test func everyLanguageCoversTheLinkPanelTheQuitNoteAndThePortAndSetupErrors() throws {
-        var keys: Set<String> = ["link.live.title", "link.live.listening", "link.live.starting", "link.live.stopped", "link.live.setup",
-                                 "link.live.error.notListening", "link.live.quit.note", "link.live.workers.empty", "link.live.requests", "link.live.note",
+        var keys: Set<String> = ["link.live.title", "link.live.listening", "link.live.starting", "link.live.restarting", "link.live.stopped",
+                                 "link.live.setup", "link.live.error.notListening", "link.live.quit.note", "link.live.workers.empty", "link.live.requests", "link.live.note",
                                  "worker.link.notConnected", "worker.link.stale", "worker.link.linked", "worker.link.lost",
                                  "link.export.header", "link.export.age", "link.export.stale", "link.export.unreadable"]
         let failures: [LinkListener.StartFailure] = [.identityNotReady(.notCreated), .credentialUnavailable, .credentialMismatch, .notCounted(.notReady), .notListening]
@@ -1191,6 +1377,11 @@ private func alive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 }
             #expect(LinkPanel.errorKey(setup) == (failure == .notListening ? nil : failure.messageKey))
             #expect(LinkPanel.listenerKey(setup) == (failure == .notListening ? "link.live.error.notListening" : "link.live.setup"))
         }
+        // A lost listener being reopened (B-51) has its own line and asks for attention without asking for setup.
+        var restarting = empty; restarting.state = "restarting"
+        states.append(LinkPanelContent(link: restarting))
+        #expect(LinkPanel.listenerKey(restarting) == "link.live.restarting" && LinkPanel.errorKey(restarting) == nil)
+        #expect(LinkPanel.listenerRole(restarting) == .attention && !MachinesEntry.needsSetup(restarting))
         var renders: Set<Data> = []
         for language in ["en", "es", "de", "fr", "ja"] {
             for key in keys {

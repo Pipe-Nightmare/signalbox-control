@@ -886,9 +886,9 @@ private func workerRow(_ host: String = "10000021", state: String, places: [Work
         var alone = panel.link
         alone.workers.workers = []
         #expect(SymbolMotion.antennaMoves(alone))
-        // Not running, no identity, a port that would not open, starting, or an old file: still.
+        // Not running, no identity, a port that would not open, starting, reopening, or an old file: still.
         for (state, error) in [("stopped", nil), ("setup", "identityNotReady"), ("setup", "notListening"), ("setup", "credentialUnavailable"),
-                               ("starting", nil), ("stale", nil)] as [(String, String?)] {
+                               ("starting", nil), ("restarting", nil), ("stale", nil)] as [(String, String?)] {
             var link = panel.link
             link.state = state; link.error = error
             #expect(!SymbolMotion.antennaMoves(link), Comment(rawValue: state + " " + (error ?? "")))

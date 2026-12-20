@@ -515,6 +515,10 @@ records file on disk, held by the app's in-process service host (`LiveLink` in `
 - Nothing is opened without S-19's identity. A missing identity, a withheld key, a mismatched pair or a start that could not be
   counted is the state `setup` with that failure's own message; a port that cannot be opened is `setup` with `notListening` and a line
   naming the port. The Keychain is asked to show no window, so a withheld key is a card state and never a prompt.
+- A listener that was listening and then fails or waits (a network change, most likely) is `restarting` with a line naming
+  the port until it listens again (B-51). It is reopened on the same port under the same start count, with the pairing
+  records and every open lane left as they were, after 1 s, then 2, 4, 8, 16 and at most 30 s between tries; a stop ends
+  the tries. A port that cannot be opened at start is still `setup` and is not retried.
 - The records file is `pairing-records.json` beside `link-identity.json`, in this user's Application Support folder for
   `com.signalbox.control` (`LiveLink.records`), unless `--pairing-store <abs file>` names another. It is the file the owner's command
   must be given: an approval or a revocation made there by a second process takes effect in the running listener without a restart.
