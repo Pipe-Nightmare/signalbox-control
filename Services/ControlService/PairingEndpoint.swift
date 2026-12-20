@@ -185,16 +185,17 @@ private func readChangeSave<T>(_ store: some PairingStore, _ change: (inout [Pai
 /// Persists records as JSON. The file holds public fingerprints, state, each open request's code and
 /// lapse time, and credential references; never key material. No file yet is no pairing yet; a file
 /// that does not read whole is unreadable, never empty. Writers in any process take turns on an
-/// exclusive lock held on `<file>.lock`, which is left in place, and each replaces the file whole.
+/// exclusive lock held on `<file>.lock`, which is left in place, and each replaces the file whole,
+/// privately and durably (B-49).
 struct FilePairingStore: PairingStore {
     let url: URL
+    var durable: DurableFile = .system
     func load() throws -> [PairingRecord] {
         guard FileManager.default.fileExists(atPath: url.path) else { return [] }
         return try JSONDecoder.pairing.decode([PairingRecord].self, from: Data(contentsOf: url))
     }
     func save(_ records: [PairingRecord]) throws {
-        let encoder = JSONEncoder.pairing
-        try encoder.encode(records).write(to: url, options: .atomic)
+        try durable.replace(url, with: JSONEncoder.pairing.encode(records))
     }
     func update<T>(_ change: (inout [PairingRecord]) throws -> T) throws -> T {
         let descriptor = open(url.path + ".lock", O_CREAT | O_RDWR | O_CLOEXEC, 0o600)

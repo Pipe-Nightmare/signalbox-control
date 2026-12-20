@@ -80,6 +80,9 @@
 		5A1D0C0E1B2C3D4E5F61014A /* MotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610149 /* MotionTests.swift */; };
 		5A1D0C0E1B2C3D4E5F61014C /* WindowLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61014B /* WindowLayout.swift */; };
 		5A1D0C0E1B2C3D4E5F61014E /* WindowLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61014D /* WindowLayoutTests.swift */; };
+		5A1D0C0E1B2C3D4E5F6189B1 /* DurableFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6189B0 /* DurableFile.swift */; };
+		5A1D0C0E1B2C3D4E5F6189B2 /* DurableFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6189B0 /* DurableFile.swift */; };
+		5A1D0C0E1B2C3D4E5F6189B4 /* DurableFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F6189B3 /* DurableFileTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610150 /* HoldHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F61014F /* HoldHistory.swift */; };
 		5A1D0C0E1B2C3D4E5F610152 /* HoldHistoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610151 /* HoldHistoryTests.swift */; };
 		5A1D0C0E1B2C3D4E5F610154 /* TypeScale.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */; };
@@ -278,6 +281,8 @@
 		5A1D0C0E1B2C3D4E5F610149 /* MotionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = MotionTests.swift; path = Tests/SignalboxControlTests/MotionTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61014B /* WindowLayout.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WindowLayout.swift; path = Apps/Control/WindowLayout.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61014D /* WindowLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = WindowLayoutTests.swift; path = Tests/SignalboxControlTests/WindowLayoutTests.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6189B0 /* DurableFile.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DurableFile.swift; path = Services/ControlService/DurableFile.swift; sourceTree = "<group>"; };
+		5A1D0C0E1B2C3D4E5F6189B3 /* DurableFileTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = DurableFileTests.swift; path = Tests/ControlServiceTests/DurableFileTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F61014F /* HoldHistory.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HoldHistory.swift; path = Services/ControlService/HoldHistory.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610151 /* HoldHistoryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = HoldHistoryTests.swift; path = Tests/ControlServiceTests/HoldHistoryTests.swift; sourceTree = "<group>"; };
 		5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = TypeScale.swift; path = Apps/Control/TypeScale.swift; sourceTree = "<group>"; };
@@ -452,6 +457,8 @@
 				5A1D0C0E1B2C3D4E5F610149 /* MotionTests.swift */,
 				5A1D0C0E1B2C3D4E5F61014B /* WindowLayout.swift */,
 				5A1D0C0E1B2C3D4E5F61014D /* WindowLayoutTests.swift */,
+				5A1D0C0E1B2C3D4E5F6189B0 /* DurableFile.swift */,
+				5A1D0C0E1B2C3D4E5F6189B3 /* DurableFileTests.swift */,
 				5A1D0C0E1B2C3D4E5F61014F /* HoldHistory.swift */,
 				5A1D0C0E1B2C3D4E5F610151 /* HoldHistoryTests.swift */,
 				5A1D0C0E1B2C3D4E5F610153 /* TypeScale.swift */,
@@ -736,6 +743,7 @@
 				5A1D0C0E1B2C3D4E5F610148 /* PoolMotion.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61014C /* WindowLayout.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610150 /* HoldHistory.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6189B1 /* DurableFile.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610154 /* TypeScale.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610162 /* AppearanceSetting.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610166 /* RollingNumeral.swift in Sources */,
@@ -797,6 +805,7 @@
 				5A1D0C0E1B2C3D4E5F61014A /* MotionTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61014E /* WindowLayoutTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610152 /* HoldHistoryTests.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6189B4 /* DurableFileTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F610156 /* TypeScaleTests.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F6100D8 /* WorkerReadinessTests.swift in Sources */,
 			);
@@ -834,6 +843,7 @@
 				5A1D0C0E1B2C3D4E5F61892E /* RollingNumeral.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F61892F /* HistoryStrip.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618930 /* HoldHistory.swift in Sources */,
+				5A1D0C0E1B2C3D4E5F6189B2 /* DurableFile.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618931 /* ResourceObservation.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618932 /* IdentityJoin.swift in Sources */,
 				5A1D0C0E1B2C3D4E5F618933 /* FreshnessContract.swift in Sources */,

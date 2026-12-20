@@ -45,6 +45,12 @@ struct ReceivedResult: Codable, Equatable, Sendable {
     let resultBundle: String
     let log: String
 }
+extension ReceivedResult {
+    /// The attempt's `delivery.json`: the outcome, journaled in its evidence folder before a final acknowledgement leaves.
+    static func writeDelivery(_ bytes: Data, in directory: URL, durable: DurableFile = .system) throws {
+        try durable.replace(directory.appendingPathComponent("delivery.json"), with: bytes)
+    }
+}
 enum ReceiveOutcome: Equatable, Sendable {
     case recorded
     /// Kept in the history (a failure in it still counts) but unusable as evidence, so the gate cannot complete.
@@ -109,7 +115,7 @@ final class EvidenceIntake {
             let received = ReceivedResult(receipt: receipt, resultBundle: name + "/test.xcresult", log: name + "/test.log")
             guard ResultCollector.isUsable(received) else { throw EvidenceRejection.mismatch }
             // The journal records the outcome before a final acknowledgement can leave.
-            try JSONEncoder.pairing.encode(received).write(to: directory.appendingPathComponent("delivery.json"), options: .atomic)
+            try ReceivedResult.writeDelivery(JSONEncoder.pairing.encode(received), in: directory)
             _ = try run.dispatcher.collect(receipt).get()
             published = true
             guard run.collector.receive(received) == .recorded else { throw EvidenceRejection.fenced }
