@@ -117,6 +117,8 @@ struct DeviceObservationConfig: Equatable {
 /// under the device lease, the configuration or the adapter, so saving it changes no claim.
 struct DeviceInventoryCache: Equatable {
     let file: URL
+    var durable: DurableFile = .system
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.file == rhs.file }
     static var standard: Self {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory
         return Self(file: caches.appendingPathComponent(Bundle.main.bundleIdentifier ?? "com.signalbox.control")
@@ -126,8 +128,7 @@ struct DeviceInventoryCache: Equatable {
     func save(_ data: Data) -> Bool {
         do {
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: file, options: .atomic)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+            try durable.replace(file, with: data)
             return true
         } catch { return false }
     }

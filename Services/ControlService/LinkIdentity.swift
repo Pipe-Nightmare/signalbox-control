@@ -216,6 +216,7 @@ protocol LinkIdentityRecordStore: Sendable {
 /// another version is an error, never "no record": treating it as new would mint new identifiers.
 struct FileLinkIdentityRecordStore: LinkIdentityRecordStore {
     let url: URL
+    var durable: DurableFile = .system
     static var applicationSupport: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("com.signalbox.control", isDirectory: true).appendingPathComponent("link-identity.json")
@@ -230,7 +231,7 @@ struct FileLinkIdentityRecordStore: LinkIdentityRecordStore {
     }
     func save(_ record: LinkIdentityRecord) throws {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder.pairing.encode(record).write(to: url, options: .atomic)
+        try durable.replace(url, with: JSONEncoder.pairing.encode(record))
     }
 }
 

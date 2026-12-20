@@ -610,9 +610,10 @@ enum LinkStateFailure: Error, Equatable { case unreadable, version }
 /// and atomically at every reading, so a reader never sees half of one.
 struct LinkStateFile: Sendable {
     let url: URL
+    var durable: DurableFile = .system
     func write(_ export: LinkExport) -> Bool {
         guard let data = try? JSONEncoder.pairing.encode(export) else { return false }
-        return (try? data.write(to: url, options: .atomic)) != nil
+        return (try? durable.replace(url, with: data)) != nil
     }
     func read() throws -> LinkExport {
         guard let data = try? Data(contentsOf: url), let export = try? JSONDecoder.pairing.decode(LinkExport.self, from: data) else {

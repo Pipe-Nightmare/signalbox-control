@@ -126,6 +126,7 @@ protocol MonitorViewerStoring: Sendable {
 /// error, never "no viewers", so a damaged store can neither admit anyone nor be quietly replaced.
 struct FileMonitorViewerStore: MonitorViewerStoring {
     let url: URL
+    var durable: DurableFile = .system
     enum Failure: Error, Equatable { case unreadable }
     func load() throws -> MonitorViewerRegistry? {
         let data: Data
@@ -142,8 +143,7 @@ struct FileMonitorViewerStore: MonitorViewerStoring {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         encoder.dateEncodingStrategy = .iso8601
-        try encoder.encode(registry).write(to: url, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try durable.replace(url, with: encoder.encode(registry))
     }
 }
 
