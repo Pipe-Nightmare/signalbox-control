@@ -126,7 +126,8 @@ final class MemoryJournalStore: JournalStore, @unchecked Sendable {
 final class FileJournalStore: JournalStore, @unchecked Sendable {
     enum Refusal: Error, Equatable { case notOwnRegularFile, io(Int32) }
     let file: URL
-    init(file: URL) { self.file = file }
+    let durable: DurableFile
+    init(file: URL, durable: DurableFile = .system) { self.file = file; self.durable = durable }
     private func open(_ flags: Int32) throws -> Int32? {
         let descriptor = Darwin.open(file.path, flags | O_NOFOLLOW | O_CLOEXEC, 0o600)
         if descriptor < 0 {
@@ -148,6 +149,8 @@ final class FileJournalStore: JournalStore, @unchecked Sendable {
     func append(_ bytes: Data) throws {
         guard let descriptor = try open(O_WRONLY | O_APPEND | O_CREAT) else { throw Refusal.io(ENOENT) }
         defer { close(descriptor) }
+        var before = stat()
+        guard fstat(descriptor, &before) == 0 else { throw Refusal.io(errno) }
         try bytes.withUnsafeBytes { buffer in
             var offset = 0
             while offset < buffer.count {
@@ -156,12 +159,19 @@ final class FileJournalStore: JournalStore, @unchecked Sendable {
                 offset += written
             }
         }
-        guard fsync(descriptor) == 0 else { throw Refusal.io(errno) }
+        // `F_FULLFSYNC` (B-59): plain `fsync` leaves the bytes in the drive's cache. A journal with no bytes before
+        // this write was just created, so the folder is flushed too or the name can be lost. Bytes that could not
+        // be flushed were never journaled: they are cut off again before the failure is reported.
+        guard durable.flush(descriptor), before.st_size > 0 || durable.flushFolder(of: file) else {
+            let failure = errno
+            ftruncate(descriptor, before.st_size)
+            throw Refusal.io(failure)
+        }
     }
     func truncate(to count: Int) throws {
         guard let descriptor = try open(O_WRONLY) else { return }
         defer { close(descriptor) }
-        guard ftruncate(descriptor, off_t(count)) == 0, fsync(descriptor) == 0 else { throw Refusal.io(errno) }
+        guard ftruncate(descriptor, off_t(count)) == 0, durable.flush(descriptor) else { throw Refusal.io(errno) }
     }
 }
 final class AttemptJournal: @unchecked Sendable {
