@@ -320,10 +320,23 @@ final class LinkListener: @unchecked Sendable {
     private let limits: Limits
     /// The approved Workers' open lanes, when this listener answers them.
     private let sessions: LinkSessions?
+    /// What a restart reopens (B-51): the started listener's TLS options, its session and the port it got.
+    private struct Opened {
+        let tls: NWProtocolTLS.Options
+        let session: Session
+        let port: UInt16
+    }
+    /// One NWListener's way to ready. Touched only on `queue`.
+    private final class Opening: @unchecked Sendable { var ready = false }
     private let queue = DispatchQueue(label: "com.signalbox.control.link", qos: .userInitiated)
     // Touched only on `queue`.
     private var listener: NWListener?
     private var callers: [ObjectIdentifier: Caller] = [:]
+    private var opened: Opened?
+    /// Set by `stop`, cleared by `start`: a restart after a stop opens nothing.
+    private var closed = false
+    /// Told when a started listener stops listening by itself.
+    private var lost: (@Sendable () -> Void)?
 
     /// `port` 0 asks the system for a free one. The listener binds this Mac's loopback address only,
     /// unless the live link (S-23) asks for `.network` so that another Mac can reach it. `sessions` must
@@ -362,9 +375,23 @@ final class LinkListener: @unchecked Sendable {
         return try? NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port) ?? .any)
     }
 
+    /// What one state of an NWListener means. Before it was ready, `.waiting` is a start failure like
+    /// `.failed` (a port in use, most likely, or no network); a start never waits. After it was ready,
+    /// either means the listener was lost and must be restarted (B-51).
+    enum Outcome: Equatable { case ready, notListening, lost, none }
+    static func outcome(of state: NWListener.State, wasReady: Bool) -> Outcome {
+        switch state {
+        case .ready: wasReady ? .none : .ready
+        case .failed, .waiting: wasReady ? .lost : .notListening
+        case .cancelled: wasReady ? .none : .notListening
+        default: .none
+        }
+    }
+
     /// Opens the port, or says why not. Nothing is opened without S-19's identity and its own key,
-    /// and every start is counted before a caller can be answered.
-    func start() async throws -> Started {
+    /// and every start is counted before a caller can be answered. `lost` is told, on the listener's
+    /// queue, when the started listener later stops listening by itself; `restart` opens it again.
+    func start(lost: (@Sendable () -> Void)? = nil) async throws -> Started {
         let identity: LinkIdentity
         switch manager.status() {
         case .ready(let ready): identity = ready
@@ -381,33 +408,67 @@ final class LinkListener: @unchecked Sendable {
 
         let clock = self.clock
         let tls = Self.tls(local: local, queue: queue) { LinkPeer.fingerprint($0, at: clock.now()) != nil }
-        guard let listener = Self.listener(tls: tls, port: port, bind: bind) else { throw StartFailure.notListening }
         let session = Session(controller: controller, fingerprint: identity.fingerprint)
+        let opened = try await listen(tls: tls, port: port, session: session, first: true, lost: lost)
+        return Started(port: opened, controller: controller, fingerprint: identity.fingerprint, credential: credential)
+    }
+
+    /// Opens the port again after the started listener was lost (B-51): the same TLS identity, controller
+    /// start, port and open lanes, so nothing is counted, re-paired or closed. Refused while a listener is
+    /// open, before a start and after `stop`, so there is never a second listener.
+    func restart() async throws -> UInt16 {
+        let reopen: Opened? = queue.sync { closed || listener != nil ? nil : opened }
+        guard let reopen else { throw StartFailure.notListening }
+        return try await listen(tls: reopen.tls, port: reopen.port, session: reopen.session, first: false, lost: nil)
+    }
+
+    /// One NWListener, ready on its port or refused. Only the first start begins the sessions' heartbeat.
+    private func listen(tls: NWProtocolTLS.Options, port: UInt16, session: Session, first: Bool,
+                        lost: (@Sendable () -> Void)?) async throws -> UInt16 {
+        guard let listener = Self.listener(tls: tls, port: port, bind: bind) else { throw StartFailure.notListening }
         let sessions = self.sessions, queue = self.queue
         return try await withCheckedThrowingContinuation { continuation in
             let once = LinkOnce(continuation)
-            listener.stateUpdateHandler = { state in
-                switch state {
+            let opening = Opening()
+            listener.stateUpdateHandler = { [weak self] state in
+                switch Self.outcome(of: state, wasReady: opening.ready) {
                 case .ready:
+                    opening.ready = true
                     let port = listener.port?.rawValue ?? 0
-                    sessions?.begin(on: queue)
-                    once.finish(.success(Started(port: port, controller: controller, fingerprint: identity.fingerprint, credential: credential)))
-                case .failed, .waiting:
-                    // A port already in use, most likely. Nothing stays half-open.
+                    if first { sessions?.begin(on: queue) }
+                    self?.opened = Opened(tls: tls, session: session, port: port)
+                    once.finish(.success(port))
+                case .notListening:
+                    // A port already in use, most likely. Nothing stays half-open, or in the way of the next try.
                     listener.cancel()
+                    if self?.listener === listener { self?.listener = nil }
                     once.finish(.failure(StartFailure.notListening))
-                case .cancelled:
-                    once.finish(.failure(StartFailure.notListening))
-                default: break
+                case .lost:
+                    // A network change, most likely. Callers being heard and open lanes are their own connections and stay.
+                    listener.cancel()
+                    self?.lose(listener)
+                case .none: break
                 }
             }
             listener.newConnectionHandler = { [weak self] connection in
                 guard let self else { connection.cancel(); return }
                 self.accept(connection, session)
             }
-            queue.async { self.listener = listener }
-            listener.start(queue: queue)
+            queue.async {
+                if first { self.closed = false; self.lost = lost }
+                // A restart that a stop or another listener overtook opens nothing.
+                guard first || (!self.closed && self.listener == nil) else { once.finish(.failure(StartFailure.notListening)); return }
+                self.listener = listener
+                listener.start(queue: queue)
+            }
         }
+    }
+
+    /// The current listener was lost: forget it and say so once. A late state of an older listener changes nothing.
+    private func lose(_ listener: NWListener) {
+        guard self.listener === listener else { return }
+        self.listener = nil
+        lost?()
     }
 
     /// Called only by the service actor. Admit on the listener queue before the
@@ -439,9 +500,16 @@ final class LinkListener: @unchecked Sendable {
         }
     }
 
+    /// Tests only (B-51): hands `state` to the open listener's own state handler, as Network does after a
+    /// network change, so a test can fail a started listener without changing any real network.
+    func simulate(_ state: NWListener.State) {
+        queue.async { self.listener?.stateUpdateHandler?(state) }
+    }
+
     /// Closes the port, every caller still being heard and every Worker's open lanes.
     func stop() {
         queue.async {
+            self.closed = true
             self.listener?.cancel(); self.listener = nil
             self.sessions?.end()
             let open = self.callers.values.map(\.connection)

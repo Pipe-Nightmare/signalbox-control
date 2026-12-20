@@ -1,5 +1,6 @@
 import Foundation
 import Darwin
+import Network
 import Security
 import SignalboxCore
 // The persistent service: it owns the observation supervisor and any admitted work, and it
@@ -560,8 +561,9 @@ struct RecordedLink: LinkSource {
 /// request and decided record, and one card per paired Worker. Public values only: no code, key,
 /// credential or path. The window, the XPC snapshot and the state file all carry exactly this.
 struct LinkSnapshot: Codable, Equatable {
-    /// `starting`, `listening`, `setup` when no port was opened, or `stopped`. A reader that finds
-    /// the state file old shows `stale` instead of whatever was written.
+    /// `starting`, `listening`, `setup` when no port was opened, `restarting` while a listener that was
+    /// listening is down and being opened again (B-51), or `stopped`. A reader that finds the state file
+    /// old shows `stale` instead of whatever was written.
     var state: String
     /// The port asked for, which is the one open while `state` is `listening`.
     var port: Int
@@ -623,6 +625,19 @@ struct LinkStateFile: Sendable {
 
 final class LiveLink: LinkSource, @unchecked Sendable {
     static let defaultPort: UInt16 = 4433
+    /// How long the link waits before each attempt to reopen a listener it lost (B-51): `first`, doubled after
+    /// every attempt that fails, never more than `cap`. A reopened listener that is lost again starts at `first`.
+    struct Backoff: Sendable {
+        var first: Duration = .seconds(1)
+        var cap: Duration = .seconds(30)
+        /// A test passes its own, so no test waits for real seconds.
+        var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+        func delay(after failures: Int) -> Duration {
+            var delay = min(first, cap)
+            for _ in 0..<failures where delay < cap { delay = min(delay * 2, cap) }
+            return delay
+        }
+    }
     /// The live link's pairing records: `pairing-records.json` beside this Mac's identity record, in
     /// this user's Application Support. The owner's approve command must name this same file.
     static var records: URL {
@@ -650,12 +665,20 @@ final class LiveLink: LinkSource, @unchecked Sendable {
     private var started: LinkListener.Started?
     private var failure: LinkListener.StartFailure?
     private var identity: LinkIdentityContent?
+    private let backoff: Backoff
+    /// The started listener was lost and is not listening again yet (B-51).
+    private var down = false
+    /// The one task reopening it, while there is one.
+    private var recovery: Task<Void, Never>?
+    /// Lost again after a reopen and before the reopening task heard it worked.
+    private var lostAgain = false
 
     /// `bind` is `.network` for the live link, so another Mac can dial it; a test passes `.loopback`.
     init(manager: LinkIdentityManager, credentials: any LinkCredentialSource, store: any PairingStore,
          clock: any PresentationClock = SystemPresentationClock(), monotonic: any MonotonicClock = SystemMonotonicClock(),
-         preparedProduct: ProductPlan? = nil, port: UInt16 = LiveLink.defaultPort, bind: LinkListener.Bind = .network, ticker: any LinkTicker = TimerTicker()) {
-        self.manager = manager; self.port = port
+         preparedProduct: ProductPlan? = nil, port: UInt16 = LiveLink.defaultPort, bind: LinkListener.Bind = .network, ticker: any LinkTicker = TimerTicker(),
+         backoff: Backoff = Backoff()) {
+        self.manager = manager; self.port = port; self.backoff = backoff
         endpoint = PairingEndpoint(store: store, clock: clock)
         registry = WorkerRegistry(clock: monotonic, requirements: nil)
         registry.setPreparedProduct(preparedProduct)
@@ -704,20 +727,49 @@ final class LiveLink: LinkSource, @unchecked Sendable {
         lock.lock(); let again = began; began = true; let before = started; lock.unlock()
         if again { return before }
         var opened: LinkListener.Started?, refused: LinkListener.StartFailure?
-        do { opened = try await listener.start() }
+        do { opened = try await listener.start(lost: { [weak self] in self?.lost() }) }
         catch { refused = error as? LinkListener.StartFailure ?? .notListening }
         let identity = LinkIdentityContent(manager.status())
         lock.lock(); started = opened; failure = refused; self.identity = identity; lock.unlock()
         return opened
     }
-    /// Closes the port and every Worker's lanes. Each card keeps its last report and reads link lost.
+    /// Tests only (B-51): fails or otherwise moves the open listener as Network would.
+    func simulateListener(_ state: NWListener.State) { listener.simulate(state) }
+    /// Closes the port and every Worker's lanes, and ends any reopening. Each card keeps its last report and reads link lost.
     func stop() {
         listener.stop()
-        lock.lock(); stopped = true; lock.unlock()
+        lock.lock(); stopped = true; let reopening = recovery; recovery = nil; lock.unlock()
+        reopening?.cancel()
+    }
+
+    /// The started listener stopped listening by itself (B-51): show it, and reopen it with backoff. One task at a time.
+    private func lost() {
+        lock.lock(); defer { lock.unlock() }
+        guard !stopped else { return }
+        down = true
+        guard recovery == nil else { lostAgain = true; return }
+        recovery = Task.detached { [weak self] in await self?.reopen() }
+    }
+    /// Waits, tries the same port again, and waits longer after each try that fails, until it listens or the link stops.
+    private func reopen() async {
+        var failures = 0
+        while true {
+            do { try await backoff.sleep(backoff.delay(after: failures)) } catch { break }
+            lock.lock(); let ended = stopped || Task.isCancelled; lock.unlock()
+            if ended { break }
+            if (try? await listener.restart()) != nil {
+                lock.lock()
+                if !lostAgain && !stopped { down = false; recovery = nil; lock.unlock(); return }
+                let ended = stopped; lostAgain = false; lock.unlock()
+                if ended { break }
+            }
+            failures += 1
+        }
+        lock.lock(); if !stopped { recovery = nil }; lock.unlock()
     }
 
     func snapshot() -> LinkSnapshot {
-        lock.lock(); let started = self.started, failure = self.failure, stopped = self.stopped, known = self.identity; lock.unlock()
+        lock.lock(); let started = self.started, failure = self.failure, stopped = self.stopped, down = self.down, known = self.identity; lock.unlock()
         var pairing = endpoint.content()
         pairing.workers = pairing.workers.map { var row = $0; row.code = nil; return row }
         let cards = registry.content().workers
@@ -727,7 +779,7 @@ final class LiveLink: LinkSource, @unchecked Sendable {
                 blockers: [], lease: nil, requirementsMismatched: false, lastKnownState: nil, ageSeconds: nil, power: "unknown", places: [],
                 link: "notConnected", requirementsSent: false)
         }
-        let state = stopped ? "stopped" : started != nil ? "listening" : failure != nil ? "setup" : "starting"
+        let state = stopped ? "stopped" : down ? "restarting" : started != nil ? "listening" : failure != nil ? "setup" : "starting"
         // Only an approved Worker's link can carry work to show; a stopped link carries none.
         let approved = Set(paired.map(\.host))
         let carried = stopped ? [] : sessions.assignments().filter { approved.contains($0.host) }
