@@ -386,7 +386,8 @@ final class FileHoldHistoryStore: HoldHistoryStore, @unchecked Sendable {
     /// Far more than a day at the cap for every place a Mac has; a bigger file is not one this service wrote.
     static let maximumBytes = 16 * 1024 * 1024
     let file: URL
-    init(file: URL) { self.file = file }
+    let durable: DurableFile
+    init(file: URL, durable: DurableFile = .system) { self.file = file; self.durable = durable }
 
     private static func ownRegular(_ status: stat) -> Bool {
         status.st_mode & S_IFMT == S_IFREG && status.st_nlink == 1 && status.st_uid == getuid()
@@ -413,26 +414,8 @@ final class FileHoldHistoryStore: HoldHistoryStore, @unchecked Sendable {
         } else if errno != ENOENT {
             throw Refusal.io(errno)
         }
-        let temporary = directory.appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString).tmp")
-        let descriptor = Darwin.open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
-        guard descriptor >= 0 else { throw Refusal.io(errno) }
-        var renamed = false
-        defer { if !renamed { unlink(temporary.path) } }
-        do {
-            defer { close(descriptor) }
-            guard fchmod(descriptor, 0o600) == 0 else { throw Refusal.io(errno) }
-            try data.withUnsafeBytes { buffer in
-                var offset = 0
-                while offset < buffer.count {
-                    let written = write(descriptor, buffer.baseAddress! + offset, buffer.count - offset)
-                    guard written > 0 else { throw Refusal.io(errno) }
-                    offset += written
-                }
-            }
-            guard fsync(descriptor) == 0 else { throw Refusal.io(errno) }
-        }
-        guard rename(temporary.path, file.path) == 0 else { throw Refusal.io(errno) }
-        renamed = true
+        // A private temporary file flushed with `F_FULLFSYNC`, renamed into place, then the folder flushed (B-59).
+        do { try durable.replace(file, with: data) } catch { throw Refusal.io(errno) }
     }
 }
 

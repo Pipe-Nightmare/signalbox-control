@@ -674,9 +674,12 @@ final class PilotRunner: @unchecked Sendable {
             do {
                 _ = try await wait(request) { () -> Bool? in
                     if !run.collector.received.isEmpty { return true }
-                    // An attempt that ended without evidence will never deliver any.
+                    // An attempt that ended without evidence will never deliver any. One whose receipt was collected
+                    // ended with evidence that the intake hands to the collector just after the collection (B-59).
                     let attempt = run.dispatcher.snapshot().attempts.first { $0.assignment.identity == run.assignment.identity }
-                    if attempt?.isActive == false { throw PilotRefusal.evidenceAbsent }
+                    if attempt?.isActive == false, run.dispatcher.receipt(for: run.assignment.identity) == nil {
+                        throw PilotRefusal.evidenceAbsent
+                    }
                     return nil
                 }
                 let generation = (run.dispatcher.snapshot().attempts.filter {
