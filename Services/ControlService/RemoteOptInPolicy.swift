@@ -67,8 +67,9 @@ struct PilotRevisions: Equatable, Codable, Sendable {
         // own record, and the adapter asks the lease one question at a time, at most once a second while the test runs.
         // `scripts/` at claude-config 86be92b (B-125, B-36 here): a red intake run hands back its real verdict and
         // waits for the combined report before it exits, so Control can return a failed run's report.
-        tooling: "825adeac41ed477e4826504e7578472b66c154b4",
-        unitExecutor: "9b10a65a0814205ddbde6462ca78970e4a9687c859788e5782f0291945485910",
+        // 1266f52 (B-61) checks execution directories against the configured BuildDrive volume.
+        tooling: "b3ebe89bbd0a8af1f32b6d0f5939256cb881ec57",
+        unitExecutor: "86b5ef67d0de9f4af084f33ca43cf075ef742b7251c151c32d1b8f44ac2ec0e4",
         simulatorLease: "396a97357bdc76ff6f2f56679d20184d7fd20ad82319a5c02352df46ea5f140d",
         aggregate: VerifierReport.api)
     /// The names of the revisions that differ, in declaration order.

@@ -356,8 +356,9 @@ struct PilotFixture {
     /// tooling pin is the verifier's scripts, so the checkout gaining notes commits keeps the decision, and any change to a
     /// script refuses it.
     @Test func aNotesOnlyToolingCommitKeepsTheDecisionAndAChangedScriptRefuses() {
-        // `git rev-parse 86be92b:scripts`, claude-config B-125 (B-36 here), landed 2026-12-17.
-        let readings = ["86be92b8fb763367209f1e16b2cdcf489f27ab9a": "825adeac41ed477e4826504e7578472b66c154b4"]
+        // `git rev-parse 1266f52:scripts`, BuildDrive executor (B-61), landed 2026-12-20.
+        #expect(pins.unitExecutor == "86b5ef67d0de9f4af084f33ca43cf075ef742b7251c151c32d1b8f44ac2ec0e4")
+        let readings = ["1266f525ac03089b3f5751babb68ba95ff7216d3": "b3ebe89bbd0a8af1f32b6d0f5939256cb881ec57"]
         for (commit, scripts) in readings {
             var installed = pins; installed.tooling = scripts
             var active = accepted(); active.observed = installed
