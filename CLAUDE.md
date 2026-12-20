@@ -19,7 +19,7 @@ Never send credentials or arbitrary commands. Journal/fence attempts; only Studi
 writes final proof. Keep tests passed, gate passed, landed and accepted distinct.
 
 Work only in an owned linked worktree under resolved `~/BuildDrive`; preserve others' work.
-Builds stay on the configured internal build drive; evidence uses its evidence root. No
+Studio builds and profiling use external `~/BuildDrive`. Evidence uses its evidence root. No
 main-checkout edits. Resolve sibling packages through registered paths and record exact
 landed dependency commits. [DECISIONS.md](DECISIONS.md) records actual direction only.
 
