@@ -108,6 +108,42 @@ private func realClient(root: URL, queues: URL) -> ObservationClient {
 @Suite(.serialized) @MainActor struct ObservationTests {
     // MARK: Mapping and states
 
+    // B-60. A client mints one generation for its whole life, so the restart sequence is fed to
+    // the pinned Core reducer the client uses, seeded with what a real client read produced.
+    @Test func aSecondRestartRecoversAndTheFirstRestartsLateReportChangesNothing() async throws {
+        let clock = TickingClock()
+        let read = await client(ScriptedExecutor([.success(adapterJSON(slots: [slot(1, held: "A verify"), slot(2)]))]),
+                                clock: clock, machine: machineID).observe()
+        let seed = try #require(read.snapshot)
+        #expect(seed.status == .current)
+        let a = try #require(seed.generation), b = UUID(), c = UUID()
+        var reducer = SourceSnapshotReducer(source: seed.source)
+        func receive(_ generation: UUID, _ sequence: UInt64, _ kind: SnapshotEventKind,
+                     _ values: SnapshotValues) -> SourceSnapshot {
+            clock.advance(seconds: 1)
+            reducer.apply(SnapshotEvent(source: seed.source, generation: generation, sequence: sequence,
+                observedAtNanoseconds: nil, receivedAtNanoseconds: clock.nowNanoseconds(), kind: kind, values: values))
+            return reducer.snapshot(clock: clock)
+        }
+        func values(_ label: String) -> SnapshotValues { SnapshotValues(jobs: ["job": .unknown(knownLabel: label)]) }
+        let initial = receive(a, try #require(seed.sequence), .full, seed.values)
+        #expect(initial.status == .current && initial.values == seed.values)
+        // Restart B is first seen in a delta: unknown, holding A's values, until a full arrives.
+        let gap = receive(b, 1, .delta, values("B"))
+        #expect(gap.status == .unknown && gap.snapshotRequired)
+        #expect(gap.values == seed.values)
+        // Restart C's first full is current straight away.
+        let recovered = receive(c, 1, .full, values("C"))
+        #expect(recovered.status == .current && recovered.issue == nil)
+        #expect(recovered.generation == c && recovered.values == values("C"))
+        // B's late full is refused and C's values stay; C's next full is current again.
+        let late = receive(b, 2, .full, values("late B"))
+        #expect(late.issue == .outOfOrder && late.snapshotRequired)
+        #expect(late.generation == c && late.values == values("C"))
+        let next = receive(c, 2, .full, values("C again"))
+        #expect(next.status == .current && next.values == values("C again"))
+    }
+
     @Test func suppliedHeldSlotShowsOneJobWithQualifiedProcess() async throws {
         let executor = ScriptedExecutor([.success(adapterJSON(slots: [slot(1, held: "S-02 verify"), slot(2)]))])
         let result = await client(executor, boot: bootID).observe()
