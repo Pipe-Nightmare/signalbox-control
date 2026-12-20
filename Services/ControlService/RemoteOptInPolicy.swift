@@ -39,9 +39,11 @@ struct PilotRevisions: Equatable, Codable, Sendable {
     /// The Studio verifier's completeness report contract.
     var aggregate: String
     static let resolved = PilotRevisions(
-        // Core B-04 (B-27): a Worker reports an ordered attempt it ended before any test (`attemptRefused`), on top
-        // of B-03's whole product manifest in one control frame. The Worker below is built against the same revision.
-        core: "dd4ced11a856fa1006ea369d25df73e346be1bed",
+        // Core B-08 (B-60): a source recovers after two collector restarts (B-05) and a superseded restart's late
+        // report cannot replace current values. On top of B-04 (B-27): a Worker reports an ordered attempt it ended
+        // before any test (`attemptRefused`). The Worker below is built against Core dd4ced1; the two differ only in
+        // the snapshot reducer, which the Worker does not use, so the protocol is unchanged.
+        core: "b1a8b66664bd168901f1f1436f5b44eb6dea31fd",
         // Worker B-23 and B-24 (PR #63, B-27 here): the adapter pinned at claude-config a1bea3a reads authority on the
         // Worker's sleep-counting clock, and an attempt refused before any test is given back and reported to Control
         // (`attemptRefused`). On B-22's adapter-accepted working folder, B-20's refusal reason and B-21's recovery.
